@@ -1,0 +1,14 @@
+# Meson
+/build/
+/build-*/
+
+# Subprojekty: commitujemy tylko pliki .wrap i packagefiles
+/subprojects/*
+!/subprojects/*.wrap
+!/subprojects/packagefiles/
+
+# Wygenerowane pliki testowe
+/tests/data/
+*.flac
+*.mp3
+*.wav

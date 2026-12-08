@@ -1,0 +1,6 @@
+#ifndef APOLLON_VERSION_H
+#define APOLLON_VERSION_H
+
+#mesondefine APOLLON_VERSION
+
+#endif

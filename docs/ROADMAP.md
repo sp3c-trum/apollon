@@ -1,0 +1,95 @@
+# apollon — roadmapa
+
+Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odhacz go po skończeniu.
+
+## M0 — Przygotowanie i szkielet
+
+- [x] 1. Struktura katalogów, `meson.build`, `.clang-format`, `.gitignore`.
+- [x] 2. `docs/ROADMAP.md` z checklistą kroków (Claude odhacza w nim postęp).
+- [x] 3. Minimalne `apollond` i `apollonctl`, które wypisują wersję, plus jeden test.
+- [x] 4. yyjson jako subprojekt Meson (wrap), żeby nie zależeć od pakietu systemowego.
+
+## M1 — Odtwarzanie z terminala
+
+- [ ] 1. Interfejs dekodera (`decoder.h`: otwarcie, odczyt ramek, przewijanie, format) i dekoder FLAC na libFLAC. Test dekodujący wygenerowany plik.
+- [ ] 2. Dekoder MP3 na libmpg123 za tym samym interfejsem.
+- [ ] 3. Ring buffer lock-free (jeden producent, jeden konsument) z testami, także wielowątkowym.
+- [ ] 4. Wyjście audio na miniaudio (WASAPI) za interfejsem `output.h` oraz wyjście „null” do testów.
+- [ ] 5. Wątek dekodujący: dekoder → ring buffer → wyjście. Pauza, wznowienie, przewijanie.
+- [ ] 6. Otwieranie plików przez GLib (ścieżki UTF-8), sprawdzone na pliku z polskimi znakami w nazwie.
+
+## M2 — Demon, IPC i kolejka
+
+- [ ] 1. Protokół w `common/protocol.h` i opis w `docs/PROTOCOL.md`. Polecenia: play, pause, next, prev, seek, queue_add, queue_clear, status. Zdarzenia: state_changed, track_changed, position.
+- [ ] 2. Serwer IPC w warstwie platformowej: na Windowsie named pipe `\\.\pipe\apollon`, osobny wątek na każdego klienta.
+- [ ] 3. Kolejka i stan odtwarzania w kontrolerze.
+- [ ] 4. `apollonctl` z poleceniami `play`, `pause`, `next`, `status` oraz `watch` (wypisuje zdarzenia na żywo).
+- [ ] 5. Gapless: następny utwór otwierany i buforowany przed końcem bieżącego.
+- [ ] 6. apollond budowany jako program bez okna konsoli; apollonctl jako zwykły program konsolowy.
+- [ ] 7. Test integracyjny: uruchamia demona z wyjściem „null” i steruje nim przez apollonctl.
+
+## M3 — Biblioteka
+
+- [ ] 1. Schemat SQLite z migracjami (tabela `schema_version`).
+- [ ] 2. Skaner w osobnym wątku: rekurencyjny przegląd katalogu muzyki, tagi i okładki przez libavformat.
+- [ ] 3. Ponowny skan obejmuje tylko zmienione pliki (mtime) i usuwa zniknięte.
+- [ ] 4. Miniatury okładek w dwóch rozmiarach w `%LOCALAPPDATA%\apollon\covers\`.
+- [ ] 5. Indeks FTS5 i polecenia `apollonctl scan` oraz `apollonctl search`.
+
+## M4 — GUI: okno, biblioteka, odtwarzanie
+
+Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
+
+- [ ] 1. Szkielet AdwApplication, klient IPC w pętli GLib, automatyczne uruchomienie demona, gdy nie działa.
+- [ ] 2. Arkusz `client-gtk/data/style.css` od pierwszego dnia: w C tylko klasy CSS, żeby motywy z M7 działały bez przeróbek.
+- [ ] 3. Pasek boczny (Albumy, Wykonawcy, Utwory, Playlisty) i siatka albumów (GtkGridView) z miniaturami.
+- [ ] 4. Widok albumu i lista utworów (GtkColumnView) z sortowaniem po kolumnach.
+- [ ] 5. Dolny pasek odtwarzania: okładka, tytuł, przyciski, suwak pozycji, głośność.
+- [ ] 6. Widok „Teraz odtwarzane” z dużą okładką.
+
+## M5 — Integracja z Windowsem i miniodtwarzacz
+
+- [ ] 1. Globalne klawisze multimedialne: odtwórz/pauza, następny, poprzedni.
+- [ ] 2. SMTC: apollon w windowsowej nakładce multimediów, z tytułem i okładką. API WinRT jest niewygodne z poziomu C, więc plan ma rozstrzygnąć: surowe COM w C albo jeden mały plik C++ schowany za interfejsem C.
+- [ ] 3. Miniodtwarzacz jako tryb klienta: `apollon --mini`, małe okno z okładką i przyciskami.
+- [ ] 4. Powiadomienie systemowe przy zmianie utworu (do wyłączenia w ustawieniach).
+
+## M6 — Playlisty, kolejka i wyszukiwanie
+
+- [ ] 1. Playlisty w bazie i polecenia IPC do ich edycji.
+- [ ] 2. Widok playlisty jak w Spotify: nagłówek z mozaiką okładek, lista utworów, zmiana kolejności przeciąganiem.
+- [ ] 3. Menu kontekstowe utworu i albumu: dodaj do playlisty, odtwórz następne, dodaj do kolejki.
+- [ ] 4. Panel kolejki z możliwością przestawiania.
+- [ ] 5. Globalne wyszukiwanie ze skrótem klawiszowym i wynikami na żywo.
+- [ ] 6. Import i eksport playlist M3U.
+
+## M7 — Motywy i dopracowany wygląd
+
+- [ ] 1. System motywów: pliki CSS w `%APPDATA%\apollon\themes\`, wybór w ustawieniach, przeładowanie bez restartu.
+- [ ] 2. Kolor akcentu z okładki albumu (kolor dominujący, z kontrolą kontrastu tekstu).
+- [ ] 3. Rozmyta okładka jako tło widoku „Teraz odtwarzane”.
+- [ ] 4. Animacje przejść między widokami i efekty najechania.
+- [ ] 5. Kilka wbudowanych motywów, np. ciemny, jasny i czarny OLED.
+- [ ] 6. Okno ustawień libadwaita.
+
+## M8 — Teksty i ReplayGain
+
+- [ ] 1. Parser plików .lrc i odczyt tagu LYRICS.
+- [ ] 2. Widok tekstu przewijany w rytm utworu; kliknięcie linii przewija utwór w to miejsce.
+- [ ] 3. ReplayGain z tagów, w trybie utworu i albumu.
+- [ ] 4. Opcjonalnie: pobieranie brakujących tekstów z LRCLIB z zapisem w cache.
+
+## M9 — Serwer sieciowy (Subsonic)
+
+- [ ] 1. Interfejs źródła wydzielony tak, by `local` było tylko jedną z implementacji.
+- [ ] 2. Klient API OpenSubsonic: logowanie, przeglądanie, wyszukiwanie, strumień. Nowe zależności (libcurl; hasła w Menedżerze poświadczeń Windows) do zatwierdzenia.
+- [ ] 3. Strumieniowanie FLAC z buforowaniem, dekodowane tak samo jak pliki lokalne.
+- [ ] 4. Utwory z serwera na tych samych playlistach co lokalne.
+- [ ] 5. Konfiguracja serwerów w ustawieniach.
+
+## M10 — Instalator dla Windows
+
+- [ ] 1. Skrypt, który zbiera apollon.exe, apollond.exe i apollonctl.exe razem ze wszystkimi potrzebnymi DLL z MSYS2 (GTK, GLib, FFmpeg) oraz zasobami GTK (ikony, schematy). Pierwszą wersję zrób już po M4.
+- [ ] 2. Ikona aplikacji i informacje o wersji w plikach .exe.
+- [ ] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem.
+- [ ] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3.
