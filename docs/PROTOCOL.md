@@ -1,0 +1,231 @@
+# apollon — protokół IPC
+
+Wersja protokołu: **1**. Implementacja kodeka: `common/protocol.h`, `common/protocol.c`.
+Testy: `tests/test_protocol.c` (przykłady z tego dokumentu są tam wklejone dosłownie —
+zmieniając dokument, zmień też test).
+
+Protokół łączy demona `apollond` z klientami (`apollon`, miniodtwarzacz, `apollonctl`).
+Jest taki sam na każdym systemie; różni się tylko transport (Windows: named pipe
+`\\.\pipe\apollon`, Linux: gniazdo Unix), który należy do warstwy `platform/`.
+
+## 1. Ramkowanie
+
+- Jedna wiadomość to jeden obiekt JSON w jednej linii, w UTF-8, zakończony `\n`.
+  `\r` tuż przed `\n` jest tolerowane. Puste linie są pomijane.
+- W środku wiadomości nie ma znaku nowej linii (w napisach JSON jest on zapisywany jako `\n`
+  w postaci ucieczki).
+- **Limit linii: 1 MiB (1 048 576 bajtów) razem z `\n`.** Dłuższa linia jest w całości
+  odrzucana aż do najbliższego `\n`; nadawca dostaje odpowiedź z błędem `too_long`
+  i `"id":null`, a połączenie działa dalej.
+- **Klient dzieli duże `queue_add` na kilka wiadomości**, tak żeby żadna nie przekroczyła
+  limitu. Kolejność wiadomości na jednym połączeniu jest zachowana, więc kolejność
+  utworów też.
+- JSON jest ścisły: bez komentarzy, przecinków końcowych, `NaN` ani `Infinity`.
+  Niepoprawny UTF-8 to błąd `parse_error`.
+- Uszkodzona wiadomość nigdy nie zrywa połączenia i nigdy nie zatrzymuje demona — zawsze
+  kończy się odpowiedzią z błędem.
+
+## 2. Trzy rodzaje wiadomości
+
+| Rodzaj | Kierunek | Kształt | Rozpoznawany po polu |
+| --- | --- | --- | --- |
+| polecenie | klient → demon | `{"id":N,"cmd":"...","args":{...}}` | `cmd` |
+| odpowiedź | demon → klient | `{"id":N,"ok":true,"result":{...}}` albo `{"id":N,"ok":false,"error":{...}}` | `ok` |
+| zdarzenie | demon → klient | `{"event":"...",...}` — bez `id` | `event` |
+
+- `id` to liczba całkowita od 0 do 2^53−1, wybierana przez klienta. Odpowiedź niesie to
+  samo `id`. Demon nie sprawdza, czy `id` się powtarzają.
+- `args` wolno pominąć, gdy polecenie nie ma argumentów. Jeśli jest, musi być obiektem.
+- `result` jest pomijane, gdy polecenie nic nie zwraca.
+- Gdy `id` polecenia nie dało się odczytać (uszkodzony JSON, za długa linia), odpowiedź ma
+  `"id":null`.
+- **Nieznane pola są ignorowane** — tak protokół rośnie bez zmiany wersji. Gdy klucz się
+  powtarza, liczy się jego pierwsze wystąpienie.
+- Na każde polecenie przypada dokładnie jedna odpowiedź. Odpowiedzi na jednym połączeniu
+  wracają w kolejności poleceń; zdarzenia mogą pojawić się między nimi.
+
+Wszystkie liczby w protokole są całkowite. Czas jest w milisekundach, głośność w skali 0–100.
+
+## 3. Utwory: URI
+
+Utwór jest wskazywany przez URI z prefiksem źródła (model z `docs/SPEC.md`,
+„Model danych i źródła muzyki”):
+
+```
+local:C:/Muzyka/Łąka/żółw.flac
+subsonic:serwer/id            (w przyszłości)
+```
+
+- Postać: `schemat:reszta`. Schemat pasuje do `[a-z][a-z0-9+.-]*`, reszta jest niepusta.
+- Nie ma kodowania procentowego: reszta to surowy UTF-8.
+- W źródle `local` reszta to bezwzględna ścieżka pliku z separatorem `/`. Ścieżki
+  względne rozwija klient, zanim zbuduje URI — demon ma inny katalog roboczy.
+- Kodek sprawdza tylko kształt. Czy schemat jest obsługiwany i czy plik istnieje,
+  rozstrzyga demon (błędy `bad_args`, `not_found`). Uwaga: `c:/plik.flac` wygląda dla
+  kodeka jak URI o schemacie `c`; odrzuci je dopiero demon.
+
+`protocol_uri_from_path()` zamienia ścieżkę na URI `local:`, `protocol_uri_to_path()`
+wyciąga ścieżkę z powrotem.
+
+Obiekt `track` opisuje utwór w odpowiedziach i zdarzeniach:
+
+| Pole | Typ | Znaczenie |
+| --- | --- | --- |
+| `uri` | napis | URI utworu |
+| `duration_ms` | liczba | czas trwania; −1 = nieznany |
+| `sample_rate` | liczba | Hz |
+| `channels` | liczba | liczba kanałów |
+| `bits_per_sample` | liczba | 0 dla kodeków stratnych |
+| `codec` | napis | `"flac"`, `"mp3"` |
+
+Tagi (tytuł, wykonawca, album) dojdą jako nowe pola razem z biblioteką.
+
+## 4. Powitanie, role i zdarzenia
+
+Pierwszą wiadomością klienta jest `hello`. Każde inne polecenie przed nim kończy się
+błędem `hello_required`.
+
+```
+{"id":1,"cmd":"hello","args":{"protocol":1,"role":"persistent","client":"apollon"}}
+{"id":1,"ok":true,"result":{"protocol":1,"server":"0.1.0","events":true}}
+```
+
+| Argument | Typ | Znaczenie |
+| --- | --- | --- |
+| `protocol` | liczba | wersja protokołu, którą mówi klient |
+| `role` | napis | `"persistent"` albo `"transient"` |
+| `events` | bool, opcjonalny | czy klient chce dostawać zdarzenia |
+| `client` | napis, opcjonalny | nazwa klienta, tylko do logów |
+
+**Rola decyduje wyłącznie o cyklu życia demona.** Demon działa, dopóki podłączony jest
+przynajmniej jeden klient `persistent` (GUI, miniodtwarzacz). Klient `transient`
+(`apollonctl`) go nie podtrzymuje.
+
+**Subskrypcja zdarzeń to osobne pole `events`.** Gdy jest pominięte, przyjmuje wartość
+`true` dla roli `persistent` i `false` dla `transient`. `apollonctl watch` łączy się więc
+tak:
+
+```
+{"id":1,"cmd":"hello","args":{"protocol":1,"role":"transient","events":true}}
+```
+
+Odpowiedź podaje wersję protokołu demona, wersję programu (`server`) i faktycznie
+przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiada błędem
+`unsupported_version`.
+
+## 5. Polecenia
+
+| `cmd` | `args` | `result` |
+| --- | --- | --- |
+| `hello` | patrz wyżej | `protocol`, `server`, `events` |
+| `play` | opcjonalnie `index` (pozycja w kolejce, od 0) | — |
+| `pause` | — | — |
+| `resume` | — | — |
+| `stop` | — | — |
+| `next` | — | — |
+| `prev` | — | — |
+| `seek` | `position_ms` (≥ 0) | — |
+| `set_volume` | `volume` (0–100) | — |
+| `queue_add` | `uris` (niepusta tablica URI) | `added` |
+| `queue_clear` | — | — |
+| `status` | — | stan, patrz niżej |
+| `quit` | — | — |
+
+- `play` bez `index` gra bieżący utwór kolejki, a gdy żadnego nie ma — pierwszy.
+  Z `index` przeskakuje do wskazanej pozycji.
+- `pause` wstrzymuje, `resume` wznawia, `stop` zatrzymuje i wraca na początek utworu.
+- `seek` ustawia pozycję w bieżącym utworze.
+- `set_volume`: wartość spoza 0–100 albo ułamkowa to `bad_args`; nic nie jest przycinane.
+- `queue_add` dopisuje utwory na koniec kolejki; `added` mówi, ile ich doszło.
+- `queue_clear` opróżnia kolejkę i zatrzymuje odtwarzanie.
+- `quit` kończy pracę demona, niezależnie od podłączonych klientów. Odpowiedź przychodzi
+  przed zamknięciem połączenia.
+
+Przykłady:
+
+```
+{"id":2,"cmd":"queue_add","args":{"uris":["local:C:/Muzyka/Łąka/żółw.flac","local:C:/Muzyka/b.mp3"]}}
+{"id":2,"ok":true,"result":{"added":2}}
+{"id":3,"cmd":"play"}
+{"id":3,"ok":true}
+{"id":4,"cmd":"play","args":{"index":1}}
+{"id":5,"cmd":"seek","args":{"position_ms":61500}}
+{"id":6,"cmd":"set_volume","args":{"volume":80}}
+{"id":7,"cmd":"pause"}
+{"id":8,"cmd":"resume"}
+{"id":9,"cmd":"next"}
+{"id":10,"cmd":"prev"}
+{"id":11,"cmd":"stop"}
+{"id":12,"cmd":"queue_clear"}
+{"id":13,"cmd":"status"}
+{"id":14,"cmd":"quit"}
+```
+
+### Wynik `status`
+
+| Pole | Typ | Znaczenie |
+| --- | --- | --- |
+| `state` | napis | `"stopped"`, `"playing"`, `"paused"` |
+| `position_ms` | liczba | pozycja w bieżącym utworze |
+| `volume` | liczba | 0–100 |
+| `queue_index` | liczba | pozycja bieżącego utworu w kolejce; −1 = brak |
+| `queue_length` | liczba | liczba utworów w kolejce |
+| `track` | obiekt albo `null` | bieżący utwór |
+
+```
+{"id":13,"ok":true,"result":{"state":"playing","position_ms":61500,"volume":80,"queue_index":0,"queue_length":2,"track":{"uri":"local:C:/Muzyka/Łąka/żółw.flac","duration_ms":215000,"sample_rate":44100,"channels":2,"bits_per_sample":16,"codec":"flac"}}}
+{"id":13,"ok":true,"result":{"state":"stopped","position_ms":0,"volume":100,"queue_index":-1,"queue_length":0,"track":null}}
+```
+
+Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
+`status`, `added` — wynik `queue_add`.
+
+## 6. Zdarzenia
+
+Dostają je klienci z `events` równym `true`.
+
+| `event` | Pola | Kiedy |
+| --- | --- | --- |
+| `state_changed` | `state` | zmiana stanu odtwarzania |
+| `track_changed` | `queue_index`, `track` (obiekt albo `null`) | zmiana bieżącego utworu; `null` i −1, gdy kolejka się skończyła albo została wyczyszczona |
+| `position` | `position_ms`, `duration_ms` | co 250 ms, tylko w stanie `playing` |
+| `volume_changed` | `volume` | zmiana głośności |
+
+```
+{"event":"state_changed","state":"paused"}
+{"event":"track_changed","queue_index":1,"track":{"uri":"local:C:/Muzyka/b.mp3","duration_ms":-1,"sample_rate":48000,"channels":2,"bits_per_sample":0,"codec":"mp3"}}
+{"event":"track_changed","queue_index":-1,"track":null}
+{"event":"position","position_ms":61750,"duration_ms":215000}
+{"event":"volume_changed","volume":80}
+```
+
+Klient ignoruje zdarzenia, których nie zna.
+
+## 7. Błędy
+
+```
+{"id":5,"ok":false,"error":{"code":"bad_args","message":"position_ms musi być liczbą >= 0"}}
+{"id":null,"ok":false,"error":{"code":"parse_error","message":"niepoprawny JSON"}}
+```
+
+`code` jest dla programu, `message` dla człowieka (może być pusty albo pominięty).
+
+| `code` | Znaczenie |
+| --- | --- |
+| `parse_error` | linia nie jest poprawnym JSON-em w UTF-8 |
+| `too_long` | linia przekracza limit |
+| `bad_message` | JSON poprawny, ale to nie jest wiadomość protokołu (zły korzeń, brak albo zły typ `id`, `cmd`) |
+| `unknown_command` | nieznana wartość `cmd` |
+| `bad_args` | brakujący argument, zły typ albo wartość spoza zakresu |
+| `unsupported_version` | demon nie obsługuje wersji protokołu z `hello` |
+| `hello_required` | polecenie przed `hello` |
+| `bad_state` | polecenia nie da się wykonać w obecnym stanie (np. `seek` bez utworu) |
+| `not_found` | nie ma takiego utworu albo pozycji w kolejce |
+| `internal` | błąd po stronie demona |
+
+Klient, który dostanie nieznany `code`, traktuje go jak `internal`.
+
+## 8. Zmiany protokołu
+
+- Nowe polecenia, zdarzenia, pola i kody błędów nie zmieniają numeru wersji.
+- Numer wersji rośnie, gdy zmienia się znaczenie albo typ czegoś, co już istnieje.

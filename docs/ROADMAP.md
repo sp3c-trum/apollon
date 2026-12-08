@@ -20,7 +20,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 
 ## M2 — Demon, IPC i kolejka
 
-- [ ] 1. Protokół w `common/protocol.h` i opis w `docs/PROTOCOL.md`. Polecenia: play, pause, next, prev, seek, queue_add, queue_clear, status. Zdarzenia: state_changed, track_changed, position.
+- [x] 1. Protokół w `common/protocol.h` i opis w `docs/PROTOCOL.md`. Polecenia: hello, play, pause, resume, stop, next, prev, seek, set_volume, queue_add, queue_clear, status, quit. Zdarzenia: state_changed, track_changed, position, volume_changed.
 - [ ] 2. Serwer IPC w warstwie platformowej: na Windowsie named pipe `\\.\pipe\apollon`, osobny wątek na każdego klienta.
 - [ ] 3. Kolejka i stan odtwarzania w kontrolerze.
 - [ ] 4. `apollonctl` z poleceniami `play`, `pause`, `next`, `status` oraz `watch` (wypisuje zdarzenia na żywo).

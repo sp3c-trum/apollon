@@ -38,6 +38,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 
 ## Pułapki (nie widać ich w kodzie)
 - Stan projektu, API modułów i znane ograniczenia: docs/M0 cycle.md.
+- Protokół IPC: docs/PROTOCOL.md. Jego przykłady są wklejone dosłownie do
+  tests/test_protocol.c — zmieniasz jedno, zmień drugie.
 - Każdy main() zaczyna od platform_console_init() i platform_args_utf8();
   argv i argc z main() nie nadają się do użytku (strona kodowa, inny podział).
 - output_open() i output_close() muszą iść z tego samego wątku (COM).

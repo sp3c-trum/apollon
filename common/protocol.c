@@ -1,0 +1,1078 @@
+#include "protocol.h"
+
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <glib.h>
+#include <yyjson.h>
+
+#define LOCAL_PREFIX "local:"
+#define LOCAL_PREFIX_LEN (sizeof(LOCAL_PREFIX) - 1)
+
+#define FRAMER_INITIAL_CAPACITY ((size_t)4096)
+
+/* ---- nazwy ------------------------------------------------------------- */
+
+static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
+    [PROTOCOL_CMD_HELLO] = "hello",
+    [PROTOCOL_CMD_PLAY] = "play",
+    [PROTOCOL_CMD_PAUSE] = "pause",
+    [PROTOCOL_CMD_RESUME] = "resume",
+    [PROTOCOL_CMD_STOP] = "stop",
+    [PROTOCOL_CMD_NEXT] = "next",
+    [PROTOCOL_CMD_PREV] = "prev",
+    [PROTOCOL_CMD_SEEK] = "seek",
+    [PROTOCOL_CMD_SET_VOLUME] = "set_volume",
+    [PROTOCOL_CMD_QUEUE_ADD] = "queue_add",
+    [PROTOCOL_CMD_QUEUE_CLEAR] = "queue_clear",
+    [PROTOCOL_CMD_STATUS] = "status",
+    [PROTOCOL_CMD_QUIT] = "quit",
+};
+
+static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
+    [PROTOCOL_EVENT_STATE_CHANGED] = "state_changed",
+    [PROTOCOL_EVENT_TRACK_CHANGED] = "track_changed",
+    [PROTOCOL_EVENT_POSITION] = "position",
+    [PROTOCOL_EVENT_VOLUME_CHANGED] = "volume_changed",
+};
+
+static const char *const role_names[PROTOCOL_ROLE_COUNT] = {
+    [PROTOCOL_ROLE_PERSISTENT] = "persistent",
+    [PROTOCOL_ROLE_TRANSIENT] = "transient",
+};
+
+static const char *const state_names[PROTOCOL_STATE_COUNT] = {
+    [PROTOCOL_STATE_STOPPED] = "stopped",
+    [PROTOCOL_STATE_PLAYING] = "playing",
+    [PROTOCOL_STATE_PAUSED] = "paused",
+};
+
+static const char *const error_names[PROTOCOL_ERROR_COUNT] = {
+    [PROTOCOL_ERROR_PARSE] = "parse_error",
+    [PROTOCOL_ERROR_TOO_LONG] = "too_long",
+    [PROTOCOL_ERROR_BAD_MESSAGE] = "bad_message",
+    [PROTOCOL_ERROR_UNKNOWN_COMMAND] = "unknown_command",
+    [PROTOCOL_ERROR_BAD_ARGS] = "bad_args",
+    [PROTOCOL_ERROR_UNSUPPORTED_VERSION] = "unsupported_version",
+    [PROTOCOL_ERROR_HELLO_REQUIRED] = "hello_required",
+    [PROTOCOL_ERROR_BAD_STATE] = "bad_state",
+    [PROTOCOL_ERROR_NOT_FOUND] = "not_found",
+    [PROTOCOL_ERROR_INTERNAL] = "internal",
+};
+
+static const char *name_of(const char *const *names, unsigned count, unsigned value)
+{
+    return value < count ? names[value] : NULL;
+}
+
+const char *protocol_cmd_name(protocol_cmd cmd)
+{
+    return name_of(cmd_names, PROTOCOL_CMD_COUNT, (unsigned)cmd);
+}
+
+const char *protocol_event_name(protocol_event_type type)
+{
+    return name_of(event_names, PROTOCOL_EVENT_COUNT, (unsigned)type);
+}
+
+const char *protocol_role_name(protocol_role role)
+{
+    return name_of(role_names, PROTOCOL_ROLE_COUNT, (unsigned)role);
+}
+
+const char *protocol_state_name(protocol_state state)
+{
+    return name_of(state_names, PROTOCOL_STATE_COUNT, (unsigned)state);
+}
+
+const char *protocol_error_name(protocol_error_code code)
+{
+    return name_of(error_names, PROTOCOL_ERROR_COUNT, (unsigned)code);
+}
+
+protocol_error_code protocol_error_from_result(int result)
+{
+    switch (result) {
+    case PROTOCOL_ERR_PARSE:
+        return PROTOCOL_ERROR_PARSE;
+    case PROTOCOL_ERR_TOO_LONG:
+        return PROTOCOL_ERROR_TOO_LONG;
+    case PROTOCOL_ERR_MESSAGE:
+        return PROTOCOL_ERROR_BAD_MESSAGE;
+    case PROTOCOL_ERR_UNKNOWN:
+        return PROTOCOL_ERROR_UNKNOWN_COMMAND;
+    case PROTOCOL_ERR_ARGS:
+        return PROTOCOL_ERROR_BAD_ARGS;
+    default:
+        return PROTOCOL_ERROR_INTERNAL;
+    }
+}
+
+bool protocol_hello_wants_events(const protocol_command *hello)
+{
+    if (hello == NULL)
+        return false;
+    if (hello->has_events)
+        return hello->events;
+    return hello->role == PROTOCOL_ROLE_PERSISTENT;
+}
+
+/* ---- URI --------------------------------------------------------------- */
+
+bool protocol_uri_is_valid(const char *uri)
+{
+    if (uri == NULL)
+        return false;
+
+    const char *p = uri;
+    if (*p < 'a' || *p > 'z')
+        return false;
+    p++;
+    while ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '+' || *p == '.' ||
+           *p == '-')
+        p++;
+    return p[0] == ':' && p[1] != '\0';
+}
+
+int protocol_uri_from_path(const char *path, char **out_uri)
+{
+    if (out_uri == NULL)
+        return PROTOCOL_ERR_INVAL;
+    *out_uri = NULL;
+    if (path == NULL || path[0] == '\0' || !g_utf8_validate(path, -1, NULL))
+        return PROTOCOL_ERR_INVAL;
+
+    size_t len = strlen(path);
+    char *uri = g_try_malloc(LOCAL_PREFIX_LEN + len + 1);
+    if (uri == NULL)
+        return PROTOCOL_ERR_NOMEM;
+
+    memcpy(uri, LOCAL_PREFIX, LOCAL_PREFIX_LEN);
+    memcpy(uri + LOCAL_PREFIX_LEN, path, len + 1);
+
+    /* Tylko tam, gdzie '\' rozdziela katalogi; na POSIX to zwykły znak nazwy. */
+    if (G_DIR_SEPARATOR == '\\') {
+        for (char *p = uri + LOCAL_PREFIX_LEN; *p != '\0'; p++) {
+            if (*p == '\\')
+                *p = '/';
+        }
+    }
+
+    *out_uri = uri;
+    return PROTOCOL_OK;
+}
+
+int protocol_uri_to_path(const char *uri, char **out_path)
+{
+    if (out_path == NULL)
+        return PROTOCOL_ERR_INVAL;
+    *out_path = NULL;
+    if (uri == NULL)
+        return PROTOCOL_ERR_INVAL;
+    if (strncmp(uri, LOCAL_PREFIX, LOCAL_PREFIX_LEN) != 0 || uri[LOCAL_PREFIX_LEN] == '\0')
+        return PROTOCOL_ERR_ARGS;
+
+    const char *rest = uri + LOCAL_PREFIX_LEN;
+    size_t len = strlen(rest);
+    char *path = g_try_malloc(len + 1);
+    if (path == NULL)
+        return PROTOCOL_ERR_NOMEM;
+    memcpy(path, rest, len + 1);
+
+    *out_path = path;
+    return PROTOCOL_OK;
+}
+
+/* ---- sprawdzanie zakresów (wspólne dla parsowania i serializacji) ------- */
+
+static bool in_range(int64_t value, int64_t lo, int64_t hi)
+{
+    return value >= lo && value <= hi;
+}
+
+static bool track_valid(const protocol_track *t)
+{
+    return protocol_uri_is_valid(t->uri) && in_range(t->duration_ms, -1, PROTOCOL_MAX_ID) &&
+           t->sample_rate >= 0 && t->channels >= 0 && t->bits_per_sample >= 0 && t->codec != NULL;
+}
+
+static bool command_valid(const protocol_command *c)
+{
+    if (!in_range(c->id, 0, PROTOCOL_MAX_ID))
+        return false;
+
+    switch (c->cmd) {
+    case PROTOCOL_CMD_HELLO:
+        return c->protocol >= 0 && (unsigned)c->role < PROTOCOL_ROLE_COUNT;
+    case PROTOCOL_CMD_PLAY:
+        return !c->has_index || in_range(c->index, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_CMD_SEEK:
+        return in_range(c->position_ms, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_CMD_SET_VOLUME:
+        return in_range(c->volume, 0, PROTOCOL_VOLUME_MAX);
+    case PROTOCOL_CMD_QUEUE_ADD:
+        if (c->uris == NULL || c->uri_count == 0)
+            return false;
+        for (size_t i = 0; i < c->uri_count; i++) {
+            if (!protocol_uri_is_valid(c->uris[i]))
+                return false;
+        }
+        return true;
+    case PROTOCOL_CMD_PAUSE:
+    case PROTOCOL_CMD_RESUME:
+    case PROTOCOL_CMD_STOP:
+    case PROTOCOL_CMD_NEXT:
+    case PROTOCOL_CMD_PREV:
+    case PROTOCOL_CMD_QUEUE_CLEAR:
+    case PROTOCOL_CMD_STATUS:
+    case PROTOCOL_CMD_QUIT:
+        return true;
+    case PROTOCOL_CMD_COUNT:
+        break;
+    }
+    return false;
+}
+
+static bool response_valid(const protocol_response *r)
+{
+    if (r->has_id && !in_range(r->id, 0, PROTOCOL_MAX_ID))
+        return false;
+    if (!r->ok)
+        return (unsigned)r->error < PROTOCOL_ERROR_COUNT;
+
+    switch (r->result) {
+    case PROTOCOL_RESULT_NONE:
+        return true;
+    case PROTOCOL_RESULT_HELLO:
+        return r->protocol >= 0 && r->server != NULL;
+    case PROTOCOL_RESULT_STATUS:
+        return (unsigned)r->state < PROTOCOL_STATE_COUNT &&
+               in_range(r->position_ms, 0, PROTOCOL_MAX_ID) &&
+               in_range(r->volume, 0, PROTOCOL_VOLUME_MAX) &&
+               in_range(r->queue_index, -1, PROTOCOL_MAX_ID) &&
+               in_range(r->queue_length, 0, PROTOCOL_MAX_ID) &&
+               (!r->has_track || track_valid(&r->track));
+    case PROTOCOL_RESULT_QUEUE_ADD:
+        return in_range(r->added, 0, PROTOCOL_MAX_ID);
+    }
+    return false;
+}
+
+static bool event_valid(const protocol_event *e)
+{
+    switch (e->type) {
+    case PROTOCOL_EVENT_STATE_CHANGED:
+        return (unsigned)e->state < PROTOCOL_STATE_COUNT;
+    case PROTOCOL_EVENT_TRACK_CHANGED:
+        return in_range(e->queue_index, -1, PROTOCOL_MAX_ID) &&
+               (!e->has_track || track_valid(&e->track));
+    case PROTOCOL_EVENT_POSITION:
+        return in_range(e->position_ms, 0, PROTOCOL_MAX_ID) &&
+               in_range(e->duration_ms, -1, PROTOCOL_MAX_ID);
+    case PROTOCOL_EVENT_VOLUME_CHANGED:
+        return in_range(e->volume, 0, PROTOCOL_VOLUME_MAX);
+    case PROTOCOL_EVENT_COUNT:
+        break;
+    }
+    return false;
+}
+
+/* ---- zwalnianie -------------------------------------------------------- */
+
+static void free_str(const char *s)
+{
+    g_free((gpointer)s);
+}
+
+static void track_clear(protocol_track *t)
+{
+    free_str(t->uri);
+    free_str(t->codec);
+}
+
+void protocol_message_free(protocol_message *msg)
+{
+    if (msg == NULL)
+        return;
+
+    switch (msg->kind) {
+    case PROTOCOL_MSG_COMMAND:
+        free_str(msg->u.command.client);
+        if (msg->u.command.uris != NULL) {
+            for (size_t i = 0; i < msg->u.command.uri_count; i++)
+                g_free(msg->u.command.uris[i]);
+            g_free(msg->u.command.uris);
+        }
+        break;
+    case PROTOCOL_MSG_RESPONSE:
+        free_str(msg->u.response.error_message);
+        free_str(msg->u.response.server);
+        track_clear(&msg->u.response.track);
+        break;
+    case PROTOCOL_MSG_EVENT:
+        track_clear(&msg->u.event.track);
+        break;
+    }
+    g_free(msg);
+}
+
+/* ---- odczyt wartości JSON ---------------------------------------------- */
+
+/* Liczba całkowita mieszcząca się w int64; ułamki i wykładniki odpadają. */
+static bool json_i64(yyjson_val *v, int64_t *out)
+{
+    if (yyjson_is_uint(v)) {
+        uint64_t u = yyjson_get_uint(v);
+        if (u > (uint64_t)INT64_MAX)
+            return false;
+        *out = (int64_t)u;
+        return true;
+    }
+    if (yyjson_is_sint(v)) {
+        *out = yyjson_get_sint(v);
+        return true;
+    }
+    return false;
+}
+
+static bool json_int(yyjson_val *v, int *out)
+{
+    int64_t value;
+    if (!json_i64(v, &value) || value < INT_MIN || value > INT_MAX)
+        return false;
+    *out = (int)value;
+    return true;
+}
+
+static bool json_id(yyjson_val *v, int64_t *out)
+{
+    return json_i64(v, out) && in_range(*out, 0, PROTOCOL_MAX_ID);
+}
+
+/*
+ * Kopiuje napis JSON. Napis z bajtem zerowym w środku (\u0000) jest odrzucany:
+ * w C urwałby się w tym miejscu i np. ścieżka wskazywałaby inny plik.
+ */
+static int json_str(yyjson_val *v, char **out, int bad)
+{
+    if (!yyjson_is_str(v))
+        return bad;
+
+    const char *s = yyjson_get_str(v);
+    size_t len = yyjson_get_len(v);
+    if (memchr(s, '\0', len) != NULL)
+        return bad;
+
+    char *copy = g_try_malloc(len + 1);
+    if (copy == NULL)
+        return PROTOCOL_ERR_NOMEM;
+    memcpy(copy, s, len);
+    copy[len] = '\0';
+    *out = copy;
+    return PROTOCOL_OK;
+}
+
+static int json_const_str(yyjson_val *v, const char **out, int bad)
+{
+    char *copy = NULL;
+    int rc = json_str(v, &copy, bad);
+    if (rc == PROTOCOL_OK)
+        *out = copy;
+    return rc;
+}
+
+/* Indeks nazwy w tablicy albo -1. */
+static int json_lookup(yyjson_val *v, const char *const *names, int count)
+{
+    if (!yyjson_is_str(v))
+        return -1;
+
+    const char *s = yyjson_get_str(v);
+    size_t len = yyjson_get_len(v);
+    for (int i = 0; i < count; i++) {
+        if (strlen(names[i]) == len && memcmp(names[i], s, len) == 0)
+            return i;
+    }
+    return -1;
+}
+
+static int parse_track(yyjson_val *obj, protocol_track *t)
+{
+    int rc = json_const_str(yyjson_obj_get(obj, "uri"), &t->uri, PROTOCOL_ERR_MESSAGE);
+    if (rc != PROTOCOL_OK)
+        return rc;
+    rc = json_const_str(yyjson_obj_get(obj, "codec"), &t->codec, PROTOCOL_ERR_MESSAGE);
+    if (rc != PROTOCOL_OK)
+        return rc;
+
+    if (!json_i64(yyjson_obj_get(obj, "duration_ms"), &t->duration_ms) ||
+        !json_int(yyjson_obj_get(obj, "sample_rate"), &t->sample_rate) ||
+        !json_int(yyjson_obj_get(obj, "channels"), &t->channels) ||
+        !json_int(yyjson_obj_get(obj, "bits_per_sample"), &t->bits_per_sample))
+        return PROTOCOL_ERR_MESSAGE;
+    return PROTOCOL_OK;
+}
+
+/* Pole "track": obiekt albo null. */
+static int parse_track_field(yyjson_val *v, bool *has_track, protocol_track *t)
+{
+    if (yyjson_is_null(v)) {
+        *has_track = false;
+        return PROTOCOL_OK;
+    }
+    if (!yyjson_is_obj(v))
+        return PROTOCOL_ERR_MESSAGE;
+    *has_track = true;
+    return parse_track(v, t);
+}
+
+/* ---- parsowanie -------------------------------------------------------- */
+
+static int parse_queue_add(yyjson_val *args, protocol_command *c)
+{
+    yyjson_val *arr = yyjson_obj_get(args, "uris");
+    if (!yyjson_is_arr(arr))
+        return PROTOCOL_ERR_ARGS;
+
+    size_t count = yyjson_arr_size(arr);
+    if (count == 0)
+        return PROTOCOL_ERR_ARGS;
+
+    /* Liczba elementów jest ograniczona długością linii, więc count + 1 się mieści. */
+    c->uris = g_try_malloc0_n(count + 1, sizeof(char *));
+    if (c->uris == NULL)
+        return PROTOCOL_ERR_NOMEM;
+
+    size_t idx, max;
+    yyjson_val *item;
+    yyjson_arr_foreach(arr, idx, max, item)
+    {
+        int rc = json_str(item, &c->uris[idx], PROTOCOL_ERR_ARGS);
+        if (rc != PROTOCOL_OK)
+            return rc;
+        c->uri_count = idx + 1;
+    }
+    return PROTOCOL_OK;
+}
+
+static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_info *info)
+{
+    if (!json_id(yyjson_obj_get(root, "id"), &c->id))
+        return PROTOCOL_ERR_MESSAGE;
+    if (info != NULL) {
+        info->has_id = true;
+        info->id = c->id;
+    }
+
+    yyjson_val *name = yyjson_obj_get(root, "cmd");
+    if (!yyjson_is_str(name))
+        return PROTOCOL_ERR_MESSAGE;
+    int cmd = json_lookup(name, cmd_names, PROTOCOL_CMD_COUNT);
+    if (cmd < 0)
+        return PROTOCOL_ERR_UNKNOWN;
+    c->cmd = (protocol_cmd)cmd;
+
+    /* Brak "args" znaczy to samo co pusty obiekt. */
+    yyjson_val *args = yyjson_obj_get(root, "args");
+    if (args != NULL && !yyjson_is_obj(args))
+        return PROTOCOL_ERR_ARGS;
+
+    int rc = PROTOCOL_OK;
+    switch (c->cmd) {
+    case PROTOCOL_CMD_HELLO: {
+        if (!json_int(yyjson_obj_get(args, "protocol"), &c->protocol))
+            return PROTOCOL_ERR_ARGS;
+        int role = json_lookup(yyjson_obj_get(args, "role"), role_names, PROTOCOL_ROLE_COUNT);
+        if (role < 0)
+            return PROTOCOL_ERR_ARGS;
+        c->role = (protocol_role)role;
+
+        yyjson_val *events = yyjson_obj_get(args, "events");
+        if (events != NULL) {
+            if (!yyjson_is_bool(events))
+                return PROTOCOL_ERR_ARGS;
+            c->has_events = true;
+            c->events = yyjson_get_bool(events);
+        }
+
+        yyjson_val *client = yyjson_obj_get(args, "client");
+        if (client != NULL)
+            rc = json_const_str(client, &c->client, PROTOCOL_ERR_ARGS);
+        break;
+    }
+    case PROTOCOL_CMD_PLAY: {
+        yyjson_val *index = yyjson_obj_get(args, "index");
+        if (index != NULL) {
+            if (!json_i64(index, &c->index))
+                return PROTOCOL_ERR_ARGS;
+            c->has_index = true;
+        }
+        break;
+    }
+    case PROTOCOL_CMD_SEEK:
+        if (!json_i64(yyjson_obj_get(args, "position_ms"), &c->position_ms))
+            return PROTOCOL_ERR_ARGS;
+        break;
+    case PROTOCOL_CMD_SET_VOLUME:
+        if (!json_int(yyjson_obj_get(args, "volume"), &c->volume))
+            return PROTOCOL_ERR_ARGS;
+        break;
+    case PROTOCOL_CMD_QUEUE_ADD:
+        rc = parse_queue_add(args, c);
+        break;
+    default:
+        break;
+    }
+    if (rc != PROTOCOL_OK)
+        return rc;
+
+    return command_valid(c) ? PROTOCOL_OK : PROTOCOL_ERR_ARGS;
+}
+
+static int parse_result(yyjson_val *result, protocol_response *r)
+{
+    if (yyjson_obj_get(result, "server") != NULL) {
+        r->result = PROTOCOL_RESULT_HELLO;
+        yyjson_val *events = yyjson_obj_get(result, "events");
+        if (!json_int(yyjson_obj_get(result, "protocol"), &r->protocol) || !yyjson_is_bool(events))
+            return PROTOCOL_ERR_MESSAGE;
+        r->events = yyjson_get_bool(events);
+        return json_const_str(yyjson_obj_get(result, "server"), &r->server, PROTOCOL_ERR_MESSAGE);
+    }
+
+    if (yyjson_obj_get(result, "state") != NULL) {
+        r->result = PROTOCOL_RESULT_STATUS;
+        int state = json_lookup(yyjson_obj_get(result, "state"), state_names, PROTOCOL_STATE_COUNT);
+        if (state < 0)
+            return PROTOCOL_ERR_MESSAGE;
+        r->state = (protocol_state)state;
+        if (!json_i64(yyjson_obj_get(result, "position_ms"), &r->position_ms) ||
+            !json_int(yyjson_obj_get(result, "volume"), &r->volume) ||
+            !json_i64(yyjson_obj_get(result, "queue_index"), &r->queue_index) ||
+            !json_i64(yyjson_obj_get(result, "queue_length"), &r->queue_length))
+            return PROTOCOL_ERR_MESSAGE;
+        return parse_track_field(yyjson_obj_get(result, "track"), &r->has_track, &r->track);
+    }
+
+    if (yyjson_obj_get(result, "added") != NULL) {
+        r->result = PROTOCOL_RESULT_QUEUE_ADD;
+        if (!json_i64(yyjson_obj_get(result, "added"), &r->added))
+            return PROTOCOL_ERR_MESSAGE;
+        return PROTOCOL_OK;
+    }
+
+    r->result = PROTOCOL_RESULT_NONE;
+    return PROTOCOL_OK;
+}
+
+static int parse_response(yyjson_val *root, protocol_response *r, protocol_parse_info *info)
+{
+    yyjson_val *id = yyjson_obj_get(root, "id");
+    if (yyjson_is_null(id)) {
+        r->has_id = false;
+    } else if (json_id(id, &r->id)) {
+        r->has_id = true;
+        if (info != NULL) {
+            info->has_id = true;
+            info->id = r->id;
+        }
+    } else {
+        return PROTOCOL_ERR_MESSAGE;
+    }
+
+    yyjson_val *ok = yyjson_obj_get(root, "ok");
+    if (!yyjson_is_bool(ok))
+        return PROTOCOL_ERR_MESSAGE;
+    r->ok = yyjson_get_bool(ok);
+
+    int rc;
+    if (r->ok) {
+        yyjson_val *result = yyjson_obj_get(root, "result");
+        if (result != NULL && !yyjson_is_obj(result))
+            return PROTOCOL_ERR_MESSAGE;
+        rc = parse_result(result, r);
+    } else {
+        yyjson_val *error = yyjson_obj_get(root, "error");
+        yyjson_val *code = yyjson_obj_get(error, "code");
+        if (!yyjson_is_str(code))
+            return PROTOCOL_ERR_MESSAGE;
+        /* Kod, którego ta wersja nie zna (nowszy demon), jest traktowany jak "internal". */
+        int known = json_lookup(code, error_names, PROTOCOL_ERROR_COUNT);
+        r->error = known < 0 ? PROTOCOL_ERROR_INTERNAL : (protocol_error_code)known;
+
+        yyjson_val *message = yyjson_obj_get(error, "message");
+        if (message != NULL) {
+            rc = json_const_str(message, &r->error_message, PROTOCOL_ERR_MESSAGE);
+        } else {
+            r->error_message = g_try_malloc0(1);
+            rc = r->error_message != NULL ? PROTOCOL_OK : PROTOCOL_ERR_NOMEM;
+        }
+    }
+    if (rc != PROTOCOL_OK)
+        return rc;
+
+    return response_valid(r) ? PROTOCOL_OK : PROTOCOL_ERR_MESSAGE;
+}
+
+static int parse_event(yyjson_val *root, protocol_event *e)
+{
+    yyjson_val *name = yyjson_obj_get(root, "event");
+    if (!yyjson_is_str(name))
+        return PROTOCOL_ERR_MESSAGE;
+    int type = json_lookup(name, event_names, PROTOCOL_EVENT_COUNT);
+    if (type < 0)
+        return PROTOCOL_ERR_UNKNOWN;
+    e->type = (protocol_event_type)type;
+
+    int rc = PROTOCOL_OK;
+    switch (e->type) {
+    case PROTOCOL_EVENT_STATE_CHANGED: {
+        int state = json_lookup(yyjson_obj_get(root, "state"), state_names, PROTOCOL_STATE_COUNT);
+        if (state < 0)
+            return PROTOCOL_ERR_MESSAGE;
+        e->state = (protocol_state)state;
+        break;
+    }
+    case PROTOCOL_EVENT_TRACK_CHANGED:
+        if (!json_i64(yyjson_obj_get(root, "queue_index"), &e->queue_index))
+            return PROTOCOL_ERR_MESSAGE;
+        rc = parse_track_field(yyjson_obj_get(root, "track"), &e->has_track, &e->track);
+        break;
+    case PROTOCOL_EVENT_POSITION:
+        if (!json_i64(yyjson_obj_get(root, "position_ms"), &e->position_ms) ||
+            !json_i64(yyjson_obj_get(root, "duration_ms"), &e->duration_ms))
+            return PROTOCOL_ERR_MESSAGE;
+        break;
+    case PROTOCOL_EVENT_VOLUME_CHANGED:
+        if (!json_int(yyjson_obj_get(root, "volume"), &e->volume))
+            return PROTOCOL_ERR_MESSAGE;
+        break;
+    case PROTOCOL_EVENT_COUNT:
+        break;
+    }
+    if (rc != PROTOCOL_OK)
+        return rc;
+
+    return event_valid(e) ? PROTOCOL_OK : PROTOCOL_ERR_MESSAGE;
+}
+
+int protocol_parse(const char *line, size_t len, protocol_message **out, protocol_parse_info *info)
+{
+    if (info != NULL) {
+        info->has_id = false;
+        info->id = 0;
+    }
+    if (out != NULL)
+        *out = NULL;
+    if (line == NULL || out == NULL)
+        return PROTOCOL_ERR_INVAL;
+    if (len > PROTOCOL_MAX_LINE)
+        return PROTOCOL_ERR_TOO_LONG;
+
+    if (len > 0 && line[len - 1] == '\n')
+        len--;
+    if (len > 0 && line[len - 1] == '\r')
+        len--;
+    /* Jedna linia to jedna wiadomość; dla JSON-a '\n' byłby zwykłym odstępem. */
+    if (memchr(line, '\n', len) != NULL)
+        return PROTOCOL_ERR_PARSE;
+
+    /* Bez flagi INSITU yyjson nie zmienia wejścia, więc rzutowanie jest bezpieczne. */
+    yyjson_read_err err;
+    yyjson_doc *doc = yyjson_read_opts((char *)line, len, 0, NULL, &err);
+    if (doc == NULL) {
+        return err.code == YYJSON_READ_ERROR_MEMORY_ALLOCATION ? PROTOCOL_ERR_NOMEM
+                                                               : PROTOCOL_ERR_PARSE;
+    }
+
+    int rc;
+    protocol_message *msg = NULL;
+    yyjson_val *root = yyjson_doc_get_root(doc);
+    if (!yyjson_is_obj(root)) {
+        rc = PROTOCOL_ERR_MESSAGE;
+    } else if ((msg = g_try_malloc0(sizeof(*msg))) == NULL) {
+        rc = PROTOCOL_ERR_NOMEM;
+    } else if (yyjson_obj_get(root, "cmd") != NULL) {
+        msg->kind = PROTOCOL_MSG_COMMAND;
+        rc = parse_command(root, &msg->u.command, info);
+    } else if (yyjson_obj_get(root, "event") != NULL) {
+        msg->kind = PROTOCOL_MSG_EVENT;
+        rc = parse_event(root, &msg->u.event);
+    } else if (yyjson_obj_get(root, "ok") != NULL) {
+        msg->kind = PROTOCOL_MSG_RESPONSE;
+        rc = parse_response(root, &msg->u.response, info);
+    } else {
+        rc = PROTOCOL_ERR_MESSAGE;
+    }
+
+    yyjson_doc_free(doc);
+    if (rc != PROTOCOL_OK) {
+        protocol_message_free(msg);
+        return rc;
+    }
+    *out = msg;
+    return PROTOCOL_OK;
+}
+
+/* ---- serializacja ------------------------------------------------------ */
+
+/* Zapamiętuje pierwszą porażkę yyjson (brak pamięci), żeby nie sprawdzać każdej osobno. */
+static void chk(bool *ok, bool result)
+{
+    if (!result)
+        *ok = false;
+}
+
+static void add_track(yyjson_mut_doc *doc, yyjson_mut_val *obj, bool has_track,
+                      const protocol_track *t, bool *ok)
+{
+    if (!has_track) {
+        chk(ok, yyjson_mut_obj_add_null(doc, obj, "track"));
+        return;
+    }
+
+    yyjson_mut_val *track = yyjson_mut_obj(doc);
+    chk(ok, yyjson_mut_obj_add_str(doc, track, "uri", t->uri));
+    chk(ok, yyjson_mut_obj_add_int(doc, track, "duration_ms", t->duration_ms));
+    chk(ok, yyjson_mut_obj_add_int(doc, track, "sample_rate", t->sample_rate));
+    chk(ok, yyjson_mut_obj_add_int(doc, track, "channels", t->channels));
+    chk(ok, yyjson_mut_obj_add_int(doc, track, "bits_per_sample", t->bits_per_sample));
+    chk(ok, yyjson_mut_obj_add_str(doc, track, "codec", t->codec));
+    chk(ok, yyjson_mut_obj_add_val(doc, obj, "track", track));
+}
+
+static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const protocol_command *c,
+                          bool *ok)
+{
+    chk(ok, yyjson_mut_obj_add_int(doc, root, "id", c->id));
+    chk(ok, yyjson_mut_obj_add_str(doc, root, "cmd", cmd_names[c->cmd]));
+
+    yyjson_mut_val *args = yyjson_mut_obj(doc);
+    switch (c->cmd) {
+    case PROTOCOL_CMD_HELLO:
+        chk(ok, yyjson_mut_obj_add_int(doc, args, "protocol", c->protocol));
+        chk(ok, yyjson_mut_obj_add_str(doc, args, "role", role_names[c->role]));
+        if (c->has_events)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "events", c->events));
+        if (c->client != NULL)
+            chk(ok, yyjson_mut_obj_add_str(doc, args, "client", c->client));
+        break;
+    case PROTOCOL_CMD_PLAY:
+        if (c->has_index)
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "index", c->index));
+        break;
+    case PROTOCOL_CMD_SEEK:
+        chk(ok, yyjson_mut_obj_add_int(doc, args, "position_ms", c->position_ms));
+        break;
+    case PROTOCOL_CMD_SET_VOLUME:
+        chk(ok, yyjson_mut_obj_add_int(doc, args, "volume", c->volume));
+        break;
+    case PROTOCOL_CMD_QUEUE_ADD: {
+        yyjson_mut_val *uris = yyjson_mut_arr(doc);
+        for (size_t i = 0; i < c->uri_count; i++)
+            chk(ok, yyjson_mut_arr_add_str(doc, uris, c->uris[i]));
+        chk(ok, yyjson_mut_obj_add_val(doc, args, "uris", uris));
+        break;
+    }
+    default:
+        break;
+    }
+
+    if (yyjson_mut_obj_size(args) > 0)
+        chk(ok, yyjson_mut_obj_add_val(doc, root, "args", args));
+}
+
+static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const protocol_response *r,
+                           bool *ok)
+{
+    if (r->has_id)
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "id", r->id));
+    else
+        chk(ok, yyjson_mut_obj_add_null(doc, root, "id"));
+    chk(ok, yyjson_mut_obj_add_bool(doc, root, "ok", r->ok));
+
+    if (!r->ok) {
+        yyjson_mut_val *error = yyjson_mut_obj(doc);
+        chk(ok, yyjson_mut_obj_add_str(doc, error, "code", error_names[r->error]));
+        chk(ok, yyjson_mut_obj_add_str(doc, error, "message",
+                                       r->error_message != NULL ? r->error_message : ""));
+        chk(ok, yyjson_mut_obj_add_val(doc, root, "error", error));
+        return;
+    }
+    if (r->result == PROTOCOL_RESULT_NONE)
+        return;
+
+    yyjson_mut_val *result = yyjson_mut_obj(doc);
+    switch (r->result) {
+    case PROTOCOL_RESULT_HELLO:
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "protocol", r->protocol));
+        chk(ok, yyjson_mut_obj_add_str(doc, result, "server", r->server));
+        chk(ok, yyjson_mut_obj_add_bool(doc, result, "events", r->events));
+        break;
+    case PROTOCOL_RESULT_STATUS:
+        chk(ok, yyjson_mut_obj_add_str(doc, result, "state", state_names[r->state]));
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "position_ms", r->position_ms));
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "volume", r->volume));
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "queue_index", r->queue_index));
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "queue_length", r->queue_length));
+        add_track(doc, result, r->has_track, &r->track, ok);
+        break;
+    case PROTOCOL_RESULT_QUEUE_ADD:
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "added", r->added));
+        break;
+    case PROTOCOL_RESULT_NONE:
+        break;
+    }
+    chk(ok, yyjson_mut_obj_add_val(doc, root, "result", result));
+}
+
+static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protocol_event *e,
+                        bool *ok)
+{
+    chk(ok, yyjson_mut_obj_add_str(doc, root, "event", event_names[e->type]));
+
+    switch (e->type) {
+    case PROTOCOL_EVENT_STATE_CHANGED:
+        chk(ok, yyjson_mut_obj_add_str(doc, root, "state", state_names[e->state]));
+        break;
+    case PROTOCOL_EVENT_TRACK_CHANGED:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "queue_index", e->queue_index));
+        add_track(doc, root, e->has_track, &e->track, ok);
+        break;
+    case PROTOCOL_EVENT_POSITION:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "position_ms", e->position_ms));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "duration_ms", e->duration_ms));
+        break;
+    case PROTOCOL_EVENT_VOLUME_CHANGED:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "volume", e->volume));
+        break;
+    case PROTOCOL_EVENT_COUNT:
+        break;
+    }
+}
+
+int protocol_serialize(const protocol_message *msg, char **out_line, size_t *out_len)
+{
+    if (out_line != NULL)
+        *out_line = NULL;
+    if (out_len != NULL)
+        *out_len = 0;
+    if (msg == NULL || out_line == NULL)
+        return PROTOCOL_ERR_INVAL;
+
+    /* Sprawdzenie zakresów przed budowaniem: tablice nazw są indeksowane enumami. */
+    bool valid = false;
+    switch (msg->kind) {
+    case PROTOCOL_MSG_COMMAND:
+        valid = command_valid(&msg->u.command);
+        break;
+    case PROTOCOL_MSG_RESPONSE:
+        valid = response_valid(&msg->u.response);
+        break;
+    case PROTOCOL_MSG_EVENT:
+        valid = event_valid(&msg->u.event);
+        break;
+    }
+    if (!valid)
+        return PROTOCOL_ERR_INVAL;
+
+    yyjson_mut_doc *doc = yyjson_mut_doc_new(NULL);
+    if (doc == NULL)
+        return PROTOCOL_ERR_NOMEM;
+
+    bool ok = true;
+    yyjson_mut_val *root = yyjson_mut_obj(doc);
+    yyjson_mut_doc_set_root(doc, root);
+    switch (msg->kind) {
+    case PROTOCOL_MSG_COMMAND:
+        build_command(doc, root, &msg->u.command, &ok);
+        break;
+    case PROTOCOL_MSG_RESPONSE:
+        build_response(doc, root, &msg->u.response, &ok);
+        break;
+    case PROTOCOL_MSG_EVENT:
+        build_event(doc, root, &msg->u.event, &ok);
+        break;
+    }
+    if (!ok) {
+        yyjson_mut_doc_free(doc);
+        return PROTOCOL_ERR_NOMEM;
+    }
+
+    /* Zapis zwarty (bez '\n' w środku); napis, który nie jest UTF-8, kończy się błędem. */
+    size_t len = 0;
+    yyjson_write_err err;
+    char *json = yyjson_mut_write_opts(doc, 0, NULL, &len, &err);
+    yyjson_mut_doc_free(doc);
+    if (json == NULL) {
+        return err.code == YYJSON_WRITE_ERROR_MEMORY_ALLOCATION ? PROTOCOL_ERR_NOMEM
+                                                                : PROTOCOL_ERR_INVAL;
+    }
+    if (len + 1 > PROTOCOL_MAX_LINE) {
+        free(json);
+        return PROTOCOL_ERR_TOO_LONG;
+    }
+
+    char *line = g_try_malloc(len + 2);
+    if (line == NULL) {
+        free(json);
+        return PROTOCOL_ERR_NOMEM;
+    }
+    memcpy(line, json, len);
+    line[len] = '\n';
+    line[len + 1] = '\0';
+    free(json);
+
+    *out_line = line;
+    if (out_len != NULL)
+        *out_len = len + 1;
+    return PROTOCOL_OK;
+}
+
+int protocol_error_response(bool has_id, int64_t id, protocol_error_code code, const char *message,
+                            char **out_line, size_t *out_len)
+{
+    protocol_message msg = {.kind = PROTOCOL_MSG_RESPONSE};
+    msg.u.response.has_id = has_id;
+    msg.u.response.id = has_id ? id : 0;
+    msg.u.response.ok = false;
+    msg.u.response.error = code;
+    msg.u.response.error_message = message;
+    return protocol_serialize(&msg, out_line, out_len);
+}
+
+/* ---- framer ------------------------------------------------------------ */
+
+struct protocol_framer {
+    char *buf;
+    size_t capacity;
+    size_t len;
+    bool line_ready; /* bufor trzyma linię oddaną wołającemu; następne wywołanie ją czyści */
+    bool discarding; /* odrzucamy za długą linię do najbliższego '\n' */
+};
+
+int protocol_framer_new(protocol_framer **out)
+{
+    if (out == NULL)
+        return PROTOCOL_ERR_INVAL;
+    *out = NULL;
+
+    protocol_framer *f = g_try_malloc0(sizeof(*f));
+    if (f == NULL)
+        return PROTOCOL_ERR_NOMEM;
+    f->buf = g_try_malloc(FRAMER_INITIAL_CAPACITY);
+    if (f->buf == NULL) {
+        g_free(f);
+        return PROTOCOL_ERR_NOMEM;
+    }
+    f->capacity = FRAMER_INITIAL_CAPACITY;
+
+    *out = f;
+    return PROTOCOL_OK;
+}
+
+void protocol_framer_free(protocol_framer *f)
+{
+    if (f == NULL)
+        return;
+    g_free(f->buf);
+    g_free(f);
+}
+
+/* Miejsce na `needed` bajtów; `needed` nigdy nie przekracza PROTOCOL_MAX_LINE. */
+static int framer_reserve(protocol_framer *f, size_t needed)
+{
+    if (needed <= f->capacity)
+        return PROTOCOL_OK;
+
+    size_t capacity = f->capacity;
+    while (capacity < needed)
+        capacity *= 2;
+    if (capacity > PROTOCOL_MAX_LINE)
+        capacity = PROTOCOL_MAX_LINE;
+
+    char *buf = g_try_realloc(f->buf, capacity);
+    if (buf == NULL)
+        return PROTOCOL_ERR_NOMEM;
+    f->buf = buf;
+    f->capacity = capacity;
+    return PROTOCOL_OK;
+}
+
+int protocol_framer_push(protocol_framer *f, const char *data, size_t len, size_t *consumed,
+                         const char **line, size_t *line_len)
+{
+    if (consumed != NULL)
+        *consumed = 0;
+    if (line != NULL)
+        *line = NULL;
+    if (line_len != NULL)
+        *line_len = 0;
+    if (f == NULL || consumed == NULL || line == NULL || line_len == NULL ||
+        (data == NULL && len > 0))
+        return PROTOCOL_ERR_INVAL;
+
+    if (f->line_ready) {
+        f->line_ready = false;
+        f->len = 0;
+    }
+
+    /* Treść linii (bez '\n') może mieć najwyżej tyle bajtów. */
+    const size_t max_content = PROTOCOL_MAX_LINE - 1;
+
+    size_t pos = 0;
+    while (pos < len) {
+        const char *newline = memchr(data + pos, '\n', len - pos);
+        size_t segment = newline != NULL ? (size_t)(newline - (data + pos)) : len - pos;
+
+        if (f->discarding) {
+            if (newline == NULL) {
+                pos = len;
+                break;
+            }
+            pos += segment + 1;
+            f->discarding = false;
+            continue;
+        }
+
+        if (segment > max_content - f->len) {
+            f->len = 0;
+            if (newline != NULL) {
+                pos += segment + 1;
+            } else {
+                pos = len;
+                f->discarding = true;
+            }
+            *consumed = pos;
+            return PROTOCOL_ERR_TOO_LONG;
+        }
+
+        int rc = framer_reserve(f, f->len + segment + 1);
+        if (rc != PROTOCOL_OK) {
+            *consumed = pos;
+            return rc;
+        }
+        memcpy(f->buf + f->len, data + pos, segment);
+        f->len += segment;
+        pos += segment;
+        if (newline == NULL)
+            break;
+
+        pos++;
+        if (f->len > 0 && f->buf[f->len - 1] == '\r')
+            f->len--;
+        if (f->len == 0)
+            continue;
+
+        f->buf[f->len] = '\0';
+        f->line_ready = true;
+        *line = f->buf;
+        *line_len = f->len;
+        *consumed = pos;
+        return PROTOCOL_OK;
+    }
+
+    *consumed = pos;
+    return PROTOCOL_FRAMER_MORE;
+}

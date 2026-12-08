@@ -8,6 +8,15 @@ test('version', test_version)
 test('apollond-version', apollond, args: ['--version'])
 test('apollonctl-version', apollonctl, args: ['--version'])
 
+# Kodek protokołu IPC: sam CPU, bez zegara i plików, więc może biec równolegle.
+test_protocol = executable(
+  'test_protocol',
+  'test_protocol.c',
+  dependencies: [common_dep, glib_dep],
+)
+
+test('protocol', test_protocol)
+
 test_ringbuf = executable(
   'test_ringbuf',
   'test_ringbuf.c',

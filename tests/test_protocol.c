@@ -1,0 +1,1373 @@
+/*
+ * Testy kodeka protokołu IPC: serializacja i parsowanie każdego rodzaju
+ * wiadomości, przykłady z docs/PROTOCOL.md, złośliwe wejście, limit długości
+ * linii, framer i deterministyczny mini-fuzz.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <glib.h>
+
+#include "protocol.h"
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "%s:%d: niespełnione: %s\n", __FILE__, __LINE__, #cond);               \
+            return 1;                                                                              \
+        }                                                                                          \
+    } while (0)
+
+#define URI_PL "local:C:/Muzyka/Łąka/żółw.flac"
+#define URI_RU "local:C:/Музыка/песня.mp3"
+#define URI_JA "local:C:/音楽/曲.flac"
+
+static int parse_str(const char *s, protocol_message **out)
+{
+    return protocol_parse(s, strlen(s), out, NULL);
+}
+
+/*
+ * Serializuje, sprawdza kształt linii, parsuje z powrotem i sprawdza, że
+ * ponowna serializacja daje te same bajty.
+ */
+static int roundtrip(const protocol_message *msg, protocol_message **out)
+{
+    char *line = NULL;
+    size_t len = 0;
+    CHECK(protocol_serialize(msg, &line, &len) == PROTOCOL_OK);
+    CHECK(line != NULL && len > 1);
+    CHECK(strlen(line) == len);
+    CHECK(line[len - 1] == '\n');
+    CHECK(memchr(line, '\n', len - 1) == NULL);
+
+    CHECK(protocol_parse(line, len, out, NULL) == PROTOCOL_OK);
+    CHECK(*out != NULL);
+    CHECK((*out)->kind == msg->kind);
+
+    char *again = NULL;
+    CHECK(protocol_serialize(*out, &again, NULL) == PROTOCOL_OK);
+    CHECK(strcmp(line, again) == 0);
+
+    g_free(again);
+    g_free(line);
+    return 0;
+}
+
+static protocol_track sample_track(void)
+{
+    protocol_track t = {
+        .uri = URI_PL,
+        .duration_ms = 215000,
+        .sample_rate = 44100,
+        .channels = 2,
+        .bits_per_sample = 16,
+        .codec = "flac",
+    };
+    return t;
+}
+
+static int check_track(const protocol_track *got, const protocol_track *want)
+{
+    CHECK(strcmp(got->uri, want->uri) == 0);
+    CHECK(got->duration_ms == want->duration_ms);
+    CHECK(got->sample_rate == want->sample_rate);
+    CHECK(got->channels == want->channels);
+    CHECK(got->bits_per_sample == want->bits_per_sample);
+    CHECK(strcmp(got->codec, want->codec) == 0);
+    return 0;
+}
+
+static int test_names(void)
+{
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_HELLO), "hello") == 0);
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_SET_VOLUME), "set_volume") == 0);
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_QUIT), "quit") == 0);
+    CHECK(protocol_cmd_name(PROTOCOL_CMD_COUNT) == NULL);
+    CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_VOLUME_CHANGED), "volume_changed") == 0);
+    CHECK(protocol_event_name(PROTOCOL_EVENT_COUNT) == NULL);
+    CHECK(strcmp(protocol_role_name(PROTOCOL_ROLE_TRANSIENT), "transient") == 0);
+    CHECK(protocol_role_name(PROTOCOL_ROLE_COUNT) == NULL);
+    CHECK(strcmp(protocol_state_name(PROTOCOL_STATE_PAUSED), "paused") == 0);
+    CHECK(protocol_state_name(PROTOCOL_STATE_COUNT) == NULL);
+    CHECK(strcmp(protocol_error_name(PROTOCOL_ERROR_INTERNAL), "internal") == 0);
+    CHECK(protocol_error_name(PROTOCOL_ERROR_COUNT) == NULL);
+
+    /* Każda wartość ma nazwę (pilnuje tablic przy dopisywaniu nowych pozycji). */
+    for (int i = 0; i < PROTOCOL_CMD_COUNT; i++)
+        CHECK(protocol_cmd_name((protocol_cmd)i) != NULL);
+    for (int i = 0; i < PROTOCOL_EVENT_COUNT; i++)
+        CHECK(protocol_event_name((protocol_event_type)i) != NULL);
+    for (int i = 0; i < PROTOCOL_ERROR_COUNT; i++)
+        CHECK(protocol_error_name((protocol_error_code)i) != NULL);
+
+    CHECK(protocol_error_from_result(PROTOCOL_ERR_PARSE) == PROTOCOL_ERROR_PARSE);
+    CHECK(protocol_error_from_result(PROTOCOL_ERR_TOO_LONG) == PROTOCOL_ERROR_TOO_LONG);
+    CHECK(protocol_error_from_result(PROTOCOL_ERR_MESSAGE) == PROTOCOL_ERROR_BAD_MESSAGE);
+    CHECK(protocol_error_from_result(PROTOCOL_ERR_UNKNOWN) == PROTOCOL_ERROR_UNKNOWN_COMMAND);
+    CHECK(protocol_error_from_result(PROTOCOL_ERR_ARGS) == PROTOCOL_ERROR_BAD_ARGS);
+    CHECK(protocol_error_from_result(PROTOCOL_ERR_NOMEM) == PROTOCOL_ERROR_INTERNAL);
+    CHECK(protocol_error_from_result(12345) == PROTOCOL_ERROR_INTERNAL);
+    return 0;
+}
+
+static int test_commands(void)
+{
+    protocol_message *got = NULL;
+
+    /* hello z kompletem pól */
+    protocol_message msg = {.kind = PROTOCOL_MSG_COMMAND};
+    protocol_command *c = &msg.u.command;
+    c->id = 1;
+    c->cmd = PROTOCOL_CMD_HELLO;
+    c->protocol = PROTOCOL_VERSION;
+    c->role = PROTOCOL_ROLE_TRANSIENT;
+    c->has_events = true;
+    c->events = true;
+    c->client = "apollonctl";
+    CHECK(roundtrip(&msg, &got) == 0);
+    CHECK(got->u.command.id == 1);
+    CHECK(got->u.command.cmd == PROTOCOL_CMD_HELLO);
+    CHECK(got->u.command.protocol == PROTOCOL_VERSION);
+    CHECK(got->u.command.role == PROTOCOL_ROLE_TRANSIENT);
+    CHECK(got->u.command.has_events && got->u.command.events);
+    CHECK(strcmp(got->u.command.client, "apollonctl") == 0);
+    protocol_message_free(got);
+
+    /* hello bez pól opcjonalnych */
+    c->role = PROTOCOL_ROLE_PERSISTENT;
+    c->has_events = false;
+    c->client = NULL;
+    CHECK(roundtrip(&msg, &got) == 0);
+    CHECK(got->u.command.role == PROTOCOL_ROLE_PERSISTENT);
+    CHECK(!got->u.command.has_events);
+    CHECK(got->u.command.client == NULL);
+    protocol_message_free(got);
+
+    /* polecenia bez argumentów */
+    const protocol_cmd plain[] = {
+        PROTOCOL_CMD_PLAY,        PROTOCOL_CMD_PAUSE,  PROTOCOL_CMD_RESUME,
+        PROTOCOL_CMD_STOP,        PROTOCOL_CMD_NEXT,   PROTOCOL_CMD_PREV,
+        PROTOCOL_CMD_QUEUE_CLEAR, PROTOCOL_CMD_STATUS, PROTOCOL_CMD_QUIT,
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(plain); i++) {
+        protocol_message m = {.kind = PROTOCOL_MSG_COMMAND};
+        m.u.command.id = (int64_t)(100 + i);
+        m.u.command.cmd = plain[i];
+        CHECK(roundtrip(&m, &got) == 0);
+        CHECK(got->u.command.id == (int64_t)(100 + i));
+        CHECK(got->u.command.cmd == plain[i]);
+        CHECK(!got->u.command.has_index);
+        protocol_message_free(got);
+    }
+
+    /* play z indeksem */
+    protocol_message play = {.kind = PROTOCOL_MSG_COMMAND};
+    play.u.command.id = 0;
+    play.u.command.cmd = PROTOCOL_CMD_PLAY;
+    play.u.command.has_index = true;
+    play.u.command.index = 7;
+    CHECK(roundtrip(&play, &got) == 0);
+    CHECK(got->u.command.id == 0);
+    CHECK(got->u.command.has_index && got->u.command.index == 7);
+    protocol_message_free(got);
+
+    /* seek, także z największym id */
+    protocol_message seek = {.kind = PROTOCOL_MSG_COMMAND};
+    seek.u.command.id = PROTOCOL_MAX_ID;
+    seek.u.command.cmd = PROTOCOL_CMD_SEEK;
+    seek.u.command.position_ms = 61500;
+    CHECK(roundtrip(&seek, &got) == 0);
+    CHECK(got->u.command.id == PROTOCOL_MAX_ID);
+    CHECK(got->u.command.position_ms == 61500);
+    protocol_message_free(got);
+
+    /* set_volume na obu końcach zakresu */
+    const int volumes[] = {0, 37, 100};
+    for (size_t i = 0; i < G_N_ELEMENTS(volumes); i++) {
+        protocol_message vol = {.kind = PROTOCOL_MSG_COMMAND};
+        vol.u.command.id = 5;
+        vol.u.command.cmd = PROTOCOL_CMD_SET_VOLUME;
+        vol.u.command.volume = volumes[i];
+        CHECK(roundtrip(&vol, &got) == 0);
+        CHECK(got->u.command.cmd == PROTOCOL_CMD_SET_VOLUME);
+        CHECK(got->u.command.volume == volumes[i]);
+        protocol_message_free(got);
+    }
+
+    /* queue_add: URI z polskimi znakami, cyrylicą i japońskim wracają bajt w bajt */
+    const char *uris[] = {URI_PL, URI_RU, URI_JA};
+    protocol_message add = {.kind = PROTOCOL_MSG_COMMAND};
+    add.u.command.id = 6;
+    add.u.command.cmd = PROTOCOL_CMD_QUEUE_ADD;
+    add.u.command.uris = (char **)uris;
+    add.u.command.uri_count = G_N_ELEMENTS(uris);
+    CHECK(roundtrip(&add, &got) == 0);
+    CHECK(got->u.command.uri_count == G_N_ELEMENTS(uris));
+    for (size_t i = 0; i < G_N_ELEMENTS(uris); i++)
+        CHECK(strcmp(got->u.command.uris[i], uris[i]) == 0);
+    CHECK(got->u.command.uris[G_N_ELEMENTS(uris)] == NULL);
+    protocol_message_free(got);
+
+    /* Znaki nie są zamieniane na \uXXXX ani ukośniki na \/ . */
+    char *line = NULL;
+    CHECK(protocol_serialize(&add, &line, NULL) == PROTOCOL_OK);
+    CHECK(strstr(line, "\"" URI_PL "\"") != NULL);
+    g_free(line);
+    return 0;
+}
+
+static int test_responses(void)
+{
+    protocol_message *got = NULL;
+    protocol_track track = sample_track();
+
+    /* ok bez wyniku */
+    protocol_message none = {.kind = PROTOCOL_MSG_RESPONSE};
+    none.u.response.has_id = true;
+    none.u.response.id = 3;
+    none.u.response.ok = true;
+    none.u.response.result = PROTOCOL_RESULT_NONE;
+    CHECK(roundtrip(&none, &got) == 0);
+    CHECK(got->u.response.has_id && got->u.response.id == 3);
+    CHECK(got->u.response.ok);
+    CHECK(got->u.response.result == PROTOCOL_RESULT_NONE);
+    protocol_message_free(got);
+
+    /* wynik hello */
+    protocol_message hello = {.kind = PROTOCOL_MSG_RESPONSE};
+    hello.u.response.has_id = true;
+    hello.u.response.id = 1;
+    hello.u.response.ok = true;
+    hello.u.response.result = PROTOCOL_RESULT_HELLO;
+    hello.u.response.protocol = PROTOCOL_VERSION;
+    hello.u.response.server = "0.1.0";
+    hello.u.response.events = true;
+    CHECK(roundtrip(&hello, &got) == 0);
+    CHECK(got->u.response.result == PROTOCOL_RESULT_HELLO);
+    CHECK(got->u.response.protocol == PROTOCOL_VERSION);
+    CHECK(strcmp(got->u.response.server, "0.1.0") == 0);
+    CHECK(got->u.response.events);
+    protocol_message_free(got);
+
+    /* wynik status z utworem */
+    protocol_message status = {.kind = PROTOCOL_MSG_RESPONSE};
+    protocol_response *r = &status.u.response;
+    r->has_id = true;
+    r->id = 13;
+    r->ok = true;
+    r->result = PROTOCOL_RESULT_STATUS;
+    r->state = PROTOCOL_STATE_PLAYING;
+    r->position_ms = 61500;
+    r->volume = 80;
+    r->queue_index = 0;
+    r->queue_length = 2;
+    r->has_track = true;
+    r->track = track;
+    CHECK(roundtrip(&status, &got) == 0);
+    CHECK(got->u.response.result == PROTOCOL_RESULT_STATUS);
+    CHECK(got->u.response.state == PROTOCOL_STATE_PLAYING);
+    CHECK(got->u.response.position_ms == 61500);
+    CHECK(got->u.response.volume == 80);
+    CHECK(got->u.response.queue_index == 0);
+    CHECK(got->u.response.queue_length == 2);
+    CHECK(got->u.response.has_track);
+    CHECK(check_track(&got->u.response.track, &track) == 0);
+    protocol_message_free(got);
+
+    /* wynik status bez utworu */
+    r->state = PROTOCOL_STATE_STOPPED;
+    r->position_ms = 0;
+    r->volume = 100;
+    r->queue_index = -1;
+    r->queue_length = 0;
+    r->has_track = false;
+    CHECK(roundtrip(&status, &got) == 0);
+    CHECK(got->u.response.state == PROTOCOL_STATE_STOPPED);
+    CHECK(got->u.response.volume == 100);
+    CHECK(got->u.response.queue_index == -1);
+    CHECK(!got->u.response.has_track);
+    protocol_message_free(got);
+
+    /* wynik queue_add */
+    protocol_message added = {.kind = PROTOCOL_MSG_RESPONSE};
+    added.u.response.has_id = true;
+    added.u.response.id = 2;
+    added.u.response.ok = true;
+    added.u.response.result = PROTOCOL_RESULT_QUEUE_ADD;
+    added.u.response.added = 250;
+    CHECK(roundtrip(&added, &got) == 0);
+    CHECK(got->u.response.result == PROTOCOL_RESULT_QUEUE_ADD);
+    CHECK(got->u.response.added == 250);
+    protocol_message_free(got);
+
+    /* każdy kod błędu, z id i z "id":null */
+    for (int code = 0; code < PROTOCOL_ERROR_COUNT; code++) {
+        for (int with_id = 0; with_id < 2; with_id++) {
+            protocol_message err = {.kind = PROTOCOL_MSG_RESPONSE};
+            err.u.response.has_id = with_id != 0;
+            err.u.response.id = 9;
+            err.u.response.ok = false;
+            err.u.response.error = (protocol_error_code)code;
+            err.u.response.error_message = "zażółć \"gęślą\"\njaźń";
+            CHECK(roundtrip(&err, &got) == 0);
+            CHECK(!got->u.response.ok);
+            CHECK(got->u.response.has_id == (with_id != 0));
+            CHECK(!got->u.response.has_id || got->u.response.id == 9);
+            CHECK(got->u.response.error == (protocol_error_code)code);
+            CHECK(strcmp(got->u.response.error_message, "zażółć \"gęślą\"\njaźń") == 0);
+            protocol_message_free(got);
+        }
+    }
+    return 0;
+}
+
+static int test_events(void)
+{
+    protocol_message *got = NULL;
+    protocol_track track = sample_track();
+
+    for (int state = 0; state < PROTOCOL_STATE_COUNT; state++) {
+        protocol_message ev = {.kind = PROTOCOL_MSG_EVENT};
+        ev.u.event.type = PROTOCOL_EVENT_STATE_CHANGED;
+        ev.u.event.state = (protocol_state)state;
+        CHECK(roundtrip(&ev, &got) == 0);
+        CHECK(got->u.event.type == PROTOCOL_EVENT_STATE_CHANGED);
+        CHECK(got->u.event.state == (protocol_state)state);
+        protocol_message_free(got);
+    }
+
+    protocol_message changed = {.kind = PROTOCOL_MSG_EVENT};
+    changed.u.event.type = PROTOCOL_EVENT_TRACK_CHANGED;
+    changed.u.event.queue_index = 4;
+    changed.u.event.has_track = true;
+    changed.u.event.track = track;
+    CHECK(roundtrip(&changed, &got) == 0);
+    CHECK(got->u.event.type == PROTOCOL_EVENT_TRACK_CHANGED);
+    CHECK(got->u.event.queue_index == 4);
+    CHECK(got->u.event.has_track);
+    CHECK(check_track(&got->u.event.track, &track) == 0);
+    protocol_message_free(got);
+
+    changed.u.event.queue_index = -1;
+    changed.u.event.has_track = false;
+    CHECK(roundtrip(&changed, &got) == 0);
+    CHECK(got->u.event.queue_index == -1);
+    CHECK(!got->u.event.has_track);
+    protocol_message_free(got);
+
+    protocol_message pos = {.kind = PROTOCOL_MSG_EVENT};
+    pos.u.event.type = PROTOCOL_EVENT_POSITION;
+    pos.u.event.position_ms = 61750;
+    pos.u.event.duration_ms = -1;
+    CHECK(roundtrip(&pos, &got) == 0);
+    CHECK(got->u.event.type == PROTOCOL_EVENT_POSITION);
+    CHECK(got->u.event.position_ms == 61750);
+    CHECK(got->u.event.duration_ms == -1);
+    protocol_message_free(got);
+
+    protocol_message vol = {.kind = PROTOCOL_MSG_EVENT};
+    vol.u.event.type = PROTOCOL_EVENT_VOLUME_CHANGED;
+    vol.u.event.volume = 80;
+    CHECK(roundtrip(&vol, &got) == 0);
+    CHECK(got->u.event.type == PROTOCOL_EVENT_VOLUME_CHANGED);
+    CHECK(got->u.event.volume == 80);
+    protocol_message_free(got);
+    return 0;
+}
+
+/* Rola mówi o cyklu życia demona, "events" o subskrypcji — niezależnie od siebie. */
+static int test_hello_events(void)
+{
+    static const struct {
+        const char *args;
+        protocol_role role;
+        bool has_events;
+        bool wants;
+    } cases[] = {
+        {"\"role\":\"persistent\"", PROTOCOL_ROLE_PERSISTENT, false, true},
+        {"\"role\":\"transient\"", PROTOCOL_ROLE_TRANSIENT, false, false},
+        {"\"role\":\"persistent\",\"events\":true", PROTOCOL_ROLE_PERSISTENT, true, true},
+        {"\"role\":\"persistent\",\"events\":false", PROTOCOL_ROLE_PERSISTENT, true, false},
+        {"\"role\":\"transient\",\"events\":true", PROTOCOL_ROLE_TRANSIENT, true, true},
+        {"\"role\":\"transient\",\"events\":false", PROTOCOL_ROLE_TRANSIENT, true, false},
+    };
+
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        char *line = g_strdup_printf("{\"id\":1,\"cmd\":\"hello\",\"args\":{\"protocol\":1,%s}}",
+                                     cases[i].args);
+        protocol_message *msg = NULL;
+        CHECK(parse_str(line, &msg) == PROTOCOL_OK);
+        CHECK(msg->u.command.role == cases[i].role);
+        CHECK(msg->u.command.has_events == cases[i].has_events);
+        CHECK(protocol_hello_wants_events(&msg->u.command) == cases[i].wants);
+
+        /* Po przejściu przez serializację znaczenie zostaje to samo. */
+        protocol_message *again = NULL;
+        CHECK(roundtrip(msg, &again) == 0);
+        CHECK(again->u.command.role == cases[i].role);
+        CHECK(protocol_hello_wants_events(&again->u.command) == cases[i].wants);
+
+        protocol_message_free(again);
+        protocol_message_free(msg);
+        g_free(line);
+    }
+
+    CHECK(!protocol_hello_wants_events(NULL));
+    return 0;
+}
+
+/*
+ * Przykłady z docs/PROTOCOL.md, dosłownie. Każdy musi się sparsować, a ponowna
+ * serializacja musi dać dokładnie ten sam tekst — dokument i kod nie mogą się
+ * rozjechać.
+ */
+static const char *const doc_examples[] = {
+    "{\"id\":1,\"cmd\":\"hello\",\"args\":{\"protocol\":1,\"role\":\"persistent\",\"client\":"
+    "\"apollon\"}}",
+    "{\"id\":1,\"ok\":true,\"result\":{\"protocol\":1,\"server\":\"0.1.0\",\"events\":true}}",
+    "{\"id\":1,\"cmd\":\"hello\",\"args\":{\"protocol\":1,\"role\":\"transient\",\"events\":true}}",
+    "{\"id\":2,\"cmd\":\"queue_add\",\"args\":{\"uris\":[\"local:C:/Muzyka/Łąka/"
+    "żółw.flac\",\"local:C:/Muzyka/b.mp3\"]}}",
+    "{\"id\":2,\"ok\":true,\"result\":{\"added\":2}}",
+    "{\"id\":3,\"cmd\":\"play\"}",
+    "{\"id\":3,\"ok\":true}",
+    "{\"id\":4,\"cmd\":\"play\",\"args\":{\"index\":1}}",
+    "{\"id\":5,\"cmd\":\"seek\",\"args\":{\"position_ms\":61500}}",
+    "{\"id\":6,\"cmd\":\"set_volume\",\"args\":{\"volume\":80}}",
+    "{\"id\":7,\"cmd\":\"pause\"}",
+    "{\"id\":8,\"cmd\":\"resume\"}",
+    "{\"id\":9,\"cmd\":\"next\"}",
+    "{\"id\":10,\"cmd\":\"prev\"}",
+    "{\"id\":11,\"cmd\":\"stop\"}",
+    "{\"id\":12,\"cmd\":\"queue_clear\"}",
+    "{\"id\":13,\"cmd\":\"status\"}",
+    "{\"id\":14,\"cmd\":\"quit\"}",
+    "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"playing\",\"position_ms\":61500,\"volume\":80,"
+    "\"queue_index\":0,\"queue_length\":2,\"track\":{\"uri\":\"local:C:/Muzyka/Łąka/"
+    "żółw.flac\",\"duration_ms\":215000,\"sample_rate\":44100,\"channels\":2,\"bits_per_sample\":"
+    "16,\"codec\":\"flac\"}}}",
+    "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":100,"
+    "\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
+    "{\"event\":\"state_changed\",\"state\":\"paused\"}",
+    "{\"event\":\"track_changed\",\"queue_index\":1,\"track\":{\"uri\":\"local:C:/Muzyka/"
+    "b.mp3\",\"duration_ms\":-1,\"sample_rate\":48000,\"channels\":2,\"bits_per_sample\":0,"
+    "\"codec\":\"mp3\"}}",
+    "{\"event\":\"track_changed\",\"queue_index\":-1,\"track\":null}",
+    "{\"event\":\"position\",\"position_ms\":61750,\"duration_ms\":215000}",
+    "{\"event\":\"volume_changed\",\"volume\":80}",
+    "{\"id\":5,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"position_ms musi być "
+    "liczbą >= 0\"}}",
+    "{\"id\":null,\"ok\":false,\"error\":{\"code\":\"parse_error\",\"message\":\"niepoprawny "
+    "JSON\"}}",
+};
+
+static int test_doc_examples(void)
+{
+    for (size_t i = 0; i < G_N_ELEMENTS(doc_examples); i++) {
+        protocol_message *msg = NULL;
+        if (parse_str(doc_examples[i], &msg) != PROTOCOL_OK) {
+            fprintf(stderr, "przykład %zu nie parsuje się: %s\n", i, doc_examples[i]);
+            return 1;
+        }
+
+        char *line = NULL;
+        size_t len = 0;
+        CHECK(protocol_serialize(msg, &line, &len) == PROTOCOL_OK);
+        CHECK(len == strlen(doc_examples[i]) + 1);
+        if (strncmp(line, doc_examples[i], len - 1) != 0) {
+            fprintf(stderr, "przykład %zu po serializacji wygląda inaczej:\n  %s\n  %s", i,
+                    doc_examples[i], line);
+            return 1;
+        }
+        g_free(line);
+        protocol_message_free(msg);
+    }
+    return 0;
+}
+
+static int test_uri(void)
+{
+    CHECK(protocol_uri_is_valid("local:C:/Muzyka/a.flac"));
+    CHECK(protocol_uri_is_valid("local:/home/user/a.flac"));
+    CHECK(protocol_uri_is_valid("subsonic:serwer/123"));
+    CHECK(protocol_uri_is_valid("a+b.c-d9:x"));
+    CHECK(protocol_uri_is_valid(URI_JA));
+
+    CHECK(!protocol_uri_is_valid(NULL));
+    CHECK(!protocol_uri_is_valid(""));
+    CHECK(!protocol_uri_is_valid("local"));
+    CHECK(!protocol_uri_is_valid("local:"));
+    CHECK(!protocol_uri_is_valid(":x"));
+    CHECK(!protocol_uri_is_valid("Local:x"));
+    CHECK(!protocol_uri_is_valid("lo cal:x"));
+    CHECK(!protocol_uri_is_valid("9local:x"));
+    CHECK(!protocol_uri_is_valid("C:/Muzyka/a.flac"));
+    CHECK(!protocol_uri_is_valid("/home/user/a.flac"));
+    CHECK(!protocol_uri_is_valid("żółw:x"));
+
+    /* Ścieżka -> URI. Odwrotny ukośnik jest separatorem tylko na Windowsie. */
+    char *uri = NULL;
+    CHECK(protocol_uri_from_path("C:\\Muzyka\\Łąka\\żółw.flac", &uri) == PROTOCOL_OK);
+    if (G_DIR_SEPARATOR == '\\')
+        CHECK(strcmp(uri, URI_PL) == 0);
+    else
+        CHECK(strcmp(uri, "local:C:\\Muzyka\\Łąka\\żółw.flac") == 0);
+    CHECK(protocol_uri_is_valid(uri));
+    g_free(uri);
+
+    CHECK(protocol_uri_from_path("C:/Muzyka/Łąka/żółw.flac", &uri) == PROTOCOL_OK);
+    CHECK(strcmp(uri, URI_PL) == 0);
+
+    /* URI -> ścieżka */
+    char *path = NULL;
+    CHECK(protocol_uri_to_path(uri, &path) == PROTOCOL_OK);
+    CHECK(strcmp(path, "C:/Muzyka/Łąka/żółw.flac") == 0);
+    g_free(path);
+    g_free(uri);
+
+    uri = (char *)&uri;
+    CHECK(protocol_uri_from_path("", &uri) == PROTOCOL_ERR_INVAL);
+    CHECK(uri == NULL);
+    CHECK(protocol_uri_from_path(NULL, &uri) == PROTOCOL_ERR_INVAL);
+    CHECK(protocol_uri_from_path("a.flac", NULL) == PROTOCOL_ERR_INVAL);
+    CHECK(protocol_uri_from_path("C:/z\xff.flac", &uri) == PROTOCOL_ERR_INVAL);
+
+    path = (char *)&path;
+    CHECK(protocol_uri_to_path("subsonic:serwer/1", &path) == PROTOCOL_ERR_ARGS);
+    CHECK(path == NULL);
+    CHECK(protocol_uri_to_path("local:", &path) == PROTOCOL_ERR_ARGS);
+    CHECK(protocol_uri_to_path("C:/a.flac", &path) == PROTOCOL_ERR_ARGS);
+    CHECK(protocol_uri_to_path(NULL, &path) == PROTOCOL_ERR_INVAL);
+    CHECK(protocol_uri_to_path("local:a", NULL) == PROTOCOL_ERR_INVAL);
+    return 0;
+}
+
+#define CMD(rest) "{\"id\":1,\"cmd\":" rest "}"
+#define ADD(uris) CMD("\"queue_add\",\"args\":{\"uris\":" uris "}")
+
+/* Wejście, które musi dać dokładnie ten kod błędu. */
+static const struct {
+    const char *line;
+    int expected;
+} bad_lines[] = {
+    /* to nie JSON */
+    {"", PROTOCOL_ERR_PARSE},
+    {" \t ", PROTOCOL_ERR_PARSE},
+    {"\n", PROTOCOL_ERR_PARSE},
+    {"{", PROTOCOL_ERR_PARSE},
+    {"{\"id\":1,\"cmd\":\"play\"", PROTOCOL_ERR_PARSE},
+    {"{\"id\":1,\"cmd\":\"pla", PROTOCOL_ERR_PARSE},
+    {"}{", PROTOCOL_ERR_PARSE},
+    {"play", PROTOCOL_ERR_PARSE},
+    {"{'id':1,'cmd':'play'}", PROTOCOL_ERR_PARSE},
+    {"{\"id\":1,\"cmd\":\"play\",}", PROTOCOL_ERR_PARSE},
+    {"{\"id\":1,/* x */\"cmd\":\"play\"}", PROTOCOL_ERR_PARSE},
+    {"{\"id\":NaN,\"cmd\":\"play\"}", PROTOCOL_ERR_PARSE},
+    {"{\"id\":1,\"cmd\":\"play\"}{\"id\":2,\"cmd\":\"play\"}", PROTOCOL_ERR_PARSE},
+    {"{\"id\":1,\"cmd\":\"play\"} x", PROTOCOL_ERR_PARSE},
+    {"{\"id\":1,\n\"cmd\":\"play\"}", PROTOCOL_ERR_PARSE},
+    {"{\"id\":1,\"cmd\":\"play\"}\n\n", PROTOCOL_ERR_PARSE},
+    {"\x01\x02\x7f\x80\xfe\xff", PROTOCOL_ERR_PARSE},
+    /* niepoprawny UTF-8: samotny bajt, zbyt długie kodowanie, surogat, ucięta sekwencja */
+    {ADD("[\"local:\xff\"]"), PROTOCOL_ERR_PARSE},
+    {ADD("[\"local:\xc0\xaf\"]"), PROTOCOL_ERR_PARSE},
+    {ADD("[\"local:\xed\xa0\x80\"]"), PROTOCOL_ERR_PARSE},
+    {ADD("[\"local:\xc5\"]"), PROTOCOL_ERR_PARSE},
+    {ADD("[\"local:\\ud800\"]"), PROTOCOL_ERR_PARSE},
+    {ADD("[\"local:\\x41\"]"), PROTOCOL_ERR_PARSE},
+
+    /* JSON, ale nie wiadomość */
+    {"[]", PROTOCOL_ERR_MESSAGE},
+    {"1", PROTOCOL_ERR_MESSAGE},
+    {"null", PROTOCOL_ERR_MESSAGE},
+    {"true", PROTOCOL_ERR_MESSAGE},
+    {"\"play\"", PROTOCOL_ERR_MESSAGE},
+    {"{}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1}", PROTOCOL_ERR_MESSAGE},
+    {"[{\"id\":1,\"cmd\":\"play\"}]", PROTOCOL_ERR_MESSAGE},
+    {"{\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"cmd\":5}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"cmd\":null}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"cmd\":[\"status\"]}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":-1,\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1.5,\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1.0,\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":\"1\",\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":null,\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":true,\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":9007199254740992,\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":18446744073709551615,\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":18446744073709551616,\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":-9223372036854775808,\"cmd\":\"status\"}", PROTOCOL_ERR_MESSAGE},
+
+    /* nieznane polecenie */
+    {CMD("\"dance\""), PROTOCOL_ERR_UNKNOWN},
+    {CMD("\"\""), PROTOCOL_ERR_UNKNOWN},
+    {CMD("\"STATUS\""), PROTOCOL_ERR_UNKNOWN},
+    {CMD("\"status \""), PROTOCOL_ERR_UNKNOWN},
+    {CMD("\"status\\u0000\""), PROTOCOL_ERR_UNKNOWN},
+    {CMD("\"status\\u0000x\""), PROTOCOL_ERR_UNKNOWN},
+
+    /* złe argumenty */
+    {CMD("\"status\",\"args\":[]"), PROTOCOL_ERR_ARGS},
+    {CMD("\"status\",\"args\":null"), PROTOCOL_ERR_ARGS},
+    {CMD("\"status\",\"args\":\"x\""), PROTOCOL_ERR_ARGS},
+    {CMD("\"status\",\"args\":7"), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\""), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":1}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"role\":\"transient\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":\"1\",\"role\":\"transient\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":-1,\"role\":\"transient\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":4294967296,\"role\":\"transient\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":1,\"role\":\"admin\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":1,\"role\":1}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":1,\"role\":\"transient\",\"events\":1}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":1,\"role\":\"transient\",\"events\":\"true\"}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":1,\"role\":\"transient\",\"events\":null}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":1,\"role\":\"transient\",\"client\":5}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"hello\",\"args\":{\"protocol\":1,\"role\":\"transient\",\"client\":\"a\\u0000b\"}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"play\",\"args\":{\"index\":-1}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"play\",\"args\":{\"index\":\"0\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"play\",\"args\":{\"index\":0.5}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"play\",\"args\":{\"index\":null}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"seek\""), PROTOCOL_ERR_ARGS},
+    {CMD("\"seek\",\"args\":{}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"seek\",\"args\":{\"position_ms\":-1}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"seek\",\"args\":{\"position_ms\":\"10\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"seek\",\"args\":{\"position_ms\":1.5}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"seek\",\"args\":{\"position_ms\":1e3}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"seek\",\"args\":{\"position_ms\":9007199254740992}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_volume\""), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_volume\",\"args\":{}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_volume\",\"args\":{\"volume\":-1}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_volume\",\"args\":{\"volume\":101}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_volume\",\"args\":{\"volume\":50.5}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_volume\",\"args\":{\"volume\":\"50\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_volume\",\"args\":{\"volume\":4294967346}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_add\""), PROTOCOL_ERR_ARGS},
+    {ADD("[]"), PROTOCOL_ERR_ARGS},
+    {ADD("\"local:C:/a.flac\""), PROTOCOL_ERR_ARGS},
+    {ADD("{\"0\":\"local:C:/a.flac\"}"), PROTOCOL_ERR_ARGS},
+    {ADD("[1]"), PROTOCOL_ERR_ARGS},
+    {ADD("[null]"), PROTOCOL_ERR_ARGS},
+    {ADD("[[\"local:C:/a.flac\"]]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"\"]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"local:C:/a.flac\",\"\"]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"local:C:/a.flac\",5]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"a.flac\"]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"C:/a.flac\"]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\":a\"]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"local:\"]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"Local:a\"]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"lo cal:a\"]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"local:a\\u0000b\"]"), PROTOCOL_ERR_ARGS},
+    {ADD("[\"\\u0000local:a\"]"), PROTOCOL_ERR_ARGS},
+
+    /* odpowiedzi */
+    {"{\"ok\":true}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":\"yes\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":1}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":-1,\"ok\":true}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":\"1\",\"ok\":true}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":[]}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":null}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":false}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":false,\"error\":\"bad_args\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":false,\"error\":{}}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":false,\"error\":{\"code\":5}}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":5}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"added\":-1}}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"added\":\"2\"}}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"server\":\"0.1.0\"}}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"protocol\":1,\"server\":5,\"events\":true}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"protocol\":1,\"server\":\"x\",\"events\":0}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"playing\"}}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"dancing\",\"position_ms\":0,\"volume\":1,"
+     "\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":101,"
+     "\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"queue_index\":-2,\"queue_length\":0,\"track\":null}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"queue_index\":-1,\"queue_length\":0}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"queue_index\":-1,\"queue_length\":0,\"track\":5}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"queue_index\":-1,\"queue_length\":0,\"track\":{}}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"queue_index\":-1,\"queue_length\":0,\"track\":{\"uri\":\"a.flac\",\"duration_ms\":1,"
+     "\"sample_rate\":1,\"channels\":1,\"bits_per_sample\":1,\"codec\":\"flac\"}}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"queue_index\":-1,\"queue_length\":0,\"track\":{\"uri\":\"local:a\",\"duration_ms\":-2,"
+     "\"sample_rate\":1,\"channels\":1,\"bits_per_sample\":1,\"codec\":\"flac\"}}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"queue_index\":-1,\"queue_length\":0,\"track\":{\"uri\":\"local:a\",\"duration_ms\":1,"
+     "\"sample_rate\":-1,\"channels\":1,\"bits_per_sample\":1,\"codec\":\"flac\"}}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"queue_index\":-1,\"queue_length\":0,\"track\":{\"uri\":\"local:a\",\"duration_ms\":1,"
+     "\"sample_rate\":1,\"channels\":1,\"bits_per_sample\":1}}}",
+     PROTOCOL_ERR_MESSAGE},
+
+    /* zdarzenia */
+    {"{\"event\":\"boom\"}", PROTOCOL_ERR_UNKNOWN},
+    {"{\"event\":\"\"}", PROTOCOL_ERR_UNKNOWN},
+    {"{\"event\":5}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":null}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"state_changed\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"state_changed\",\"state\":1}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"state_changed\",\"state\":\"Playing\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"track_changed\",\"queue_index\":0}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"track_changed\",\"track\":null}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"track_changed\",\"queue_index\":0,\"track\":\"local:a\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"position\",\"position_ms\":1}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"position\",\"position_ms\":-1,\"duration_ms\":5}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"position\",\"position_ms\":1,\"duration_ms\":-2}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"position\",\"position_ms\":1.5,\"duration_ms\":5}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"volume_changed\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"volume_changed\",\"volume\":200}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"volume_changed\",\"volume\":-1}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"volume_changed\",\"volume\":\"80\"}", PROTOCOL_ERR_MESSAGE},
+};
+
+static int test_malicious(void)
+{
+    for (size_t i = 0; i < G_N_ELEMENTS(bad_lines); i++) {
+        const char *text = bad_lines[i].line;
+        size_t len = strlen(text);
+
+        /*
+         * Kopia dokładnie na `len` bajtów, bez bajtu zerowego: ASan złapie każdy
+         * odczyt poza wejściem.
+         */
+        char *exact = g_malloc(len > 0 ? len : 1);
+        memcpy(exact, text, len);
+
+        protocol_message *msg = (protocol_message *)&msg;
+        int rc = protocol_parse(exact, len, &msg, NULL);
+        g_free(exact);
+        if (rc != bad_lines[i].expected || msg != NULL) {
+            fprintf(stderr, "linia %zu: wynik %d zamiast %d: %s\n", i, rc, bad_lines[i].expected,
+                    text);
+            protocol_message_free(rc == PROTOCOL_OK ? msg : NULL);
+            return 1;
+        }
+    }
+
+    /* Liczba poza zakresem double: błąd, obojętnie który. */
+    protocol_message *msg = NULL;
+    CHECK(parse_str("{\"id\":1e999,\"cmd\":\"status\"}", &msg) != PROTOCOL_OK);
+    CHECK(msg == NULL);
+    CHECK(parse_str("{\"id\":-0,\"cmd\":\"status\"}", &msg) != PROTOCOL_OK || msg != NULL);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    /* Bajt zerowy w środku linii: długość jest jawna, więc nie ucina wejścia po cichu. */
+    const char with_nul[] = "{\"id\":1,\"cmd\":\"status\"\0}";
+    CHECK(protocol_parse(with_nul, sizeof(with_nul) - 1, &msg, NULL) == PROTOCOL_ERR_PARSE);
+    const char nul_in_string[] = "{\"id\":1,\"cmd\":\"sta\0tus\"}";
+    CHECK(protocol_parse(nul_in_string, sizeof(nul_in_string) - 1, &msg, NULL) ==
+          PROTOCOL_ERR_PARSE);
+    const char only_nul[] = "\0\0\0";
+    CHECK(protocol_parse(only_nul, 3, &msg, NULL) == PROTOCOL_ERR_PARSE);
+
+    /* Błędne argumenty samej funkcji. */
+    CHECK(protocol_parse(NULL, 0, &msg, NULL) == PROTOCOL_ERR_INVAL);
+    CHECK(protocol_parse("{}", 2, NULL, NULL) == PROTOCOL_ERR_INVAL);
+    protocol_message_free(NULL);
+    return 0;
+}
+
+/* Rzeczy dziwne, ale dozwolone. */
+static int test_tolerated(void)
+{
+    protocol_message *msg = NULL;
+    protocol_parse_info info;
+
+    /* "\n" i "\r\n" na końcu, odstępy wokół */
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"status\"}\n", &msg) == PROTOCOL_OK);
+    protocol_message_free(msg);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"status\"}\r\n", &msg) == PROTOCOL_OK);
+    protocol_message_free(msg);
+    CHECK(parse_str("  { \"id\" : 1 , \"cmd\" : \"status\" }  ", &msg) == PROTOCOL_OK);
+    protocol_message_free(msg);
+
+    /* nieznane pola są ignorowane, także w args */
+    CHECK(parse_str("{\"id\":4,\"cmd\":\"seek\",\"future\":[1,{\"a\":null}],"
+                    "\"args\":{\"position_ms\":5,\"fade\":true}}",
+                    &msg) == PROTOCOL_OK);
+    CHECK(msg->u.command.cmd == PROTOCOL_CMD_SEEK && msg->u.command.position_ms == 5);
+    protocol_message_free(msg);
+
+    /* argumenty polecenia, które ich nie ma, też są ignorowane */
+    CHECK(parse_str("{\"id\":4,\"cmd\":\"pause\",\"args\":{\"x\":1}}", &msg) == PROTOCOL_OK);
+    protocol_message_free(msg);
+
+    /* powtórzony klucz: liczy się pierwszy */
+    const char *twice = "{\"id\":1,\"id\":2,\"cmd\":\"status\",\"cmd\":\"quit\"}";
+    CHECK(protocol_parse(twice, strlen(twice), &msg, &info) == PROTOCOL_OK);
+    CHECK(msg->u.command.id == 1 && msg->u.command.cmd == PROTOCOL_CMD_STATUS);
+    CHECK(info.has_id && info.id == 1);
+    protocol_message_free(msg);
+
+    /* "cmd" ma pierwszeństwo przed "event" i "ok" */
+    CHECK(parse_str("{\"ok\":true,\"event\":\"position\",\"id\":1,\"cmd\":\"status\"}", &msg) ==
+          PROTOCOL_OK);
+    CHECK(msg->kind == PROTOCOL_MSG_COMMAND);
+    protocol_message_free(msg);
+
+    /* największe id */
+    CHECK(parse_str("{\"id\":9007199254740991,\"cmd\":\"status\"}", &msg) == PROTOCOL_OK);
+    CHECK(msg->u.command.id == PROTOCOL_MAX_ID);
+    protocol_message_free(msg);
+
+    /* nieznany kod błędu (nowszy demon) -> internal; brak "message" -> pusty napis */
+    CHECK(parse_str("{\"id\":1,\"ok\":false,\"error\":{\"code\":\"quota_exceeded\"}}", &msg) ==
+          PROTOCOL_OK);
+    CHECK(msg->u.response.error == PROTOCOL_ERROR_INTERNAL);
+    CHECK(strcmp(msg->u.response.error_message, "") == 0);
+    protocol_message_free(msg);
+
+    /* pusty "result" to wynik bez danych */
+    CHECK(parse_str("{\"id\":1,\"ok\":true,\"result\":{}}", &msg) == PROTOCOL_OK);
+    CHECK(msg->u.response.result == PROTOCOL_RESULT_NONE);
+    protocol_message_free(msg);
+
+    /* ucieczki JSON w napisach są rozwijane */
+    CHECK(parse_str(ADD("[\"local:C:/\\u017c\\u00f3\\u0142w \\ud83c\\udfb5.flac\"]"), &msg) ==
+          PROTOCOL_OK);
+    CHECK(strcmp(msg->u.command.uris[0], "local:C:/żółw 🎵.flac") == 0);
+    protocol_message_free(msg);
+    return 0;
+}
+
+/* id wraca przez `info` także wtedy, gdy polecenie jest błędne. */
+static int test_parse_info(void)
+{
+    protocol_message *msg = NULL;
+    protocol_parse_info info = {.has_id = true, .id = 99};
+
+    CHECK(protocol_parse("{\"id\":42,\"cmd\":\"dance\"}", 23, &msg, &info) == PROTOCOL_ERR_UNKNOWN);
+    CHECK(msg == NULL);
+    CHECK(info.has_id && info.id == 42);
+
+    const char *bad_args = "{\"id\":43,\"cmd\":\"seek\",\"args\":{\"position_ms\":-5}}";
+    CHECK(protocol_parse(bad_args, strlen(bad_args), &msg, &info) == PROTOCOL_ERR_ARGS);
+    CHECK(info.has_id && info.id == 43);
+
+    const char *no_cmd = "{\"id\":44,\"cmd\":7}";
+    CHECK(protocol_parse(no_cmd, strlen(no_cmd), &msg, &info) == PROTOCOL_ERR_MESSAGE);
+    CHECK(info.has_id && info.id == 44);
+
+    info.has_id = true;
+    CHECK(protocol_parse("{\"id\":4", 7, &msg, &info) == PROTOCOL_ERR_PARSE);
+    CHECK(!info.has_id);
+
+    info.has_id = true;
+    CHECK(protocol_parse("{\"id\":-4,\"cmd\":\"status\"}", 24, &msg, &info) ==
+          PROTOCOL_ERR_MESSAGE);
+    CHECK(!info.has_id);
+
+    info.has_id = true;
+    CHECK(protocol_parse(NULL, 0, &msg, &info) == PROTOCOL_ERR_INVAL);
+    CHECK(!info.has_id);
+    return 0;
+}
+
+/* Tak serwer odpowiada na uszkodzoną linię. */
+static int test_error_response(void)
+{
+    protocol_message *bad = NULL;
+    protocol_parse_info info;
+    int rc = protocol_parse("{\"id\":7,\"cmd\":\"seek\"}", 21, &bad, &info);
+    CHECK(rc == PROTOCOL_ERR_ARGS);
+
+    char *line = NULL;
+    size_t len = 0;
+    CHECK(protocol_error_response(info.has_id, info.id, protocol_error_from_result(rc),
+                                  "brak position_ms", &line, &len) == PROTOCOL_OK);
+    CHECK(strcmp(line, "{\"id\":7,\"ok\":false,\"error\":{\"code\":\"bad_args\","
+                       "\"message\":\"brak position_ms\"}}\n") == 0);
+
+    protocol_message *msg = NULL;
+    CHECK(protocol_parse(line, len, &msg, NULL) == PROTOCOL_OK);
+    CHECK(msg->kind == PROTOCOL_MSG_RESPONSE);
+    CHECK(!msg->u.response.ok && msg->u.response.has_id && msg->u.response.id == 7);
+    CHECK(msg->u.response.error == PROTOCOL_ERROR_BAD_ARGS);
+    protocol_message_free(msg);
+    g_free(line);
+
+    /* śmieci zamiast JSON-a: "id":null, komunikat NULL = pusty */
+    rc = protocol_parse("\xff\xfe", 2, &bad, &info);
+    CHECK(rc == PROTOCOL_ERR_PARSE && !info.has_id);
+    CHECK(protocol_error_response(info.has_id, info.id, protocol_error_from_result(rc), NULL, &line,
+                                  NULL) == PROTOCOL_OK);
+    CHECK(strcmp(line, "{\"id\":null,\"ok\":false,\"error\":{\"code\":\"parse_error\","
+                       "\"message\":\"\"}}\n") == 0);
+    g_free(line);
+
+    line = (char *)&line;
+    CHECK(protocol_error_response(true, -1, PROTOCOL_ERROR_INTERNAL, "x", &line, NULL) ==
+          PROTOCOL_ERR_INVAL);
+    CHECK(line == NULL);
+    CHECK(protocol_error_response(true, 1, PROTOCOL_ERROR_COUNT, "x", &line, NULL) ==
+          PROTOCOL_ERR_INVAL);
+    CHECK(protocol_error_response(true, 1, PROTOCOL_ERROR_INTERNAL, "z\xff", &line, NULL) ==
+          PROTOCOL_ERR_INVAL);
+    CHECK(protocol_error_response(true, 1, PROTOCOL_ERROR_INTERNAL, "x", NULL, NULL) ==
+          PROTOCOL_ERR_INVAL);
+    return 0;
+}
+
+/* Struktury, których nie wolno wysłać. */
+static int test_serialize_invalid(void)
+{
+    char *line = (char *)&line;
+    size_t len = 123;
+
+    CHECK(protocol_serialize(NULL, &line, &len) == PROTOCOL_ERR_INVAL);
+    CHECK(line == NULL && len == 0);
+
+    protocol_message vol = {.kind = PROTOCOL_MSG_COMMAND};
+    vol.u.command.cmd = PROTOCOL_CMD_SET_VOLUME;
+    vol.u.command.volume = 101;
+    CHECK(protocol_serialize(&vol, &line, NULL) == PROTOCOL_ERR_INVAL);
+    vol.u.command.volume = -1;
+    CHECK(protocol_serialize(&vol, &line, NULL) == PROTOCOL_ERR_INVAL);
+    vol.u.command.volume = 50;
+    vol.u.command.id = -1;
+    CHECK(protocol_serialize(&vol, &line, NULL) == PROTOCOL_ERR_INVAL);
+    vol.u.command.id = PROTOCOL_MAX_ID + 1;
+    CHECK(protocol_serialize(&vol, &line, NULL) == PROTOCOL_ERR_INVAL);
+    vol.u.command.id = 1;
+    vol.u.command.cmd = PROTOCOL_CMD_COUNT;
+    CHECK(protocol_serialize(&vol, &line, NULL) == PROTOCOL_ERR_INVAL);
+
+    protocol_message seek = {.kind = PROTOCOL_MSG_COMMAND};
+    seek.u.command.cmd = PROTOCOL_CMD_SEEK;
+    seek.u.command.position_ms = -1;
+    CHECK(protocol_serialize(&seek, &line, NULL) == PROTOCOL_ERR_INVAL);
+
+    protocol_message add = {.kind = PROTOCOL_MSG_COMMAND};
+    add.u.command.cmd = PROTOCOL_CMD_QUEUE_ADD;
+    CHECK(protocol_serialize(&add, &line, NULL) == PROTOCOL_ERR_INVAL);
+    const char *no_scheme[] = {"C:/Muzyka/a.flac"};
+    add.u.command.uris = (char **)no_scheme;
+    add.u.command.uri_count = 1;
+    CHECK(protocol_serialize(&add, &line, NULL) == PROTOCOL_ERR_INVAL);
+    const char *with_null[] = {"local:a", NULL};
+    add.u.command.uris = (char **)with_null;
+    add.u.command.uri_count = 2;
+    CHECK(protocol_serialize(&add, &line, NULL) == PROTOCOL_ERR_INVAL);
+    const char *not_utf8[] = {"local:C:/z\xff.flac"};
+    add.u.command.uris = (char **)not_utf8;
+    add.u.command.uri_count = 1;
+    CHECK(protocol_serialize(&add, &line, NULL) == PROTOCOL_ERR_INVAL);
+    CHECK(line == NULL);
+
+    protocol_message status = {.kind = PROTOCOL_MSG_RESPONSE};
+    status.u.response.has_id = true;
+    status.u.response.ok = true;
+    status.u.response.result = PROTOCOL_RESULT_STATUS;
+    status.u.response.volume = 100;
+    status.u.response.queue_index = -1;
+    CHECK(protocol_serialize(&status, &line, NULL) == PROTOCOL_OK);
+    g_free(line);
+    status.u.response.has_track = true; /* utwór bez uri i kodeka */
+    CHECK(protocol_serialize(&status, &line, NULL) == PROTOCOL_ERR_INVAL);
+    status.u.response.has_track = false;
+    status.u.response.volume = 101;
+    CHECK(protocol_serialize(&status, &line, NULL) == PROTOCOL_ERR_INVAL);
+
+    protocol_message hello = {.kind = PROTOCOL_MSG_RESPONSE};
+    hello.u.response.ok = true;
+    hello.u.response.result = PROTOCOL_RESULT_HELLO; /* server == NULL */
+    CHECK(protocol_serialize(&hello, &line, NULL) == PROTOCOL_ERR_INVAL);
+
+    protocol_message ev = {.kind = PROTOCOL_MSG_EVENT};
+    ev.u.event.type = PROTOCOL_EVENT_VOLUME_CHANGED;
+    ev.u.event.volume = 101;
+    CHECK(protocol_serialize(&ev, &line, NULL) == PROTOCOL_ERR_INVAL);
+    ev.u.event.type = PROTOCOL_EVENT_COUNT;
+    CHECK(protocol_serialize(&ev, &line, NULL) == PROTOCOL_ERR_INVAL);
+    ev.u.event.type = PROTOCOL_EVENT_POSITION;
+    ev.u.event.duration_ms = -2;
+    CHECK(protocol_serialize(&ev, &line, NULL) == PROTOCOL_ERR_INVAL);
+
+    protocol_message ok = {.kind = PROTOCOL_MSG_COMMAND};
+    ok.u.command.cmd = PROTOCOL_CMD_STATUS;
+    CHECK(protocol_serialize(&ok, NULL, NULL) == PROTOCOL_ERR_INVAL);
+    return 0;
+}
+
+#define LIMIT_PREFIX "{\"id\":1,\"cmd\":\"queue_add\",\"args\":{\"uris\":[\"local:"
+#define LIMIT_SUFFIX "\"]}}\n"
+
+/* Linia queue_add o zadanej długości całkowitej (razem z '\n'). */
+static char *line_of_length(size_t total)
+{
+    size_t fixed = strlen(LIMIT_PREFIX) + strlen(LIMIT_SUFFIX);
+    size_t fill = total - fixed;
+    char *line = g_malloc(total + 1);
+    memcpy(line, LIMIT_PREFIX, strlen(LIMIT_PREFIX));
+    memset(line + strlen(LIMIT_PREFIX), 'a', fill);
+    memcpy(line + strlen(LIMIT_PREFIX) + fill, LIMIT_SUFFIX, strlen(LIMIT_SUFFIX) + 1);
+    return line;
+}
+
+static int test_line_limit(void)
+{
+    size_t fixed = strlen(LIMIT_PREFIX) + strlen(LIMIT_SUFFIX);
+
+    /* dokładnie na limicie */
+    char *line = line_of_length(PROTOCOL_MAX_LINE);
+    protocol_message *msg = NULL;
+    CHECK(protocol_parse(line, PROTOCOL_MAX_LINE, &msg, NULL) == PROTOCOL_OK);
+    CHECK(msg->u.command.uri_count == 1);
+    CHECK(strlen(msg->u.command.uris[0]) == strlen("local:") + PROTOCOL_MAX_LINE - fixed);
+
+    char *out = NULL;
+    size_t out_len = 0;
+    CHECK(protocol_serialize(msg, &out, &out_len) == PROTOCOL_OK);
+    CHECK(out_len == PROTOCOL_MAX_LINE);
+    CHECK(memcmp(out, line, out_len) == 0);
+    g_free(out);
+    protocol_message_free(msg);
+    g_free(line);
+
+    /* o bajt za długa */
+    line = line_of_length(PROTOCOL_MAX_LINE + 1);
+    msg = (protocol_message *)&msg;
+    CHECK(protocol_parse(line, PROTOCOL_MAX_LINE + 1, &msg, NULL) == PROTOCOL_ERR_TOO_LONG);
+    CHECK(msg == NULL);
+
+    /* ta sama treść zbudowana ręcznie też nie przejdzie przez serializację */
+    size_t uri_len = strlen("local:") + PROTOCOL_MAX_LINE + 1 - fixed;
+    char *uri = g_malloc(uri_len + 1);
+    memcpy(uri, "local:", 6);
+    memset(uri + 6, 'a', uri_len - 6);
+    uri[uri_len] = '\0';
+    char *uris[] = {uri};
+    protocol_message add = {.kind = PROTOCOL_MSG_COMMAND};
+    add.u.command.id = 1;
+    add.u.command.cmd = PROTOCOL_CMD_QUEUE_ADD;
+    add.u.command.uris = uris;
+    add.u.command.uri_count = 1;
+    out = (char *)&out;
+    CHECK(protocol_serialize(&add, &out, &out_len) == PROTOCOL_ERR_TOO_LONG);
+    CHECK(out == NULL && out_len == 0);
+    g_free(uri);
+    g_free(line);
+
+    /* ogromna długość bez czytania danych */
+    CHECK(protocol_parse("{}", SIZE_MAX, &msg, NULL) == PROTOCOL_ERR_TOO_LONG);
+    return 0;
+}
+
+/* Głębokie zagnieżdżenie nie może przepełnić stosu. */
+static int test_deep_nesting(void)
+{
+    const size_t depth = 10000;
+    protocol_message *msg = NULL;
+
+    GString *s = g_string_new(NULL);
+    for (size_t i = 0; i < depth; i++)
+        g_string_append_c(s, '[');
+    for (size_t i = 0; i < depth; i++)
+        g_string_append_c(s, ']');
+    CHECK(protocol_parse(s->str, s->len, &msg, NULL) == PROTOCOL_ERR_MESSAGE);
+
+    /* to samo jako nieznane pole poprawnego polecenia */
+    g_string_prepend(s, "{\"id\":1,\"cmd\":\"status\",\"x\":");
+    g_string_append_c(s, '}');
+    CHECK(protocol_parse(s->str, s->len, &msg, NULL) == PROTOCOL_OK);
+    CHECK(msg->u.command.cmd == PROTOCOL_CMD_STATUS);
+    protocol_message_free(msg);
+
+    /* obiekty w obiektach, niedomknięte */
+    g_string_truncate(s, 0);
+    for (size_t i = 0; i < depth; i++)
+        g_string_append(s, "{\"a\":");
+    CHECK(protocol_parse(s->str, s->len, &msg, NULL) == PROTOCOL_ERR_PARSE);
+    g_string_free(s, TRUE);
+    return 0;
+}
+
+/* Wynik podania danych framerowi: zebrane linie i liczba zgłoszeń "za długa". */
+typedef struct {
+    GPtrArray *lines;
+    int too_long;
+} framed;
+
+static int feed(protocol_framer *f, const char *data, size_t len, framed *out)
+{
+    size_t off = 0;
+    while (off < len) {
+        size_t used = 0;
+        const char *line = NULL;
+        size_t line_len = 0;
+        int rc = protocol_framer_push(f, data + off, len - off, &used, &line, &line_len);
+        CHECK(used <= len - off);
+        off += used;
+        if (rc == PROTOCOL_OK) {
+            CHECK(line != NULL && line_len > 0);
+            CHECK(strlen(line) == line_len);
+            CHECK(used > 0);
+            g_ptr_array_add(out->lines, g_strdup(line));
+        } else if (rc == PROTOCOL_ERR_TOO_LONG) {
+            CHECK(used > 0);
+            out->too_long++;
+        } else {
+            CHECK(rc == PROTOCOL_FRAMER_MORE);
+            CHECK(off == len);
+        }
+    }
+    return 0;
+}
+
+static const char *framed_line(const framed *out, guint i)
+{
+    return g_ptr_array_index(out->lines, i);
+}
+
+static int test_framer(void)
+{
+    protocol_framer *f = (protocol_framer *)&f;
+    CHECK(protocol_framer_new(NULL) == PROTOCOL_ERR_INVAL);
+    CHECK(protocol_framer_new(&f) == PROTOCOL_OK);
+    CHECK(f != NULL);
+
+    framed out = {.lines = g_ptr_array_new_with_free_func(g_free), .too_long = 0};
+
+    /* kilka linii w jednym kawałku, "\r\n", puste linie, niedokończony ogon */
+    const char *stream = "{\"id\":1,\"cmd\":\"play\"}\n\n\r\n{\"id\":2,\"cmd\":\"pause\"}\r\n"
+                         "{\"event\":\"volume_changed\",\"volume\":5}\n{\"id\":3,";
+    CHECK(feed(f, stream, strlen(stream), &out) == 0);
+    CHECK(out.lines->len == 3 && out.too_long == 0);
+    CHECK(strcmp(framed_line(&out, 0), "{\"id\":1,\"cmd\":\"play\"}") == 0);
+    CHECK(strcmp(framed_line(&out, 1), "{\"id\":2,\"cmd\":\"pause\"}") == 0);
+    CHECK(strcmp(framed_line(&out, 2), "{\"event\":\"volume_changed\",\"volume\":5}") == 0);
+
+    /* dokończenie ogona w następnym kawałku */
+    const char *tail = "\"cmd\":\"stop\"}\n";
+    CHECK(feed(f, tail, strlen(tail), &out) == 0);
+    CHECK(out.lines->len == 4);
+    CHECK(strcmp(framed_line(&out, 3), "{\"id\":3,\"cmd\":\"stop\"}") == 0);
+
+    /* każda zebrana linia jest poprawną wiadomością */
+    for (guint i = 0; i < out.lines->len; i++) {
+        protocol_message *msg = NULL;
+        CHECK(parse_str(framed_line(&out, i), &msg) == PROTOCOL_OK);
+        protocol_message_free(msg);
+    }
+
+    /* ten sam strumień po jednym bajcie (także "\r" i "\n" w osobnych kawałkach) */
+    g_ptr_array_set_size(out.lines, 0);
+    for (size_t i = 0; i < strlen(stream); i++)
+        CHECK(feed(f, stream + i, 1, &out) == 0);
+    for (size_t i = 0; i < strlen(tail); i++)
+        CHECK(feed(f, tail + i, 1, &out) == 0);
+    CHECK(out.lines->len == 4 && out.too_long == 0);
+    CHECK(strcmp(framed_line(&out, 1), "{\"id\":2,\"cmd\":\"pause\"}") == 0);
+    CHECK(strcmp(framed_line(&out, 3), "{\"id\":3,\"cmd\":\"stop\"}") == 0);
+
+    /* linia dokładnie na limicie przechodzi */
+    g_ptr_array_set_size(out.lines, 0);
+    char *big = g_malloc(PROTOCOL_MAX_LINE + 8);
+    memset(big, 'a', PROTOCOL_MAX_LINE + 8);
+    big[PROTOCOL_MAX_LINE - 1] = '\n';
+    CHECK(feed(f, big, PROTOCOL_MAX_LINE, &out) == 0);
+    CHECK(out.lines->len == 1 && out.too_long == 0);
+    CHECK(strlen(framed_line(&out, 0)) == PROTOCOL_MAX_LINE - 1);
+
+    /* o bajt dłuższa jest odrzucana, a następna linia czyta się normalnie */
+    g_ptr_array_set_size(out.lines, 0);
+    big[PROTOCOL_MAX_LINE - 1] = 'a';
+    big[PROTOCOL_MAX_LINE] = '\n';
+    memcpy(big + PROTOCOL_MAX_LINE + 1, "next\n", 5);
+    CHECK(feed(f, big, PROTOCOL_MAX_LINE + 6, &out) == 0);
+    CHECK(out.too_long == 1);
+    CHECK(out.lines->len == 1);
+    CHECK(strcmp(framed_line(&out, 0), "next") == 0);
+
+    /* to samo w kawałkach po 4093 bajty: granica kawałka wypada w różnych miejscach */
+    g_ptr_array_set_size(out.lines, 0);
+    out.too_long = 0;
+    for (size_t off = 0; off < PROTOCOL_MAX_LINE + 6; off += 4093) {
+        size_t n = MIN((size_t)4093, PROTOCOL_MAX_LINE + 6 - off);
+        CHECK(feed(f, big + off, n, &out) == 0);
+    }
+    CHECK(out.too_long == 1);
+    CHECK(out.lines->len == 1);
+    CHECK(strcmp(framed_line(&out, 0), "next") == 0);
+
+    /* 8 MiB bez znaku nowej linii: jedno zgłoszenie, potem cisza aż do '\n' */
+    g_ptr_array_set_size(out.lines, 0);
+    out.too_long = 0;
+    memset(big, 'x', 65536);
+    for (int i = 0; i < 128; i++)
+        CHECK(feed(f, big, 65536, &out) == 0);
+    CHECK(out.too_long == 1 && out.lines->len == 0);
+    CHECK(feed(f, "reszta\nok\n", 10, &out) == 0);
+    CHECK(out.too_long == 1);
+    CHECK(out.lines->len == 1);
+    CHECK(strcmp(framed_line(&out, 0), "ok") == 0);
+    g_free(big);
+
+    /* bajt zerowy w linii nie gubi reszty: długość mówi prawdę, parser odrzuca */
+    size_t used = 0, line_len = 0;
+    const char *line = NULL;
+    CHECK(protocol_framer_push(f, "a\0b\n", 4, &used, &line, &line_len) == PROTOCOL_OK);
+    CHECK(used == 4 && line_len == 3 && memcmp(line, "a\0b", 3) == 0);
+
+    /* puste dane i błędne argumenty */
+    CHECK(protocol_framer_push(f, NULL, 0, &used, &line, &line_len) == PROTOCOL_FRAMER_MORE);
+    CHECK(used == 0 && line == NULL);
+    CHECK(protocol_framer_push(f, "", 0, &used, &line, &line_len) == PROTOCOL_FRAMER_MORE);
+    CHECK(protocol_framer_push(NULL, "a\n", 2, &used, &line, &line_len) == PROTOCOL_ERR_INVAL);
+    CHECK(protocol_framer_push(f, NULL, 2, &used, &line, &line_len) == PROTOCOL_ERR_INVAL);
+    CHECK(protocol_framer_push(f, "a\n", 2, NULL, &line, &line_len) == PROTOCOL_ERR_INVAL);
+    CHECK(protocol_framer_push(f, "a\n", 2, &used, NULL, &line_len) == PROTOCOL_ERR_INVAL);
+    CHECK(protocol_framer_push(f, "a\n", 2, &used, &line, NULL) == PROTOCOL_ERR_INVAL);
+
+    g_ptr_array_free(out.lines, TRUE);
+    protocol_framer_free(f);
+    protocol_framer_free(NULL);
+    return 0;
+}
+
+static uint32_t rng_state = 0x9e3779b9u;
+
+static uint32_t rng_next(void)
+{
+    rng_state ^= rng_state << 13;
+    rng_state ^= rng_state >> 17;
+    rng_state ^= rng_state << 5;
+    return rng_state;
+}
+
+/*
+ * Mini-fuzz ze stałym ziarnem: psuje poprawne wiadomości na kilka sposobów.
+ * Parser ma albo zwrócić błąd, albo dać wiadomość, którą da się zserializować
+ * i sparsować ponownie. Awarie i wyjścia poza bufor łapie ASan.
+ */
+static int test_fuzz(void)
+{
+    const char fragments[][12] = {"\"",   "\\",       "{",    "}",      "[",       "]",
+                                  ",",    ":",        "null", "-1",     "1e999",   "\\u0000",
+                                  "\xff", "\xed\xa0", "true", "\"id\"", "\"cmd\"", "99999999999"};
+    int accepted = 0;
+
+    for (int iter = 0; iter < 30000; iter++) {
+        const char *seed = doc_examples[rng_next() % G_N_ELEMENTS(doc_examples)];
+        GByteArray *buf = g_byte_array_new();
+        g_byte_array_append(buf, (const guint8 *)seed, (guint)strlen(seed));
+
+        int mutations = 1 + (int)(rng_next() % 3);
+        for (int m = 0; m < mutations && buf->len > 0; m++) {
+            guint pos = rng_next() % buf->len;
+            switch (rng_next() % 6) {
+            case 0: /* odwrócenie bitu */
+                buf->data[pos] ^= (guint8)(1u << (rng_next() % 8));
+                break;
+            case 1: /* ucięcie */
+                g_byte_array_set_size(buf, pos);
+                break;
+            case 2: /* losowy bajt w miejsce istniejącego */
+                buf->data[pos] = (guint8)rng_next();
+                break;
+            case 3: /* usunięcie bajtu */
+                g_byte_array_remove_index(buf, pos);
+                break;
+            case 4: { /* wstawienie fragmentu składni */
+                const char *frag = fragments[rng_next() % G_N_ELEMENTS(fragments)];
+                guint tail = buf->len - pos;
+                guint frag_len = (guint)strlen(frag);
+                g_byte_array_set_size(buf, buf->len + frag_len);
+                memmove(buf->data + pos + frag_len, buf->data + pos, tail);
+                memcpy(buf->data + pos, frag, frag_len);
+                break;
+            }
+            default: { /* powtórzenie kawałka */
+                guint n = 1 + rng_next() % 16;
+                if (n > buf->len - pos)
+                    n = buf->len - pos;
+                /* Przez kopię: dopisywanie może przenieść bufor w inne miejsce. */
+                guint8 chunk[16];
+                memcpy(chunk, buf->data + pos, n);
+                g_byte_array_append(buf, chunk, n);
+                break;
+            }
+            }
+        }
+
+        /* Kopia dokładnie na miarę: odczyt o bajt za daleko to błąd ASan. */
+        size_t len = buf->len;
+        char *exact = g_malloc(len > 0 ? len : 1);
+        if (len > 0)
+            memcpy(exact, buf->data, len);
+        g_byte_array_free(buf, TRUE);
+
+        protocol_message *msg = NULL;
+        protocol_parse_info info;
+        int rc = protocol_parse(exact, len, &msg, &info);
+        if (rc == PROTOCOL_OK) {
+            CHECK(msg != NULL);
+            accepted++;
+            protocol_message *again = NULL;
+            if (roundtrip(msg, &again) != 0) {
+                fprintf(stderr, "fuzz %d: przyjęta linia nie wraca: %.*s\n", iter, (int)len, exact);
+                return 1;
+            }
+            protocol_message_free(again);
+            protocol_message_free(msg);
+        } else {
+            CHECK(msg == NULL);
+            CHECK(rc == PROTOCOL_ERR_PARSE || rc == PROTOCOL_ERR_MESSAGE ||
+                  rc == PROTOCOL_ERR_UNKNOWN || rc == PROTOCOL_ERR_ARGS);
+        }
+        g_free(exact);
+    }
+
+    /* Fuzz ma sens tylko wtedy, gdy część mutacji przechodzi, a część nie. */
+    CHECK(accepted > 100);
+    CHECK(accepted < 29000);
+    return 0;
+}
+
+int main(void)
+{
+    static int (*const tests[])(void) = {
+        test_names,      test_commands,       test_responses,
+        test_events,     test_hello_events,   test_doc_examples,
+        test_uri,        test_malicious,      test_tolerated,
+        test_parse_info, test_error_response, test_serialize_invalid,
+        test_line_limit, test_deep_nesting,   test_framer,
+        test_fuzz,
+    };
+
+    for (size_t i = 0; i < G_N_ELEMENTS(tests); i++) {
+        if (tests[i]() != 0)
+            return 1;
+    }
+    return 0;
+}

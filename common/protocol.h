@@ -1,0 +1,315 @@
+/*
+ * protocol — kodek protokołu IPC między apollond a klientami.
+ *
+ * Opis formatu: docs/PROTOCOL.md. Ten moduł zamienia linie JSON na struktury
+ * i z powrotem oraz składa linie ze strumienia bajtów. Nie zna transportu
+ * (named pipe, gniazdo) ani stanu połączenia — kolejność "najpierw hello",
+ * role i subskrypcje egzekwuje serwer.
+ *
+ * Wszystkie napisy są w UTF-8. Żadna funkcja nie ufa wejściu: uszkodzona linia
+ * daje kod błędu, nigdy awarię. Moduł nie ma stanu globalnego; różne wątki mogą
+ * go używać jednocześnie, byle nie na tym samym obiekcie.
+ */
+#ifndef APOLLON_PROTOCOL_H
+#define APOLLON_PROTOCOL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define PROTOCOL_VERSION 1
+
+/* Największa długość linii w bajtach, razem z kończącym '\n' (1 MiB). */
+#define PROTOCOL_MAX_LINE ((size_t)1048576)
+
+/* Największe id polecenia: 2^53 - 1 (liczba całkowita dokładna w każdym JSON-ie). */
+#define PROTOCOL_MAX_ID INT64_C(9007199254740991)
+
+#define PROTOCOL_VOLUME_MAX 100
+
+enum {
+    PROTOCOL_OK = 0,
+    PROTOCOL_ERR_INVAL = -1,    /* błędny argument funkcji albo niepoprawna struktura */
+    PROTOCOL_ERR_NOMEM = -2,    /* brak pamięci */
+    PROTOCOL_ERR_TOO_LONG = -3, /* linia dłuższa niż PROTOCOL_MAX_LINE */
+    PROTOCOL_ERR_PARSE = -4,    /* to nie jest poprawny JSON w UTF-8 */
+    PROTOCOL_ERR_MESSAGE = -5,  /* JSON poprawny, ale to nie wiadomość protokołu */
+    PROTOCOL_ERR_UNKNOWN = -6,  /* nieznane polecenie albo zdarzenie */
+    PROTOCOL_ERR_ARGS = -7,     /* brakujący albo błędny argument polecenia */
+};
+
+typedef enum {
+    PROTOCOL_MSG_COMMAND,
+    PROTOCOL_MSG_RESPONSE,
+    PROTOCOL_MSG_EVENT,
+} protocol_msg_kind;
+
+typedef enum {
+    PROTOCOL_CMD_HELLO,
+    PROTOCOL_CMD_PLAY,
+    PROTOCOL_CMD_PAUSE,
+    PROTOCOL_CMD_RESUME,
+    PROTOCOL_CMD_STOP,
+    PROTOCOL_CMD_NEXT,
+    PROTOCOL_CMD_PREV,
+    PROTOCOL_CMD_SEEK,
+    PROTOCOL_CMD_SET_VOLUME,
+    PROTOCOL_CMD_QUEUE_ADD,
+    PROTOCOL_CMD_QUEUE_CLEAR,
+    PROTOCOL_CMD_STATUS,
+    PROTOCOL_CMD_QUIT,
+    PROTOCOL_CMD_COUNT,
+} protocol_cmd;
+
+typedef enum {
+    PROTOCOL_EVENT_STATE_CHANGED,
+    PROTOCOL_EVENT_TRACK_CHANGED,
+    PROTOCOL_EVENT_POSITION,
+    PROTOCOL_EVENT_VOLUME_CHANGED,
+    PROTOCOL_EVENT_COUNT,
+} protocol_event_type;
+
+/* Rola decyduje tylko o tym, czy klient trzyma demona przy życiu. */
+typedef enum {
+    PROTOCOL_ROLE_PERSISTENT,
+    PROTOCOL_ROLE_TRANSIENT,
+    PROTOCOL_ROLE_COUNT,
+} protocol_role;
+
+typedef enum {
+    PROTOCOL_STATE_STOPPED,
+    PROTOCOL_STATE_PLAYING,
+    PROTOCOL_STATE_PAUSED,
+    PROTOCOL_STATE_COUNT,
+} protocol_state;
+
+/* Kody błędów wysyłane w odpowiedzi (pole error.code). */
+typedef enum {
+    PROTOCOL_ERROR_PARSE,
+    PROTOCOL_ERROR_TOO_LONG,
+    PROTOCOL_ERROR_BAD_MESSAGE,
+    PROTOCOL_ERROR_UNKNOWN_COMMAND,
+    PROTOCOL_ERROR_BAD_ARGS,
+    PROTOCOL_ERROR_UNSUPPORTED_VERSION,
+    PROTOCOL_ERROR_HELLO_REQUIRED,
+    PROTOCOL_ERROR_BAD_STATE,
+    PROTOCOL_ERROR_NOT_FOUND,
+    PROTOCOL_ERROR_INTERNAL,
+    PROTOCOL_ERROR_COUNT,
+} protocol_error_code;
+
+/* Który zestaw pól wyniku jest wypełniony w odpowiedzi z ok == true. */
+typedef enum {
+    PROTOCOL_RESULT_NONE,
+    PROTOCOL_RESULT_HELLO,
+    PROTOCOL_RESULT_STATUS,
+    PROTOCOL_RESULT_QUEUE_ADD,
+} protocol_result_kind;
+
+typedef struct {
+    const char *uri;
+    int64_t duration_ms; /* -1 = nieznany */
+    int sample_rate;
+    int channels;
+    int bits_per_sample; /* 0 dla kodeków stratnych */
+    const char *codec;
+} protocol_track;
+
+/* Pola poza `id` i `cmd` mają znaczenie tylko dla polecenia z komentarza. */
+typedef struct {
+    int64_t id;
+    protocol_cmd cmd;
+
+    /* hello */
+    int protocol;
+    protocol_role role;
+    bool has_events; /* czy klient podał pole "events" */
+    bool events;
+    const char *client; /* NULL, gdy nie podano */
+
+    /* play */
+    bool has_index;
+    int64_t index;
+
+    /* seek */
+    int64_t position_ms;
+
+    /* set_volume */
+    int volume;
+
+    /* queue_add: `uri_count` napisów; po protocol_parse() tablica kończy się NULL-em */
+    char **uris;
+    size_t uri_count;
+} protocol_command;
+
+typedef struct {
+    bool has_id; /* false = "id":null (nie dało się odczytać id polecenia) */
+    int64_t id;
+    bool ok;
+
+    /* ok == false */
+    protocol_error_code error;
+    const char *error_message; /* NULL przy serializacji = pusty */
+
+    /* ok == true */
+    protocol_result_kind result;
+
+    /* PROTOCOL_RESULT_HELLO */
+    int protocol;
+    const char *server;
+    bool events;
+
+    /* PROTOCOL_RESULT_STATUS */
+    protocol_state state;
+    int64_t position_ms;
+    int volume;
+    int64_t queue_index; /* -1 = brak bieżącego utworu */
+    int64_t queue_length;
+    bool has_track;
+    protocol_track track;
+
+    /* PROTOCOL_RESULT_QUEUE_ADD */
+    int64_t added;
+} protocol_response;
+
+typedef struct {
+    protocol_event_type type;
+
+    /* state_changed */
+    protocol_state state;
+
+    /* track_changed */
+    int64_t queue_index; /* -1 = brak */
+    bool has_track;
+    protocol_track track;
+
+    /* position */
+    int64_t position_ms;
+    int64_t duration_ms; /* -1 = nieznany */
+
+    /* volume_changed */
+    int volume;
+} protocol_event;
+
+typedef struct {
+    protocol_msg_kind kind;
+    union {
+        protocol_command command;
+        protocol_response response;
+        protocol_event event;
+    } u;
+} protocol_message;
+
+/* Co udało się ustalić o linii, także gdy protocol_parse() zwróciło błąd. */
+typedef struct {
+    bool has_id;
+    int64_t id;
+} protocol_parse_info;
+
+/*
+ * Parsuje jedną linię (`len` bajtów; kończące "\n" albo "\r\n" jest dozwolone).
+ * Przy sukcesie *out trzeba zwolnić przez protocol_message_free(); przy błędzie
+ * *out == NULL.
+ *
+ * `info` (może być NULL) jest wypełniane zawsze: jeśli linia była poleceniem
+ * z czytelnym id, serwer może odesłać błąd z tym samym id.
+ *
+ * Błędy: ERR_TOO_LONG, ERR_PARSE, ERR_MESSAGE, ERR_UNKNOWN, ERR_ARGS, ERR_NOMEM,
+ * ERR_INVAL (line albo out == NULL).
+ */
+int protocol_parse(const char *line, size_t len, protocol_message **out, protocol_parse_info *info);
+
+/* Zwalnia wiadomość z protocol_parse() razem z jej napisami. NULL jest dozwolony. */
+void protocol_message_free(protocol_message *msg);
+
+/*
+ * Zamienia wiadomość na linię JSON zakończoną '\n' (i bajtem zerowym, którego
+ * *out_len nie liczy). *out_line zwalnia g_free(). `out_len` może być NULL.
+ *
+ * Wiadomość może leżeć na stosie i wskazywać na cudze napisy — funkcja niczego
+ * nie przejmuje. Struktura z wartościami spoza zakresu, złym URI albo napisem,
+ * który nie jest UTF-8, daje ERR_INVAL; linia ponad limit — ERR_TOO_LONG.
+ */
+int protocol_serialize(const protocol_message *msg, char **out_line, size_t *out_len);
+
+/*
+ * Gotowa odpowiedź z błędem. `has_id == false` daje "id":null.
+ * `message` może być NULL.
+ */
+int protocol_error_response(bool has_id, int64_t id, protocol_error_code code, const char *message,
+                            char **out_line, size_t *out_len);
+
+/*
+ * Kod błędu do odesłania klientowi po nieudanym protocol_parse():
+ * ERR_PARSE -> parse_error, ERR_ARGS -> bad_args itd.; reszta -> internal.
+ */
+protocol_error_code protocol_error_from_result(int result);
+
+/* Nazwy używane w JSON-ie; NULL dla wartości spoza zakresu. */
+const char *protocol_cmd_name(protocol_cmd cmd);
+const char *protocol_event_name(protocol_event_type type);
+const char *protocol_role_name(protocol_role role);
+const char *protocol_state_name(protocol_state state);
+const char *protocol_error_name(protocol_error_code code);
+
+/*
+ * Czy klient po tym hello ma dostawać zdarzenia: jawne pole "events", a gdy go
+ * nie było — true dla roli persistent, false dla transient.
+ */
+bool protocol_hello_wants_events(const protocol_command *hello);
+
+/* Czy napis ma kształt URI utworu: schemat [a-z][a-z0-9+.-]*, ':' i niepusta reszta. */
+bool protocol_uri_is_valid(const char *uri);
+
+/*
+ * Ścieżka pliku (UTF-8, bezwzględna — tego funkcja nie sprawdza) -> URI źródła
+ * lokalnego, np. "C:\Muzyka\a.flac" -> "local:C:/Muzyka/a.flac". Separator
+ * katalogów systemu jest zamieniany na '/'. *out_uri zwalnia g_free().
+ * ERR_INVAL: pusta ścieżka albo niepoprawny UTF-8.
+ */
+int protocol_uri_from_path(const char *path, char **out_uri);
+
+/*
+ * URI "local:..." -> ścieżka (z separatorem '/', który GLib przyjmuje na każdym
+ * systemie). *out_path zwalnia g_free(). ERR_ARGS: to nie jest URI źródła local.
+ */
+int protocol_uri_to_path(const char *uri, char **out_path);
+
+/*
+ * Framer: składa linie ze strumienia bajtów i pilnuje limitu długości.
+ * Pamięć, którą trzyma, nigdy nie przekracza PROTOCOL_MAX_LINE.
+ */
+typedef struct protocol_framer protocol_framer;
+
+/* Wynik protocol_framer_push(), gdy dane się skończyły, a linii jeszcze nie ma. */
+#define PROTOCOL_FRAMER_MORE 1
+
+int protocol_framer_new(protocol_framer **out);
+void protocol_framer_free(protocol_framer *f);
+
+/*
+ * Podaje framerowi `len` bajtów ze strumienia. Funkcja zjada ich tyle, ile
+ * trzeba, by coś zgłosić, i zapisuje tę liczbę w *consumed; resztę trzeba podać
+ * w następnym wywołaniu. Typowa pętla:
+ *
+ *     while (off < n) {
+ *         rc = protocol_framer_push(f, buf + off, n - off, &used, &line, &line_len);
+ *         off += used;
+ *         ...
+ *     }
+ *
+ * Wynik:
+ *   PROTOCOL_OK           — pełna linia w *line (bez "\n" i "\r", zakończona
+ *                           bajtem zerowym, długość w *line_len); wskaźnik jest
+ *                           ważny do następnego wywołania na tym framerze
+ *   PROTOCOL_FRAMER_MORE  — wszystko zjedzone, potrzeba więcej danych
+ *   PROTOCOL_ERR_TOO_LONG — linia przekroczyła limit; framer odrzuca ją do
+ *                           najbliższego '\n' i pracuje dalej (zgłasza raz)
+ *   PROTOCOL_ERR_NOMEM, PROTOCOL_ERR_INVAL
+ *
+ * Puste linie są pomijane.
+ */
+int protocol_framer_push(protocol_framer *f, const char *data, size_t len, size_t *consumed,
+                         const char **line, size_t *line_len);
+
+#endif
