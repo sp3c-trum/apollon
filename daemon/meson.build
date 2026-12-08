@@ -28,6 +28,7 @@ apollond_core = static_library(
   'decoder_flac.c',
   'decoder_mp3.c',
   'output.c',
+  'player.c',
   'ringbuf.c',
   dependencies: [common_dep, platform_dep, glib_dep, flac_dep, mpg123_dep, miniaudio_dep],
 )

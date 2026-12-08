@@ -15,7 +15,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 - [x] 2. Dekoder MP3 na libmpg123 za tym samym interfejsem.
 - [x] 3. Ring buffer lock-free (jeden producent, jeden konsument) z testami, także wielowątkowym.
 - [x] 4. Wyjście audio na miniaudio (WASAPI) za interfejsem `output.h` oraz wyjście „null” do testów.
-- [ ] 5. Wątek dekodujący: dekoder → ring buffer → wyjście. Pauza, wznowienie, przewijanie.
+- [x] 5. Wątek dekodujący: dekoder → ring buffer → wyjście. Pauza, wznowienie, przewijanie.
 - [ ] 6. Otwieranie plików przez GLib (ścieżki UTF-8), sprawdzone na pliku z polskimi znakami w nazwie.
 
 ## M2 — Demon, IPC i kolejka

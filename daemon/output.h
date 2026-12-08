@@ -79,6 +79,6 @@ int output_stop(output *o);
  * przenosi dźwięk. Utraconego wyjścia nie da się wznowić; trzeba je zamknąć
  * i otworzyć od nowa. Wolno pytać z dowolnego wątku.
  */
-bool output_is_lost(const output *o);
+bool output_is_lost(output *o);
 
 #endif

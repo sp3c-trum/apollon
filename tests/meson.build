@@ -133,3 +133,27 @@ else
   warning('ffmpeg z enkoderem libmp3lame nie znaleziony: test decoder-mp3 zostanie pominięty (SKIP)')
   test('decoder-mp3', test_decoder, args: ['--skip'])
 endif
+
+# Odtwarzacz: dekoder -> ring buffer -> wyjście "null". Zależy od zegara,
+# więc nie biegnie równolegle z innymi testami.
+test_player = executable(
+  'test_player',
+  'test_player.c',
+  dependencies: apollond_core_dep,
+)
+
+if have_flac_files
+  player_files = [sine_16_44_flac]
+  if have_mp3_files
+    player_files += sine_44_mp3
+  endif
+  test(
+    'player',
+    test_player,
+    args: player_files,
+    is_parallel: false,
+    timeout: 60,
+  )
+else
+  test('player', test_player, args: ['--skip'])
+endif

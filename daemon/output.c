@@ -140,6 +140,12 @@ int output_open(const output_config *config, output **out)
     device_config.dataCallback = output_data_cb;
     device_config.notificationCallback = output_notification_cb;
     device_config.pUserData = o;
+    /*
+     * Bez pośredniego bufora o stałym rozmiarze: render dostaje dokładnie tyle
+     * ramek, ile karta bierze teraz, więc przy pauzie nie przepada okres dźwięku
+     * pobrany na zapas.
+     */
+    device_config.noFixedSizedCallback = MA_TRUE;
 
     result = ma_device_init(&o->context, &device_config, &o->device);
     if (result != MA_SUCCESS) {
@@ -164,12 +170,28 @@ void output_close(output *o)
     free(o);
 }
 
-bool output_is_lost(const output *o)
+bool output_is_lost(output *o)
 {
-    if (o == NULL)
+    if (o == NULL || !atomic_load(&o->running))
         return false;
-    const int64_t stopped_at = atomic_load(&o->stopped_at);
-    return stopped_at != 0 && g_get_monotonic_time() - stopped_at > OUTPUT_LOST_AFTER_US;
+
+    /*
+     * Powiadomienie `stopped` nie zawsze przychodzi (miniaudio pomija je, gdy
+     * zatrzymanie odłączonej karty samo się nie powiedzie), więc patrzymy też
+     * wprost na stan urządzenia i sami notujemy, od kiedy stoi.
+     */
+    if (ma_device_is_started(&o->device)) {
+        atomic_store(&o->stopped_at, 0);
+        return false;
+    }
+
+    const int64_t now = g_get_monotonic_time();
+    int64_t stopped_at = atomic_load(&o->stopped_at);
+    if (stopped_at == 0) {
+        atomic_store(&o->stopped_at, now);
+        stopped_at = now;
+    }
+    return now - stopped_at > OUTPUT_LOST_AFTER_US;
 }
 
 int output_start(output *o)
