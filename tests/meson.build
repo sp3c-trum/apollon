@@ -8,6 +8,14 @@ test('version', test_version)
 test('apollond-version', apollond, args: ['--version'])
 test('apollonctl-version', apollonctl, args: ['--version'])
 
+test_ringbuf = executable(
+  'test_ringbuf',
+  'test_ringbuf.c',
+  dependencies: apollond_core_dep,
+)
+
+test('ringbuf', test_ringbuf)
+
 test_decoder = executable(
   'test_decoder',
   'test_decoder.c',

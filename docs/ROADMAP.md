@@ -13,7 +13,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 
 - [x] 1. Interfejs dekodera (`decoder.h`: otwarcie, odczyt ramek, przewijanie, format) i dekoder FLAC na libFLAC. Test dekodujący wygenerowany plik.
 - [x] 2. Dekoder MP3 na libmpg123 za tym samym interfejsem.
-- [ ] 3. Ring buffer lock-free (jeden producent, jeden konsument) z testami, także wielowątkowym.
+- [x] 3. Ring buffer lock-free (jeden producent, jeden konsument) z testami, także wielowątkowym.
 - [ ] 4. Wyjście audio na miniaudio (WASAPI) za interfejsem `output.h` oraz wyjście „null” do testów.
 - [ ] 5. Wątek dekodujący: dekoder → ring buffer → wyjście. Pauza, wznowienie, przewijanie.
 - [ ] 6. Otwieranie plików przez GLib (ścieżki UTF-8), sprawdzone na pliku z polskimi znakami w nazwie.
