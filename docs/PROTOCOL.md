@@ -5,8 +5,15 @@ Testy: `tests/test_protocol.c` (przykłady z tego dokumentu są tam wklejone dos
 zmieniając dokument, zmień też test).
 
 Protokół łączy demona `apollond` z klientami (`apollon`, miniodtwarzacz, `apollonctl`).
-Jest taki sam na każdym systemie; różni się tylko transport (Windows: named pipe
-`\\.\pipe\apollon`, Linux: gniazdo Unix), który należy do warstwy `platform/`.
+Jest taki sam na każdym systemie; różni się tylko transport, który należy do
+warstwy `platform/` (`platform/ipc.h`):
+
+- Windows: named pipe `\\.\pipe\apollon-<nazwa użytkownika>`, dostępny wyłącznie
+  dla użytkownika, który uruchomił demona; połączenia z sieci są odrzucane.
+- Linux: gniazdo Unix (jeszcze nie zaimplementowane).
+
+Pod jedną nazwą działa jeden demon. Drugi `apollond` wypisuje
+`apollond: już działa (…)` i kończy się kodem 3.
 
 ## 1. Ramkowanie
 
@@ -83,7 +90,7 @@ Tagi (tytuł, wykonawca, album) dojdą jako nowe pola razem z biblioteką.
 ## 4. Powitanie, role i zdarzenia
 
 Pierwszą wiadomością klienta jest `hello`. Każde inne polecenie przed nim kończy się
-błędem `hello_required`.
+błędem `hello_required`, a drugie `hello` na tym samym połączeniu — błędem `bad_state`.
 
 ```
 {"id":1,"cmd":"hello","args":{"protocol":1,"role":"persistent","client":"apollon"}}
@@ -97,9 +104,20 @@ błędem `hello_required`.
 | `events` | bool, opcjonalny | czy klient chce dostawać zdarzenia |
 | `client` | napis, opcjonalny | nazwa klienta, tylko do logów |
 
-**Rola decyduje wyłącznie o cyklu życia demona.** Demon działa, dopóki podłączony jest
-przynajmniej jeden klient `persistent` (GUI, miniodtwarzacz). Klient `transient`
-(`apollonctl`) go nie podtrzymuje.
+**Rola decyduje wyłącznie o cyklu życia demona.** Klient `persistent` (GUI,
+miniodtwarzacz) podtrzymuje demona, klient `transient` (`apollonctl`) nie. Demon kończy
+pracę, gdy:
+
+1. dostał polecenie `quit` — zawsze, niezależnie od podłączonych klientów;
+2. rozłączył się ostatni klient `persistent`;
+3. nigdy nie było klienta `persistent`, a odtwarzanie się zatrzymało (koniec kolejki
+   albo `stop`; pauza nie jest zatrzymaniem);
+4. przez 10 minut nie było żadnego połączenia ani odtwarzania
+   (`apollond --idle-timeout <sekundy>` zmienia ten czas).
+
+Klient liczy się do reguł 2 i 3 dopiero od udanego `hello`. Rozłączenie bez pożegnania
+(zabity proces, zerwane połączenie) działa tak samo jak zwykłe. Przed zakończeniem demon
+dosyła odpowiedzi, które już powstały, i zamyka połączenia.
 
 **Subskrypcja zdarzeń to osobne pole `events`.** Gdy jest pominięte, przyjmuje wartość
 `true` dla roli `persistent` i `false` dla `transient`. `apollonctl watch` łączy się więc
@@ -200,6 +218,16 @@ Dostają je klienci z `events` równym `true`.
 ```
 
 Klient ignoruje zdarzenia, których nie zna.
+
+Odpowiedzi i zdarzenia przychodzą na jednym połączeniu w kolejności, w jakiej powstały.
+Odpowiedź na `hello` zawsze wyprzedza pierwsze zdarzenie.
+
+**Klient musi czytać.** Demon nie czeka na wolnego odbiorcę:
+
+- gdy u klienta czeka ponad 256 niewysłanych wiadomości, nowe zdarzenia `position` są
+  dla niego pomijane (następna pozycja i tak je zastąpi); pozostałe zdarzenia
+  i odpowiedzi nie giną;
+- klient, który nie odbiera danych przez 2 sekundy, jest rozłączany.
 
 ## 7. Błędy
 

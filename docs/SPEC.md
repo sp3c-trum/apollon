@@ -22,7 +22,7 @@ MVP to odtwarzacz, który gra lokalną bibliotekę szybciej niż Spotify. Wersja
 | Etap | Funkcje |
 | --- | --- |
 | MVP (0.1) | Odtwarzanie FLAC i MP3, kolejka, skan biblioteki, widok albumów i utworów, pasek odtwarzania, klawisze multimedialne |
-| 1.0 | Playlisty, wyszukiwanie, okładki w wysokiej jakości, teksty, gapless, ReplayGain, miniodtwarzacz, motywy i dopracowany wygląd |
+| 1.0 | Playlisty, wyszukiwanie, okładki w wysokiej jakości, teksty, gapless, ReplayGain, miniodtwarzacz, motywy i dopracowany wygląd, statystyki słuchania i podsumowanie roku |
 | Później | Serwer sieciowy z FLAC (Subsonic/Navidrome), Spotify, YouTube Music, playlisty łączące źródła, Opus/AAC/ALAC, tryb bit-perfect jako opcja, wersja na Linuksa |
 
 ## Architektura
@@ -51,7 +51,7 @@ Najpierw Windows, ale każda biblioteka działa też na Linuksie, więc wersja l
 | Pozostałe formaty | FFmpeg (libavformat, libavcodec) jako zapas | Opus, AAC, ALAC i strumienie HTTP jednym API | — |
 | Metadane i okładki | libavformat | Tagi i osadzone okładki ze wszystkich formatów jednym API | TagLib (API C) |
 | Baza biblioteki | SQLite w trybie WAL + FTS5 | Jeden plik, wyszukiwanie pełnotekstowe, odczyt równoległy z zapisem | — |
-| IPC | Windows: named pipe `\\.\pipe\apollon`; Linux: gniazdo Unix. JSON (jedna wiadomość na linię), yyjson | Ten sam protokół na obu systemach, inny tylko transport w warstwie platformowej | — |
+| IPC | Windows: named pipe `\\.\pipe\apollon-<nazwa użytkownika>`; Linux: gniazdo Unix. JSON (jedna wiadomość na linię), yyjson | Ten sam protokół na obu systemach, inny tylko transport w warstwie platformowej | — |
 | Integracja z systemem | Windows: klawisze multimedialne i SMTC (nakładka multimediów z okładką); Linux: MPRIS | Sterowanie bez otwierania okna apollona | — |
 | Teksty | Plik .lrc obok utworu, tag LYRICS; później LRCLIB online | Synchronizowane teksty bez zależności od sieci | — |
 | Dystrybucja | Instalator (np. Inno Setup) z bibliotekami GTK z MSYS2 | apollon działa na komputerze bez MSYS2 | Wersja przenośna (ZIP) |
@@ -83,6 +83,13 @@ Każdy utwór ma URI z prefiksem źródła, np. `local:C:/Muzyka/…/plik.flac` 
 - `playlist_items`: playlista, pozycja, uri, data dodania
 - `tracks_fts`: indeks FTS5 tytułów, artystów i albumów do wyszukiwania
 
+**Historia odsłuchań.** Tabela `plays` zapisuje każde odtworzenie: uri, początek (czas UTC), faktycznie przesłuchany czas w ms (bez pauz i przewiniętych fragmentów), długość utworu, czy utwór dograno do końca i czy go pominięto. Tytuł, wykonawca i album są zapisywane w wierszu w chwili odtworzenia. Dzięki temu statystyki przetrwają przeniesienie pliku, zmianę tagów albo usunięcie go z biblioteki.
+
+- **Co liczy się jako odsłuchanie:** co najmniej 30 s i co najmniej połowa utworu albo 4 minuty, jak przy scrobblingu Last.fm. Krótsze odtworzenia trafiają do tabeli jako pominięcia, ale nie wchodzą do rankingów.
+- **Kto zapisuje:** wyłącznie demon. Tylko on wie dokładnie, ile naprawdę zagrało, także przy zamkniętym GUI.
+- **Kto czyta:** GUI liczy statystyki zapytaniami SQL bezpośrednio na bazie, więc protokół IPC się nie zmienia.
+- Dane zostają na komputerze. Eksport do JSON i CSV jest dostępny w ustawieniach.
+
 **Teksty** są szukane w kolejności: plik `.lrc` obok utworu, potem tag LYRICS, a później opcjonalnie LRCLIB online z zapisem w pamięci podręcznej.
 
 ## Wydajność i jakość dźwięku
@@ -110,7 +117,7 @@ Decyzja: apollon gra w trybie współdzielonym. Tryb wyłączny WASAPI dojdzie p
 
 ## Roadmapa krok po kroku
 
-Jedenaście kamieni milowych, od M0 do M10. Każdy kończy się działającym programem. Kroki wewnątrz kamienia to osobne zadania dla Claude Code, każde z własnym commitem. Każdy krok przechodzisz tym samym cyklem, opisanym w [Praca z Claude Code](#mn1jjz5tt68.8151).
+Dwanaście kamieni milowych, od M0 do M11. Każdy kończy się działającym programem. Kroki wewnątrz kamienia to osobne zadania dla Claude Code, każde z własnym commitem. Każdy krok przechodzisz tym samym cyklem, opisanym w [Praca z Claude Code](#mn1jjz5tt68.8151).
 
 Przy każdym kamieniu: **Kroki** to lista zadań, **Prompt** to przykładowe polecenie na start sesji, **Gotowe, gdy** to kryterium, które Claude ma spełnić, a **Sprawdź sam** to to, czego żaden test nie wyłapie.
 
@@ -131,7 +138,7 @@ Cel: puste repozytorium, które się kompiluje, ma testy i wszystkie dokumenty.
 **Kroki dla Claude Code:**
 
 1. Struktura katalogów, `meson.build`, `.clang-format`, `.gitignore`.
-2. `docs/ROADMAP.md` z checklistą kroków M0–M9 (Claude odhacza w nim postęp).
+2. `docs/ROADMAP.md` z checklistą kroków M0–M10 (Claude odhacza w nim postęp).
 3. Minimalne `apollond` i `apollonctl`, które wypisują wersję, plus jeden test.
 4. yyjson jako subprojekt Meson (wrap), żeby nie zależeć od pakietu systemowego.
 
@@ -140,7 +147,7 @@ Cel: puste repozytorium, które się kompiluje, ma testy i wszystkie dokumenty.
 ```
 Przeczytaj docs/SPEC.md i CLAUDE.md. Realizujemy M0: szkielet projektu.
 Zaplanuj strukturę katalogów, meson.build, .clang-format, .gitignore,
-docs/ROADMAP.md z checklistą kroków M0–M9 ze specyfikacji, minimalne
+docs/ROADMAP.md z checklistą kroków M0–M10 ze specyfikacji, minimalne
 programy apollond i apollonctl (wypisują wersję) oraz jeden test.
 Nie pisz jeszcze kodu audio.
 ```
@@ -182,7 +189,7 @@ Cel: apollond działa w tle, a `apollonctl` nim steruje.
 **Kroki:**
 
 1. Protokół w `common/protocol.h` i opis w `docs/PROTOCOL.md`. Polecenia: play, pause, next, prev, seek, queue\_add, queue\_clear, status. Zdarzenia: state\_changed, track\_changed, position.
-2. Serwer IPC w warstwie platformowej: na Windowsie named pipe `\\.\pipe\apollon`, osobny wątek na każdego klienta.
+2. Serwer IPC w warstwie platformowej: na Windowsie named pipe `\\.\pipe\apollon-<nazwa użytkownika>`, osobne wątki na każdego klienta.
 3. Kolejka i stan odtwarzania w kontrolerze.
 4. `apollonctl` z poleceniami `play`, `pause`, `next`, `status` oraz `watch` (wypisuje zdarzenia na żywo).
 5. Gapless: następny utwór otwierany i buforowany przed końcem bieżącego.
@@ -204,6 +211,7 @@ Cel: apollond zna całą twoją kolekcję.
 3. Ponowny skan obejmuje tylko zmienione pliki (mtime) i usuwa zniknięte.
 4. Miniatury okładek w dwóch rozmiarach w `%LOCALAPPDATA%\apollon\covers\`.
 5. Indeks FTS5 i polecenia `apollonctl scan` oraz `apollonctl search`.
+6. Historia odsłuchań: tabela `plays` zapisywana przez kontroler przy końcu, pominięciu albo zatrzymaniu utworu. Zbieranie rusza już teraz, żeby przy budowie widoku statystyk w M11 była historia z wielu miesięcy.
 
 **Gotowe, gdy:** pierwszy skan obejmuje całą kolekcję, drugi trwa ułamek pierwszego, a wyszukiwanie zwraca wyniki natychmiast.
 
@@ -313,6 +321,23 @@ Cel: apollon instaluje się i działa na komputerze bez MSYS2.
 **Gotowe, gdy:** instalator działa na czystej maszynie wirtualnej z Windowsem, a apollon startuje i gra bez MSYS2 w PATH.
 
 **Wskazówka:** pierwszą wersję skryptu z kroku 1 zrób już po M4. Brakujące DLL lepiej wykryć wcześnie.
+
+### M11 — Statystyki i podsumowanie roku
+
+Cel: widok statystyk w stylu Spotify Wrapped, liczony z tabeli `plays` z M3.
+
+**Kroki:**
+
+1. Moduł zapytań statystycznych z testami na wygenerowanej historii: łączny czas słuchania, top utwory, albumy i wykonawcy, w dowolnym okresie (tydzień, miesiąc, rok, cały czas).
+2. Widok „Statystyki” w GUI: wybór okresu, liczniki, rankingi z okładkami, wykres czasu słuchania w kolejnych dniach.
+3. Mapa nawyków: w które dni tygodnia i o których godzinach słuchasz najwięcej.
+4. Odkrycia: utwory i wykonawcy słuchani po raz pierwszy w danym okresie, najdłuższa seria dni ze słuchaniem.
+5. Podsumowanie roku: animowany ciąg kart w stylu Wrapped, z możliwością zapisania kart jako obrazów PNG.
+6. Opcjonalnie: import historii ze Spotify (plik „Extended streaming history” z ustawień prywatności Spotify), dopasowanie do utworów z biblioteki po tytule i wykonawcy; wiersze bez dopasowania zostają z samymi tagami.
+
+**Gotowe, gdy:** statystyki dla roku z tysiącami odsłuchań liczą się bez odczuwalnego czekania, a liczby zgadzają się z ręcznym zapytaniem SQL do tabeli `plays`.
+
+**Sprawdź sam:** posłuchaj kilku utworów na różne sposoby (do końca, z pominięciem po 10 s, z pauzą w środku, z przewinięciem) i sprawdź, czy liczniki i czas słuchania są takie, jakich się spodziewasz.
 
 ### Później
 

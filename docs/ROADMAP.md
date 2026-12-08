@@ -21,7 +21,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 ## M2 — Demon, IPC i kolejka
 
 - [x] 1. Protokół w `common/protocol.h` i opis w `docs/PROTOCOL.md`. Polecenia: hello, play, pause, resume, stop, next, prev, seek, set_volume, queue_add, queue_clear, status, quit. Zdarzenia: state_changed, track_changed, position, volume_changed.
-- [ ] 2. Serwer IPC w warstwie platformowej: na Windowsie named pipe `\\.\pipe\apollon`, osobny wątek na każdego klienta.
+- [x] 2. Serwer IPC: transport w warstwie platformowej (`platform/ipc.h`; na Windowsie named pipe `\\.\pipe\apollon-<nazwa użytkownika>`, tylko dla bieżącego użytkownika), sesje w `daemon/ipc_server.c` (wątek czytający i piszący na każdego klienta), jedna instancja, reguły zakończenia demona w `daemon/lifecycle.c`.
 - [ ] 3. Kolejka i stan odtwarzania w kontrolerze.
 - [ ] 4. `apollonctl` z poleceniami `play`, `pause`, `next`, `status` oraz `watch` (wypisuje zdarzenia na żywo).
 - [ ] 5. Gapless: następny utwór otwierany i buforowany przed końcem bieżącego.
@@ -35,6 +35,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 - [ ] 3. Ponowny skan obejmuje tylko zmienione pliki (mtime) i usuwa zniknięte.
 - [ ] 4. Miniatury okładek w dwóch rozmiarach w `%LOCALAPPDATA%\apollon\covers\`.
 - [ ] 5. Indeks FTS5 i polecenia `apollonctl scan` oraz `apollonctl search`.
+- [ ] 6. Historia odsłuchań: tabela `plays` zapisywana przez kontroler przy końcu, pominięciu albo zatrzymaniu utworu. Zbieranie rusza już teraz, żeby przy budowie widoku statystyk w M11 była historia z wielu miesięcy.
 
 ## M4 — GUI: okno, biblioteka, odtwarzanie
 
@@ -93,3 +94,12 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [ ] 2. Ikona aplikacji i informacje o wersji w plikach .exe.
 - [ ] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem.
 - [ ] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3.
+
+## M11 — Statystyki i podsumowanie roku
+
+- [ ] 1. Moduł zapytań statystycznych z testami na wygenerowanej historii: łączny czas słuchania, top utwory, albumy i wykonawcy, w dowolnym okresie (tydzień, miesiąc, rok, cały czas).
+- [ ] 2. Widok „Statystyki” w GUI: wybór okresu, liczniki, rankingi z okładkami, wykres czasu słuchania w kolejnych dniach.
+- [ ] 3. Mapa nawyków: w które dni tygodnia i o których godzinach słuchasz najwięcej.
+- [ ] 4. Odkrycia: utwory i wykonawcy słuchani po raz pierwszy w danym okresie, najdłuższa seria dni ze słuchaniem.
+- [ ] 5. Podsumowanie roku: animowany ciąg kart w stylu Wrapped, z możliwością zapisania kart jako obrazów PNG.
+- [ ] 6. Opcjonalnie: import historii ze Spotify (plik „Extended streaming history” z ustawień prywatności Spotify), dopasowanie do utworów z biblioteki po tytule i wykonawcy; wiersze bez dopasowania zostają z samymi tagami.

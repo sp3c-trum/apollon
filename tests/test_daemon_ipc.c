@@ -1,0 +1,526 @@
+/*
+ * Test apollond jako procesu: uruchamia prawdziwego demona pod własną nazwą
+ * kanału IPC i rozmawia z nim przez named pipe.
+ *
+ * Argumenty: <apollond>
+ */
+#include <stdio.h>
+
+#include <gio/gio.h>
+#include <glib.h>
+
+#include "ipc_test_client.h"
+#include "platform/startup.h"
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "%s:%d: niespełnione: %s\n", __FILE__, __LINE__, #cond);               \
+            failed = 1;                                                                            \
+            goto out;                                                                              \
+        }                                                                                          \
+    } while (0)
+
+/* Wysyła literał bajt w bajt, bez dopisywania końca linii. */
+#define SEND_LITERAL(tc, text) client_send_raw((tc), (text), sizeof(text) - 1)
+
+#define EXIT_TIMEOUT_MS 15000
+#define EXIT_ALREADY_RUNNING 3
+
+static const char *apollond_exe;
+
+/* Uruchamia demona; `idle_seconds` NULL = domyślny limit bezczynności. */
+static GSubprocess *spawn_daemon(const char *name, const char *idle_seconds, bool capture_stderr)
+{
+    const char *argv[8];
+    int n = 0;
+    argv[n++] = apollond_exe;
+    argv[n++] = "--ipc-name";
+    argv[n++] = name;
+    if (idle_seconds != NULL) {
+        argv[n++] = "--idle-timeout";
+        argv[n++] = idle_seconds;
+    }
+    argv[n] = NULL;
+
+    GError *error = NULL;
+    GSubprocess *proc = g_subprocess_newv(
+        argv, capture_stderr ? G_SUBPROCESS_FLAGS_STDERR_PIPE : G_SUBPROCESS_FLAGS_NONE, &error);
+    if (proc == NULL) {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", apollond_exe, error->message);
+        g_error_free(error);
+    }
+    return proc;
+}
+
+static void on_exited(GObject *source, GAsyncResult *result, gpointer data)
+{
+    bool *done = data;
+    g_subprocess_wait_finish(G_SUBPROCESS(source), result, NULL);
+    *done = true;
+}
+
+/* Czeka na koniec procesu najwyżej `timeout_ms`; kod wyjścia w *code. */
+static bool wait_exit(GSubprocess *proc, int timeout_ms, int *code)
+{
+    bool done = false;
+    g_subprocess_wait_async(proc, NULL, on_exited, &done);
+
+    const gint64 deadline = g_get_monotonic_time() + (gint64)timeout_ms * 1000;
+    while (!done && g_get_monotonic_time() < deadline) {
+        if (!g_main_context_iteration(NULL, FALSE))
+            g_usleep(10 * 1000);
+    }
+    if (!done) {
+        /* Zawieszony demon nie może zostać po teście. */
+        g_subprocess_force_exit(proc);
+        while (!done)
+            g_main_context_iteration(NULL, TRUE);
+        return false;
+    }
+    if (!g_subprocess_get_if_exited(proc))
+        return false;
+    *code = g_subprocess_get_exit_status(proc);
+    return true;
+}
+
+/* Sprzątanie po teście: demon, który jeszcze działa, jest ubijany. */
+static void kill_daemon(GSubprocess *proc)
+{
+    if (proc == NULL)
+        return;
+    g_subprocess_force_exit(proc);
+    g_subprocess_wait(proc, NULL, NULL);
+    g_object_unref(proc);
+}
+
+/* Czy demon jeszcze działa i odpowiada: nowy klient transient pyta o status. */
+static bool daemon_alive(const char *name)
+{
+    test_client *tc = client_open_hello(name, "transient", "");
+    bool ok = tc != NULL && client_command_ok(tc, 2, "{\"id\":2,\"cmd\":\"status\"}");
+    client_close(tc);
+    return ok;
+}
+
+/* Kończy demona poleceniem quit i sprawdza kod wyjścia 0. */
+static bool quit_daemon(const char *name, GSubprocess *proc)
+{
+    test_client *tc = client_open_hello(name, "transient", "");
+    bool ok = tc != NULL && client_command_ok(tc, 2, "{\"id\":2,\"cmd\":\"quit\"}");
+    /* Po odpowiedzi demon sam zamyka połączenie. */
+    ok = ok && client_expect_closed(tc);
+    client_close(tc);
+
+    int code = -1;
+    return wait_exit(proc, EXIT_TIMEOUT_MS, &code) && ok && code == 0;
+}
+
+/* Połączenie: hello, status, błędy protokołu, uszkodzone wejście. */
+static int test_connection(void)
+{
+    int failed = 0;
+    char *name = test_unique_name("polaczenie");
+    char *huge = NULL;
+    test_client *tc = NULL;
+    protocol_message *msg = NULL;
+    GSubprocess *proc = spawn_daemon(name, NULL, false);
+    CHECK(proc != NULL);
+
+    tc = client_open(name, TEST_CONNECT_TIMEOUT_MS);
+    CHECK(tc != NULL);
+
+    /* Wszystko przed hello jest odrzucane, także quit. */
+    CHECK(client_command_fails(tc, 7, "{\"id\":7,\"cmd\":\"status\"}",
+                               PROTOCOL_ERROR_HELLO_REQUIRED));
+    CHECK(
+        client_command_fails(tc, 8, "{\"id\":8,\"cmd\":\"quit\"}", PROTOCOL_ERROR_HELLO_REQUIRED));
+
+    /* Nieobsługiwana wersja protokołu nie liczy się jako hello. */
+    CHECK(client_command_fails(
+        tc, 9, "{\"id\":9,\"cmd\":\"hello\",\"args\":{\"protocol\":2,\"role\":\"transient\"}}",
+        PROTOCOL_ERROR_UNSUPPORTED_VERSION));
+    CHECK(client_command_fails(tc, 10, "{\"id\":10,\"cmd\":\"status\"}",
+                               PROTOCOL_ERROR_HELLO_REQUIRED));
+
+    /* hello: wersja protokołu, wersja demona i przyjęte ustawienie zdarzeń. */
+    CHECK(client_send(tc,
+                      "{\"id\":1,\"cmd\":\"hello\",\"args\":{\"protocol\":1,\"role\":\"transient\","
+                      "\"client\":\"test żółw\"}}"));
+    msg = client_recv_response(tc, 1);
+    CHECK(msg != NULL && msg->u.response.ok);
+    CHECK(msg->u.response.result == PROTOCOL_RESULT_HELLO);
+    CHECK(msg->u.response.protocol == PROTOCOL_VERSION);
+    CHECK(strlen(msg->u.response.server) > 0);
+    CHECK(!msg->u.response.events);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    /* Drugie hello na tym samym połączeniu. */
+    CHECK(client_command_fails(
+        tc, 11, "{\"id\":11,\"cmd\":\"hello\",\"args\":{\"protocol\":1,\"role\":\"persistent\"}}",
+        PROTOCOL_ERROR_BAD_STATE));
+
+    /* status: demon bez kontrolera zgłasza pusty stan. */
+    CHECK(client_send(tc, "{\"id\":12,\"cmd\":\"status\"}"));
+    msg = client_recv_response(tc, 12);
+    CHECK(msg != NULL && msg->u.response.ok);
+    CHECK(msg->u.response.result == PROTOCOL_RESULT_STATUS);
+    CHECK(msg->u.response.state == PROTOCOL_STATE_STOPPED);
+    CHECK(msg->u.response.queue_length == 0 && msg->u.response.queue_index == -1);
+    CHECK(!msg->u.response.has_track);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    /* Uszkodzone wejście: odpowiedź z błędem, połączenie zostaje. */
+    CHECK(client_send(tc, "to nie jest json"));
+    CHECK(client_recv(tc, &msg) == PROTOCOL_OK);
+    CHECK(msg->kind == PROTOCOL_MSG_RESPONSE && !msg->u.response.ok);
+    CHECK(!msg->u.response.has_id && msg->u.response.error == PROTOCOL_ERROR_PARSE);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    CHECK(SEND_LITERAL(tc, "\xff\xfe\x00\x01\n"));
+    CHECK(client_recv(tc, &msg) == PROTOCOL_OK);
+    CHECK(!msg->u.response.ok && msg->u.response.error == PROTOCOL_ERROR_PARSE);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    CHECK(client_command_fails(tc, 13, "{\"id\":13,\"cmd\":\"taniec\"}",
+                               PROTOCOL_ERROR_UNKNOWN_COMMAND));
+    CHECK(client_command_fails(tc, 14, "{\"id\":14,\"cmd\":\"seek\"}", PROTOCOL_ERROR_BAD_ARGS));
+
+    /* Klient nie może wysyłać odpowiedzi ani zdarzeń. */
+    CHECK(client_send(tc, "{\"event\":\"volume_changed\",\"volume\":5}"));
+    CHECK(client_recv(tc, &msg) == PROTOCOL_OK);
+    CHECK(!msg->u.response.ok && msg->u.response.error == PROTOCOL_ERROR_BAD_MESSAGE);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    /* Linia dłuższa niż limit (1,5 MiB): jeden błąd too_long, dalej normalnie. */
+    const size_t huge_len = PROTOCOL_MAX_LINE + PROTOCOL_MAX_LINE / 2;
+    huge = g_malloc(huge_len + 1);
+    memset(huge, 'a', huge_len);
+    huge[huge_len] = '\n';
+    CHECK(client_send_raw(tc, huge, huge_len + 1));
+    CHECK(client_recv(tc, &msg) == PROTOCOL_OK);
+    CHECK(msg->kind == PROTOCOL_MSG_RESPONSE && !msg->u.response.ok);
+    CHECK(!msg->u.response.has_id && msg->u.response.error == PROTOCOL_ERROR_TOO_LONG);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    /* Puste linie i "\r\n" są dozwolone; kilka poleceń w jednym zapisie też. */
+    CHECK(SEND_LITERAL(tc,
+                       "\n\r\n{\"id\":20,\"cmd\":\"status\"}\r\n{\"id\":21,\"cmd\":\"status\"}\n"));
+    msg = client_recv_response(tc, 20);
+    CHECK(msg != NULL && msg->u.response.ok);
+    protocol_message_free(msg);
+    msg = client_recv_response(tc, 21);
+    CHECK(msg != NULL && msg->u.response.ok);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    /* Polecenia, których demon jeszcze nie obsługuje (do M2.3), dostają błąd, nie ciszę. */
+    CHECK(client_command_fails(tc, 22, "{\"id\":22,\"cmd\":\"play\"}", PROTOCOL_ERROR_INTERNAL));
+
+    client_close(tc);
+    tc = NULL;
+    CHECK(quit_daemon(name, proc));
+    g_object_unref(proc);
+    proc = NULL;
+
+out:
+    protocol_message_free(msg);
+    client_close(tc);
+    kill_daemon(proc);
+    g_free(huge);
+    g_free(name);
+    return failed;
+}
+
+typedef struct {
+    const char *name;
+    int index;
+    bool ok;
+} worker;
+
+static gpointer worker_thread(gpointer data)
+{
+    worker *w = data;
+    w->ok = false;
+
+    test_client *tc = client_open_hello(w->name, "transient", "");
+    if (tc == NULL)
+        return NULL;
+
+    /* Każdy klient ma własny zakres id, żeby pomyłka połączeń wyszła na jaw. */
+    bool ok = true;
+    for (int i = 0; ok && i < 50; i++) {
+        const int64_t id = (int64_t)w->index * 1000 + i;
+        char *json = g_strdup_printf("{\"id\":%" G_GINT64_FORMAT ",\"cmd\":\"status\"}", id);
+        ok = client_command_ok(tc, id, json);
+        g_free(json);
+    }
+    client_close(tc);
+    w->ok = ok;
+    return NULL;
+}
+
+/* Kilku klientów naraz: każdy dostaje odpowiedzi na własne polecenia. */
+static int test_many_clients(void)
+{
+    enum { WORKERS = 8 };
+    int failed = 0;
+    char *name = test_unique_name("wielu");
+    GThread *threads[WORKERS] = {NULL};
+    worker workers[WORKERS];
+    GSubprocess *proc = spawn_daemon(name, NULL, false);
+    CHECK(proc != NULL);
+    CHECK(daemon_alive(name));
+
+    for (int i = 0; i < WORKERS; i++) {
+        workers[i] = (worker){.name = name, .index = i + 1, .ok = false};
+        threads[i] = g_thread_new("klient", worker_thread, &workers[i]);
+    }
+    for (int i = 0; i < WORKERS; i++) {
+        g_thread_join(threads[i]);
+        threads[i] = NULL;
+    }
+    for (int i = 0; i < WORKERS; i++)
+        CHECK(workers[i].ok);
+
+    CHECK(quit_daemon(name, proc));
+    g_object_unref(proc);
+    proc = NULL;
+
+out:
+    for (int i = 0; i < WORKERS; i++) {
+        if (threads[i] != NULL)
+            g_thread_join(threads[i]);
+    }
+    kill_daemon(proc);
+    g_free(name);
+    return failed;
+}
+
+/* Nagłe rozłączenia: w połowie linii, bez hello, klient persistent bez pożegnania. */
+static int test_abrupt_disconnect(void)
+{
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("nagle");
+    test_client *first = NULL;
+    test_client *second = NULL;
+    test_client *tc = NULL;
+    GSubprocess *proc = spawn_daemon(name, NULL, false);
+    CHECK(proc != NULL);
+
+    /* Połączenie zerwane od razu, bez ani jednego bajtu. */
+    tc = client_open(name, TEST_CONNECT_TIMEOUT_MS);
+    CHECK(tc != NULL);
+    client_close(tc);
+
+    /* Zerwane w połowie linii, przed hello. */
+    tc = client_open(name, TEST_CONNECT_TIMEOUT_MS);
+    CHECK(tc != NULL);
+    CHECK(SEND_LITERAL(tc, "{\"id\":1,\"cmd\":\"hel"));
+    client_close(tc);
+
+    /* Zerwane w połowie linii po hello, z odpowiedzią, której nikt nie odbierze. */
+    tc = client_open_hello(name, "transient", ",\"events\":true");
+    CHECK(tc != NULL);
+    CHECK(SEND_LITERAL(tc, "{\"id\":2,\"cmd\":\"status\"}\n{\"id\":3,\"cmd\":\"sta"));
+    client_close(tc);
+    tc = NULL;
+
+    CHECK(daemon_alive(name));
+
+    /* Dwóch klientów persistent; pierwszy znika bez pożegnania. */
+    first = client_open_hello(name, "persistent", "");
+    second = client_open_hello(name, "persistent", "");
+    CHECK(first != NULL && second != NULL);
+    client_close(first);
+    first = NULL;
+
+    /* Demon działa dalej dla drugiego i dla nowych klientów. */
+    CHECK(client_command_ok(second, 2, "{\"id\":2,\"cmd\":\"status\"}"));
+    CHECK(daemon_alive(name));
+    CHECK(client_command_ok(second, 3, "{\"id\":3,\"cmd\":\"status\"}"));
+
+    /* Znika ostatni persistent: demon kończy pracę kodem 0. */
+    client_close(second);
+    second = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    g_object_unref(proc);
+    proc = NULL;
+
+    /* Nazwa jest wolna: nikt już nie słucha. */
+    CHECK(client_open(name, 0) == NULL);
+
+out:
+    client_close(tc);
+    client_close(first);
+    client_close(second);
+    kill_daemon(proc);
+    g_free(name);
+    return failed;
+}
+
+/* Druga instancja pod tą samą nazwą kończy się od razu, pierwsza działa dalej. */
+static int test_second_instance(void)
+{
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("druga");
+    char *err = NULL;
+    GSubprocess *second = NULL;
+    GSubprocess *first = spawn_daemon(name, NULL, false);
+    CHECK(first != NULL);
+    CHECK(daemon_alive(name)); /* pierwsza na pewno już słucha */
+
+    second = spawn_daemon(name, NULL, true);
+    CHECK(second != NULL);
+    CHECK(g_subprocess_communicate_utf8(second, NULL, NULL, NULL, &err, NULL));
+    CHECK(g_subprocess_get_if_exited(second));
+    CHECK(g_subprocess_get_exit_status(second) == EXIT_ALREADY_RUNNING);
+    CHECK(err != NULL && strstr(err, "już działa") != NULL);
+    CHECK(strstr(err, name) != NULL);
+
+    /* Pierwsza nie ucierpiała. */
+    CHECK(daemon_alive(name));
+    CHECK(quit_daemon(name, first));
+    g_object_unref(first);
+    first = NULL;
+
+    /* Po jej końcu nazwa jest wolna i demon znów startuje. */
+    first = spawn_daemon(name, NULL, false);
+    CHECK(first != NULL);
+    CHECK(daemon_alive(name));
+    CHECK(quit_daemon(name, first));
+    g_object_unref(first);
+    first = NULL;
+
+    /* Niepoprawna nazwa kanału to błąd argumentów, nie "już działa". */
+    g_clear_object(&second);
+    second = spawn_daemon("zła\\nazwa", NULL, true);
+    CHECK(second != NULL);
+    CHECK(wait_exit(second, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 2);
+
+out:
+    g_free(err);
+    kill_daemon(first);
+    kill_daemon(second);
+    g_free(name);
+    return failed;
+}
+
+/* Cykl życia: sami klienci transient nie kończą demona, quit kończy. */
+static int test_transient_and_quit(void)
+{
+    int failed = 0;
+    char *name = test_unique_name("cykl");
+    GSubprocess *proc = spawn_daemon(name, NULL, false);
+    CHECK(proc != NULL);
+
+    /* Klienci transient przychodzą i odchodzą; demon zostaje. */
+    for (int i = 0; i < 5; i++)
+        CHECK(daemon_alive(name));
+    g_usleep(300 * 1000);
+    CHECK(daemon_alive(name));
+
+    /* quit od klienta transient: odpowiedź dociera, potem kod wyjścia 0. */
+    CHECK(quit_daemon(name, proc));
+    g_object_unref(proc);
+    proc = NULL;
+
+out:
+    kill_daemon(proc);
+    g_free(name);
+    return failed;
+}
+
+/* Reguła bezczynności na prawdziwym procesie: --idle-timeout 1. */
+static int test_idle_timeout(void)
+{
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("bezczynny");
+    test_client *tc = NULL;
+    GSubprocess *proc = spawn_daemon(name, "1", false);
+    CHECK(proc != NULL);
+
+    /* Podłączony klient (nawet transient) wstrzymuje zegar na dowolnie długo. */
+    tc = client_open_hello(name, "transient", "");
+    CHECK(tc != NULL);
+    g_usleep(2500 * 1000);
+    CHECK(client_command_ok(tc, 2, "{\"id\":2,\"cmd\":\"status\"}"));
+
+    /* Po jego odejściu zegar rusza od nowa i demon kończy się sam. */
+    const gint64 start = g_get_monotonic_time();
+    client_close(tc);
+    tc = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    CHECK(g_get_monotonic_time() - start >= 900 * 1000);
+    g_object_unref(proc);
+    proc = NULL;
+
+    /* Demon, do którego nikt się nie połączył, też znika. */
+    proc = spawn_daemon(name, "1", false);
+    CHECK(proc != NULL);
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    g_object_unref(proc);
+    proc = NULL;
+
+    /* Zła wartość limitu to błąd argumentów. */
+    proc = spawn_daemon(name, "zero", true);
+    CHECK(proc != NULL);
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 2);
+    g_object_unref(proc);
+    proc = NULL;
+
+out:
+    client_close(tc);
+    kill_daemon(proc);
+    g_free(name);
+    return failed;
+}
+
+int main(int argc, char **argv)
+{
+    char **args = NULL;
+    if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
+        return 1;
+    if (argc != 2) {
+        fprintf(stderr, "użycie: test_daemon_ipc <apollond>\n");
+        g_strfreev(args);
+        return 2;
+    }
+
+    char *probe = NULL;
+    if (platform_ipc_default_name(&probe) == PLATFORM_ERR_UNSUPPORTED) {
+        fprintf(stderr, "test_daemon_ipc: pominięty, brak transportu IPC na tym systemie\n");
+        g_strfreev(args);
+        return 77;
+    }
+    g_free(probe);
+
+    apollond_exe = args[1];
+
+    static int (*const tests[])(void) = {
+        test_connection,      test_many_clients,       test_abrupt_disconnect,
+        test_second_instance, test_transient_and_quit, test_idle_timeout,
+    };
+    int failed = 0;
+    for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)
+        failed = tests[i]();
+
+    g_strfreev(args);
+    if (failed == 0)
+        printf("test_daemon_ipc: OK\n");
+    return failed;
+}

@@ -17,6 +17,46 @@ test_protocol = executable(
 
 test('protocol', test_protocol)
 
+# Reguły zakończenia demona: czysta logika, czas podawany ręcznie.
+test_lifecycle = executable(
+  'test_lifecycle',
+  'test_lifecycle.c',
+  dependencies: apollond_core_dep,
+)
+
+test('lifecycle', test_lifecycle)
+
+# Transport IPC (platform/ipc.h) bez demona. Testy IPC mają limity czasu,
+# więc nie biegną równolegle z innymi.
+test_ipc = executable(
+  'test_ipc',
+  'test_ipc.c',
+  dependencies: [platform_dep, glib_dep],
+)
+
+test('ipc-transport', test_ipc, is_parallel: false, timeout: 60)
+
+# Serwer IPC w procesie testu, z własnym handlerem.
+test_ipc_server = executable(
+  'test_ipc_server',
+  'test_ipc_server.c',
+  dependencies: apollond_core_dep,
+)
+
+test('ipc-server', test_ipc_server, is_parallel: false, timeout: 60)
+
+# Prawdziwy apollond jako proces. GSubprocess (gio) daje czekanie z limitem
+# czasu i ubicie zawieszonego demona bez kodu zależnego od systemu.
+gio_dep = dependency('gio-2.0', version: '>=2.70', include_type: 'system')
+
+test_daemon_ipc = executable(
+  'test_daemon_ipc',
+  'test_daemon_ipc.c',
+  dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
+)
+
+test('apollond-ipc', test_daemon_ipc, args: [apollond], is_parallel: false, timeout: 60)
+
 test_ringbuf = executable(
   'test_ringbuf',
   'test_ringbuf.c',

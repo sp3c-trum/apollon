@@ -1,11 +1,20 @@
 /*
- * apollond — na etapie M1 odtwarza jeden plik z terminala:
+ * apollond — demon odtwarzacza.
+ *
+ *   apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>]
+ *
+ * Słucha poleceń klientów (docs/PROTOCOL.md) i kończy pracę według reguł
+ * z lifecycle.h. Kolejka i odtwarzanie przez IPC dojdą w M2.3; na razie demon
+ * zna tylko hello, status i quit.
  *
  *   apollond --play <plik> [--output default|null]
  *
- * W trakcie odtwarzania przyjmuje polecenia ze standardowego wejścia
- * (każde zakończone Enterem): p = pauza/wznowienie, s <sekundy> = przewiń,
- * q = koniec. IPC i kolejka dojdą w M2.
+ * Tryb z M1: odtwarza jeden plik z terminala. Przyjmuje polecenia ze
+ * standardowego wejścia (każde zakończone Enterem): p = pauza/wznowienie,
+ * s <sekundy> = przewiń, q = koniec.
+ *
+ * Kody wyjścia: 0 — koniec pracy, 1 — błąd, 2 — złe argumenty,
+ * 3 — inny apollond już działa.
  */
 #include <math.h>
 #include <stdbool.h>
@@ -15,14 +24,17 @@
 
 #include <glib.h>
 
+#include "ipc_server.h"
+#include "platform/ipc.h"
 #include "platform/startup.h"
 #include "player.h"
 #include "version.h"
 
 static void print_usage(void)
 {
-    fprintf(stderr, "użycie: apollond --version\n"
-                    "        apollond --play <plik> [--output default|null]\n");
+    fprintf(stderr, "użycie: apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>]\n"
+                    "        apollond --play <plik> [--output default|null]\n"
+                    "        apollond --version\n");
 }
 
 static const char *error_text(int code)
@@ -171,6 +183,97 @@ static int run_play(const char *path, const char *backend)
     return exit_code;
 }
 
+#define EXIT_ALREADY_RUNNING 3
+
+/*
+ * Tymczasowa obsługa poleceń do czasu kontrolera (M2.3): status zwraca pusty
+ * stan, reszta jest odrzucana. Nie ma stanu, więc jest bezpieczna wątkowo.
+ */
+static int handle_ipc_command(void *user, const protocol_command *cmd, protocol_response *resp)
+{
+    (void)user;
+
+    if (cmd->cmd == PROTOCOL_CMD_STATUS) {
+        resp->result = PROTOCOL_RESULT_STATUS;
+        resp->state = PROTOCOL_STATE_STOPPED;
+        resp->position_ms = 0;
+        resp->volume = PROTOCOL_VOLUME_MAX;
+        resp->queue_index = -1;
+        resp->queue_length = 0;
+        resp->has_track = false;
+        return 0;
+    }
+
+    resp->ok = false;
+    resp->error = PROTOCOL_ERROR_INTERNAL;
+    resp->error_message = g_strdup("polecenie jeszcze nieobsługiwane");
+    return 0;
+}
+
+static int run_daemon(const char *name_arg, int idle_timeout_ms)
+{
+    char *default_name = NULL;
+    if (name_arg == NULL && platform_ipc_default_name(&default_name) != PLATFORM_OK) {
+        fprintf(stderr, "apollond: nie da się ustalić nazwy kanału IPC\n");
+        return 1;
+    }
+    const char *name = name_arg != NULL ? name_arg : default_name;
+
+    const ipc_server_config config = {
+        .name = name,
+        .idle_timeout_ms = idle_timeout_ms,
+        .handler = handle_ipc_command,
+    };
+    ipc_server *server = NULL;
+    const int rc = ipc_server_new(&config, &server);
+
+    int exit_code = 0;
+    if (rc == IPC_SERVER_ERR_BUSY) {
+        char *address = NULL;
+        platform_ipc_describe(name, &address);
+        fprintf(stderr, "apollond: już działa (%s)\n", address != NULL ? address : name);
+        g_free(address);
+        exit_code = EXIT_ALREADY_RUNNING;
+    } else if (rc == IPC_SERVER_ERR_INVAL) {
+        fprintf(stderr, "apollond: niepoprawna nazwa kanału IPC: %s\n", name);
+        exit_code = 2;
+    } else if (rc != IPC_SERVER_OK) {
+        fprintf(stderr, "apollond: nie da się uruchomić serwera IPC\n");
+        exit_code = 1;
+    } else if (ipc_server_run(server) != IPC_SERVER_OK) {
+        fprintf(stderr, "apollond: błąd serwera IPC\n");
+        exit_code = 1;
+    }
+
+    ipc_server_free(server);
+    g_free(default_name);
+    return exit_code;
+}
+
+/* Opcje trybu demona; false = nieznany argument albo zła wartość. */
+static bool parse_daemon_args(int argc, char **argv, const char **name, int *idle_timeout_ms)
+{
+    *name = NULL;
+    *idle_timeout_ms = 0; /* domyślny limit serwera */
+
+    for (int i = 1; i < argc; i++) {
+        if (i + 1 >= argc)
+            return false;
+        if (strcmp(argv[i], "--ipc-name") == 0) {
+            *name = argv[++i];
+        } else if (strcmp(argv[i], "--idle-timeout") == 0) {
+            char *end = NULL;
+            const gint64 seconds = g_ascii_strtoll(argv[++i], &end, 10);
+            if (end == argv[i] || *end != '\0' || seconds < 1 || seconds > 24 * 3600)
+                return false;
+            *idle_timeout_ms = (int)(seconds * 1000);
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
 static int run(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
@@ -188,6 +291,11 @@ static int run(int argc, char **argv)
         }
         return run_play(argv[2], backend);
     }
+
+    const char *name = NULL;
+    int idle_timeout_ms = 0;
+    if (parse_daemon_args(argc, argv, &name, &idle_timeout_ms))
+        return run_daemon(name, idle_timeout_ms);
 
     print_usage();
     return 2;

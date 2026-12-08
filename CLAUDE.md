@@ -40,6 +40,11 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Stan projektu, API modułów i znane ograniczenia: docs/M0 cycle.md.
 - Protokół IPC: docs/PROTOCOL.md. Jego przykłady są wklejone dosłownie do
   tests/test_protocol.c — zmieniasz jedno, zmień drugie.
+- apollond bez argumentów to demon na \\.\pipe\apollon-<użytkownik>; kod
+  wyjścia 3 = już działa. Testy uruchamiają go z --ipc-name <losowa nazwa>
+  (i --idle-timeout), nigdy pod nazwą domyślną.
+- Handler poleceń w ipc_server jest wołany równolegle z wątków wszystkich
+  klientów; ipc_server_broadcast() nie blokuje (kolejka wysyłki na sesję).
 - Każdy main() zaczyna od platform_console_init() i platform_args_utf8();
   argv i argc z main() nie nadają się do użytku (strona kodowa, inny podział).
 - output_open() i output_close() muszą iść z tego samego wątku (COM).

@@ -6,12 +6,7 @@
 #ifndef APOLLON_PLATFORM_STARTUP_H
 #define APOLLON_PLATFORM_STARTUP_H
 
-enum {
-    PLATFORM_OK = 0,
-    PLATFORM_ERR_INVAL = -1,    /* błędny argument funkcji */
-    PLATFORM_ERR_NOMEM = -2,    /* brak pamięci */
-    PLATFORM_ERR_ENCODING = -3, /* argument programu nie jest poprawnym tekstem */
-};
+#include "platform/error.h"
 
 /*
  * Oddaje argumenty programu w UTF-8: *out to nowa tablica zakończona NULL-em,
