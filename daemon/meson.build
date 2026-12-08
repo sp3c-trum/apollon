@@ -2,14 +2,34 @@ glib_dep = dependency('glib-2.0', include_type: 'system')
 flac_dep = dependency('flac', include_type: 'system')
 mpg123_dep = dependency('libmpg123', version: '>=1.33.0', include_type: 'system')
 
+# miniaudio zawsze z subprojektu (subprojects/miniaudio.wrap), okrojone do samego
+# odtwarzania: bez dekoderów, enkoderów, silnika i generatorów.
+miniaudio_proj = subproject(
+  'miniaudio',
+  default_options: [
+    'default_library=static',
+    'decoding=false',
+    'encoding=false',
+    'engine=false',
+    'generation=false',
+    'resource_manager=disabled',
+    'node_graph=disabled',
+    'dr_wav=false',
+    'dr_flac=false',
+    'dr_mp3=false',
+  ],
+)
+miniaudio_dep = dependency('miniaudio', include_type: 'system')
+
 # Cała logika demona siedzi w bibliotece statycznej, żeby testy mogły ją linkować.
 apollond_core = static_library(
   'apollond-core',
   'decoder.c',
   'decoder_flac.c',
   'decoder_mp3.c',
+  'output.c',
   'ringbuf.c',
-  dependencies: [common_dep, platform_dep, glib_dep, flac_dep, mpg123_dep],
+  dependencies: [common_dep, platform_dep, glib_dep, flac_dep, mpg123_dep, miniaudio_dep],
 )
 
 apollond_core_dep = declare_dependency(

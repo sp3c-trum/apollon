@@ -16,6 +16,15 @@ test_ringbuf = executable(
 
 test('ringbuf', test_ringbuf)
 
+test_output = executable(
+  'test_output',
+  'test_output.c',
+  dependencies: apollond_core_dep,
+)
+
+# Test zależy od zegara, więc nie biegnie równolegle z innymi.
+test('output-null', test_output, is_parallel: false)
+
 test_decoder = executable(
   'test_decoder',
   'test_decoder.c',
