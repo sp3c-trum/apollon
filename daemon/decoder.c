@@ -16,6 +16,7 @@ struct decoder {
 /* Kolejność ma znaczenie: FFmpeg dojdzie na końcu jako dekoder „wszystkiego innego”. */
 static const decoder_backend *const decoder_backends[] = {
     &decoder_backend_flac,
+    &decoder_backend_mp3,
 };
 
 static const decoder_backend *decoder_find_backend(const char *path)

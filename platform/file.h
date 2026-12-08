@@ -1,0 +1,22 @@
+/*
+ * platform/file — operacje na plikach, których nie ma w czystym C17.
+ * Implementacje: platform/win32/file.c i platform/posix/file.c.
+ */
+#ifndef APOLLON_PLATFORM_FILE_H
+#define APOLLON_PLATFORM_FILE_H
+
+#include <stdint.h>
+#include <stdio.h>
+
+/*
+ * fseek/ftell z 64-bitowym przesunięciem (standardowe biorą long, czyli 32 bity
+ * na Windowsie). `whence` jak w fseek: SEEK_SET, SEEK_CUR, SEEK_END.
+ */
+
+/* Zwraca 0 albo -1 przy błędzie. */
+int platform_file_seek(FILE *file, int64_t offset, int whence);
+
+/* Zwraca bieżącą pozycję albo -1 przy błędzie. */
+int64_t platform_file_tell(FILE *file);
+
+#endif

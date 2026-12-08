@@ -29,5 +29,6 @@ typedef struct decoder_backend {
 } decoder_backend;
 
 extern const decoder_backend decoder_backend_flac;
+extern const decoder_backend decoder_backend_mp3;
 
 #endif

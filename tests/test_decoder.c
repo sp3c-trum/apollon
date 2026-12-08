@@ -1,6 +1,9 @@
 /*
- * Test dekodera FLAC. Argumenty: <sine_16_44.flac> <sine_24_96.flac> <sine_mono_48.flac>
- * (pliki generuje tests/meson.build przez ffmpeg -f lavfi).
+ * Testy dekoderów. Pliki generuje tests/meson.build przez ffmpeg -f lavfi.
+ *
+ *   test_decoder flac <sine_16_44.flac> <sine_24_96.flac> <sine_mono_48.flac>
+ *   test_decoder mp3  <sine_44.mp3> <sine_mono_48.mp3> <sine_44_noxing.mp3>
+ *   test_decoder --skip
  */
 #include <math.h>
 #include <stdio.h>
@@ -57,7 +60,22 @@ static int read_to_end(decoder *d, size_t chunk, float **out, size_t *out_frames
     return DECODER_OK;
 }
 
-static int test_decode(const char *path, uint32_t rate, uint32_t bits, size_t expected_frames)
+/* Największa różnica między dwoma buforami po `count` próbek; NaN to zawsze błąd. */
+static float max_diff(const float *a, const float *b, size_t count)
+{
+    float worst = 0.0f;
+    for (size_t i = 0; i < count; i++) {
+        const float diff = fabsf(a[i] - b[i]);
+        if (isnan(diff))
+            return INFINITY;
+        if (diff > worst)
+            worst = diff;
+    }
+    return worst;
+}
+
+static int test_decode(const char *path, const char *codec, uint32_t rate, uint32_t channels,
+                       uint32_t bits, size_t expected_frames)
 {
     decoder *d = NULL;
     CHECK(decoder_open(path, &d) == DECODER_OK);
@@ -65,13 +83,13 @@ static int test_decode(const char *path, uint32_t rate, uint32_t bits, size_t ex
 
     const decoder_format *fmt = decoder_get_format(d);
     CHECK(fmt->sample_rate == rate);
-    CHECK(fmt->channels == 2);
+    CHECK(fmt->channels == channels);
     CHECK(fmt->bits_per_sample == bits);
     CHECK(fmt->total_frames == (int64_t)expected_frames);
     CHECK(fmt->seekable);
-    CHECK(strcmp(fmt->codec, "flac") == 0);
+    CHECK(strcmp(fmt->codec, codec) == 0);
 
-    /* 1000 nie dzieli rozmiaru bloku FLAC, więc odczyt przecina granice bloków. */
+    /* 1000 nie dzieli rozmiaru bloku kodeka, więc odczyt przecina granice bloków. */
     float *pcm = NULL;
     size_t frames = 0;
     CHECK(read_to_end(d, 1000, &pcm, &frames) == DECODER_OK);
@@ -79,7 +97,7 @@ static int test_decode(const char *path, uint32_t rate, uint32_t bits, size_t ex
 
     /* Sinus z lavfi ma amplitudę 1/8: sygnał nie może być ciszą ani przesterem. */
     float peak = 0.0f;
-    for (size_t i = 0; i < frames * 2; i++) {
+    for (size_t i = 0; i < frames * channels; i++) {
         const float a = fabsf(pcm[i]);
         if (a > peak)
             peak = a;
@@ -97,7 +115,12 @@ static int test_decode(const char *path, uint32_t rate, uint32_t bits, size_t ex
     return 0;
 }
 
-static int test_seek(const char *path)
+/*
+ * `tolerance` to dopuszczalna różnica próbek po przewinięciu względem dekodowania
+ * ciągłego: 0 dla kodeków bezstratnych (bit w bit), mała wartość dla MP3, gdzie
+ * dekoder po skoku startuje z innym stanem filtrów.
+ */
+static int test_seek(const char *path, float tolerance)
 {
     decoder *d = NULL;
     CHECK(decoder_open(path, &d) == DECODER_OK);
@@ -119,8 +142,7 @@ static int test_seek(const char *path)
         size_t frames = 0;
         CHECK(read_to_end(d, 777, &pcm, &frames) == DECODER_OK);
         CHECK(frames == ref_frames - pos);
-        /* Po przewinięciu próbki muszą być identyczne z dekodowaniem ciągłym. */
-        CHECK(memcmp(pcm, ref + pos * channels, frames * channels * sizeof(float)) == 0);
+        CHECK(max_diff(pcm, ref + pos * channels, frames * channels) <= tolerance);
         free(pcm);
     }
 
@@ -135,38 +157,107 @@ static int test_seek(const char *path)
     CHECK(decoder_seek(d, total - 10) == DECODER_OK);
     CHECK(decoder_read(d, one, 1, &got) == DECODER_OK);
     CHECK(got == 1);
-    CHECK(memcmp(one, ref + (size_t)(total - 10) * channels, channels * sizeof(float)) == 0);
+    CHECK(max_diff(one, ref + (size_t)(total - 10) * channels, channels) <= tolerance);
 
     CHECK(decoder_seek(d, -1) == DECODER_ERR_INVAL);
     CHECK(decoder_seek(d, total + 1) == DECODER_ERR_INVAL);
+    decoder_close(d);
+
+    /* Skok w świeżo otwartym pliku, zanim dekoder zdążył poznać jego układ. */
+    CHECK(decoder_open(path, &d) == DECODER_OK);
+    CHECK(decoder_seek(d, 30000) == DECODER_OK);
+    float *fresh = NULL;
+    size_t fresh_frames = 0;
+    CHECK(read_to_end(d, 777, &fresh, &fresh_frames) == DECODER_OK);
+    CHECK(fresh_frames == ref_frames - 30000);
+    CHECK(max_diff(fresh, ref + 30000 * channels, fresh_frames * channels) <= tolerance);
+    free(fresh);
 
     free(ref);
     decoder_close(d);
     return 0;
 }
 
-static int test_errors(const char *tmp_dir)
+/*
+ * MP3 bez nagłówka Xing/LAME: długość pochodzi z przeglądu ramek, a opóźnienia
+ * enkodera nie da się odciąć, więc ramek jest trochę więcej niż w źródle.
+ * Ważne, żeby zapowiedziana długość zgadzała się z tym, co da się odczytać.
+ */
+static int test_decode_scanned(const char *path, size_t source_frames)
+{
+    decoder *d = NULL;
+    CHECK(decoder_open(path, &d) == DECODER_OK);
+    const int64_t total = decoder_get_format(d)->total_frames;
+    CHECK(total >= (int64_t)source_frames);
+    CHECK(total < (int64_t)source_frames + 4 * 1152);
+
+    float *pcm = NULL;
+    size_t frames = 0;
+    CHECK(read_to_end(d, 1000, &pcm, &frames) == DECODER_OK);
+    CHECK((int64_t)frames == total);
+
+    free(pcm);
+    decoder_close(d);
+    return 0;
+}
+
+/*
+ * Dane za ostatnią ramką dźwięku (tag APE, Lyrics3, dopełnienie) nie mogą
+ * zamieniać końca utworu w błąd.
+ */
+static int test_trailing_junk(const char *src, const char *tmp_dir, const char *ext,
+                              size_t expected_frames)
+{
+    char *data = NULL;
+    gsize len = 0;
+    CHECK(g_file_get_contents(src, &data, &len, NULL));
+
+    const gsize junk_len = 5000;
+    char *joined = g_malloc(len + junk_len);
+    memcpy(joined, data, len);
+    memset(joined + len, 'x', junk_len);
+    char *name = g_strdup_printf("z-ogonem.%s", ext);
+    char *path = g_build_filename(tmp_dir, name, NULL);
+    CHECK(g_file_set_contents(path, joined, (gssize)(len + junk_len), NULL));
+    g_free(data);
+    g_free(joined);
+    g_free(name);
+
+    decoder *d = NULL;
+    CHECK(decoder_open(path, &d) == DECODER_OK);
+    CHECK(decoder_get_format(d)->total_frames == (int64_t)expected_frames);
+
+    float *pcm = NULL;
+    size_t frames = 0;
+    CHECK(read_to_end(d, 1000, &pcm, &frames) == DECODER_OK);
+    CHECK(frames == expected_frames);
+    free(pcm);
+
+    /* Po końcu: zero ramek i brak błędu, także po przewinięciu na sam koniec. */
+    size_t got = 123;
+    float one[2];
+    CHECK(decoder_read(d, one, 1, &got) == DECODER_OK);
+    CHECK(got == 0);
+    CHECK(decoder_seek(d, (int64_t)expected_frames) == DECODER_OK);
+    CHECK(decoder_read(d, one, 1, &got) == DECODER_OK);
+    CHECK(got == 0);
+
+    decoder_close(d);
+    CHECK(g_remove(path) == 0);
+    g_free(path);
+    return 0;
+}
+
+/* Błędy niezależne od kodeka. */
+static int test_errors_common(void)
 {
     decoder *d = (decoder *)&d;
     CHECK(decoder_open(NULL, &d) == DECODER_ERR_INVAL);
     CHECK(d == NULL);
     CHECK(decoder_open("x.flac", NULL) == DECODER_ERR_INVAL);
 
-    char *missing = g_build_filename(tmp_dir, "nie-ma-takiego.flac", NULL);
-    CHECK(decoder_open(missing, &d) == DECODER_ERR_IO);
-    CHECK(d == NULL);
-    g_free(missing);
-
     CHECK(decoder_open("utwór.xyz", &d) == DECODER_ERR_UNSUPPORTED);
     CHECK(decoder_open("bez-rozszerzenia", &d) == DECODER_ERR_UNSUPPORTED);
-
-    /* Plik z rozszerzeniem .flac, który FLAC-iem nie jest. */
-    char *garbage = g_build_filename(tmp_dir, "smieci.flac", NULL);
-    CHECK(g_file_set_contents(garbage, "to nie jest plik FLAC, tylko tekst\n", -1, NULL));
-    CHECK(decoder_open(garbage, &d) == DECODER_ERR_FORMAT);
-    CHECK(d == NULL);
-    g_remove(garbage);
-    g_free(garbage);
 
     size_t got = 0;
     float one[2];
@@ -176,15 +267,49 @@ static int test_errors(const char *tmp_dir)
     return 0;
 }
 
+/* Brak pliku i plik, który ma dobre rozszerzenie, ale złą zawartość. */
+static int test_errors_file(const char *tmp_dir, const char *ext)
+{
+    decoder *d = NULL;
+
+    char *name = g_strdup_printf("nie-ma-takiego.%s", ext);
+    char *missing = g_build_filename(tmp_dir, name, NULL);
+    CHECK(decoder_open(missing, &d) == DECODER_ERR_IO);
+    CHECK(d == NULL);
+    g_free(missing);
+    g_free(name);
+
+    name = g_strdup_printf("smieci.%s", ext);
+    char *garbage = g_build_filename(tmp_dir, name, NULL);
+    CHECK(g_file_set_contents(garbage, "to nie jest plik audio, tylko zwykły tekst\n", -1, NULL));
+    CHECK(decoder_open(garbage, &d) == DECODER_ERR_FORMAT);
+    CHECK(d == NULL);
+    CHECK(g_remove(garbage) == 0);
+    g_free(garbage);
+    g_free(name);
+
+    name = g_strdup_printf("pusty.%s", ext);
+    char *empty = g_build_filename(tmp_dir, name, NULL);
+    CHECK(g_file_set_contents(empty, "", 0, NULL));
+    CHECK(decoder_open(empty, &d) == DECODER_ERR_FORMAT);
+    CHECK(d == NULL);
+    CHECK(g_remove(empty) == 0);
+    g_free(empty);
+    g_free(name);
+    return 0;
+}
+
 /* Ścieżka z polskimi znakami musi się otwierać (g_fopen, nie fopen). */
-static int test_polish_path(const char *src, const char *tmp_dir, size_t expected_frames)
+static int test_polish_path(const char *src, const char *tmp_dir, const char *upper_ext,
+                            size_t expected_frames)
 {
     char *data = NULL;
     gsize len = 0;
     CHECK(g_file_get_contents(src, &data, &len, NULL));
 
+    char *name = g_strdup_printf("żółw gęślą jaźń.%s", upper_ext);
     char *sub = g_build_filename(tmp_dir, "Łąka", NULL);
-    char *path = g_build_filename(sub, "żółw gęślą jaźń.FLAC", NULL);
+    char *path = g_build_filename(sub, name, NULL);
     CHECK(g_mkdir(sub, 0700) == 0);
     CHECK(g_file_set_contents(path, data, (gssize)len, NULL));
     g_free(data);
@@ -202,15 +327,19 @@ static int test_polish_path(const char *src, const char *tmp_dir, size_t expecte
     CHECK(g_rmdir(sub) == 0);
     g_free(path);
     g_free(sub);
+    g_free(name);
     return 0;
 }
 
 /*
  * Plik, w którym od pewnego miejsca zmienia się format (stereo 44,1 kHz -> mono
  * 48 kHz): dekoder ma zgłosić błąd, nie zawiesić się przy kolejnym odczycie
- * i dać się odzyskać przewinięciem.
+ * i dać się odzyskać przewinięciem. `valid_frames` to liczba ramek pierwszej
+ * części (0 = nie wiadomo dokładnie, byle mniej niż zapowiedziana długość),
+ * a `tolerance` jak w test_seek().
  */
-static int test_format_change(const char *stereo, const char *mono, const char *tmp_dir)
+static int test_format_change(const char *stereo, const char *mono, const char *tmp_dir,
+                              const char *ext, size_t valid_frames, float tolerance)
 {
     char *a = NULL;
     char *b = NULL;
@@ -222,11 +351,13 @@ static int test_format_change(const char *stereo, const char *mono, const char *
     char *joined = g_malloc(a_len + b_len);
     memcpy(joined, a, a_len);
     memcpy(joined + a_len, b, b_len);
-    char *path = g_build_filename(tmp_dir, "sklejka.flac", NULL);
+    char *name = g_strdup_printf("sklejka.%s", ext);
+    char *path = g_build_filename(tmp_dir, name, NULL);
     CHECK(g_file_set_contents(path, joined, (gssize)(a_len + b_len), NULL));
     g_free(a);
     g_free(b);
     g_free(joined);
+    g_free(name);
 
     decoder *d = NULL;
     CHECK(decoder_open(path, &d) == DECODER_OK);
@@ -239,13 +370,16 @@ static int test_format_change(const char *stereo, const char *mono, const char *
     CHECK(decoder_seek(d, 0) == DECODER_OK);
 
     /* Odczyt przez miejsce sklejenia: błąd, ale poprawne ramki zostają oddane. */
-    float *pcm = malloc(60000 * 2 * sizeof(float));
+    float *pcm = malloc(120000 * 2 * sizeof(float));
     CHECK(pcm != NULL);
-    CHECK(decoder_read(d, pcm, 60000, &got) == DECODER_ERR_FORMAT);
-    CHECK(got == 44100);
-    CHECK(memcmp(pcm, ref, sizeof(ref)) == 0);
+    CHECK(decoder_read(d, pcm, 120000, &got) == DECODER_ERR_FORMAT);
+    if (valid_frames > 0)
+        CHECK(got == valid_frames);
+    else
+        CHECK(got >= 1000 && (int64_t)got < decoder_get_format(d)->total_frames);
+    CHECK(max_diff(pcm, ref, 2000) <= tolerance);
 
-    /* Kolejne odczyty zwracają ten sam błąd (kiedyś: pętla bez końca). */
+    /* Kolejne odczyty zwracają ten sam błąd, a nie kręcą się w kółko. */
     CHECK(decoder_read(d, pcm, 100, &got) == DECODER_ERR_FORMAT);
     CHECK(got == 0);
     CHECK(decoder_read(d, pcm, 100, &got) == DECODER_ERR_FORMAT);
@@ -254,13 +388,47 @@ static int test_format_change(const char *stereo, const char *mono, const char *
     CHECK(decoder_seek(d, 0) == DECODER_OK);
     CHECK(decoder_read(d, pcm, 1000, &got) == DECODER_OK);
     CHECK(got == 1000);
-    CHECK(memcmp(pcm, ref, sizeof(ref)) == 0);
+    CHECK(max_diff(pcm, ref, 2000) <= tolerance);
 
     free(pcm);
     decoder_close(d);
     CHECK(g_remove(path) == 0);
     g_free(path);
     return 0;
+}
+
+static int run_flac(char **paths, const char *tmp_dir)
+{
+    int failed = 0;
+    failed |= test_decode(paths[0], "flac", 44100, 2, 16, 44100);
+    failed |= test_decode(paths[1], "flac", 96000, 2, 24, 48000);
+    failed |= test_seek(paths[0], 0.0f);
+    failed |= test_seek(paths[1], 0.0f);
+    failed |= test_errors_common();
+    failed |= test_errors_file(tmp_dir, "flac");
+    failed |= test_polish_path(paths[0], tmp_dir, "FLAC", 44100);
+    failed |= test_format_change(paths[0], paths[2], tmp_dir, "flac", 44100, 0.0f);
+    return failed;
+}
+
+/* Tolerancja przewijania w MP3: daleko poniżej progu słyszalności (-80 dBFS). */
+#define MP3_SEEK_TOLERANCE 1e-4f
+
+static int run_mp3(char **paths, const char *tmp_dir)
+{
+    int failed = 0;
+    /* 44100 ramek co do jednej: mpg123 odcina opóźnienie enkodera (gapless). */
+    failed |= test_decode(paths[0], "mp3", 44100, 2, 0, 44100);
+    failed |= test_decode(paths[1], "mp3", 48000, 1, 0, 12000);
+    failed |= test_seek(paths[0], MP3_SEEK_TOLERANCE);
+    failed |= test_errors_file(tmp_dir, "mp3");
+    failed |= test_polish_path(paths[0], tmp_dir, "MP3", 44100);
+    failed |= test_trailing_junk(paths[0], tmp_dir, "mp3", 44100);
+    /* Pliki bez nagłówka LAME idą inną ścieżką: długość z przeglądu ramek. */
+    failed |= test_decode_scanned(paths[2], 44100);
+    failed |= test_seek(paths[2], MP3_SEEK_TOLERANCE);
+    failed |= test_format_change(paths[2], paths[1], tmp_dir, "mp3", 0, MP3_SEEK_TOLERANCE);
+    return failed;
 }
 
 int main(int argc, char **argv)
@@ -271,37 +439,33 @@ int main(int argc, char **argv)
         return 77;
     }
 
-    if (argc != 4) {
-        fprintf(stderr,
-                "użycie: test_decoder <sine_16_44.flac> <sine_24_96.flac> <sine_mono_48.flac>\n");
+    const bool flac = argc == 5 && strcmp(argv[1], "flac") == 0;
+    const bool mp3 = argc == 5 && strcmp(argv[1], "mp3") == 0;
+    if (!flac && !mp3) {
+        fprintf(stderr, "użycie: test_decoder flac <16/44> <24/96> <mono>\n"
+                        "        test_decoder mp3 <stereo 44,1> <mono 48> <bez Xing>\n");
         return 2;
     }
 
     /* argv przychodzi w kodowaniu systemowym, a dekoder chce ścieżek w UTF-8. */
-    char *paths[3];
-    for (int i = 0; i < 3; i++) {
-        paths[i] = g_locale_to_utf8(argv[i + 1], -1, NULL, NULL, NULL);
+    char *paths[3] = {NULL, NULL, NULL};
+    const int count = argc - 2;
+    for (int i = 0; i < count; i++) {
+        paths[i] = g_locale_to_utf8(argv[i + 2], -1, NULL, NULL, NULL);
         CHECK(paths[i] != NULL);
     }
 
     char *tmp_dir = g_dir_make_tmp("apollon-test-XXXXXX", NULL);
     CHECK(tmp_dir != NULL);
 
-    int failed = 0;
-    failed |= test_decode(paths[0], 44100, 16, 44100);
-    failed |= test_decode(paths[1], 96000, 24, 48000);
-    failed |= test_seek(paths[0]);
-    failed |= test_seek(paths[1]);
-    failed |= test_errors(tmp_dir);
-    failed |= test_polish_path(paths[0], tmp_dir, 44100);
-    failed |= test_format_change(paths[0], paths[2], tmp_dir);
+    const int failed = flac ? run_flac(paths, tmp_dir) : run_mp3(paths, tmp_dir);
 
     g_rmdir(tmp_dir);
     g_free(tmp_dir);
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < count; i++)
         g_free(paths[i]);
 
     if (failed == 0)
-        printf("test_decoder: OK\n");
+        printf("test_decoder %s: OK\n", argv[1]);
     return failed;
 }

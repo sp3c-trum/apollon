@@ -13,6 +13,7 @@ project(
 )
 
 subdir('common')
+subdir('platform')
 subdir('daemon')
 subdir('client-cli')
 subdir('tests')

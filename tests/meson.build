@@ -16,10 +16,18 @@ test_decoder = executable(
 
 # Pliki audio do testów powstają przy budowaniu (ffmpeg -f lavfi) i lądują
 # w katalogu build — w repozytorium nie ma żadnych plików dźwiękowych.
-# Bez ffmpeg projekt nadal się buduje, a test dekodera jest widoczny jako SKIP.
+# Bez ffmpeg (albo bez enkodera MP3 w nim) projekt nadal się buduje, a test,
+# którego plików nie da się wygenerować, jest widoczny jako SKIP.
 ffmpeg = find_program('ffmpeg', required: false)
 
+have_flac_files = ffmpeg.found()
+have_mp3_files = false
 if ffmpeg.found()
+  encoders = run_command(ffmpeg, '-hide_banner', '-encoders', check: false)
+  have_mp3_files = encoders.returncode() == 0 and encoders.stdout().contains('libmp3lame')
+endif
+
+if have_flac_files
   ffmpeg_gen = [ffmpeg, '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi']
 
   # 1 s, 44,1 kHz, stereo, 16 bit -> 44100 ramek
@@ -58,9 +66,53 @@ if ffmpeg.found()
   test(
     'decoder-flac',
     test_decoder,
-    args: [sine_16_44_flac, sine_24_96_flac, sine_mono_48_flac],
+    args: ['flac', sine_16_44_flac, sine_24_96_flac, sine_mono_48_flac],
   )
 else
   warning('ffmpeg nie znaleziony: test decoder-flac zostanie pominięty (SKIP)')
   test('decoder-flac', test_decoder, args: ['--skip'])
+endif
+
+if have_mp3_files
+  # 1 s, 44,1 kHz, stereo, MP3 128 kb/s z nagłówkiem LAME (dane gapless) -> 44100 ramek
+  sine_44_mp3 = custom_target(
+    'sine_44.mp3',
+    output: 'sine_44.mp3',
+    command: ffmpeg_gen + [
+      '-i', 'sine=frequency=440:sample_rate=44100:duration=1',
+      '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k',
+      '@OUTPUT@',
+    ],
+  )
+
+  # 0,25 s, 48 kHz, mono, MP3 -> 12000 ramek
+  sine_mono_48_mp3 = custom_target(
+    'sine_mono_48.mp3',
+    output: 'sine_mono_48.mp3',
+    command: ffmpeg_gen + [
+      '-i', 'sine=frequency=440:sample_rate=48000:duration=0.25',
+      '-ac', '1', '-c:a', 'libmp3lame', '-b:a', '64k',
+      '@OUTPUT@',
+    ],
+  )
+
+  # Jak sine_44.mp3, ale bez nagłówka Xing/LAME: długość trzeba policzyć z ramek
+  sine_44_noxing_mp3 = custom_target(
+    'sine_44_noxing.mp3',
+    output: 'sine_44_noxing.mp3',
+    command: ffmpeg_gen + [
+      '-i', 'sine=frequency=440:sample_rate=44100:duration=1',
+      '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', '-write_xing', '0',
+      '@OUTPUT@',
+    ],
+  )
+
+  test(
+    'decoder-mp3',
+    test_decoder,
+    args: ['mp3', sine_44_mp3, sine_mono_48_mp3, sine_44_noxing_mp3],
+  )
+else
+  warning('ffmpeg z enkoderem libmp3lame nie znaleziony: test decoder-mp3 zostanie pominięty (SKIP)')
+  test('decoder-mp3', test_decoder, args: ['--skip'])
 endif

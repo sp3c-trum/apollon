@@ -1,9 +1,14 @@
 /*
  * decoder — wspólny interfejs dekoderów audio.
  *
- * Każdy dekoder (FLAC, później MP3 i FFmpeg) oddaje dźwięk w jednym formacie:
- * float32, kanały przeplecione, zakres [-1.0, 1.0), w częstotliwości i układzie
- * kanałów pliku. Próbki całkowite do 24 bitów mieszczą się we float32 bez strat.
+ * Każdy dekoder (FLAC, MP3, później FFmpeg) oddaje dźwięk w jednym formacie:
+ * float32, kanały przeplecione, w częstotliwości i układzie kanałów pliku.
+ * Pełna skala to [-1.0, 1.0). Próbki całkowite do 24 bitów mieszczą się we
+ * float32 bez strat.
+ *
+ * Kodeki stratne mogą oddawać próbki nieco poza pełną skalą (głośny materiał
+ * po dekodowaniu MP3 miewa szczyty powyżej 1.0). Dekoder ich nie przycina, bo
+ * po ściszeniu (głośność, ReplayGain) są poprawne — przycina dopiero wyjście.
  *
  * Dekoder nie jest bezpieczny wątkowo: jeden obiekt obsługuje jeden wątek
  * (wątek dekodujący). Nie wolno go wołać z callbacka audio — alokuje i robi I/O.
@@ -31,9 +36,14 @@ typedef struct decoder_format {
     uint32_t sample_rate;     /* Hz */
     uint32_t channels;        /* liczba kanałów, >= 1 */
     uint32_t bits_per_sample; /* głębia źródła; 0 dla kodeków stratnych */
-    int64_t total_frames;     /* długość w ramkach; -1, gdy nieznana */
-    bool seekable;            /* false np. dla strumienia bez indeksu */
-    const char *codec;        /* krótka nazwa, np. "flac"; żyje tak długo jak dekoder */
+    /*
+     * Długość w ramkach; -1, gdy nieznana. Pochodzi z nagłówka albo z przeglądu
+     * pliku, więc dla uszkodzonego pliku bywa zawyżona: odczyt może skończyć się
+     * wcześniej (końcem strumienia albo błędem).
+     */
+    int64_t total_frames;
+    bool seekable;     /* false np. dla strumienia bez indeksu */
+    const char *codec; /* krótka nazwa, np. "flac"; żyje tak długo jak dekoder */
 } decoder_format;
 
 /*
