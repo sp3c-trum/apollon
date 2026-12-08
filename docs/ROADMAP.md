@@ -11,7 +11,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 
 ## M1 — Odtwarzanie z terminala
 
-- [ ] 1. Interfejs dekodera (`decoder.h`: otwarcie, odczyt ramek, przewijanie, format) i dekoder FLAC na libFLAC. Test dekodujący wygenerowany plik.
+- [x] 1. Interfejs dekodera (`decoder.h`: otwarcie, odczyt ramek, przewijanie, format) i dekoder FLAC na libFLAC. Test dekodujący wygenerowany plik.
 - [ ] 2. Dekoder MP3 na libmpg123 za tym samym interfejsem.
 - [ ] 3. Ring buffer lock-free (jeden producent, jeden konsument) z testami, także wielowątkowym.
 - [ ] 4. Wyjście audio na miniaudio (WASAPI) za interfejsem `output.h` oraz wyjście „null” do testów.

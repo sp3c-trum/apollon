@@ -1,6 +1,23 @@
+glib_dep = dependency('glib-2.0', include_type: 'system')
+flac_dep = dependency('flac', include_type: 'system')
+
+# Cała logika demona siedzi w bibliotece statycznej, żeby testy mogły ją linkować.
+apollond_core = static_library(
+  'apollond-core',
+  'decoder.c',
+  'decoder_flac.c',
+  dependencies: [common_dep, glib_dep, flac_dep],
+)
+
+apollond_core_dep = declare_dependency(
+  link_with: apollond_core,
+  include_directories: include_directories('.'),
+  dependencies: [common_dep, glib_dep],
+)
+
 apollond = executable(
   'apollond',
   'main.c',
-  dependencies: common_dep,
+  dependencies: apollond_core_dep,
   install: true,
 )
