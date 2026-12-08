@@ -1,0 +1,42 @@
+/*
+ * platform/startup — to, co program musi zrobić na starcie inaczej na każdym
+ * systemie: argumenty w UTF-8 i konsola rozumiejąca UTF-8.
+ * Implementacje: platform/win32/startup.c i platform/posix/startup.c.
+ */
+#ifndef APOLLON_PLATFORM_STARTUP_H
+#define APOLLON_PLATFORM_STARTUP_H
+
+enum {
+    PLATFORM_OK = 0,
+    PLATFORM_ERR_INVAL = -1,    /* błędny argument funkcji */
+    PLATFORM_ERR_NOMEM = -2,    /* brak pamięci */
+    PLATFORM_ERR_ENCODING = -3, /* argument programu nie jest poprawnym tekstem */
+};
+
+/*
+ * Oddaje argumenty programu w UTF-8: *out to nowa tablica zakończona NULL-em,
+ * *out_argc liczba jej elementów. Zwalnia wołający przez g_strfreev().
+ * Przy błędzie *out = NULL.
+ *
+ * Na Windowsie argv z main() jest już przekodowane na stronę kodową systemu
+ * i znaki spoza niej są stracone, dlatego argumenty są pobierane od systemu
+ * na nowo, a argc i argv są pomijane. Liczba argumentów może się przy tym
+ * różnić od argc z main() — dalej trzeba używać *out_argc.
+ *
+ * Argument, którego nie da się zapisać w UTF-8 (uszkodzona nazwa pliku), daje
+ * PLATFORM_ERR_ENCODING.
+ */
+int platform_args_utf8(int argc, char **argv, int *out_argc, char ***out);
+
+/*
+ * Jeśli program pisze na konsolę, przestawia ją tak, żeby tekst UTF-8 z printf
+ * wyświetlał się poprawnie, i przywraca jej ustawienie przy wyjściu (także po
+ * Ctrl+C). Wołać raz, na początku main(). Gdy standardowe wyjście i wyjście
+ * błędów idą do pliku albo potoku, nic nie robi.
+ *
+ * Ustawienie należy do okna konsoli, nie do procesu: dwa programy apollon
+ * piszące naraz w tym samym oknie mogą sobie je nawzajem przywrócić za wcześnie.
+ */
+void platform_console_init(void);
+
+#endif

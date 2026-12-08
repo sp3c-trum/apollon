@@ -14,6 +14,7 @@
 #include <glib/gstdio.h>
 
 #include "decoder.h"
+#include "platform/startup.h"
 
 #define CHECK(cond)                                                                                \
     do {                                                                                           \
@@ -431,8 +432,23 @@ static int run_mp3(char **paths, const char *tmp_dir)
     return failed;
 }
 
+/* Argumenty w UTF-8 (platform_args_utf8); zwalniane przy wyjściu z programu. */
+static char **utf8_args;
+
+static void free_utf8_args(void)
+{
+    g_strfreev(utf8_args);
+}
+
 int main(int argc, char **argv)
 {
+    /* Ścieżki z wiersza poleceń muszą być w UTF-8, także ze znakami spoza strony kodowej. */
+    /* argc też bierzemy stamtąd: system może podzielić wiersz poleceń inaczej niż main(). */
+    if (platform_args_utf8(argc, argv, &argc, &utf8_args) != PLATFORM_OK)
+        return 1;
+    atexit(free_utf8_args);
+    argv = utf8_args;
+
     /* Meson woła tak test, gdy nie ma ffmpeg i plików testowych; 77 = SKIP. */
     if (argc == 2 && strcmp(argv[1], "--skip") == 0) {
         fprintf(stderr, "test_decoder: pominięty, brak plików testowych (ffmpeg)\n");
@@ -447,12 +463,10 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    /* argv przychodzi w kodowaniu systemowym, a dekoder chce ścieżek w UTF-8. */
     char *paths[3] = {NULL, NULL, NULL};
     const int count = argc - 2;
     for (int i = 0; i < count; i++) {
-        paths[i] = g_locale_to_utf8(argv[i + 2], -1, NULL, NULL, NULL);
-        CHECK(paths[i] != NULL);
+        paths[i] = g_strdup(argv[i + 2]);
     }
 
     char *tmp_dir = g_dir_make_tmp("apollon-test-XXXXXX", NULL);

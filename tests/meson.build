@@ -157,3 +157,23 @@ if have_flac_files
 else
   test('player', test_player, args: ['--skip'])
 endif
+
+# apollond uruchamiany z wiersza poleceń na ścieżkach z polskimi (i nie tylko)
+# znakami. Gra 2 x 1 s w czasie rzeczywistym, więc też nie biegnie równolegle.
+test_cli = executable(
+  'test_cli',
+  'test_cli.c',
+  dependencies: [platform_dep, glib_dep],
+)
+
+if have_flac_files
+  test(
+    'apollond-sciezki-utf8',
+    test_cli,
+    args: [apollond, sine_16_44_flac],
+    is_parallel: false,
+    timeout: 60,
+  )
+else
+  test('apollond-sciezki-utf8', test_cli, args: ['--skip'])
+endif

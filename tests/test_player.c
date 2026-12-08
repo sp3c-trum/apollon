@@ -8,10 +8,12 @@
  */
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <glib.h>
 
+#include "platform/startup.h"
 #include "player.h"
 
 /* Nieudane sprawdzenie zamyka odtwarzacz, żeby jego wątki nie działały dalej. */
@@ -238,8 +240,23 @@ static int test_errors(const char *path)
     return 0;
 }
 
+/* Argumenty w UTF-8 (platform_args_utf8); zwalniane przy wyjściu z programu. */
+static char **utf8_args;
+
+static void free_utf8_args(void)
+{
+    g_strfreev(utf8_args);
+}
+
 int main(int argc, char **argv)
 {
+    /* Ścieżki z wiersza poleceń muszą być w UTF-8, także ze znakami spoza strony kodowej. */
+    /* argc też bierzemy stamtąd: system może podzielić wiersz poleceń inaczej niż main(). */
+    if (platform_args_utf8(argc, argv, &argc, &utf8_args) != PLATFORM_OK)
+        return 1;
+    atexit(free_utf8_args);
+    argv = utf8_args;
+
     if (argc == 2 && strcmp(argv[1], "--skip") == 0) {
         fprintf(stderr, "test_player: pominięty, brak plików testowych (ffmpeg)\n");
         return 77;
@@ -249,11 +266,8 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    /* argv przychodzi w kodowaniu systemowym, a odtwarzacz chce ścieżek w UTF-8. */
-    char *flac = g_locale_to_utf8(argv[1], -1, NULL, NULL, NULL);
-    char *mp3 = argc == 3 ? g_locale_to_utf8(argv[2], -1, NULL, NULL, NULL) : NULL;
-    if (flac == NULL || (argc == 3 && mp3 == NULL))
-        return 1;
+    char *flac = g_strdup(argv[1]);
+    char *mp3 = argc == 3 ? g_strdup(argv[2]) : NULL;
 
     /* Po pierwszej porażce kończymy od razu. */
     bool failed = test_play_to_end(flac, "flac", 16) != 0 || test_pause_resume(flac) != 0 ||

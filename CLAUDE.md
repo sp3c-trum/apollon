@@ -17,7 +17,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - client-gtk/ — apollon; style tylko w client-gtk/data/style.css
 - client-cli/ — apollonctl
 - common/ — protokół IPC, wspólne typy
-- platform/win32/, platform/posix/ — jedyne miejsce na kod zależny od systemu
+- platform/win32/, platform/posix/ — jedyne miejsce na kod zależny od systemu;
+  nagłówki wspólne w platform/*.h, dołączane jako "platform/<nazwa>.h"
 - tests/ — testy; pliki audio generuj skryptem, nie commituj
 
 ## Zasady
@@ -34,6 +35,18 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Nazwy: snake_case z prefiksem modułu (queue_push, scanner_run).
 - Testy używają wyjścia audio "null", nie prawdziwej karty dźwiękowej.
 - Nowe zależności tylko po zapytaniu.
+
+## Pułapki (nie widać ich w kodzie)
+- Stan projektu, API modułów i znane ograniczenia: docs/M0 cycle.md.
+- Każdy main() zaczyna od platform_console_init() i platform_args_utf8();
+  argv i argc z main() nie nadają się do użytku (strona kodowa, inny podział).
+- output_open() i output_close() muszą iść z tego samego wątku (COM).
+- Pliki testowe generuje ffmpeg przy budowaniu (build/tests); bez ffmpeg
+  testy są SKIP, nie FAIL. Testy grające dźwięk mają is_parallel: false.
+- Windows nie ma LeakSanitizera: wycieki sprawdza się czytaniem kodu.
+- Wersja posix warstwy platform/ nie była jeszcze kompilowana.
+- Zależności yyjson i miniaudio to wrapy Mesona (statycznie), nie pacman.
+- Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania
 - Pokaż komendę i wynik meson test.

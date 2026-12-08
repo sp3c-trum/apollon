@@ -1,4 +1,3 @@
-glib_dep = dependency('glib-2.0', include_type: 'system')
 flac_dep = dependency('flac', include_type: 'system')
 mpg123_dep = dependency('libmpg123', version: '>=1.33.0', include_type: 'system')
 

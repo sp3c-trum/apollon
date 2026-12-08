@@ -15,6 +15,7 @@
 
 #include <glib.h>
 
+#include "platform/startup.h"
 #include "player.h"
 #include "version.h"
 
@@ -145,8 +146,10 @@ static int run_play(const char *path, const char *backend)
             g_free(command);
         }
 
-        if (player_get_status(p, &st) != PLAYER_OK)
+        if (player_get_status(p, &st) != PLAYER_OK) {
+            exit_code = 1;
             break;
+        }
         print_position(&st);
 
         if (st.state == PLAYER_ENDED) {
@@ -168,7 +171,7 @@ static int run_play(const char *path, const char *backend)
     return exit_code;
 }
 
-int main(int argc, char **argv)
+static int run(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         printf("apollond %s\n", APOLLON_VERSION);
@@ -183,18 +186,30 @@ int main(int argc, char **argv)
             print_usage();
             return 2;
         }
-
-        /* argv przychodzi w kodowaniu systemowym, a reszta programu chce UTF-8. */
-        char *path = g_locale_to_utf8(argv[2], -1, NULL, NULL, NULL);
-        if (path == NULL) {
-            fprintf(stderr, "apollond: nie da się odczytać ścieżki pliku\n");
-            return 1;
-        }
-        const int rc = run_play(path, backend);
-        g_free(path);
-        return rc;
+        return run_play(argv[2], backend);
     }
 
     print_usage();
     return 2;
+}
+
+int main(int argc, char **argv)
+{
+    platform_console_init();
+
+    /* Od tego miejsca wszystkie argumenty, w tym ścieżki plików, są w UTF-8. */
+    int count = 0;
+    char **args = NULL;
+    const int args_rc = platform_args_utf8(argc, argv, &count, &args);
+    if (args_rc != PLATFORM_OK) {
+        fprintf(stderr, "apollond: %s\n",
+                args_rc == PLATFORM_ERR_ENCODING
+                    ? "argumentów nie da się odczytać (niepoprawne kodowanie znaków)"
+                    : "brak pamięci");
+        return 1;
+    }
+
+    const int rc = run(count, args);
+    g_strfreev(args);
+    return rc;
 }
