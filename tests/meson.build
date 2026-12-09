@@ -1,3 +1,11 @@
+# Demony uruchamiane przez testy (także przez apollonctl) piszą dziennik tutaj,
+# a nie do %LOCALAPPDATA% użytkownika.
+add_test_setup(
+  'default',
+  env: {'APOLLON_LOG_DIR': meson.current_build_dir() / 'logs'},
+  is_default: true,
+)
+
 test_version = executable(
   'test_version',
   'test_version.c',
@@ -6,6 +14,23 @@ test_version = executable(
 
 test('version', test_version)
 test('apollond-version', apollond, args: ['--version'])
+
+# Dziennik demona: format, rotacja, katalog domyślny.
+test_logfile = executable(
+  'test_logfile',
+  'test_logfile.c',
+  dependencies: apollond_core_dep,
+)
+test('logfile', test_logfile)
+
+# apollond bez okna konsoli, apollonctl konsolowy (nagłówek PE; poza Windows SKIP).
+test_subsystem = executable(
+  'test_subsystem',
+  'test_subsystem.c',
+  dependencies: [platform_dep, glib_dep],
+)
+test('apollond-bez-konsoli', test_subsystem, args: [apollond, 'gui'])
+test('apollonctl-konsolowy', test_subsystem, args: [apollonctl, 'console'])
 test('apollonctl-version', apollonctl, args: ['--version'])
 
 # Kodek protokołu IPC: sam CPU, bez zegara i plików, więc może biec równolegle.

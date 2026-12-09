@@ -6,6 +6,8 @@
 #ifndef APOLLON_PLATFORM_STARTUP_H
 #define APOLLON_PLATFORM_STARTUP_H
 
+#include <stdbool.h>
+
 #include "platform/error.h"
 
 /*
@@ -33,6 +35,23 @@ int platform_args_utf8(int argc, char **argv, int *out_argc, char ***out);
  * piszące naraz w tym samym oknie mogą sobie je nawzajem przywrócić za wcześnie.
  */
 void platform_console_init(void);
+
+/*
+ * Dla programów bez okna konsoli (apollond): daje standardowym strumieniom
+ * konsolę, gdy jej nie mają.
+ *
+ * Gdy stdout albo stderr już dokądś prowadzą (plik, potok, konsola), nic nie
+ * robi i zwraca PLATFORM_OK — przekierowane wyjście (testy, `> plik`) zostaje
+ * nietknięte. W przeciwnym razie podłącza się do konsoli procesu rodzica
+ * (okno terminala, z którego uruchomiono program), a gdy jej nie ma i
+ * `allow_new` — otwiera nowe okno konsoli. Potem stdin, stdout i stderr
+ * prowadzą do tej konsoli, a jej strona kodowa jest ustawiona na UTF-8
+ * (jak w platform_console_init()).
+ *
+ * PLATFORM_ERR_NOT_FOUND: konsoli nie było i nie wolno było jej otworzyć.
+ * Na systemach bez tego rozróżnienia (POSIX) nic nie robi.
+ */
+int platform_console_attach(bool allow_new);
 
 /*
  * Ctrl+C (i Ctrl+Break) nie kończy już procesu, tylko woła fn(user).

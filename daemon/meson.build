@@ -30,6 +30,7 @@ apollond_core = static_library(
   'gain.c',
   'ipc_server.c',
   'lifecycle.c',
+  'logfile.c',
   'output.c',
   'player.c',
   'queue.c',
@@ -43,9 +44,12 @@ apollond_core_dep = declare_dependency(
   dependencies: [common_dep, platform_dep, glib_dep],
 )
 
+# Na Windowsie bez okna konsoli: dziennik idzie do pliku, a --console
+# podłącza konsolę na żądanie (logfile.h, platform_console_attach()).
 apollond = executable(
   'apollond',
   'main.c',
   dependencies: apollond_core_dep,
+  win_subsystem: 'windows',
   install: true,
 )

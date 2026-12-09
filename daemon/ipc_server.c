@@ -5,6 +5,7 @@
 #include <glib.h>
 
 #include "lifecycle.h"
+#include "logfile.h"
 #include "platform/ipc.h"
 #include "version.h"
 
@@ -34,6 +35,7 @@ typedef struct {
     /* Pod blokadą serwera: */
     bool greeted; /* było udane hello */
     protocol_role role;
+    char *client; /* nazwa klienta z hello (do dziennika) */
     bool events;
     bool closing; /* wątek piszący kończy pracę: nic więcej nie wrzucać */
 } session;
@@ -76,6 +78,7 @@ static void session_free(session *se)
     if (se == NULL)
         return;
     platform_ipc_conn_free(se->conn);
+    g_free(se->client);
     if (se->outbox != NULL)
         g_async_queue_unref(se->outbox); /* zwalnia też to, czego nikt nie zdążył wysłać */
     g_free(se);
@@ -163,6 +166,10 @@ static void handle_hello(session *se, const protocol_command *cmd)
     }
     se->greeted = true;
     se->role = cmd->role;
+    se->client = g_strdup(cmd->client != NULL && cmd->client[0] != '\0' ? cmd->client : "?");
+    /* Tylko klienci persistent: od nich zależy koniec pracy, a apollonctl zalewałby dziennik. */
+    if (cmd->role == PROTOCOL_ROLE_PERSISTENT)
+        logfile_write(LOGFILE_INFO, "klient połączony: %s (persistent)", se->client);
     se->events = resp.events;
     lifecycle_client_joined(&s->life, cmd->role);
     send_response(se, &resp);
@@ -294,8 +301,11 @@ static gpointer session_reader(gpointer data)
     const gint64 now = g_get_monotonic_time();
     s->sessions = g_list_remove(s->sessions, se);
     s->active--;
-    if (se->greeted)
+    if (se->greeted) {
         lifecycle_client_left(&s->life, se->role);
+        if (se->role == PROTOCOL_ROLE_PERSISTENT)
+            logfile_write(LOGFILE_INFO, "klient odłączony: %s (persistent)", se->client);
+    }
     lifecycle_conn_closed(&s->life, now);
     const bool should_exit = lifecycle_should_exit(&s->life, now);
     s->finished = g_list_prepend(s->finished, se);
@@ -474,6 +484,16 @@ int ipc_server_run(ipc_server *s)
     platform_ipc_server_shutdown(s->listener);
     close_sessions(s);
     return result;
+}
+
+lifecycle_exit ipc_server_exit_reason(ipc_server *s)
+{
+    if (s == NULL)
+        return LIFECYCLE_RUNNING;
+    g_mutex_lock(&s->lock);
+    const lifecycle_exit reason = lifecycle_exit_reason(&s->life);
+    g_mutex_unlock(&s->lock);
+    return reason;
 }
 
 void ipc_server_stop(ipc_server *s)

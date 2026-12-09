@@ -106,6 +106,32 @@ void platform_on_interrupt(void (*fn)(void *user), void *user)
         registered = SetConsoleCtrlHandler(interrupt_handler, TRUE) != 0;
 }
 
+/* Czy uchwyt standardowego strumienia dokądś prowadzi (konsola, plik, potok). */
+static bool has_target(DWORD std_handle)
+{
+    const HANDLE handle = GetStdHandle(std_handle);
+    return handle != NULL && handle != INVALID_HANDLE_VALUE &&
+           GetFileType(handle) != FILE_TYPE_UNKNOWN;
+}
+
+int platform_console_attach(bool allow_new)
+{
+    if (has_target(STD_OUTPUT_HANDLE) || has_target(STD_ERROR_HANDLE))
+        return PLATFORM_OK;
+
+    if (!AttachConsole(ATTACH_PARENT_PROCESS) && !(allow_new && AllocConsole()))
+        return PLATFORM_ERR_NOT_FOUND;
+
+    /* Strumienie CRT powstały bez konsoli: przypinamy je do niej na nowo. */
+    FILE *ignored = NULL;
+    freopen_s(&ignored, "CONOUT$", "w", stdout);
+    freopen_s(&ignored, "CONOUT$", "w", stderr);
+    freopen_s(&ignored, "CONIN$", "r", stdin);
+    setvbuf(stderr, NULL, _IONBF, 0);
+    platform_console_init();
+    return PLATFORM_OK;
+}
+
 void platform_console_init(void)
 {
     /* Wyjście do pliku albo potoku zostawiamy w spokoju: UTF-8 trafia tam bez zmian. */

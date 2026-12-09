@@ -17,6 +17,7 @@
 
 #include <glib.h>
 
+#include "logfile.h"
 #include "player.h"
 #include "queue.h"
 
@@ -226,6 +227,11 @@ static void close_track(controller *c)
     if (c->pl == NULL)
         return;
     account_now(c);
+    player_status st;
+    if (player_get_status(c->pl, &st) == PLAYER_OK && st.underruns > 0)
+        logfile_write(LOGFILE_WARNING,
+                      "wyjściu audio zabrakło próbek %llu razy (przerwy w dźwięku)",
+                      (unsigned long long)st.underruns);
     player_close(c->pl);
     c->pl = NULL;
 }
@@ -280,6 +286,8 @@ static bool sync_transition(controller *c)
     account(c, &st);
 
     queue_jump(c->q, queue_index(c->q) + 1);
+    logfile_write(LOGFILE_INFO, "utwór %lld bez przerwy: %s", (long long)queue_index(c->q) + 1,
+                  queue_current(c->q));
     c->info_valid = true;
     c->total_frames = st.total_frames;
     c->duration_ms = st.total_frames >= 0 ? frames_to_ms(st.total_frames, st.sample_rate) : -1;
@@ -380,13 +388,18 @@ static int start_from(controller *c, int64_t index, bool playing)
         set_index(c, i);
         const int rc = open_current(c, playing);
         if (rc == PLAYER_OK) {
+            logfile_write(LOGFILE_INFO, "utwór %lld: %s (%s, %d Hz, %d kan.)", (long long)i + 1,
+                          queue_current(c->q), c->codec, c->sample_rate, c->channels);
             c->state = playing ? PROTOCOL_STATE_PLAYING : PROTOCOL_STATE_PAUSED;
             return 0;
         }
         if (rc == PLAYER_ERR_OUTPUT || rc == PLAYER_ERR_NOMEM) {
+            logfile_write(LOGFILE_ERROR, "%s: %s", queue_current(c->q), player_error_text(rc));
             c->state = PROTOCOL_STATE_STOPPED;
             return rc;
         }
+        logfile_write(LOGFILE_WARNING, "pominięty: %s: %s", queue_current(c->q),
+                      player_error_text(rc));
     }
 
     end_of_queue(c);

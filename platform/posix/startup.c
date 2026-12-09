@@ -39,6 +39,13 @@ void platform_console_init(void)
     /* Terminale POSIX przyjmują UTF-8 bez przygotowań. */
 }
 
+int platform_console_attach(bool allow_new)
+{
+    /* Na POSIX program bez terminala nie ma czego podłączać; terminal dziedziczy. */
+    (void)allow_new;
+    return PLATFORM_OK;
+}
+
 static void (*interrupt_fn)(void *user);
 static void *interrupt_user;
 

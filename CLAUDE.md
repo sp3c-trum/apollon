@@ -43,6 +43,12 @@ bieżącym krokiem i odhacz go po skończeniu.
 - apollond bez argumentów to demon na \\.\pipe\apollon-<użytkownik>; kod
   wyjścia 3 = już działa. Testy uruchamiają go z --ipc-name <losowa nazwa>
   (i --idle-timeout), nigdy pod nazwą domyślną.
+- apollond to program bez okna konsoli (win_subsystem windows): printf
+  dociera tylko do przekierowanego stdout/stderr (testy, potok) albo z
+  --console. Komunikaty demona idą przez logfile_write() do
+  %LOCALAPPDATA%\apollon\logs; testy przekierowują je zmienną APOLLON_LOG_DIR
+  (add_test_setup w tests/meson.build). logfile_write robi I/O i blokuje —
+  nigdy z wątku audio.
 - Handler poleceń w ipc_server jest wołany równolegle z wątków wszystkich
   klientów; ipc_server_broadcast() nie blokuje (kolejka wysyłki na sesję).
 - Stan odtwarzania (kolejka, player, głośność) należy do wątku kontrolera

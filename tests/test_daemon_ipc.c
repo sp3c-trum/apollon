@@ -10,6 +10,7 @@
 
 #include <gio/gio.h>
 #include <glib.h>
+#include <glib/gstdio.h>
 
 #include "ipc_test_client.h"
 #include "platform/startup.h"
@@ -641,6 +642,108 @@ out:
     return failed;
 }
 
+/* Cała zawartość strumienia (do końca); g_free(). */
+static char *read_all(GInputStream *in)
+{
+    GString *s = g_string_new(NULL);
+    char buf[4096];
+    gssize n;
+    while (in != NULL && (n = g_input_stream_read(in, buf, sizeof(buf), NULL, NULL)) > 0)
+        g_string_append_len(s, buf, n);
+    return g_string_free(s, FALSE);
+}
+
+static char *read_log(const char *dir)
+{
+    char *path = g_build_filename(dir, "apollond.log", NULL);
+    char *data = NULL;
+    if (!g_file_get_contents(path, &data, NULL, NULL))
+        data = NULL;
+    g_free(path);
+    return data;
+}
+
+static void remove_log_dir(const char *dir)
+{
+    char *path = g_build_filename(dir, "apollond.log", NULL);
+    g_remove(path);
+    g_free(path);
+    g_rmdir(dir);
+}
+
+/*
+ * Dziennik: --log-dir (katalog z polskimi znakami) i --console, które powiela
+ * linie na stderr; bez --console katalog z APOLLON_LOG_DIR i nic na stderr.
+ */
+static int test_log(void)
+{
+    int failed = 0;
+    char *name = test_unique_name("dziennik");
+    char *base = g_dir_make_tmp("apollond-dziennik-XXXXXX", NULL);
+    char *dir = base != NULL ? g_build_filename(base, "dzienniki żółte", NULL) : NULL;
+    char *env_dir = base != NULL ? g_build_filename(base, "ze zmiennej", NULL) : NULL;
+    char *log = NULL;
+    char *err = NULL;
+    GSubprocessLauncher *launcher = NULL;
+    GSubprocess *proc = NULL;
+    GError *error = NULL;
+    CHECK(base != NULL);
+
+    launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDERR_PIPE);
+    proc = g_subprocess_launcher_spawn(launcher, &error, apollond_exe, "--output", "null",
+                                       "--ipc-name", name, "--log-dir", dir, "--console", NULL);
+    CHECK(proc != NULL);
+    CHECK(daemon_alive(name));
+    CHECK(quit_daemon(name, proc));
+    err = read_all(g_subprocess_get_stderr_pipe(proc));
+    g_clear_object(&proc);
+
+    log = read_log(dir);
+    CHECK(log != NULL);
+    CHECK(strstr(log, "[info] start: apollond ") != NULL);
+    CHECK(strstr(log, name) != NULL);
+    CHECK(strstr(log, "[info] koniec pracy: polecenie quit") != NULL);
+    /* --console: te same linie na stderr. */
+    CHECK(strstr(err, "[info] start: apollond ") != NULL);
+    CHECK(strstr(err, "[info] koniec pracy: polecenie quit") != NULL);
+    g_clear_pointer(&log, g_free);
+    g_clear_pointer(&err, g_free);
+
+    /* Bez --log-dir: katalog z APOLLON_LOG_DIR; bez --console: stderr milczy. */
+    g_subprocess_launcher_setenv(launcher, "APOLLON_LOG_DIR", env_dir, TRUE);
+    proc = g_subprocess_launcher_spawn(launcher, &error, apollond_exe, "--output", "null",
+                                       "--ipc-name", name, NULL);
+    CHECK(proc != NULL);
+    CHECK(daemon_alive(name));
+    CHECK(quit_daemon(name, proc));
+    err = read_all(g_subprocess_get_stderr_pipe(proc));
+    g_clear_object(&proc);
+    log = read_log(env_dir);
+    CHECK(log != NULL && strstr(log, "[info] start: apollond ") != NULL);
+    CHECK(err[0] == '\0');
+
+out:
+    if (error != NULL) {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", apollond_exe, error->message);
+        g_error_free(error);
+    }
+    kill_daemon(proc);
+    g_clear_object(&launcher);
+    if (dir != NULL)
+        remove_log_dir(dir);
+    if (env_dir != NULL)
+        remove_log_dir(env_dir);
+    if (base != NULL)
+        g_rmdir(base);
+    g_free(log);
+    g_free(err);
+    g_free(dir);
+    g_free(env_dir);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -668,7 +771,7 @@ int main(int argc, char **argv)
 
     static int (*const tests[])(void) = {
         test_connection,         test_many_clients, test_abrupt_disconnect, test_second_instance,
-        test_transient_and_quit, test_idle_timeout, test_playback,
+        test_transient_and_quit, test_idle_timeout, test_playback,          test_log,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

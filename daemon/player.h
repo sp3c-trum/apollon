@@ -125,6 +125,9 @@ int player_skip_to_next(player *p);
  */
 void player_set_tap(player *p, player_tap_fn fn, void *user);
 
+/* Opis kodu błędu po polsku, do komunikatów i dziennika. */
+const char *player_error_text(int code);
+
 /* Bieżący stan; wolno wołać dowolnie często. */
 int player_get_status(player *p, player_status *status);
 

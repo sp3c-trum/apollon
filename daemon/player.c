@@ -800,6 +800,32 @@ int player_set_volume(player *p, float gain)
     return PLAYER_OK;
 }
 
+const char *player_error_text(int code)
+{
+    switch (code) {
+    case PLAYER_OK:
+        return "bez błędu";
+    case PLAYER_ERR_INVAL:
+        return "błędny argument";
+    case PLAYER_ERR_NOMEM:
+        return "brak pamięci";
+    case PLAYER_ERR_IO:
+        return "nie da się otworzyć albo odczytać pliku";
+    case PLAYER_ERR_UNSUPPORTED:
+        return "nieobsługiwany format pliku albo wyjścia";
+    case PLAYER_ERR_FORMAT:
+        return "plik jest uszkodzony";
+    case PLAYER_ERR_SEEK:
+        return "przewijanie się nie udało";
+    case PLAYER_ERR_OUTPUT:
+        return "wyjście audio nie działa";
+    case PLAYER_ERR_NEXT:
+        return "następnego utworu nie da się dołączyć bez przerwy";
+    default:
+        return "nieznany błąd";
+    }
+}
+
 int player_get_status(player *p, player_status *status)
 {
     if (p == NULL || status == NULL)

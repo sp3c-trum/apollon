@@ -2,9 +2,15 @@
  * apollond — demon odtwarzacza.
  *
  *   apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>] [--output default|null]
+ *            [--log-dir <katalog>] [--console]
  *
  * Słucha poleceń klientów (docs/PROTOCOL.md), prowadzi kolejkę i odtwarzanie
  * (controller.h) i kończy pracę według reguł z lifecycle.h.
+ *
+ * Na Windowsie to program bez okna konsoli. Komunikaty idą do dziennika
+ * (logfile.h) w %LOCALAPPDATA%\apollon\logs, a z --console także na konsolę:
+ * tę, z której go uruchomiono, albo nowe okno. Przekierowane stdout/stderr
+ * (plik, potok — tak robią testy) działa zawsze, bez --console.
  *
  *   apollond --play <plik> [--output default|null]
  *
@@ -16,6 +22,7 @@
  * 3 — inny apollond już działa.
  */
 #include <math.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +32,7 @@
 
 #include "controller.h"
 #include "ipc_server.h"
+#include "logfile.h"
 #include "platform/ipc.h"
 #include "platform/startup.h"
 #include "player.h"
@@ -33,31 +41,9 @@
 static void print_usage(void)
 {
     fprintf(stderr, "użycie: apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>]\n"
-                    "                 [--output default|null]\n"
+                    "                 [--output default|null] [--log-dir <katalog>] [--console]\n"
                     "        apollond --play <plik> [--output default|null]\n"
                     "        apollond --version\n");
-}
-
-static const char *error_text(int code)
-{
-    switch (code) {
-    case PLAYER_ERR_INVAL:
-        return "błędny argument";
-    case PLAYER_ERR_NOMEM:
-        return "brak pamięci";
-    case PLAYER_ERR_IO:
-        return "nie da się otworzyć albo odczytać pliku";
-    case PLAYER_ERR_UNSUPPORTED:
-        return "nieobsługiwany format pliku albo wyjścia";
-    case PLAYER_ERR_FORMAT:
-        return "plik jest uszkodzony";
-    case PLAYER_ERR_SEEK:
-        return "przewijanie się nie udało";
-    case PLAYER_ERR_OUTPUT:
-        return "wyjście audio nie działa";
-    default:
-        return "nieznany błąd";
-    }
 }
 
 /* Wątek czytający polecenia: blokujące fgets nie może wstrzymywać pętli głównej. */
@@ -93,7 +79,7 @@ static void handle_command(player *p, const char *command, bool *quit)
     } else if (strcmp(command, "p") == 0) {
         const int rc = st.state == PLAYER_PLAYING ? player_pause(p) : player_play(p);
         if (rc != PLAYER_OK)
-            fprintf(stderr, "\napollond: %s\n", error_text(rc));
+            fprintf(stderr, "\napollond: %s\n", player_error_text(rc));
     } else if (command[0] == 's' && (command[1] == ' ' || command[1] == '\0')) {
         char *end = NULL;
         const double seconds = g_ascii_strtod(command + 1, &end);
@@ -108,7 +94,7 @@ static void handle_command(player *p, const char *command, bool *quit)
             target = limit;
         const int rc = player_seek(p, (int64_t)target);
         if (rc != PLAYER_OK)
-            fprintf(stderr, "\napollond: %s\n", error_text(rc));
+            fprintf(stderr, "\napollond: %s\n", player_error_text(rc));
     } else if (command[0] != '\0') {
         fprintf(stderr, "\napollond: polecenia: p (pauza), s <sekundy> (przewiń), q (koniec)\n");
     }
@@ -119,7 +105,7 @@ static int run_play(const char *path, const char *backend)
     player *p = NULL;
     int rc = player_open(path, backend, &p);
     if (rc != PLAYER_OK) {
-        fprintf(stderr, "apollond: %s: %s\n", path, error_text(rc));
+        fprintf(stderr, "apollond: %s: %s\n", path, player_error_text(rc));
         return 1;
     }
 
@@ -132,7 +118,7 @@ static int run_play(const char *path, const char *backend)
 
     rc = player_play(p);
     if (rc != PLAYER_OK) {
-        fprintf(stderr, "apollond: %s\n", error_text(rc));
+        fprintf(stderr, "apollond: %s\n", player_error_text(rc));
         player_close(p);
         return 1;
     }
@@ -168,7 +154,7 @@ static int run_play(const char *path, const char *backend)
         if (st.state == PLAYER_ENDED) {
             quit = true;
         } else if (st.state == PLAYER_FAILED) {
-            fprintf(stderr, "\napollond: %s\n", error_text(st.error));
+            fprintf(stderr, "\napollond: %s\n", player_error_text(st.error));
             exit_code = 1;
             quit = true;
         }
@@ -211,19 +197,90 @@ static void on_playback(void *user, bool active)
     ipc_server_playback_changed(ctx->server, active);
 }
 
-static int run_daemon(const char *name_arg, int idle_timeout_ms, const char *backend)
+typedef struct {
+    const char *name;    /* NULL = domyślna nazwa kanału */
+    int idle_timeout_ms; /* 0 = domyślny limit serwera */
+    const char *backend; /* NULL = domyślne wyjście audio */
+    const char *log_dir; /* NULL = logfile_default_dir() */
+    bool console;
+} daemon_options;
+
+/*
+ * Błąd demona: do dziennika, a gdy dziennik nie idzie na konsolę — także na
+ * stderr (jeśli dokądś prowadzi, np. do testu, który go czyta).
+ */
+static void report(const daemon_options *o, logfile_level level, const char *fmt, ...)
+    G_GNUC_PRINTF(3, 4);
+
+static void report(const daemon_options *o, logfile_level level, const char *fmt, ...)
 {
+    va_list args;
+    va_start(args, fmt);
+    char *text = g_strdup_vprintf(fmt, args);
+    va_end(args);
+    logfile_write(level, "%s", text);
+    if (!o->console)
+        fprintf(stderr, "apollond: %s\n", text);
+    g_free(text);
+}
+
+/* Ostrzeżenia GLib (g_warning, g_critical) też trafiają do dziennika. */
+static void on_glib_log(const gchar *domain, GLogLevelFlags level, const gchar *message,
+                        gpointer user)
+{
+    (void)user;
+    const logfile_level our = (level & (G_LOG_LEVEL_ERROR | G_LOG_LEVEL_CRITICAL)) != 0
+                                  ? LOGFILE_ERROR
+                              : (level & G_LOG_LEVEL_WARNING) != 0 ? LOGFILE_WARNING
+                                                                   : LOGFILE_DEBUG;
+    logfile_write(our, "%s%s%s", domain != NULL ? domain : "", domain != NULL ? ": " : "", message);
+}
+
+static const char *exit_reason_text(lifecycle_exit reason)
+{
+    switch (reason) {
+    case LIFECYCLE_EXIT_QUIT:
+        return "polecenie quit";
+    case LIFECYCLE_EXIT_LAST_PERSISTENT:
+        return "odłączył się ostatni klient persistent";
+    case LIFECYCLE_EXIT_PLAYBACK_STOPPED:
+        return "odtwarzanie zatrzymane, a żaden klient persistent się nie łączył";
+    case LIFECYCLE_EXIT_IDLE:
+        return "bezczynność";
+    default:
+        return "błąd";
+    }
+}
+
+/* Otwiera dziennik; bez niego demon też działa, tylko bez śladu na dysku. */
+static void open_log(const daemon_options *o)
+{
+    char *dir = o->log_dir != NULL ? g_strdup(o->log_dir) : logfile_default_dir();
+    const logfile_config config = {.dir = dir, .name = "apollond", .echo = o->console};
+    if (logfile_open(&config) != LOGFILE_OK)
+        fprintf(stderr, "apollond: nie da się pisać dziennika w %s\n", dir);
+    g_free(dir);
+    g_log_set_default_handler(on_glib_log, NULL);
+}
+
+static int run_daemon(const daemon_options *o)
+{
+    open_log(o);
+
     char *default_name = NULL;
-    if (name_arg == NULL && platform_ipc_default_name(&default_name) != PLATFORM_OK) {
-        fprintf(stderr, "apollond: nie da się ustalić nazwy kanału IPC\n");
+    if (o->name == NULL && platform_ipc_default_name(&default_name) != PLATFORM_OK) {
+        report(o, LOGFILE_ERROR, "nie da się ustalić nazwy kanału IPC");
+        logfile_close();
         return 1;
     }
-    const char *name = name_arg != NULL ? name_arg : default_name;
+    const char *name = o->name != NULL ? o->name : default_name;
+    char *address = NULL;
+    platform_ipc_describe(name, &address);
 
     daemon_ctx ctx = {NULL, NULL};
     const ipc_server_config config = {
         .name = name,
-        .idle_timeout_ms = idle_timeout_ms,
+        .idle_timeout_ms = o->idle_timeout_ms,
         .handler = on_command,
         .user = &ctx,
     };
@@ -234,7 +291,7 @@ static int run_daemon(const char *name_arg, int idle_timeout_ms, const char *bac
      * więc kontroler zdąży powstać przed pierwszym poleceniem.
      */
     const controller_config ctl_config = {
-        .output_backend = backend,
+        .output_backend = o->backend,
         .emit = on_event,
         .playback = on_playback,
         .user = &ctx,
@@ -242,55 +299,65 @@ static int run_daemon(const char *name_arg, int idle_timeout_ms, const char *bac
 
     int exit_code = 0;
     if (rc == IPC_SERVER_ERR_BUSY) {
-        char *address = NULL;
-        platform_ipc_describe(name, &address);
-        fprintf(stderr, "apollond: już działa (%s)\n", address != NULL ? address : name);
-        g_free(address);
+        report(o, LOGFILE_WARNING, "już działa (%s)", address != NULL ? address : name);
         exit_code = EXIT_ALREADY_RUNNING;
     } else if (rc == IPC_SERVER_ERR_INVAL) {
-        fprintf(stderr, "apollond: niepoprawna nazwa kanału IPC: %s\n", name);
+        report(o, LOGFILE_ERROR, "niepoprawna nazwa kanału IPC: %s", name);
         exit_code = 2;
     } else if (rc != IPC_SERVER_OK) {
-        fprintf(stderr, "apollond: nie da się uruchomić serwera IPC\n");
+        report(o, LOGFILE_ERROR, "nie da się uruchomić serwera IPC");
         exit_code = 1;
     } else if (controller_new(&ctl_config, &ctx.ctl) != CONTROLLER_OK) {
-        fprintf(stderr, "apollond: nie da się uruchomić kontrolera\n");
+        report(o, LOGFILE_ERROR, "nie da się uruchomić kontrolera");
         exit_code = 1;
-    } else if (ipc_server_run(ctx.server) != IPC_SERVER_OK) {
-        fprintf(stderr, "apollond: błąd serwera IPC\n");
-        exit_code = 1;
+    } else {
+        logfile_write(LOGFILE_INFO, "start: apollond %s, kanał %s, wyjście %s", APOLLON_VERSION,
+                      address != NULL ? address : name,
+                      o->backend != NULL ? o->backend : "default");
+        if (ipc_server_run(ctx.server) != IPC_SERVER_OK) {
+            report(o, LOGFILE_ERROR, "błąd serwera IPC");
+            exit_code = 1;
+        }
     }
+    const lifecycle_exit reason = ipc_server_exit_reason(ctx.server);
 
     /* Najpierw kontroler: jego callbacki piszą do serwera, który musi jeszcze istnieć. */
     controller_free(ctx.ctl);
     ipc_server_free(ctx.server);
+    if (reason != LIFECYCLE_RUNNING)
+        logfile_write(LOGFILE_INFO, "koniec pracy: %s", exit_reason_text(reason));
+    logfile_close();
+    g_free(address);
     g_free(default_name);
     return exit_code;
 }
 
 /* Opcje trybu demona; false = nieznany argument albo zła wartość. */
-static bool parse_daemon_args(int argc, char **argv, const char **name, int *idle_timeout_ms,
-                              const char **backend)
+static bool parse_daemon_args(int argc, char **argv, daemon_options *o)
 {
-    *name = NULL;
-    *idle_timeout_ms = 0; /* domyślny limit serwera */
-    *backend = NULL;      /* domyślne wyjście audio */
+    memset(o, 0, sizeof(*o));
 
     for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--console") == 0) {
+            o->console = true;
+            continue;
+        }
         if (i + 1 >= argc)
             return false;
         if (strcmp(argv[i], "--ipc-name") == 0) {
-            *name = argv[++i];
+            o->name = argv[++i];
         } else if (strcmp(argv[i], "--idle-timeout") == 0) {
             char *end = NULL;
             const gint64 seconds = g_ascii_strtoll(argv[++i], &end, 10);
             if (end == argv[i] || *end != '\0' || seconds < 1 || seconds > 24 * 3600)
                 return false;
-            *idle_timeout_ms = (int)(seconds * 1000);
+            o->idle_timeout_ms = (int)(seconds * 1000);
         } else if (strcmp(argv[i], "--output") == 0) {
-            *backend = argv[++i];
-            if (strcmp(*backend, "default") != 0 && strcmp(*backend, "null") != 0)
+            o->backend = argv[++i];
+            if (strcmp(o->backend, "default") != 0 && strcmp(o->backend, "null") != 0)
                 return false;
+        } else if (strcmp(argv[i], "--log-dir") == 0) {
+            o->log_dir = argv[++i];
         } else {
             return false;
         }
@@ -300,7 +367,10 @@ static bool parse_daemon_args(int argc, char **argv, const char **name, int *idl
 
 static int run(int argc, char **argv)
 {
+    /* Bez okna konsoli wynik --version i błędy użycia trafiają do terminala, z którego uruchomiono.
+     */
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        platform_console_attach(false);
         printf("apollond %s\n", APOLLON_VERSION);
         return 0;
     }
@@ -310,18 +380,23 @@ static int run(int argc, char **argv)
         if (argc == 5 && strcmp(argv[3], "--output") == 0) {
             backend = argv[4];
         } else if (argc != 3) {
+            platform_console_attach(false);
             print_usage();
             return 2;
         }
+        /* Tryb z terminala czyta polecenia z klawiatury: potrzebuje konsoli, choćby nowej. */
+        platform_console_attach(true);
         return run_play(argv[2], backend);
     }
 
-    const char *name = NULL;
-    const char *backend = NULL;
-    int idle_timeout_ms = 0;
-    if (parse_daemon_args(argc, argv, &name, &idle_timeout_ms, &backend))
-        return run_daemon(name, idle_timeout_ms, backend);
+    daemon_options options;
+    if (parse_daemon_args(argc, argv, &options)) {
+        if (options.console)
+            platform_console_attach(true);
+        return run_daemon(&options);
+    }
 
+    platform_console_attach(false);
     print_usage();
     return 2;
 }
@@ -335,6 +410,7 @@ int main(int argc, char **argv)
     char **args = NULL;
     const int args_rc = platform_args_utf8(argc, argv, &count, &args);
     if (args_rc != PLATFORM_OK) {
+        platform_console_attach(false);
         fprintf(stderr, "apollond: %s\n",
                 args_rc == PLATFORM_ERR_ENCODING
                     ? "argumentów nie da się odczytać (niepoprawne kodowanie znaków)"

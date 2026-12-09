@@ -13,6 +13,7 @@
 #ifndef APOLLON_IPC_SERVER_H
 #define APOLLON_IPC_SERVER_H
 
+#include "lifecycle.h"
 #include "protocol.h"
 
 enum {
@@ -94,6 +95,12 @@ int ipc_server_broadcast(ipc_server *s, const protocol_message *event);
  * regułom zakończenia. Wolno wołać z dowolnego wątku.
  */
 void ipc_server_playback_changed(ipc_server *s, bool active);
+
+/*
+ * Dlaczego ipc_server_run() wróciło (reguły z lifecycle.h); LIFECYCLE_RUNNING,
+ * gdy jeszcze działa albo skończyło się błędem. Do dziennika.
+ */
+lifecycle_exit ipc_server_exit_reason(ipc_server *s);
 
 /* Zwalnia serwer; ipc_server_run() musiało już wrócić (albo nie było wołane). NULL dozwolony. */
 void ipc_server_free(ipc_server *s);
