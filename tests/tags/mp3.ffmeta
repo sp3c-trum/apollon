@@ -1,0 +1,16 @@
+;FFMETADATA1
+; MP3 z ID3v2 (2.4 i 2.3): TPE2, TRCK, TPOS, TDRC/TYER, ramki TXXX dla ReplayGain
+; i MBID pod nazwą, której używa MusicBrainz Picard.
+title=Tytuł MP3 źdźbło
+artist=Wykonawca MP3
+album_artist=Różni wykonawcy
+album=Składanka MP3
+date=2011-02-03
+genre=Poezja śpiewana
+track=3/12
+disc=1/2
+REPLAYGAIN_TRACK_GAIN=+1.25 dB
+REPLAYGAIN_TRACK_PEAK=0.5
+REPLAYGAIN_ALBUM_GAIN=-0.75 dB
+REPLAYGAIN_ALBUM_PEAK=0.9
+MusicBrainz Album Id=0e6a1f7b-77c4-4a1e-8f3b-9b8a7c6d5e4f

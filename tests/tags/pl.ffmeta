@@ -1,0 +1,17 @@
+;FFMETADATA1
+; Pełny FLAC: polskie znaki, odstępy do przycięcia, gatunek z samych spacji,
+; "3/12" (wygrywa z TRACKTOTAL), wiele dysków, data, ReplayGain, MBID.
+title=  Zażółć gęślą jaźń  
+artist=Wykonawca Ąę
+album_artist=Różni wykonawcy
+album=Album Łąka
+date=2003-05-12
+genre=   
+track=3/12
+TRACKTOTAL=99
+disc=2/3
+REPLAYGAIN_TRACK_GAIN=-6.50 dB
+REPLAYGAIN_TRACK_PEAK=0.988123
+REPLAYGAIN_ALBUM_GAIN=-7.25 dB
+REPLAYGAIN_ALBUM_PEAK=1.000000
+MUSICBRAINZ_ALBUMID=6f1c3c2a-1b5e-4f3e-9d2a-0a1b2c3d4e5f

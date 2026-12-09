@@ -32,6 +32,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 
 - [x] 1. Schemat SQLite z migracjami (tabela `schema_version`).
 - [ ] 2. Skaner w osobnym wątku: rekurencyjny przegląd katalogu muzyki, tagi i okładki przez libavformat.
+  - [x] Moduł tagów `daemon/tags.c` (ścieżka → metadane, bez bazy i wątków).
 - [ ] 3. Ponowny skan obejmuje tylko zmienione pliki (mtime) i usuwa zniknięte.
 - [ ] 4. Miniatury okładek w dwóch rozmiarach w `%LOCALAPPDATA%\apollon\covers\`.
 - [ ] 5. Indeks FTS5 i polecenia `apollonctl scan` oraz `apollonctl search`.

@@ -1,0 +1,470 @@
+/*
+ * Test modułu tagów (daemon/tags.h): normalizacja kluczy FLAC (Vorbis
+ * comments) i MP3 (ID3v2.4 i 2.3), "3/12", rok z daty, ReplayGain, MBID,
+ * okładka, zgadywanie ze ścieżki przy braku tagów, uszkodzone pliki.
+ *
+ * Argumenty: --skip | <pl.flac> <split.flac> <comp.flac> <none.flac> [<v24.mp3> <v23.mp3>]
+ * Pliki generuje ffmpeg przy budowaniu z metadanych z katalogu tests/tags (pliki .ffmeta).
+ * Bez plików (--skip) biegną tylko testy czystych funkcji, a wynik to SKIP.
+ */
+#include <math.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <glib.h>
+#include <glib/gstdio.h>
+
+#include "platform/file.h"
+#include "platform/startup.h"
+#include "tags.h"
+#include "tags_internal.h"
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "%s:%d: niespełnione: %s\n", __FILE__, __LINE__, #cond);               \
+            failed = 1;                                                                            \
+            goto out;                                                                              \
+        }                                                                                          \
+    } while (0)
+
+#define EXIT_SKIP 77
+
+static bool same_text(const char *a, const char *b)
+{
+    if (a == NULL || b == NULL)
+        return a == b;
+    return strcmp(a, b) == 0;
+}
+
+static bool near(double a, double b)
+{
+    return fabs(a - b) < 1e-6;
+}
+
+static tags_info *empty_info(void)
+{
+    tags_info *t = g_new0(tags_info, 1);
+    t->rg_track_gain = t->rg_track_peak = t->rg_album_gain = t->rg_album_peak = NAN;
+    return t;
+}
+
+static int test_clean_and_parse(void)
+{
+    int failed = 0;
+    char *text = NULL;
+    int n = -1, total = -1;
+
+    text = tags_clean_text("  Łąka  zielona \t\n");
+    CHECK(same_text(text, "Łąka  zielona"));
+    g_clear_pointer(&text, g_free);
+    text = tags_clean_text("\u00a0Żółw\u3000"); /* twarda spacja i spacja ideograficzna */
+    CHECK(same_text(text, "Żółw"));
+    g_clear_pointer(&text, g_free);
+    CHECK(tags_clean_text("   ") == NULL);
+    CHECK(tags_clean_text("") == NULL);
+    CHECK(tags_clean_text(NULL) == NULL);
+    text = tags_clean_text("ok\xff");
+    CHECK(same_text(text, "ok\xef\xbf\xbd")); /* niepoprawny bajt -> U+FFFD */
+    g_clear_pointer(&text, g_free);
+
+    CHECK(tags_parse_pair("3/12", &n, &total) && n == 3 && total == 12);
+    CHECK(tags_parse_pair(" 03 / 12 ", &n, &total) && n == 3 && total == 12);
+    CHECK(tags_parse_pair("7", &n, &total) && n == 7 && total == 0);
+    CHECK(!tags_parse_pair("A1", &n, &total) && n == 0 && total == 0);
+    CHECK(!tags_parse_pair("0/5", &n, &total) && n == 0 && total == 5);
+    CHECK(!tags_parse_pair("123456", &n, &total) && n == 0);
+    CHECK(!tags_parse_pair(NULL, &n, &total) && n == 0 && total == 0);
+
+    CHECK(tags_parse_year("2003-05-12") == 2003);
+    CHECK(tags_parse_year("12.05.2003") == 2003);
+    CHECK(tags_parse_year("1999") == 1999);
+    CHECK(tags_parse_year("20031") == 0);
+    CHECK(tags_parse_year("3000") == 0);
+    CHECK(tags_parse_year("brak") == 0);
+    CHECK(tags_parse_year(NULL) == 0);
+
+    CHECK(near(tags_parse_gain("-6.50 dB"), -6.5));
+    CHECK(near(tags_parse_gain("+1.25 dB"), 1.25));
+    CHECK(near(tags_parse_gain("0.988123"), 0.988123));
+    CHECK(isnan(tags_parse_gain("dB")));
+    CHECK(isnan(tags_parse_gain("")));
+    CHECK(isnan(tags_parse_gain(NULL)));
+
+out:
+    g_free(text);
+    return failed;
+}
+
+static int test_title_from_filename(void)
+{
+    int failed = 0;
+    char *title = NULL;
+    static const struct {
+        const char *name;
+        const char *title;
+        int track;
+    } cases[] = {
+        {"01 - Tytuł", "Tytuł", 1},
+        {"01. Tytuł", "Tytuł", 1},
+        {"07_Zażółć", "Zażółć", 7},
+        {"3) Trzeci", "Trzeci", 3},
+        {"01 Tytuł", "Tytuł", 1},
+        {"12-Dwunasty", "Dwunasty", 12},
+        {"1-01 Pierwszy z pierwszej", "Pierwszy z pierwszej", 1},
+        {"2-07 - Siódmy", "Siódmy", 7},
+        {"1984", "1984", 0},
+        {"1984 - Remaster", "1984 - Remaster", 0},
+        {"99 Luftballons", "99 Luftballons", 0},
+        {"01", "01", 0},
+        {"  Bez numeru ", "Bez numeru", 0},
+    };
+
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        int track = -1;
+        g_free(title);
+        title = tags_title_from_filename(cases[i].name, &track);
+        if (!same_text(title, cases[i].title) || track != cases[i].track)
+            fprintf(stderr, "nazwa \"%s\": tytuł \"%s\", numer %d\n", cases[i].name,
+                    title != NULL ? title : "(NULL)", track);
+        CHECK(same_text(title, cases[i].title) && track == cases[i].track);
+    }
+    {
+        int track = -1;
+        CHECK(tags_title_from_filename(" ", &track) == NULL && track == 0);
+    }
+
+out:
+    g_free(title);
+    return failed;
+}
+
+/* Zgadywanie bez plików: same ścieżki. */
+static int test_guess_paths(void)
+{
+    int failed = 0;
+    tags_info *t = NULL;
+
+    const unsigned all =
+        TAGS_GUESSED_TITLE | TAGS_GUESSED_TRACK | TAGS_GUESSED_ALBUM | TAGS_GUESSED_ARTIST;
+
+    t = empty_info();
+    tags_guess_from_path(t, "C:/Muzyka/Wykonawca/Album/01 - Tytuł.flac", NULL);
+    CHECK(same_text(t->title, "Tytuł") && t->track_no == 1);
+    CHECK(same_text(t->album, "Album") && same_text(t->artist, "Wykonawca"));
+    CHECK(t->album_artist == NULL && t->disc_no == 0 && t->guessed == all);
+    g_clear_pointer(&t, tags_free);
+
+    /* Ukośniki Windows i katalog dysku. */
+    t = empty_info();
+    tags_guess_from_path(t, "C:\\Muzyka\\Wykonawca\\Album\\CD2\\03. Inny.mp3", "C:\\Muzyka");
+    CHECK(same_text(t->title, "Inny") && t->track_no == 3 && t->disc_no == 2);
+    CHECK(same_text(t->album, "Album") && same_text(t->artist, "Wykonawca"));
+    CHECK(t->guessed == (all | TAGS_GUESSED_DISC));
+    g_clear_pointer(&t, tags_free);
+
+    /* Katalog biblioteki ogranicza zgadywanie. */
+    t = empty_info();
+    tags_guess_from_path(t, "C:/Muzyka/Wykonawca/Album/x.flac", "C:/Muzyka/Wykonawca");
+    CHECK(same_text(t->album, "Album") && t->artist == NULL);
+    g_clear_pointer(&t, tags_free);
+    t = empty_info();
+    tags_guess_from_path(t, "C:/Muzyka/Wykonawca/Album/x.flac", "C:/Muzyka/Wykonawca/Album/");
+    CHECK(same_text(t->title, "x") && t->album == NULL && t->artist == NULL);
+    CHECK(t->guessed == TAGS_GUESSED_TITLE);
+    g_clear_pointer(&t, tags_free);
+
+    /* Nigdy z katalogu głównego dysku. */
+    t = empty_info();
+    tags_guess_from_path(t, "C:/Album/plik.flac", NULL);
+    CHECK(same_text(t->album, "Album") && t->artist == NULL);
+    g_clear_pointer(&t, tags_free);
+    t = empty_info();
+    tags_guess_from_path(t, "C:/plik.flac", NULL);
+    CHECK(same_text(t->title, "plik") && t->album == NULL && t->artist == NULL);
+    g_clear_pointer(&t, tags_free);
+
+    /* Wielkość liter w katalogu biblioteki (Windows). */
+    if (platform_path_case_insensitive()) {
+        t = empty_info();
+        tags_guess_from_path(t, "C:/Muzyka/A/B/x.flac", "c:/MUZYKA");
+        CHECK(same_text(t->album, "B") && same_text(t->artist, "A"));
+        g_clear_pointer(&t, tags_free);
+    }
+
+    /* Pola z tagów zostają; zgadywane są tylko brakujące. */
+    t = empty_info();
+    t->title = g_strdup("Z tagu");
+    t->track_no = 9;
+    t->artist = g_strdup("Wykonawca z tagu");
+    tags_guess_from_path(t, "C:/Muzyka/Inny/Album/01 - Plik.flac", NULL);
+    CHECK(same_text(t->title, "Z tagu") && t->track_no == 9);
+    CHECK(same_text(t->artist, "Wykonawca z tagu") && same_text(t->album, "Album"));
+    CHECK(t->guessed == TAGS_GUESSED_ALBUM);
+
+out:
+    tags_free(t);
+    return failed;
+}
+
+static int test_flac(const char *pl, const char *split, const char *comp, const char *none)
+{
+    int failed = 0;
+    tags_info *t = NULL;
+    char *dir = NULL;
+
+    CHECK(tags_read(pl, NULL, &t) == TAGS_OK && t != NULL);
+    CHECK(same_text(t->title, "Zażółć gęślą jaźń"));
+    CHECK(same_text(t->artist, "Wykonawca Ąę"));
+    CHECK(same_text(t->album_artist, "Różni wykonawcy"));
+    CHECK(same_text(t->album, "Album Łąka"));
+    CHECK(t->genre == NULL); /* sam odstęp to brak */
+    CHECK(same_text(t->musicbrainz_album_id, "6f1c3c2a-1b5e-4f3e-9d2a-0a1b2c3d4e5f"));
+    CHECK(t->year == 2003);
+    CHECK(t->track_no == 3 && t->track_total == 12); /* "3/12" wygrywa z TRACKTOTAL=99 */
+    CHECK(t->disc_no == 2 && t->disc_total == 3);
+    CHECK(near(t->rg_track_gain, -6.5) && near(t->rg_track_peak, 0.988123));
+    CHECK(near(t->rg_album_gain, -7.25) && near(t->rg_album_peak, 1.0));
+    CHECK(same_text(t->codec, "flac") && t->sample_rate == 44100 && t->channels == 2);
+    CHECK(t->bits_per_sample == 16);
+    CHECK(t->duration_ms >= 195 && t->duration_ms <= 205);
+    CHECK(t->bitrate_kbps > 0);
+    CHECK(t->has_cover);
+    CHECK(t->guessed == 0);
+    g_clear_pointer(&t, tags_free);
+
+    CHECK(tags_read(split, NULL, &t) == TAGS_OK);
+    CHECK(t->track_no == 5 && t->track_total == 10);
+    CHECK(t->disc_no == 1 && t->disc_total == 2);
+    CHECK(t->year == 1999 && same_text(t->album, "Dwupłytowy"));
+    CHECK(!t->has_cover && t->guessed == 0 && t->musicbrainz_album_id == NULL);
+    CHECK(isnan(t->rg_track_gain) && isnan(t->rg_album_peak));
+    g_clear_pointer(&t, tags_free);
+
+    /* Składanka: wykonawca utworu i wykonawca albumu osobno. */
+    CHECK(tags_read(comp, NULL, &t) == TAGS_OK);
+    CHECK(same_text(t->artist, "Wykonawca B"));
+    CHECK(same_text(t->album_artist, "Różni wykonawcy"));
+    CHECK(same_text(t->album, "Składanka"));
+    CHECK(t->track_no == 7 && t->track_total == 0);
+    g_clear_pointer(&t, tags_free);
+
+    /* Bez tagów, katalog pliku jako katalog biblioteki: zgadnięty tylko tytuł. */
+    dir = g_path_get_dirname(none);
+    CHECK(tags_read(none, dir, &t) == TAGS_OK);
+    CHECK(same_text(t->title, "tags_none") && t->guessed == TAGS_GUESSED_TITLE);
+    CHECK(t->artist == NULL && t->album == NULL && t->album_artist == NULL && t->genre == NULL);
+    CHECK(t->year == 0 && t->track_no == 0 && t->disc_no == 0);
+    CHECK(isnan(t->rg_track_gain) && !t->has_cover);
+    CHECK(same_text(t->codec, "flac") && t->duration_ms >= 195);
+
+out:
+    tags_free(t);
+    g_free(dir);
+    return failed;
+}
+
+static int test_mp3(const char *path, const char *label)
+{
+    int failed = 0;
+    tags_info *t = NULL;
+
+    fprintf(stderr, "MP3 %s\n", label);
+    CHECK(tags_read(path, NULL, &t) == TAGS_OK);
+    CHECK(same_text(t->title, "Tytuł MP3 źdźbło"));
+    CHECK(same_text(t->artist, "Wykonawca MP3"));
+    CHECK(same_text(t->album_artist, "Różni wykonawcy")); /* TPE2 */
+    CHECK(same_text(t->album, "Składanka MP3"));
+    CHECK(same_text(t->genre, "Poezja śpiewana"));
+    CHECK(same_text(t->musicbrainz_album_id, "0e6a1f7b-77c4-4a1e-8f3b-9b8a7c6d5e4f"));
+    CHECK(t->year == 2011);
+    CHECK(t->track_no == 3 && t->track_total == 12);
+    CHECK(t->disc_no == 1 && t->disc_total == 2);
+    CHECK(near(t->rg_track_gain, 1.25) && near(t->rg_track_peak, 0.5));
+    CHECK(near(t->rg_album_gain, -0.75) && near(t->rg_album_peak, 0.9));
+    CHECK(same_text(t->codec, "mp3") && t->bits_per_sample == 0);
+    CHECK(t->sample_rate == 44100 && t->channels == 2 && t->bitrate_kbps > 0);
+    /* MP3 ma opóźnienie enkodera i dopełnienie ramki: długość tylko z grubsza. */
+    CHECK(t->duration_ms >= 150 && t->duration_ms <= 300);
+    CHECK(!t->has_cover && t->guessed == 0);
+
+out:
+    tags_free(t);
+    return failed;
+}
+
+/* Kopiuje plik pod nową ścieżkę, tworząc katalogi. */
+static bool copy_file(const char *from, const char *to)
+{
+    char *data = NULL;
+    gsize len = 0;
+    char *dir = g_path_get_dirname(to);
+    const bool ok = g_mkdir_with_parents(dir, 0700) == 0 &&
+                    g_file_get_contents(from, &data, &len, NULL) &&
+                    g_file_set_contents(to, data, (gssize)len, NULL);
+    g_free(dir);
+    g_free(data);
+    return ok;
+}
+
+/* Brak tagów na prawdziwym pliku w katalogach z polskimi znakami (też własne AVIO). */
+static int test_guess_files(const char *base, const char *none)
+{
+    int failed = 0;
+    tags_info *t = NULL;
+    char *album_dir = g_build_filename(base, "Wykonawca Żółw", "Album Łąka", NULL);
+    char *first = g_build_filename(album_dir, "01 - Tytuł ąę.flac", NULL);
+    char *second = g_build_filename(album_dir, "CD2", "03. Inny.flac", NULL);
+
+    CHECK(copy_file(none, first) && copy_file(none, second));
+
+    CHECK(tags_read(first, base, &t) == TAGS_OK);
+    CHECK(same_text(t->title, "Tytuł ąę") && t->track_no == 1);
+    CHECK(same_text(t->album, "Album Łąka") && same_text(t->artist, "Wykonawca Żółw"));
+    CHECK(t->guessed ==
+          (TAGS_GUESSED_TITLE | TAGS_GUESSED_TRACK | TAGS_GUESSED_ALBUM | TAGS_GUESSED_ARTIST));
+    CHECK(same_text(t->codec, "flac"));
+    g_clear_pointer(&t, tags_free);
+
+    CHECK(tags_read(second, base, &t) == TAGS_OK);
+    CHECK(same_text(t->title, "Inny") && t->track_no == 3 && t->disc_no == 2);
+    CHECK(same_text(t->album, "Album Łąka") && same_text(t->artist, "Wykonawca Żółw"));
+    CHECK((t->guessed & TAGS_GUESSED_DISC) != 0);
+    g_clear_pointer(&t, tags_free);
+
+    /* Katalog albumu jako katalog biblioteki: wyżej nie zgadujemy. */
+    CHECK(tags_read(first, album_dir, &t) == TAGS_OK);
+    CHECK(t->album == NULL && t->artist == NULL && same_text(t->title, "Tytuł ąę"));
+
+out:
+    tags_free(t);
+    g_free(second);
+    g_free(first);
+    g_free(album_dir);
+    return failed;
+}
+
+/*
+ * Nadpisuje plik w miejscu. Nie g_file_set_contents: ten na Windowsie podmienia
+ * plik przez zmianę nazwy, która zawodzi, gdy coś (np. skaner antywirusowy)
+ * jeszcze trzyma poprzednią wersję.
+ */
+static bool write_file(const char *path, const char *data, gsize len)
+{
+    FILE *file = g_fopen(path, "wb");
+    if (file == NULL)
+        return false;
+    const bool ok = fwrite(data, 1, len, file) == len;
+    return fclose(file) == 0 && ok;
+}
+
+static int test_broken(const char *base, const char *good)
+{
+    int failed = 0;
+    tags_info *t = NULL;
+    char *garbage = g_build_filename(base, "śmieci.flac", NULL);
+    char *empty = g_build_filename(base, "pusty.mp3", NULL);
+    char *cut = g_build_filename(base, "ucięty.flac", NULL);
+    char *missing = g_build_filename(base, "nie ma.flac", NULL);
+    char *data = NULL;
+    gsize len = 0;
+
+    GString *junk = g_string_new(NULL);
+    for (int i = 0; i < 2000; i++)
+        g_string_append_c(junk, (char)((i * 7919 + 13) % 251));
+    const bool written = g_file_set_contents(garbage, junk->str, (gssize)junk->len, NULL);
+    g_string_free(junk, TRUE);
+    CHECK(written);
+    t = (tags_info *)1; /* przy błędzie *out ma wyjść NULL */
+    CHECK(tags_read(garbage, NULL, &t) == TAGS_ERR_FORMAT && t == NULL);
+
+    CHECK(g_file_set_contents(empty, "", 0, NULL));
+    CHECK(tags_read(empty, NULL, &t) == TAGS_ERR_FORMAT && t == NULL);
+
+    /* Ucięte w różnych miejscach: błąd albo wynik, ale nigdy wywrotka (ASan). */
+    CHECK(g_file_get_contents(good, &data, &len, NULL));
+    const gsize cuts[] = {4, 42, 100, 500, len / 2, len - 1};
+    for (size_t i = 0; i < G_N_ELEMENTS(cuts); i++) {
+        CHECK(write_file(cut, data, cuts[i]));
+        const int rc = tags_read(cut, NULL, &t);
+        CHECK(rc == TAGS_OK || rc == TAGS_ERR_FORMAT || rc == TAGS_ERR_IO);
+        CHECK((rc == TAGS_OK) == (t != NULL));
+        g_clear_pointer(&t, tags_free);
+    }
+
+    CHECK(tags_read(missing, NULL, &t) == TAGS_ERR_IO && t == NULL);
+    CHECK(tags_read(NULL, NULL, &t) == TAGS_ERR_INVAL);
+    CHECK(tags_read("", NULL, &t) == TAGS_ERR_INVAL);
+    CHECK(tags_read(good, NULL, NULL) == TAGS_ERR_INVAL);
+
+out:
+    tags_free(t);
+    g_remove(garbage);
+    g_remove(empty);
+    g_remove(cut);
+    g_free(data);
+    g_free(missing);
+    g_free(cut);
+    g_free(empty);
+    g_free(garbage);
+    return failed;
+}
+
+/* Usuwa katalog z całą zawartością. */
+static void remove_tree(const char *path)
+{
+    GDir *dir = g_dir_open(path, 0, NULL);
+    if (dir != NULL) {
+        const char *entry;
+        while ((entry = g_dir_read_name(dir)) != NULL) {
+            char *child = g_build_filename(path, entry, NULL);
+            if (g_file_test(child, G_FILE_TEST_IS_DIR))
+                remove_tree(child);
+            else
+                g_remove(child);
+            g_free(child);
+        }
+        g_dir_close(dir);
+    }
+    g_rmdir(path);
+}
+
+int main(int argc, char **argv)
+{
+    platform_console_init();
+    char **args = NULL;
+    if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
+        return 1;
+
+    int failed =
+        test_clean_and_parse() != 0 || test_title_from_filename() != 0 || test_guess_paths() != 0;
+    const bool skip = argc == 2 && strcmp(args[1], "--skip") == 0;
+    if (!skip && argc != 5 && argc != 7) {
+        fprintf(stderr, "użycie: test_tags --skip | <pl.flac> <split.flac> <comp.flac> "
+                        "<none.flac> [<v24.mp3> <v23.mp3>]\n");
+        g_strfreev(args);
+        return 2;
+    }
+
+    if (!failed && !skip) {
+        char *base = g_dir_make_tmp("apollon-tagi-XXXXXX", NULL);
+        failed = base == NULL || test_flac(args[1], args[2], args[3], args[4]) != 0 ||
+                 test_guess_files(base, args[4]) != 0 || test_broken(base, args[1]) != 0;
+        if (!failed && argc == 7)
+            failed = test_mp3(args[5], "ID3v2.4") != 0 || test_mp3(args[6], "ID3v2.3") != 0;
+        if (base != NULL)
+            remove_tree(base);
+        g_free(base);
+    }
+
+    g_strfreev(args);
+    if (failed)
+        return 1;
+    if (skip) {
+        printf("test_tags: pominięty (brak ffmpeg), czyste funkcje OK\n");
+        return EXIT_SKIP;
+    }
+    printf("test_tags: OK%s\n", argc == 7 ? "" : " (bez MP3: brak libmp3lame)");
+    return 0;
+}

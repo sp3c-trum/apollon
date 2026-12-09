@@ -1,0 +1,569 @@
+#include "tags.h"
+
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <glib.h>
+#include <glib/gstdio.h>
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/dict.h>
+#include <libavutil/log.h>
+#include <libavutil/mathematics.h>
+#include <libavutil/mem.h>
+
+#include "platform/file.h"
+#include "tags_internal.h"
+
+#define AVIO_BUFFER_SIZE 32768
+
+/*
+ * Nazwy kluczy w kolejności pierwszeństwa. av_dict_get nie rozróżnia
+ * wielkości liter. FFmpeg sam sprowadza Vorbis comments i ID3v2 do swoich
+ * nazw (ALBUMARTIST/TPE2 -> album_artist, TRACKNUMBER/TRCK -> track,
+ * DISCNUMBER/TPOS -> disc, TDRC/TYER -> date); pozostałe to pisownie spoza
+ * jego mapy. Ramki TXXX z ID3v2 przychodzą pod swoim opisem.
+ */
+static const char *const KEYS_TITLE[] = {"title", NULL};
+static const char *const KEYS_ARTIST[] = {"artist", NULL};
+static const char *const KEYS_ALBUM_ARTIST[] = {"album_artist", "albumartist", "album artist",
+                                                "TPE2", NULL};
+static const char *const KEYS_ALBUM[] = {"album", NULL};
+static const char *const KEYS_GENRE[] = {"genre", NULL};
+static const char *const KEYS_MBID[] = {"MUSICBRAINZ_ALBUMID", "MusicBrainz Album Id", NULL};
+static const char *const KEYS_DATE[] = {"date",         "year", "TDRC", "TYER",
+                                        "originaldate", "TDOR", NULL};
+static const char *const KEYS_TRACK[] = {"track", "tracknumber", NULL};
+static const char *const KEYS_TRACK_TOTAL[] = {"tracktotal", "totaltracks", NULL};
+static const char *const KEYS_DISC[] = {"disc", "discnumber", NULL};
+static const char *const KEYS_DISC_TOTAL[] = {"disctotal", "totaldiscs", NULL};
+static const char *const KEYS_RG_TRACK_GAIN[] = {"REPLAYGAIN_TRACK_GAIN", NULL};
+static const char *const KEYS_RG_TRACK_PEAK[] = {"REPLAYGAIN_TRACK_PEAK", NULL};
+static const char *const KEYS_RG_ALBUM_GAIN[] = {"REPLAYGAIN_ALBUM_GAIN", NULL};
+static const char *const KEYS_RG_ALBUM_PEAK[] = {"REPLAYGAIN_ALBUM_PEAK", NULL};
+
+const char *tags_error_text(int rc)
+{
+    switch (rc) {
+    case TAGS_OK:
+        return "bez błędu";
+    case TAGS_ERR_INVAL:
+        return "błędny argument";
+    case TAGS_ERR_NOMEM:
+        return "brak pamięci";
+    case TAGS_ERR_IO:
+        return "nie da się otworzyć ani odczytać pliku";
+    default:
+        return "plik uszkodzony albo to nie dźwięk";
+    }
+}
+
+void tags_free(tags_info *t)
+{
+    if (t == NULL)
+        return;
+    g_free(t->title);
+    g_free(t->artist);
+    g_free(t->album_artist);
+    g_free(t->album);
+    g_free(t->genre);
+    g_free(t->musicbrainz_album_id);
+    g_free(t->codec);
+    g_free(t);
+}
+
+/* ---- Czyste funkcje normalizacji ---------------------------------------- */
+
+char *tags_clean_text(const char *text)
+{
+    if (text == NULL)
+        return NULL;
+    char *valid = g_utf8_make_valid(text, -1);
+
+    /* Zdejmuje białe znaki Unicode z obu brzegów (g_strstrip zna tylko ASCII). */
+    const char *start = valid;
+    while (*start != '\0' && g_unichar_isspace(g_utf8_get_char(start)))
+        start = g_utf8_next_char(start);
+    const char *end = start;
+    for (const char *p = start; *p != '\0'; p = g_utf8_next_char(p)) {
+        if (!g_unichar_isspace(g_utf8_get_char(p)))
+            end = g_utf8_next_char(p);
+    }
+
+    char *clean = end > start ? g_strndup(start, (gsize)(end - start)) : NULL;
+    g_free(valid);
+    return clean;
+}
+
+/* Liczba dziesiętna z początku *p (cyfry ASCII); przesuwa *p. -1, gdy brak cyfr. */
+static long parse_digits(const char **p)
+{
+    long value = 0;
+    int digits = 0;
+    while (g_ascii_isdigit(**p)) {
+        if (value < 100000)
+            value = value * 10 + (**p - '0');
+        (*p)++;
+        digits++;
+    }
+    return digits > 0 ? value : -1;
+}
+
+static int in_range(long value)
+{
+    return value >= 1 && value <= 9999 ? (int)value : 0;
+}
+
+bool tags_parse_pair(const char *text, int *number, int *total)
+{
+    *number = 0;
+    *total = 0;
+    if (text == NULL)
+        return false;
+
+    const char *p = text;
+    while (g_ascii_isspace(*p))
+        p++;
+    const long n = parse_digits(&p);
+    if (n < 0)
+        return false;
+    *number = in_range(n);
+
+    while (g_ascii_isspace(*p))
+        p++;
+    if (*p == '/') {
+        p++;
+        while (g_ascii_isspace(*p))
+            p++;
+        *total = in_range(parse_digits(&p));
+    }
+    return *number > 0;
+}
+
+int tags_parse_year(const char *text)
+{
+    if (text == NULL)
+        return 0;
+    for (const char *p = text; *p != '\0';) {
+        if (!g_ascii_isdigit(*p)) {
+            p++;
+            continue;
+        }
+        const char *start = p;
+        const long value = parse_digits(&p);
+        if (p - start == 4 && value >= 1000 && value <= 2999)
+            return (int)value;
+    }
+    return 0;
+}
+
+double tags_parse_gain(const char *text)
+{
+    if (text == NULL)
+        return NAN;
+    char *end = NULL;
+    /* g_ascii_strtod: kropka dziesiętna niezależnie od ustawień regionalnych. */
+    const double value = g_ascii_strtod(text, &end);
+    if (end == text || !isfinite(value))
+        return NAN;
+    return value;
+}
+
+/* ---- Zgadywanie ze ścieżki ---------------------------------------------- */
+
+typedef struct {
+    GRegex *disc_track; /* "1-01 Tytuł" */
+    GRegex *separated;  /* "01 - Tytuł", "01. Tytuł", "07_Tytuł", "3) Tytuł" */
+    GRegex *padded;     /* "01 Tytuł" */
+    GRegex *disc_dir;   /* "CD2", "Disc 2", "dysk_2" */
+} patterns;
+
+/* Wzorce kompilowane raz na proces (wątkowo bezpiecznie) i nigdy nie zwalniane. */
+static const patterns *get_patterns(void)
+{
+    static patterns p;
+    static gsize ready = 0;
+    if (g_once_init_enter(&ready)) {
+        p.disc_track = g_regex_new("^\\d-(\\d{2})(?:\\s*[-._)]\\s*|\\s+)(.+)$", 0, 0, NULL);
+        p.separated = g_regex_new("^(\\d{1,3})\\s*[-._)]\\s*(.+)$", 0, 0, NULL);
+        p.padded = g_regex_new("^(0\\d{1,2})\\s+(.+)$", 0, 0, NULL);
+        p.disc_dir = g_regex_new("^(?:cd|disc|disk|dysk)\\s*[-_]?\\s*(\\d{1,2})$", G_REGEX_CASELESS,
+                                 0, NULL);
+        g_once_init_leave(&ready, 1);
+    }
+    return &p;
+}
+
+char *tags_title_from_filename(const char *name, int *track)
+{
+    *track = 0;
+    char *whole = tags_clean_text(name);
+    if (whole == NULL)
+        return NULL;
+
+    const patterns *pt = get_patterns();
+    GRegex *const order[] = {pt->disc_track, pt->separated, pt->padded};
+    for (size_t i = 0; i < G_N_ELEMENTS(order); i++) {
+        GMatchInfo *match = NULL;
+        if (order[i] != NULL && g_regex_match(order[i], whole, 0, &match)) {
+            char *number = g_match_info_fetch(match, 1);
+            char *rest = g_match_info_fetch(match, 2);
+            char *title = tags_clean_text(rest);
+            g_free(rest);
+            g_match_info_free(match);
+            if (title != NULL) {
+                *track = (int)g_ascii_strtoll(number, NULL, 10);
+                g_free(number);
+                g_free(whole);
+                return title;
+            }
+            g_free(number);
+            continue;
+        }
+        g_match_info_free(match);
+    }
+    return whole;
+}
+
+/* Ścieżka absolutna z ukośnikami /, bez "." i ".." ani końcowego / (poza korzeniem). */
+static char *normalize_path(const char *path)
+{
+    char *canon = g_canonicalize_filename(path, NULL);
+    g_strdelimit(canon, "\\", '/');
+    return canon;
+}
+
+/* Katalog główny: "/", "C:/" albo "C:". */
+static bool is_root(const char *dir)
+{
+    const size_t len = strlen(dir);
+    if (len == 0 || strcmp(dir, "/") == 0)
+        return true;
+    return (len == 2 || (len == 3 && dir[2] == '/')) && dir[1] == ':';
+}
+
+/* Katalog nadrzędny; NULL, gdy `p` to już korzeń albo nie ma ukośnika. */
+static char *parent_dir(const char *p)
+{
+    if (is_root(p))
+        return NULL;
+    const char *slash = strrchr(p, '/');
+    if (slash == NULL)
+        return NULL;
+    if (slash == p)
+        return g_strdup("/");
+    if (slash == p + 2 && p[1] == ':')
+        return g_strndup(p, 3);
+    return g_strndup(p, (gsize)(slash - p));
+}
+
+static const char *base_name(const char *p)
+{
+    const char *slash = strrchr(p, '/');
+    return slash != NULL ? slash + 1 : p;
+}
+
+/* Postać do porównań ścieżek (na Windowsie bez wielkości liter). g_free(). */
+static char *compare_key(const char *p)
+{
+    return platform_path_case_insensitive() ? g_utf8_casefold(p, -1) : g_strdup(p);
+}
+
+/* Czy z nazwy katalogu `dir` wolno zgadywać: nie korzeń i ściśle wewnątrz `root`. */
+static bool may_guess_from(const char *dir, const char *root)
+{
+    if (dir == NULL || is_root(dir))
+        return false;
+    if (root == NULL)
+        return true;
+    char *d = compare_key(dir);
+    char *r = compare_key(root);
+    const size_t len = strlen(r);
+    const bool inside = strlen(d) > len && strncmp(d, r, len) == 0 &&
+                        (d[len] == '/' || (len > 0 && r[len - 1] == '/'));
+    g_free(d);
+    g_free(r);
+    return inside;
+}
+
+/* Nazwa pliku bez rozszerzenia (do 5 znaków, bez spacji). g_free(). */
+static char *strip_extension(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    if (dot == NULL || dot == name || strlen(dot + 1) > 5 || strlen(dot + 1) == 0 ||
+        strchr(dot, ' ') != NULL)
+        return g_strdup(name);
+    return g_strndup(name, (gsize)(dot - name));
+}
+
+void tags_guess_from_path(tags_info *t, const char *path, const char *root)
+{
+    if (t == NULL || path == NULL)
+        return;
+    char *file = normalize_path(path);
+    char *top = root != NULL ? normalize_path(root) : NULL;
+
+    if (t->title == NULL) {
+        char *name = strip_extension(base_name(file));
+        int track = 0;
+        t->title = tags_title_from_filename(name, &track);
+        g_free(name);
+        if (t->title != NULL)
+            t->guessed |= TAGS_GUESSED_TITLE;
+        if (track > 0 && t->track_no == 0) {
+            t->track_no = track;
+            t->guessed |= TAGS_GUESSED_TRACK;
+        }
+    }
+
+    char *album_dir = parent_dir(file);
+    if (may_guess_from(album_dir, top)) {
+        /* Podkatalog dysku ("CD2") nie jest albumem: album to katalog nad nim. */
+        GMatchInfo *match = NULL;
+        if (g_regex_match(get_patterns()->disc_dir, base_name(album_dir), 0, &match)) {
+            char *number = g_match_info_fetch(match, 1);
+            const int disc = (int)g_ascii_strtoll(number, NULL, 10);
+            g_free(number);
+            if (disc > 0 && t->disc_no == 0) {
+                t->disc_no = disc;
+                t->guessed |= TAGS_GUESSED_DISC;
+            }
+            char *up = parent_dir(album_dir);
+            g_free(album_dir);
+            album_dir = up;
+        }
+        g_match_info_free(match);
+    }
+
+    if (may_guess_from(album_dir, top)) {
+        if (t->album == NULL) {
+            t->album = tags_clean_text(base_name(album_dir));
+            if (t->album != NULL)
+                t->guessed |= TAGS_GUESSED_ALBUM;
+        }
+        char *artist_dir = parent_dir(album_dir);
+        if (t->artist == NULL && may_guess_from(artist_dir, top)) {
+            t->artist = tags_clean_text(base_name(artist_dir));
+            if (t->artist != NULL)
+                t->guessed |= TAGS_GUESSED_ARTIST;
+        }
+        g_free(artist_dir);
+    }
+
+    g_free(album_dir);
+    g_free(top);
+    g_free(file);
+}
+
+/* ---- libavformat -------------------------------------------------------- */
+
+static int io_read(void *opaque, uint8_t *buf, int size)
+{
+    FILE *file = opaque;
+    const size_t n = fread(buf, 1, (size_t)size, file);
+    if (n == 0)
+        return ferror(file) ? AVERROR(EIO) : AVERROR_EOF;
+    return (int)n;
+}
+
+static int64_t io_seek(void *opaque, int64_t offset, int whence)
+{
+    FILE *file = opaque;
+    if (whence & AVSEEK_SIZE) {
+        const int64_t here = platform_file_tell(file);
+        if (here < 0 || platform_file_seek(file, 0, SEEK_END) != 0)
+            return -1;
+        const int64_t size = platform_file_tell(file);
+        platform_file_seek(file, here, SEEK_SET);
+        return size;
+    }
+    whence &= ~AVSEEK_FORCE;
+    if (platform_file_seek(file, offset, whence) != 0)
+        return -1;
+    return platform_file_tell(file);
+}
+
+static int map_av_error(int err)
+{
+    if (err == AVERROR(ENOMEM))
+        return TAGS_ERR_NOMEM;
+    if (err == AVERROR(EIO))
+        return TAGS_ERR_IO;
+    return TAGS_ERR_FORMAT;
+}
+
+/* Pierwsza niepusta wartość spośród `keys`: najpierw kontener, potem strumień. g_free(). */
+static char *lookup(const AVFormatContext *fmt, const AVStream *st, const char *const *keys)
+{
+    for (; *keys != NULL; keys++) {
+        const AVDictionary *dicts[] = {fmt->metadata, st != NULL ? st->metadata : NULL};
+        for (size_t i = 0; i < G_N_ELEMENTS(dicts); i++) {
+            const AVDictionaryEntry *e = av_dict_get(dicts[i], *keys, NULL, 0);
+            char *value = e != NULL ? tags_clean_text(e->value) : NULL;
+            if (value != NULL)
+                return value;
+        }
+    }
+    return NULL;
+}
+
+static void read_pair(const AVFormatContext *fmt, const AVStream *st, const char *const *keys,
+                      const char *const *total_keys, int *number, int *total)
+{
+    char *text = lookup(fmt, st, keys);
+    tags_parse_pair(text, number, total);
+    g_free(text);
+    /* Liczba z "3/12" ma pierwszeństwo przed osobnym TRACKTOTAL/DISCTOTAL. */
+    if (*total == 0) {
+        int separate = 0, unused = 0;
+        text = lookup(fmt, st, total_keys);
+        tags_parse_pair(text, &separate, &unused);
+        g_free(text);
+        *total = separate;
+    }
+}
+
+static double read_gain(const AVFormatContext *fmt, const AVStream *st, const char *const *keys)
+{
+    char *text = lookup(fmt, st, keys);
+    const double value = tags_parse_gain(text);
+    g_free(text);
+    return value;
+}
+
+static void read_metadata(const AVFormatContext *fmt, const AVStream *st, tags_info *t)
+{
+    t->title = lookup(fmt, st, KEYS_TITLE);
+    t->artist = lookup(fmt, st, KEYS_ARTIST);
+    t->album_artist = lookup(fmt, st, KEYS_ALBUM_ARTIST);
+    t->album = lookup(fmt, st, KEYS_ALBUM);
+    t->genre = lookup(fmt, st, KEYS_GENRE);
+    t->musicbrainz_album_id = lookup(fmt, st, KEYS_MBID);
+
+    char *date = lookup(fmt, st, KEYS_DATE);
+    t->year = tags_parse_year(date);
+    g_free(date);
+
+    read_pair(fmt, st, KEYS_TRACK, KEYS_TRACK_TOTAL, &t->track_no, &t->track_total);
+    read_pair(fmt, st, KEYS_DISC, KEYS_DISC_TOTAL, &t->disc_no, &t->disc_total);
+
+    t->rg_track_gain = read_gain(fmt, st, KEYS_RG_TRACK_GAIN);
+    t->rg_track_peak = read_gain(fmt, st, KEYS_RG_TRACK_PEAK);
+    t->rg_album_gain = read_gain(fmt, st, KEYS_RG_ALBUM_GAIN);
+    t->rg_album_peak = read_gain(fmt, st, KEYS_RG_ALBUM_PEAK);
+}
+
+static void read_technical(const AVFormatContext *fmt, const AVStream *st, tags_info *t)
+{
+    const AVCodecParameters *par = st->codecpar;
+
+    if (fmt->duration > 0 && fmt->duration != AV_NOPTS_VALUE)
+        t->duration_ms = av_rescale(fmt->duration, 1000, AV_TIME_BASE);
+    else if (st->duration > 0 && st->duration != AV_NOPTS_VALUE)
+        t->duration_ms = av_rescale_q(st->duration, st->time_base, (AVRational){1, 1000});
+
+    t->codec = g_strdup(avcodec_get_name(par->codec_id));
+    t->sample_rate = par->sample_rate > 0 ? par->sample_rate : 0;
+    t->channels = par->ch_layout.nb_channels > 0 ? par->ch_layout.nb_channels : 0;
+
+    /* Głębia ma sens tylko dla kodeków bezstratnych; MP3 i spółka: 0. */
+    const AVCodecDescriptor *desc = avcodec_descriptor_get(par->codec_id);
+    if (desc != NULL && (desc->props & AV_CODEC_PROP_LOSSLESS) != 0)
+        t->bits_per_sample =
+            par->bits_per_raw_sample > 0 ? par->bits_per_raw_sample : par->bits_per_coded_sample;
+
+    const int64_t bit_rate = par->bit_rate > 0 ? par->bit_rate : fmt->bit_rate;
+    if (bit_rate > 0)
+        t->bitrate_kbps = (int)((bit_rate + 500) / 1000);
+
+    for (unsigned i = 0; i < fmt->nb_streams; i++) {
+        if ((fmt->streams[i]->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0)
+            t->has_cover = true;
+    }
+}
+
+static gpointer silence_ffmpeg(gpointer unused)
+{
+    (void)unused;
+    av_log_set_level(AV_LOG_QUIET);
+    return NULL;
+}
+
+int tags_read(const char *path, const char *root, tags_info **out)
+{
+    if (out == NULL)
+        return TAGS_ERR_INVAL;
+    *out = NULL;
+    if (path == NULL || path[0] == '\0')
+        return TAGS_ERR_INVAL;
+
+    static GOnce quiet = G_ONCE_INIT;
+    g_once(&quiet, silence_ffmpeg, NULL);
+
+    /* g_fopen, nie fopen ani ścieżka dla FFmpeg: UTF-8 z polskimi znakami. */
+    FILE *file = g_fopen(path, "rb");
+    if (file == NULL)
+        return TAGS_ERR_IO;
+
+    int rc = TAGS_OK;
+    AVFormatContext *fmt = NULL;
+    AVIOContext *avio = NULL;
+    tags_info *t = NULL;
+    unsigned char *buffer = av_malloc(AVIO_BUFFER_SIZE);
+    if (buffer != NULL)
+        avio = avio_alloc_context(buffer, AVIO_BUFFER_SIZE, 0, file, io_read, NULL, io_seek);
+    if (avio == NULL) {
+        av_free(buffer);
+        rc = TAGS_ERR_NOMEM;
+        goto out;
+    }
+
+    fmt = avformat_alloc_context();
+    if (fmt == NULL) {
+        rc = TAGS_ERR_NOMEM;
+        goto out;
+    }
+    fmt->pb = avio;
+    fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
+
+    /* Ścieżka idzie tylko jako podpowiedź formatu (rozszerzenie); pliku nie otwiera. */
+    int err = avformat_open_input(&fmt, path, NULL, NULL);
+    if (err < 0) {
+        fmt = NULL; /* avformat_open_input zwalnia kontekst przy błędzie */
+        rc = map_av_error(err);
+        goto out;
+    }
+    err = avformat_find_stream_info(fmt, NULL);
+    if (err < 0) {
+        rc = map_av_error(err);
+        goto out;
+    }
+    const int audio = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+    if (audio < 0) {
+        rc = audio == AVERROR(ENOMEM) ? TAGS_ERR_NOMEM : TAGS_ERR_FORMAT;
+        goto out;
+    }
+
+    t = g_new0(tags_info, 1);
+    const AVStream *st = fmt->streams[audio];
+    read_metadata(fmt, st, t);
+    read_technical(fmt, st, t);
+    tags_guess_from_path(t, path, root);
+
+out:
+    avformat_close_input(&fmt);
+    if (avio != NULL) {
+        /* FFmpeg mógł podmienić bufor: zwalniamy ten, który ma kontekst. */
+        av_freep(&avio->buffer);
+        avio_context_free(&avio);
+    }
+    fclose(file);
+    if (rc != TAGS_OK) {
+        tags_free(t);
+        return rc;
+    }
+    *out = t;
+    return TAGS_OK;
+}

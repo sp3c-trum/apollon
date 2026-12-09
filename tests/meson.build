@@ -416,3 +416,80 @@ if have_flac_files
 else
   test('integracja', test_integration, args: ['--skip'])
 endif
+
+# Moduł tagów (daemon/tags.h). Metadane z plików FFMETADATA w UTF-8
+# (tests/tags/*.ffmeta): polskie znaki z wiersza poleceń ninja na Windowsie
+# mogłyby się przekłamać. -fflags +bitexact: bez tagu "encoder" od FFmpeg.
+test_tags = executable(
+  'test_tags',
+  'test_tags.c',
+  dependencies: apollond_core_dep,
+)
+
+# Narzędzie do ręcznego sprawdzania tagów prawdziwych plików; nie jest testem.
+executable(
+  'tags_dump',
+  'tags_dump.c',
+  dependencies: apollond_core_dep,
+)
+
+if have_flac_files
+  tags_sine = ['-i', 'sine=frequency=440:sample_rate=44100:duration=0.2']
+  tags_flac_args = ['-ac', '2', '-c:a', 'flac', '-sample_fmt', 's16', '-fflags', '+bitexact']
+
+  # Pełne tagi i okładka: PNG 16x16 jako osadzony obrazek (attached_pic).
+  # Obrazek z osobnego pliku: strumień wideo prosto z lavfi zostawia FLAC
+  # bez liczby próbek w STREAMINFO (długość nieznana).
+  tags_cover_png = custom_target(
+    'tags_cover.png',
+    output: 'tags_cover.png',
+    command: ffmpeg_gen + ['-i', 'color=c=red:s=16x16', '-frames:v', '1', '@OUTPUT@'],
+  )
+  tags_pl_flac = custom_target(
+    'tags_pl.flac',
+    input: ['tags/pl.ffmeta', tags_cover_png],
+    output: 'tags_pl.flac',
+    command: ffmpeg_gen + tags_sine + [
+      '-i', '@INPUT1@', '-i', '@INPUT0@',
+      '-map', '0:a', '-map', '1:v', '-map_metadata', '2',
+      '-c:v', 'copy', '-disposition:v', 'attached_pic',
+    ] + tags_flac_args + ['@OUTPUT@'],
+  )
+
+  tags_flac_files = [tags_pl_flac]
+  foreach name : ['split', 'comp']
+    tags_flac_files += custom_target(
+      'tags_@0@.flac'.format(name),
+      input: 'tags/@0@.ffmeta'.format(name),
+      output: 'tags_@0@.flac'.format(name),
+      command: ffmpeg_gen + tags_sine + ['-i', '@INPUT@', '-map', '0:a', '-map_metadata', '1']
+        + tags_flac_args + ['@OUTPUT@'],
+    )
+  endforeach
+
+  tags_flac_files += custom_target(
+    'tags_none.flac',
+    output: 'tags_none.flac',
+    command: ffmpeg_gen + tags_sine + ['-map_metadata', '-1'] + tags_flac_args + ['@OUTPUT@'],
+  )
+
+  tags_test_args = tags_flac_files
+  if have_mp3_files
+    foreach version : ['4', '3']
+      tags_test_args += custom_target(
+        'tags_v2@0@.mp3'.format(version),
+        input: 'tags/mp3.ffmeta',
+        output: 'tags_v2@0@.mp3'.format(version),
+        command: ffmpeg_gen + tags_sine + [
+          '-i', '@INPUT@', '-map', '0:a', '-map_metadata', '1',
+          '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k',
+          '-id3v2_version', version, '-fflags', '+bitexact',
+          '@OUTPUT@',
+        ],
+      )
+    endforeach
+  endif
+  test('tags', test_tags, args: tags_test_args)
+else
+  test('tags', test_tags, args: ['--skip'])
+endif

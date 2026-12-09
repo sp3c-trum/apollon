@@ -43,6 +43,12 @@ bieżącym krokiem i odhacz go po skończeniu.
   tylko do odczytu). Zmiana schematu = nowa migracja w daemon/db.c + dokument
   + tests/test_db.c; wydanych migracji nie zmieniaj. Pisze wyłącznie apollond.
   Testy kierują bazę zmienną APOLLON_DB (add_test_setup) albo --db.
+- Tagi (daemon/tags.c) czyta libavformat przez własny AVIOContext na FILE*
+  z g_fopen — nigdy nie dawaj FFmpeg ścieżki do otwarcia. Pierwsze
+  tags_read() wycisza dziennik FFmpeg w całym procesie (AV_LOG_QUIET).
+  Metadane plików testowych są w tests/tags/*.ffmeta (UTF-8), nie na wierszu
+  poleceń ffmpeg; okładkę testową wkładaj z pliku PNG, nie z lavfi (inaczej
+  FLAC traci długość).
 - Protokół IPC: docs/PROTOCOL.md. Jego przykłady są wklejone dosłownie do
   tests/test_protocol.c — zmieniasz jedno, zmień drugie.
 - apollond bez argumentów to demon na \\.\pipe\apollon-<użytkownik>; kod
