@@ -20,8 +20,11 @@ gio_dep = dependency('gio-2.0', version: '>=2.70', include_type: 'system')
 # Baza biblioteki (docs/DATABASE.md): pisze demon, czyta też common/search.c.
 # 3.35: INSERT ... RETURNING. Pakiet z MSYS2 ma FTS5 (sprawdza tests/test_db.c).
 sqlite_dep = dependency('sqlite3', version: '>=3.35', include_type: 'system')
-subdir('common')
+# platform/ potrzebuje tylko GLib; klient IPC z common/ korzysta z platform/.
 subdir('platform')
+subdir('common')
 subdir('daemon')
 subdir('client-cli')
+subdir('client-gtk')
+subdir('po')
 subdir('tests')

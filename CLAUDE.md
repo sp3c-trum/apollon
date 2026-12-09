@@ -11,12 +11,18 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Testy: meson test -C build --print-errorlogs
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
+- GUI z katalogu build: ASAN_OPTIONS=malloc_context_size=0 ./build/client-gtk/apollon.exe
+  (bez tej opcji start trwa minuty: ASan na Windowsie wolno rozwija stos przy
+  każdym malloc, a libadwaita parsuje duży arkusz CSS). Zmienne GTK niepotrzebne.
+- Po zmianie napisów w GUI: meson compile -C build apollon-update-po
 
 ## Struktura
 - daemon/ — apollond (bez okna konsoli), nie linkuje GTK
-- client-gtk/ — apollon; style tylko w client-gtk/data/style.css
+- client-gtk/ — apollon; style tylko w client-gtk/data/style.css, zasoby
+  (.ui, CSS) w GResource; teksty bez GTK w ui_text.c (test ui-text)
+- po/ — tłumaczenia GUI (pl.po)
 - client-cli/ — apollonctl
-- common/ — protokół IPC, wspólne typy
+- common/ — protokół IPC, wspólne typy, klient IPC (ipc_client*)
 - platform/win32/, platform/posix/ — jedyne miejsce na kod zależny od systemu;
   nagłówki wspólne w platform/*.h, dołączane jako "platform/<nazwa>.h"
 - tests/ — testy; pliki audio generuj skryptem, nie commituj
@@ -121,6 +127,47 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Windows nie ma LeakSanitizera: wycieki sprawdza się czytaniem kodu.
 - Wersja posix warstwy platform/ nie była jeszcze kompilowana.
 - Zależności yyjson i miniaudio to wrapy Mesona (statycznie), nie pacman.
+- Pakiety MSYS2 poza toolchainem: gettext-tools (msgfmt/xgettext z clang64 —
+  te z /usr/bin nie są w PATH builda), a dla GTK w czasie działania
+  adwaita-icon-theme, hicolor-icon-theme, librsvg, gdk-pixbuf2. Z
+  C:\msys64\clang64\bin w PATH GTK sam znajduje ikony, schematy GSettings
+  i loadery (względem swoich DLL) — uruchamianie z build nie wymaga zmiennych.
+- Klient IPC: common/ipc_client.h (blokujący; apollonctl) i
+  common/ipc_client_async.h (GUI: wątek połączenia czyta, wątek piszący na
+  połączenie ma kolejkę wysyłki; wszystko do wątku GTK przez kolejkę inbox +
+  g_main_context_invoke). Wątek GTK nigdy nie czeka na pipe. Wątek połączenia
+  ma własny thread-default GMainContext — bez niego g_main_context_invoke
+  mógłby wykonać callback w nim samym. Z innych wątków do GTK: g_idle_add,
+  nie g_main_context_invoke (g_application_run nie trzyma kontekstu między
+  iteracjami). ipc_async ponawia z wycofaniem (0…5 s) i uruchamia demona; po
+  3 nieudanych startach z rzędu (padł przed hello albo w < 10 s) stan FAILED
+  do ipc_async_retry(). platform_spawn_detached oddaje uchwyt procesu, więc
+  padnięcie demona przed nasłuchem widać od razu (kod wyjścia w opisie).
+- CSS GUI: GTK 4.18 z MSYS2 obsługuje zmienne var(--…) i color-mix()
+  (sprawdza test gtk-css). Paleta z DESIGN.md §2 to zmienne w :root w
+  style.css (--window-bg, --accent, …), nie @define-color; dynamiczny akcent
+  (M7) nadpisze --accent/--glow-2 dostawcą o wyższym priorytecie. style.css
+  kieruje też zmienne libadwaita (--window-bg-color itd.) na paletę. Arkusz
+  ładuje AdwApplication sama: zasób /io/github/sp3c_trum/Apollon/style.css
+  (identyfikator aplikacji io.github.sp3c_trum.Apollon).
+- Jedna kopia GUI: GApplication robi to przez D-Bus, którego na Windowsie
+  nie ma, więc platform/single_instance.h (pipe apollon-gui-<użytkownik>) +
+  G_APPLICATION_NON_UNIQUE. Druga kopia wysyła "activate" i wychodzi z kodem 0
+  w handle_local_options. Testy/ręcznie: --instance-name, --ipc-name, --apollond.
+- Fonty: Pango na Windowsie (DirectWrite) NIE widzi fontów z
+  AddFontResourceExW(FR_PRIVATE) — sprawdzone. Inter dodaje
+  pango_font_map_add_font_file (client-gtk/fonts.c); platform_fonts_register
+  zostaje dla GDI. Inter 4.1 w client-gtk/data/fonts (sumy SHA-256 w README),
+  w build kopia w build/client-gtk/data/fonts, po instalacji share/apollon/fonts.
+- gettext: msgid po polsku, po/pl.po daje 3 formy liczebników (bez katalogu
+  ngettext ma 2). W msgid tylko %d itp. — xgettext nie rozwija makr
+  (G_GINT64_FORMAT). Katalog .mo względem .exe: ../share/locale albo ../po
+  (build/po/pl/LC_MESSAGES). Ścieżka przez wbindtextdomain
+  (platform/locale.h), bo może mieć polskie znaki. ui_text_init ustawia
+  LANGUAGE = języki systemu + "pl", bez nazw z kodowaniem (en_US.UTF-8 —
+  libintl na nich przerywa listę). LC_ALL=C wyłącza tłumaczenia (2 formy).
+- Katalog dziennika demona: paths_log_dir() w common/paths.c — tę samą
+  regułę pokazuje GUI na ekranie „apollond nie może wystartować”.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

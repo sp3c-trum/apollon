@@ -64,6 +64,7 @@ void logfile_write(logfile_level level, const char *fmt, ...) G_GNUC_PRINTF(2, 3
  * Domyślny katalog dzienników użytkownika: na Windowsie
  * %LOCALAPPDATA%\apollon\logs, gdzie indziej $XDG_STATE_HOME/apollon/logs.
  * Zmienna środowiska APOLLON_LOG_DIR ma pierwszeństwo (testy). g_free().
+ * Ta sama reguła co paths_log_dir() z common/paths.h (GUI).
  */
 char *logfile_default_dir(void);
 

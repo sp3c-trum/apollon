@@ -6,6 +6,7 @@
  * i na zdarzenie "stop" ustawiane przez *_shutdown().
  */
 #include "platform/ipc.h"
+#include "platform/win32/ipc_win32.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -43,6 +44,11 @@ struct platform_ipc_conn {
     HANDLE read_event;
     HANDLE write_event;
 };
+
+HANDLE platform_ipc_conn_win32_handle(platform_ipc_conn *c)
+{
+    return c != NULL ? c->pipe : INVALID_HANDLE_VALUE;
+}
 
 static bool name_valid(const char *name)
 {

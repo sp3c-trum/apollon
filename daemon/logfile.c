@@ -6,6 +6,8 @@
 
 #include <glib/gstdio.h>
 
+#include "paths.h"
+
 /* Stan jedynego dziennika procesu; wszystko pod `lock`. */
 static GMutex lock;
 static FILE *file;
@@ -167,9 +169,5 @@ void logfile_write(logfile_level level, const char *fmt, ...)
 
 char *logfile_default_dir(void)
 {
-    const char *forced = g_getenv("APOLLON_LOG_DIR");
-    if (forced != NULL && forced[0] != '\0')
-        return g_strdup(forced);
-    /* Na Windowsie GLib zwraca tu %LOCALAPPDATA%. */
-    return g_build_filename(g_get_user_state_dir(), "apollon", "logs", NULL);
+    return paths_log_dir();
 }

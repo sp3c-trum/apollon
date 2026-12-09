@@ -6,7 +6,12 @@
 #ifndef APOLLON_PLATFORM_PROCESS_H
 #define APOLLON_PLATFORM_PROCESS_H
 
+#include <stdbool.h>
+
 #include "platform/error.h"
+
+/* Uruchomiony proces, którego stan da się sprawdzić (platform_spawn_detached). */
+typedef struct platform_process platform_process;
 
 /* Pełna ścieżka bieżącego programu w UTF-8. *out zwalnia g_free(). */
 int platform_self_path(char **out);
@@ -18,8 +23,19 @@ int platform_self_path(char **out);
  *
  * argv[0] to ścieżka programu; wszystkie napisy w UTF-8, tablica kończy się
  * NULL-em. Katalogiem roboczym nowego procesu jest katalog programu.
- * PLATFORM_ERR_NOT_FOUND: nie ma takiego programu.
+ * PLATFORM_ERR_NOT_FOUND: nie ma takiego programu. Przy błędzie *out = NULL.
  */
-int platform_spawn_detached(const char *const *argv);
+int platform_spawn_detached(const char *const *argv, platform_process **out);
+
+/*
+ * Gdy `out` w platform_spawn_detached nie jest NULL, dostaje uchwyt procesu
+ * (zwalnia platform_process_free(); proces działa dalej). Bez uchwytu
+ * (out == NULL) nie da się go już obserwować.
+ *
+ * platform_process_exited: czy proces już się skończył (nie czeka). Gdy tak,
+ * a exit_code nie jest NULL, wpisuje jego kod wyjścia.
+ */
+bool platform_process_exited(platform_process *p, int *exit_code);
+void platform_process_free(platform_process *p); /* NULL dozwolony */
 
 #endif

@@ -73,8 +73,32 @@ static void append_quoted(GString *cmd, const char *arg)
     g_string_append_c(cmd, '"');
 }
 
-int platform_spawn_detached(const char *const *argv)
+struct platform_process {
+    HANDLE handle;
+};
+
+bool platform_process_exited(platform_process *p, int *exit_code)
 {
+    if (p == NULL || WaitForSingleObject(p->handle, 0) != WAIT_OBJECT_0)
+        return false;
+    DWORD code = 0;
+    if (exit_code != NULL)
+        *exit_code = GetExitCodeProcess(p->handle, &code) ? (int)code : -1;
+    return true;
+}
+
+void platform_process_free(platform_process *p)
+{
+    if (p == NULL)
+        return;
+    CloseHandle(p->handle);
+    g_free(p);
+}
+
+int platform_spawn_detached(const char *const *argv, platform_process **out)
+{
+    if (out != NULL)
+        *out = NULL;
     if (argv == NULL || argv[0] == NULL)
         return PLATFORM_ERR_INVAL;
 
@@ -115,11 +139,19 @@ int platform_spawn_detached(const char *const *argv)
             DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT;
         if (CreateProcessW(wexe, wcmd, NULL, NULL, FALSE, flags, NULL, wdir, &si, &pi)) {
             CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
+            if (out != NULL) {
+                *out = g_new0(platform_process, 1);
+                (*out)->handle = pi.hProcess;
+            } else {
+                CloseHandle(pi.hProcess);
+            }
         } else {
             const DWORD err = GetLastError();
-            rc = err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND ? PLATFORM_ERR_NOT_FOUND
-                                                                            : PLATFORM_ERR_IO;
+            /* ERROR_DIRECTORY: nie ma katalogu programu (to nasz katalog roboczy). */
+            rc =
+                err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND || err == ERROR_DIRECTORY
+                    ? PLATFORM_ERR_NOT_FOUND
+                    : PLATFORM_ERR_IO;
         }
     }
 

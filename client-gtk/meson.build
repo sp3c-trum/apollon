@@ -1,0 +1,56 @@
+# apollon — GUI (GTK4 + libadwaita). Wygląd: docs/DESIGN.md.
+# GTK >= 4.16: zmienne CSS var(--…) w style.css; libadwaita >= 1.6: jej
+# arkusz też jest na zmiennych, które style.css nadpisuje.
+gtk_dep = dependency('gtk4', version: '>=4.16', include_type: 'system')
+adw_dep = dependency('libadwaita-1', version: '>=1.6', include_type: 'system')
+
+gnome = import('gnome')
+gui_resources = gnome.compile_resources(
+  'apollon-resources',
+  'data/apollon.gresource.xml',
+  source_dir: 'data',
+  c_name: 'apollon',
+)
+
+# Wygenerowany plik zasobów to jeden długi literał (ponad limit ISO C), więc
+# kompiluje się osobno bez tego ostrzeżenia. link_whole: zasoby rejestruje
+# konstruktor, którego linker nie może wyrzucić.
+gui_resources_lib = static_library(
+  'apollon-resources',
+  gui_resources,
+  c_args: ['-Wno-overlength-strings'],
+  dependencies: [glib_dep, gio_dep],
+)
+gui_resources_dep = declare_dependency(link_whole: gui_resources_lib)
+
+gui_c_args = ['-DGETTEXT_PACKAGE="apollon"']
+
+# Teksty zależne od liczb i gettext — bez GTK, żeby test nie potrzebował okna.
+apollon_gui_text = static_library(
+  'apollon-gui-text',
+  'ui_text.c',
+  c_args: gui_c_args,
+  dependencies: [platform_dep, glib_dep],
+)
+
+apollon_gui_text_dep = declare_dependency(
+  link_with: apollon_gui_text,
+  include_directories: include_directories('.'),
+  dependencies: [platform_dep, glib_dep],
+)
+
+apollon = executable(
+  'apollon',
+  'app.c',
+  'fonts.c',
+  'main.c',
+  'window.c',
+  c_args: gui_c_args,
+  dependencies: [gtk_dep, adw_dep, ipc_client_dep, apollon_gui_text_dep, gui_resources_dep],
+  win_subsystem: 'windows',
+  install: true,
+)
+
+# Inter: kopia w build/client-gtk/data/fonts (uruchamianie z build),
+# instalacja do share/apollon/fonts. Zob. fonts.h.
+subdir('data/fonts')

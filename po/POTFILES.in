@@ -1,0 +1,5 @@
+# Pliki z napisami do tłumaczenia (_(), ngettext, translatable="yes").
+client-gtk/app.c
+client-gtk/ui_text.c
+client-gtk/window.c
+client-gtk/data/window.ui

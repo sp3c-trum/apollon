@@ -426,6 +426,43 @@ endif
 
 test('apollonctl', test_apollonctl, args: apollonctl_test_args, is_parallel: false, timeout: 90)
 
+# Klient IPC (common/ipc_client*.h): wersja blokująca i dla pętli GLib,
+# autostart, ponowne połączenie, demon, który nie może wystartować.
+test_ipc_client = executable(
+  'test_ipc_client',
+  'test_ipc_client.c',
+  dependencies: [ipc_client_dep, glib_dep, gio_dep],
+)
+
+test('ipc-client', test_ipc_client, args: [apollond], is_parallel: false, timeout: 120)
+
+# Jedna kopia GUI na Windowsie (platform/single_instance.h), na trzech procesach.
+test_single_instance = executable(
+  'test_single_instance',
+  'test_single_instance.c',
+  dependencies: [platform_dep, common_dep, glib_dep, gio_dep],
+)
+
+test('single-instance', test_single_instance, is_parallel: false, timeout: 60)
+
+# GUI: napisy z odmianą liczebników (pl.mo z build/po, jak w apollon.exe).
+test_ui_text = executable(
+  'test_ui_text',
+  'test_ui_text.c',
+  dependencies: [apollon_gui_text_dep],
+)
+
+test('ui-text', test_ui_text, depends: po_targets[0])
+
+# GUI: style.css z zasobów parsuje się w GTK z MSYS2, a var(--…) działa.
+test_gtk_css = executable(
+  'test_gtk_css',
+  'test_gtk_css.c',
+  dependencies: [gtk_dep, platform_dep, gui_resources_dep],
+)
+
+test('gtk-css', test_gtk_css, env: {'ASAN_OPTIONS': 'halt_on_error=1:abort_on_error=1:malloc_context_size=0'}, timeout: 120)
+
 # Test integracyjny M2: apollond z wyjściem "null" sterowany przez apollonctl,
 # zdarzenia zbiera osobny klient "persistent". Gra w czasie rzeczywistym.
 test_integration = executable(

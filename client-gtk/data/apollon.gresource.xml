@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Zasoby GUI wkompilowane w apollon.exe. Ścieżka bazowa = identyfikator
+  aplikacji, więc AdwApplication sama ładuje stąd style.css, a GtkIconTheme
+  szuka własnych ikon w icons/ (dojdą jako symboliczne SVG, DESIGN.md §9).
+-->
+<gresources>
+  <gresource prefix="/io/github/sp3c_trum/Apollon">
+    <file preprocess="xml-stripblanks">window.ui</file>
+    <file>style.css</file>
+  </gresource>
+</gresources>

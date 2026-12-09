@@ -44,7 +44,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 
 Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
-- [ ] 1. Szkielet AdwApplication, klient IPC w pętli GLib, automatyczne uruchomienie demona, gdy nie działa.
+- [x] 1. Szkielet AdwApplication, klient IPC w pętli GLib, automatyczne uruchomienie demona, gdy nie działa.
 - [ ] 2. Arkusz `client-gtk/data/style.css` od pierwszego dnia: w C tylko klasy CSS, żeby motywy z M7 działały bez przeróbek.
 - [ ] 3. Pasek boczny (Albumy, Wykonawcy, Utwory, Playlisty) i siatka albumów (GtkGridView) z miniaturami.
 - [ ] 4. Widok albumu i lista utworów (GtkColumnView) z sortowaniem po kolumnach.

@@ -1,0 +1,100 @@
+# Polski katalog apollon. Napisy źródłowe są po polsku, więc większość
+# tłumaczeń to te same napisy; katalog jest potrzebny dla trzech form
+# liczebników (ngettext bez niego zna tylko dwie).
+#
+# Po dodaniu napisów w kodzie: meson compile -C build apollon-update-po
+msgid ""
+msgstr ""
+"Project-Id-Version: apollon\n"
+"Language: pl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+#: client-gtk/app.c:34
+msgid "Nazwa kanału IPC demona"
+msgstr "Nazwa kanału IPC demona"
+
+#: client-gtk/app.c:34 client-gtk/app.c:37
+msgid "NAZWA"
+msgstr "NAZWA"
+
+#: client-gtk/app.c:35
+msgid "Ścieżka programu apollond"
+msgstr "Ścieżka programu apollond"
+
+#: client-gtk/app.c:35
+msgid "ŚCIEŻKA"
+msgstr "ŚCIEŻKA"
+
+#: client-gtk/app.c:36
+msgid "Nazwa kanału jednej kopii okna"
+msgstr "Nazwa kanału jednej kopii okna"
+
+#. Translators: liczba utworów, np. "3104 utwory".
+#: client-gtk/ui_text.c:76
+#, c-format
+msgid "%d utwór"
+msgid_plural "%d utworów"
+msgstr[0] "%d utwór"
+msgstr[1] "%d utwory"
+msgstr[2] "%d utworów"
+
+#. Translators: liczba albumów, np. "248 albumów".
+#: client-gtk/ui_text.c:83
+#, c-format
+msgid "%d album"
+msgid_plural "%d albumów"
+msgstr[0] "%d album"
+msgstr[1] "%d albumy"
+msgstr[2] "%d albumów"
+
+#: client-gtk/ui_text.c:102
+#, c-format
+msgid "%d min"
+msgstr "%d min"
+
+#: client-gtk/ui_text.c:105
+#, c-format
+msgid "%d godz."
+msgstr "%d godz."
+
+#. Translators: łączny czas albumu, np. "1 godz. 12 min".
+#: client-gtk/ui_text.c:107
+#, c-format
+msgid "%d godz. %d min"
+msgstr "%d godz. %d min"
+
+#: client-gtk/window.c:41 client-gtk/data/window.ui:27
+msgid "Łączę z apollond…"
+msgstr "Łączę z apollond…"
+
+#: client-gtk/window.c:43
+#, c-format
+msgid "Połączono z apollond %s"
+msgstr "Połączono z apollond %s"
+
+#. Translators: %s to przyczyna, np. „apollond nie działa”.
+#: client-gtk/window.c:51
+#, c-format
+msgid "Brak połączenia z apollond (%s) — ponawiam"
+msgstr "Brak połączenia z apollond (%s) — ponawiam"
+
+#. Translators: %s to przyczyna, %d — liczba sekund do następnej próby.
+#: client-gtk/window.c:54
+#, c-format
+msgid "Brak połączenia z apollond (%s) — ponawiam za %d s"
+msgstr "Brak połączenia z apollond (%s) — ponawiam za %d s"
+
+#: client-gtk/data/window.ui:41
+msgid "apollond nie może wystartować"
+msgstr "apollond nie może wystartować"
+
+#: client-gtk/data/window.ui:54
+msgid "Szczegóły są w dzienniku demona:"
+msgstr "Szczegóły są w dzienniku demona:"
+
+#: client-gtk/data/window.ui:72
+msgid "Spróbuj ponownie"
+msgstr "Spróbuj ponownie"

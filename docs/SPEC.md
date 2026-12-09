@@ -129,7 +129,7 @@ Cel: puste repozytorium, które się kompiluje, ma testy i wszystkie dokumenty.
 
 1. Zainstaluj [Git for Windows](https://git-scm.com/downloads/win). Claude Code używa z niego Git Basha do uruchamiania poleceń.
 2. Zainstaluj Claude Code w PowerShellu: `irm https://claude.ai/install.ps1 | iex`, potem sprawdź `claude --version`.
-3. Zainstaluj [MSYS2](https://www.msys2.org/), otwórz terminal **MSYS2 CLANG64** i zainstaluj zależności: `pacman -S --needed mingw-w64-clang-x86_64-{toolchain,meson,ninja,pkgconf,gtk4,libadwaita,flac,mpg123,ffmpeg,sqlite3}`
+3. Zainstaluj [MSYS2](https://www.msys2.org/), otwórz terminal **MSYS2 CLANG64** i zainstaluj zależności: `pacman -S --needed mingw-w64-clang-x86_64-{toolchain,meson,ninja,pkgconf,gtk4,libadwaita,adwaita-icon-theme,hicolor-icon-theme,librsvg,gdk-pixbuf2,gettext-tools,flac,mpg123,ffmpeg,sqlite3}` (ikony, loadery SVG i gettext-tools potrzebuje GUI: zasoby GTK w czasie działania i budowanie `pl.mo`)
 4. Dodaj `C:\msys64\clang64\bin` do zmiennej PATH w Windowsie, żeby Claude Code widział kompilator, Mesona i biblioteki.
 5. Załóż repozytorium, np. `C:\dev\apollon`, i uruchom w nim `git init`. Unikaj ścieżek ze spacjami.
 6. Wyeksportuj ten dokument do Markdown i zapisz jako `docs/SPEC.md`. Szkic z sekcji Praca z Claude Code zapisz jako `CLAUDE.md`.

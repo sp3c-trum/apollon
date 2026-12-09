@@ -1,0 +1,129 @@
+/*
+ * apollon — arkusz stylów GUI (docs/DESIGN.md rozstrzyga).
+ *
+ * Jedyne miejsce na kolory, rozmiary czcionek, odstępy i promienie: kod C
+ * nadaje tylko klasy. Kolory są zmiennymi CSS (GTK >= 4.16 obsługuje
+ * var(--…)); używaj ich wyłącznie przez nazwy. Akcent i drugi kolor poświaty
+ * są dynamiczne: od M7 nadpisze je osobny dostawca CSS o wyższym priorytecie
+ * (:root { --accent: …; --glow-2: …; }), więc nic poza nimi nie może mieć
+ * wpisanego koloru akcentu.
+ *
+ * Ładuje go AdwApplication sama (zasób <ścieżka aplikacji>/style.css,
+ * priorytet APPLICATION).
+ */
+
+:root {
+  /* Paleta — DESIGN.md §2 */
+  --window-bg: #0E0F11;
+  --sidebar-bg: rgb(11 12 14 / 80%);
+  --surface: #141518;
+  --surface-bar: rgb(20 21 24 / 90%);
+  --field-bg: #17191C;
+  --raised: #1E2024;
+  --control: #2A2C31;
+  --border: #1D1F23;
+  --border-soft: rgb(255 255 255 / 7%);
+  --text: #ECECEF;
+  --text-strong: #FFFFFF;
+  --text-2: #B4B6BD;
+  --text-muted: #8B8E96;
+  --accent: #F5A524; /* dynamiczny (M7) */
+  --on-accent: #0E0F11;
+  --glow-2: #6D3FD1; /* dynamiczny (M7) */
+  --accent-tint: color-mix(in srgb, var(--accent) 10%, transparent);
+  --scrim: rgb(14 15 17 / 35%);
+
+  /* Krój — DESIGN.md §3; Inter dołączony do programu, zapas Segoe UI. */
+  --font-ui: "Inter", "Segoe UI", sans-serif;
+
+  /* libadwaita rysuje swoje widżety z własnych zmiennych: kierujemy je na paletę. */
+  --window-bg-color: var(--window-bg);
+  --window-fg-color: var(--text);
+  --view-bg-color: var(--window-bg);
+  --view-fg-color: var(--text);
+  --headerbar-bg-color: var(--window-bg);
+  --headerbar-fg-color: var(--text);
+  --headerbar-border-color: var(--border);
+  --sidebar-bg-color: var(--sidebar-bg);
+  --sidebar-fg-color: var(--text-2);
+  --card-bg-color: var(--surface);
+  --popover-bg-color: var(--raised);
+  --dialog-bg-color: var(--surface);
+  --accent-bg-color: var(--accent);
+  --accent-fg-color: var(--on-accent);
+  --accent-color: var(--accent);
+}
+
+window {
+  font-family: var(--font-ui);
+}
+
+/* ---- Typografia — DESIGN.md §3 ---- */
+
+.display { font-size: 52px; font-weight: 700; letter-spacing: -0.035em; }
+.title-album { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; }
+.title-view { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; }
+.heading { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.body { font-size: 15px; font-weight: 400; }
+.item-title { font-size: 14px; font-weight: 600; }
+.secondary { font-size: 13px; color: var(--text-2); }
+.caption { font-size: 12px; color: var(--text-muted); font-feature-settings: "tnum"; }
+.label-caps { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-muted); }
+
+/* ---- Przyciski — DESIGN.md §6 ---- */
+
+button.pill {
+  border-radius: 999px;
+  padding: 8px 20px;
+  font-weight: 600;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+button.pill.primary {
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+
+button.pill.primary:hover {
+  background-color: color-mix(in srgb, var(--accent) 90%, white);
+}
+
+button.pill.primary:disabled {
+  opacity: 0.4;
+}
+
+button.pill.secondary {
+  background-color: var(--raised);
+  color: var(--text);
+}
+
+/* Fokus klawiatury: podwójny pierścień, nigdy nie znika (DESIGN.md §6). */
+button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--window-bg), 0 0 0 4px var(--text-strong);
+}
+
+/* ---- Szkielet M4.1: stan połączenia z demonem ---- */
+
+.connection-status {
+  font-size: 15px;
+  color: var(--text-2);
+  padding: 32px 40px;
+}
+
+.connection-failed .log-path {
+  font-size: 12px;
+  font-feature-settings: "tnum";
+  color: var(--text-muted);
+  background-color: var(--field-bg);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.connection-failed .failed-box {
+  margin-top: 8px;
+}
+
+.connection-failed .failed-box > * + * {
+  margin-top: 16px;
+}

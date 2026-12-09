@@ -15,6 +15,7 @@ yyjson_dep = dependency('yyjson')
 # implementacji: nagłówki z common/ nie pokazują jego typów.
 apollon_common = static_library(
   'apollon-common',
+  'paths.c',
   'protocol.c',
   'search.c',
   dependencies: [glib_dep, yyjson_dep, sqlite_dep],
@@ -25,4 +26,18 @@ common_dep = declare_dependency(
   include_directories: include_directories('.'),
   link_with: apollon_common,
   dependencies: [glib_dep, sqlite_dep],
+)
+
+# Klient IPC (apollonctl, GUI): wersja blokująca i dla pętli GLib. Osobna
+# biblioteka, bo demon jej nie potrzebuje, a ona potrzebuje platform/.
+apollon_ipc_client = static_library(
+  'apollon-ipc-client',
+  'ipc_client.c',
+  'ipc_client_async.c',
+  dependencies: [common_dep, platform_dep, gio_dep],
+)
+
+ipc_client_dep = declare_dependency(
+  link_with: apollon_ipc_client,
+  dependencies: [common_dep, platform_dep, gio_dep],
 )

@@ -1,0 +1,15 @@
+/*
+ * paths — katalogi danych apollon wspólne dla demona i klientów.
+ */
+#ifndef APOLLON_PATHS_H
+#define APOLLON_PATHS_H
+
+/*
+ * Katalog dzienników demona: na Windowsie %LOCALAPPDATA%\apollon\logs,
+ * gdzie indziej $XDG_STATE_HOME/apollon/logs. Zmienna środowiska
+ * APOLLON_LOG_DIR ma pierwszeństwo (testy). GUI pokazuje go, gdy demon nie
+ * może wystartować. g_free().
+ */
+char *paths_log_dir(void);
+
+#endif

@@ -1,0 +1,22 @@
+Inter — krój interfejsu apollon (docs/DESIGN.md §3)
+
+Wersja:   4.1 (przypięta; nie podmieniaj bez aktualizacji sum poniżej)
+Źródło:   https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+Pobrano:  2026-12-09
+Licencja: SIL Open Font License 1.1 — plik OFL.txt (LICENSE.txt z archiwum)
+
+Z archiwum wzięte tylko statyczne pliki wag używanych w style.css
+(400, 600, 700) z katalogu extras/ttf/.
+
+SHA-256 archiwum (wydanie na GitHubie nie publikuje sumy, ta jest
+policzona przy pobraniu):
+9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e  Inter-4.1.zip
+
+SHA-256 plików w tym katalogu:
+40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82  Inter-Regular.ttf
+78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3  Inter-SemiBold.ttf
+288316099b1e0a47a4716d159098005eef7c0066921f34e3200393dbdb01947f  Inter-Bold.ttf
+262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a  OFL.txt
+
+Sprawdzenie: sha256sum -c README nie zadziała wprost (tekst wokół);
+użyj: cd client-gtk/data/fonts && sha256sum Inter-*.ttf OFL.txt
