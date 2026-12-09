@@ -133,6 +133,9 @@ typedef enum {
     STMT_ALBUM_PUT,
     STMT_TRACK_PUT,
     STMT_TRACK_REMOVE,
+    STMT_FOLDER_LIST_FULL,
+    STMT_FOLDER_SCANNED,
+    STMT_FOLDER_TRACKS,
     STMT_COUNT,
 } stmt_id;
 
@@ -179,6 +182,11 @@ static const char *const stmt_sql[STMT_COUNT] = {
         "  musicbrainz_album_id = excluded.musicbrainz_album_id"
         " RETURNING id",
     [STMT_TRACK_REMOVE] = "DELETE FROM tracks WHERE uri = ?1",
+    [STMT_FOLDER_LIST_FULL] = "SELECT f.id, f.path, f.scanned_at,"
+                              " (SELECT count(*) FROM tracks t WHERE t.folder_id = f.id)"
+                              " FROM folders f ORDER BY f.path",
+    [STMT_FOLDER_SCANNED] = "UPDATE folders SET scanned_at = ?2 WHERE id = ?1",
+    [STMT_FOLDER_TRACKS] = "SELECT uri, path, mtime_us, size FROM tracks WHERE folder_id = ?1",
 };
 
 struct db {
@@ -575,6 +583,55 @@ static int writable(db *d)
     return d->mode == DB_READ_WRITE ? DB_OK : DB_ERR_READONLY;
 }
 
+/*
+ * Początek pojedynczego zapisu. Poza transakcją: BEGIN IMMEDIATE — blokada
+ * pisarza od razu, więc przy kilku połączeniach RW czekamy na busy_timeout,
+ * zamiast dostać SQLITE_BUSY_SNAPSHOT przy przejściu z odczytu w zapis
+ * (tak kończy się SAVEPOINT w trybie autocommit, który jest DEFERRED).
+ * Wewnątrz db_begin(): SAVEPOINT, żeby błąd cofnął tylko ten zapis.
+ * *own = true, gdy transakcję zaczęliśmy tutaj.
+ */
+static int write_begin(db *d, bool *own)
+{
+    *own = sqlite3_get_autocommit(d->conn) != 0;
+    return exec(d, *own ? "BEGIN IMMEDIATE" : "SAVEPOINT db_write");
+}
+
+/* Koniec zapisu z write_begin(): zatwierdza przy rc == DB_OK, inaczej cofa. Zwraca wynik. */
+static int write_end(db *d, bool own, int rc)
+{
+    if (own) {
+        if (rc == DB_OK) {
+            rc = exec(d, "COMMIT");
+            if (rc == DB_OK)
+                return DB_OK;
+        }
+        if (sqlite3_get_autocommit(d->conn) == 0)
+            exec(d, "ROLLBACK");
+        return rc;
+    }
+    if (rc != DB_OK)
+        exec(d, "ROLLBACK TO db_write");
+    const int released = exec(d, "RELEASE db_write");
+    return rc != DB_OK ? rc : released;
+}
+
+/* Jedna instrukcja zapisu z parametrami ?1 i ?2 (liczby), w write_begin/write_end. */
+static int write_stmt(db *d, stmt_id id, int64_t a, int64_t b)
+{
+    sqlite3_stmt *stmt = stmt_get(d, id);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    int rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_bind_int64(stmt, 1, a);
+    if (sqlite3_bind_parameter_count(stmt) >= 2)
+        sqlite3_bind_int64(stmt, 2, b);
+    return write_end(d, own, stmt_run(d, stmt, NULL));
+}
+
 char *db_folder_normalize(const char *path)
 {
     if (path == NULL || path[0] == '\0' || !g_utf8_validate(path, -1, NULL) ||
@@ -675,15 +732,10 @@ int db_folder_add(db *d, const char *path, int64_t *id)
         return DB_ERR_INVAL;
 
     /* Sprawdzenie i wstawienie razem: drugi pisarz nie wciśnie się pomiędzy. */
-    rc = exec(d, "SAVEPOINT db_folder_add");
-    if (rc == DB_OK) {
-        rc = folder_add(d, normalized, id);
-        if (rc != DB_OK)
-            exec(d, "ROLLBACK TO db_folder_add");
-        const int released = exec(d, "RELEASE db_folder_add");
-        if (rc == DB_OK)
-            rc = released;
-    }
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc == DB_OK)
+        rc = write_end(d, own, folder_add(d, normalized, id));
     g_free(normalized);
     return rc;
 }
@@ -693,11 +745,110 @@ int db_folder_remove(db *d, int64_t id)
     int rc = writable(d);
     if (rc != DB_OK)
         return rc;
-    sqlite3_stmt *stmt = stmt_get(d, STMT_FOLDER_REMOVE);
+    return write_stmt(d, STMT_FOLDER_REMOVE, id, 0);
+}
+
+int db_folder_set_scanned(db *d, int64_t id, int64_t at)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    return write_stmt(d, STMT_FOLDER_SCANNED, id, at);
+}
+
+int db_folder_find(db *d, const char *path, int64_t *id)
+{
+    if (d == NULL || id == NULL)
+        return DB_ERR_INVAL;
+    *id = 0;
+    char *normalized = db_folder_normalize(path);
+    if (normalized == NULL)
+        return DB_ERR_INVAL;
+    char *key = folder_compare_key(normalized);
+    g_free(normalized);
+
+    sqlite3_stmt *stmt = stmt_get(d, STMT_FOLDER_LIST);
+    if (stmt == NULL) {
+        g_free(key);
+        return DB_ERR_SQL;
+    }
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        char *other = folder_compare_key((const char *)sqlite3_column_text(stmt, 1));
+        const bool same = strcmp(other, key) == 0;
+        g_free(other);
+        if (same) {
+            *id = sqlite3_column_int64(stmt, 0);
+            break;
+        }
+    }
+    const int result =
+        rc == SQLITE_ROW || rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    g_free(key);
+    return result;
+}
+
+int db_folder_list(db *d, db_folder **out, size_t *count)
+{
+    if (d == NULL || out == NULL || count == NULL)
+        return DB_ERR_INVAL;
+    *out = NULL;
+    *count = 0;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_FOLDER_LIST_FULL);
     if (stmt == NULL)
         return DB_ERR_SQL;
-    sqlite3_bind_int64(stmt, 1, id);
-    return stmt_run(d, stmt, NULL);
+
+    GArray *list = g_array_new(FALSE, TRUE, sizeof(db_folder));
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        db_folder f = {
+            .id = sqlite3_column_int64(stmt, 0),
+            .path = g_strdup((const char *)sqlite3_column_text(stmt, 1)),
+            .scanned_at = sqlite3_column_int64(stmt, 2), /* NULL daje 0 */
+            .tracks = sqlite3_column_int64(stmt, 3),
+        };
+        g_array_append_val(list, f);
+    }
+    const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    *count = list->len;
+    db_folder *items = (db_folder *)(void *)g_array_free(list, FALSE);
+    if (result != DB_OK) {
+        db_folder_list_free(items, *count);
+        *count = 0;
+        return result;
+    }
+    *out = items;
+    return DB_OK;
+}
+
+void db_folder_list_free(db_folder *folders, size_t count)
+{
+    if (folders == NULL)
+        return;
+    for (size_t i = 0; i < count; i++)
+        g_free(folders[i].path);
+    g_free(folders);
+}
+
+int db_folder_tracks(db *d, int64_t folder_id, db_folder_track_fn fn, void *user)
+{
+    if (d == NULL || fn == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_FOLDER_TRACKS);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(stmt, 1, folder_id);
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW)
+        fn(user, (const char *)sqlite3_column_text(stmt, 0),
+           (const char *)sqlite3_column_text(stmt, 1), sqlite3_column_int64(stmt, 2),
+           sqlite3_column_int64(stmt, 3));
+    const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    sqlite3_clear_bindings(stmt);
+    return result;
 }
 
 int db_cover_put(db *d, const char *hash, const char *mime, int width, int height, int64_t *id)
@@ -710,12 +861,16 @@ int db_cover_put(db *d, const char *hash, const char *mime, int width, int heigh
     sqlite3_stmt *stmt = stmt_get(d, STMT_COVER_PUT);
     if (stmt == NULL)
         return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
     bind_text(stmt, 1, hash);
     bind_text(stmt, 2, mime);
     bind_positive(stmt, 3, width);
     bind_positive(stmt, 4, height);
     sqlite3_bind_int64(stmt, 5, now_seconds());
-    return stmt_run(d, stmt, id);
+    return write_end(d, own, stmt_run(d, stmt, id));
 }
 
 /*
@@ -855,15 +1010,12 @@ int db_track_put(db *d, const db_track *t, int64_t *id)
     if (t == NULL || t->uri == NULL || t->uri[0] == '\0' || t->path == NULL || t->path[0] == '\0')
         return DB_ERR_INVAL;
 
-    /* Punkt zapisu: błąd w połowie nie zostawia wykonawcy ani albumu bez utworu. */
-    rc = exec(d, "SAVEPOINT db_track_put");
+    /* Całość albo nic: błąd w połowie nie zostawia wykonawcy ani albumu bez utworu. */
+    bool own = false;
+    rc = write_begin(d, &own);
     if (rc != DB_OK)
         return rc;
-    rc = track_put(d, t, id);
-    if (rc != DB_OK)
-        exec(d, "ROLLBACK TO db_track_put");
-    const int released = exec(d, "RELEASE db_track_put");
-    return rc != DB_OK ? rc : released;
+    return write_end(d, own, track_put(d, t, id));
 }
 
 int db_track_remove(db *d, const char *uri)
@@ -876,6 +1028,10 @@ int db_track_remove(db *d, const char *uri)
     sqlite3_stmt *stmt = stmt_get(d, STMT_TRACK_REMOVE);
     if (stmt == NULL)
         return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
     bind_text(stmt, 1, uri);
-    return stmt_run(d, stmt, NULL);
+    return write_end(d, own, stmt_run(d, stmt, NULL));
 }

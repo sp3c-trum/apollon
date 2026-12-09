@@ -118,11 +118,14 @@ static bool status_has(const char *name, const char *const *needles)
 
 #define STATUS_HAS(name, ...) status_has((name), (const char *const[]){__VA_ARGS__, NULL})
 
-static GSubprocess *spawn_daemon(const char *name)
+/* Demon z wyjściem "null"; `db` (może być NULL) to jego własna baza biblioteki. */
+static GSubprocess *spawn_daemon_db(const char *name, const char *db)
 {
     GError *error = NULL;
-    GSubprocess *proc = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, &error, daemon_exe, "--ipc-name",
-                                         name, "--output", "null", NULL);
+    const char *argv[] = {daemon_exe, "--ipc-name", name, "--output", "null", "--db", db, NULL};
+    if (db == NULL)
+        argv[5] = NULL;
+    GSubprocess *proc = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_NONE, &error);
     if (proc == NULL) {
         fprintf(stderr, "nie da się uruchomić %s: %s\n", daemon_exe, error->message);
         g_error_free(error);
@@ -138,6 +141,11 @@ static GSubprocess *spawn_daemon(const char *name)
     }
     platform_ipc_conn_free(conn);
     return proc;
+}
+
+static GSubprocess *spawn_daemon(const char *name)
+{
+    return spawn_daemon_db(name, NULL);
 }
 
 static void on_exited(GObject *source, GAsyncResult *result, gpointer data)
@@ -476,6 +484,117 @@ out:
     return failed;
 }
 
+/* Czy wyjście zawiera tekst; gdy nie, pokazuje je. */
+static bool has_text(const char *what, const char *text, const char *needle)
+{
+    const bool ok = text != NULL && strstr(text, needle) != NULL;
+    if (!ok)
+        fprintf(stderr, "%s: brak \"%s\" w:\n%s\n", what, needle, text != NULL ? text : "(brak)");
+    return ok;
+}
+
+static bool copy_into(const char *from, const char *to)
+{
+    char *data = NULL;
+    gsize size = 0;
+    char *dir = g_path_get_dirname(to);
+    bool ok = g_mkdir_with_parents(dir, 0700) == 0 && g_file_get_contents(from, &data, &size, NULL);
+    if (ok) {
+        FILE *f = g_fopen(to, "wb");
+        ok = f != NULL && fwrite(data, 1, size, f) == size;
+        if (f != NULL)
+            ok = fclose(f) == 0 && ok;
+    }
+    g_free(dir);
+    g_free(data);
+    return ok;
+}
+
+/* Biblioteka: library add/list/remove i scan na katalogu z polskimi znakami. */
+static int test_library(const char *tmp_dir)
+{
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("ctl-biblioteka");
+    char *db = g_build_filename(tmp_dir, "biblioteka.db", NULL);
+    char *music = g_build_filename(tmp_dir, "Muzyka ąę", NULL);
+    char *album = g_build_filename(music, "Album Łąka", NULL);
+    char *first = g_build_filename(album, "01 Pierwszy.flac", NULL);
+    char *second = g_build_filename(album, "02 Drugi.flac", NULL);
+    char *out = NULL;
+    char *err = NULL;
+    GSubprocess *proc = NULL;
+
+    CHECK(copy_into(audio_tiny, first) && copy_into(audio_short, second));
+    proc = spawn_daemon_db(name, db);
+    CHECK(proc != NULL);
+
+    CHECK(CTL(name, &out, NULL, "library", "list") == 0);
+    CHECK(has_text("library list", out, "nie ma folderów"));
+    g_clear_pointer(&out, g_free);
+
+    CHECK(CTL(name, &out, NULL, "library", "add", music) == 0);
+    CHECK(has_text("library add", out, "dodano: "));
+    CHECK(has_text("library add", out, "Muzyka ąę"));
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "library", "list") == 0);
+    CHECK(has_text("library list", out, "Muzyka ąę  (utworów: 0, ostatni skan: nigdy)"));
+    g_clear_pointer(&out, g_free);
+
+    /* Pierwszy skan: oba pliki; wyjście to potok, więc bez linii postępu. */
+    CHECK(CTL(name, &out, NULL, "scan") == 0);
+    CHECK(has_text("scan", out, "skan zakończony: plików 2, zmienionych 2, usuniętych 0"));
+    CHECK(strchr(out, '[') == NULL && strstr(out, "szukam") == NULL);
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "scan") == 0);
+    CHECK(has_text("scan", out, "skan zakończony: plików 2, zmienionych 0, usuniętych 0"));
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "library", "list") == 0);
+    CHECK(has_text("library list", out, "(utworów: 2, ostatni skan: 2"));
+    g_clear_pointer(&out, g_free);
+
+    /* Podkatalog dodanego folderu, katalog, którego nie ma, złe użycie. */
+    CHECK(FAILS(name, 1, "pokrywa się z już dodanym", "library", "add", album));
+    CHECK(FAILS(name, 1, "nie ma takiego katalogu", "library", "add", "nie-ma-takiego-katalogu"));
+    CHECK(FAILS(name, 2, "nieznane polecenie", "library", "zrób"));
+    CHECK(FAILS(name, 2, "zła liczba argumentów", "library", "add"));
+
+    CHECK(CTL(name, &out, NULL, "library", "remove", music) == 0);
+    CHECK(has_text("library remove", out, "usunięto: "));
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "library", "list") == 0);
+    CHECK(has_text("library list", out, "nie ma folderów"));
+    g_clear_pointer(&out, g_free);
+    CHECK(FAILS(name, 1, "nie ma w bibliotece", "library", "remove", music));
+
+    CHECK(OK(name, "quit"));
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+out:
+    g_free(out);
+    g_free(err);
+    kill_process(proc);
+    g_remove(first);
+    g_remove(second);
+    g_rmdir(album);
+    g_rmdir(music);
+    char *wal = g_strconcat(db, "-wal", NULL);
+    char *shm = g_strconcat(db, "-shm", NULL);
+    g_remove(wal);
+    g_remove(shm);
+    g_remove(db);
+    g_free(wal);
+    g_free(shm);
+    g_free(second);
+    g_free(first);
+    g_free(album);
+    g_free(music);
+    g_free(db);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -507,7 +626,8 @@ int main(int argc, char **argv)
         failed = test_autostart();
     if (failed == 0 && audio_tiny != NULL) {
         char *dir = g_dir_make_tmp("apollonctl-XXXXXX", NULL);
-        failed = dir == NULL || test_control(dir) != 0 || test_watch() != 0;
+        failed =
+            dir == NULL || test_control(dir) != 0 || test_watch() != 0 || test_library(dir) != 0;
         if (dir != NULL)
             g_rmdir(dir);
         g_free(dir);

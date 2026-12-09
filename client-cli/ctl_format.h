@@ -50,6 +50,30 @@ char *ctl_format_status(const protocol_response *status);
  */
 char *ctl_format_event(const protocol_event *event);
 
+/* Szerokość paska w linii postępu skanu (znaki między nawiasami). */
+#define CTL_SCAN_BAR_WIDTH 20
+
+/*
+ * Linia postępu skanu (bez '\n'):
+ *   "[#########-----------]  45%  4512/10023  zmienionych 120  usuniętych 3"
+ * a dopóki demon szuka plików (total == 0): "szukam plików…". g_free().
+ */
+char *ctl_format_scan_progress(const protocol_scan *scan);
+
+/*
+ * Podsumowanie skończonego skanu (bez '\n'):
+ *   "skan zakończony: plików 10023, zmienionych 120, usuniętych 3, błędów odczytu 0"
+ * albo "skan przerwany: ..." dla cancelled. g_free().
+ */
+char *ctl_format_scan_summary(const protocol_scan *scan);
+
+/*
+ * Folder biblioteki w jednej linii (bez '\n'):
+ *   "C:/Muzyka  (utworów: 1234, ostatni skan: 2026-12-09 19:41)"
+ * czas lokalny; bez skanu: "ostatni skan: nigdy". g_free().
+ */
+char *ctl_format_folder(const protocol_folder *folder);
+
 /*
  * Ile pierwszych URI z `uris[0..count)` zmieści się w jednym poleceniu
  * queue_add, którego linia ma najwyżej `budget` bajtów (z zapasem na znaki

@@ -48,7 +48,16 @@ bieżącym krokiem i odhacz go po skończeniu.
   tags_read() wycisza dziennik FFmpeg w całym procesie (AV_LOG_QUIET).
   Metadane plików testowych są w tests/tags/*.ffmeta (UTF-8), nie na wierszu
   poleceń ffmpeg; okładkę testową wkładaj z pliku PNG, nie z lavfi (inaczej
-  FLAC traci długość).
+  FLAC traci długość). avformat_find_stream_info idzie tylko, gdy nagłówek
+  nie daje długości (MP3 bez Xing) — test tags to sprawdza.
+- Skaner (daemon/scanner.c) ma własny wątek i własne połączenie RW; polecenia
+  library_* idą przez daemon/library.c, nie przez kontroler. W procesie jest
+  kilka połączeń RW, więc każdy zapis w db.c to BEGIN IMMEDIATE (test db
+  „dwaj pisarze”). Zniknięte pliki usuwa tylko pełny przegląd folderu.
+  Kolejność blokad: komentarz na początku library.c — callbacki skanera nie
+  mogą brać blokad biblioteki. Skan wstrzymuje regułę 4 i odkłada regułę 3
+  (lifecycle_busy_changed). Zdarzenia skanu niosą scan_id i mogą wyprzedzić
+  odpowiedź na library_scan.
 - Protokół IPC: docs/PROTOCOL.md. Jego przykłady są wklejone dosłownie do
   tests/test_protocol.c — zmieniasz jedno, zmień drugie.
 - apollond bez argumentów to demon na \\.\pipe\apollon-<użytkownik>; kod

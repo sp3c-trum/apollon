@@ -86,14 +86,7 @@ static void session_free(session *se)
 
 static void response_clear(protocol_response *r)
 {
-    g_free((gpointer)r->error_message);
-    g_free((gpointer)r->server);
-    g_free((gpointer)r->track.uri);
-    g_free((gpointer)r->track.codec);
-    r->error_message = NULL;
-    r->server = NULL;
-    r->track.uri = NULL;
-    r->track.codec = NULL;
+    protocol_response_clear(r);
 }
 
 static void send_error(session *se, bool has_id, int64_t id, protocol_error_code code,
@@ -547,6 +540,19 @@ void ipc_server_playback_changed(ipc_server *s, bool active)
     g_mutex_lock(&s->lock);
     const gint64 now = g_get_monotonic_time();
     lifecycle_playback_changed(&s->life, active, now);
+    const bool should_exit = lifecycle_should_exit(&s->life, now);
+    g_mutex_unlock(&s->lock);
+    if (should_exit)
+        platform_ipc_server_shutdown(s->listener);
+}
+
+void ipc_server_busy_changed(ipc_server *s, bool busy)
+{
+    if (s == NULL)
+        return;
+    g_mutex_lock(&s->lock);
+    const gint64 now = g_get_monotonic_time();
+    lifecycle_busy_changed(&s->life, busy, now);
     const bool should_exit = lifecycle_should_exit(&s->life, now);
     g_mutex_unlock(&s->lock);
     if (should_exit)

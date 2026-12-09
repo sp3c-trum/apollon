@@ -1,0 +1,286 @@
+/*
+ * Blokady (kolejność zawsze ta sama, nigdy odwrotnie):
+ *
+ *   1. lib->ops     — operacje, które zmieniają stan skanera: library_scan
+ *                     (wokół scanner_start) i library_remove_folder, które
+ *                     trzyma ją przez całe "przerwij skan → poczekaj → usuń
+ *                     folder", żeby nowy skan nie wcisnął się pomiędzy;
+ *   2. lib->db_lock — połączenie poleceń z bazą, brane krótko;
+ *   3. blokada skanera — wewnętrzna, tylko w scanner_*().
+ *
+ * Callbacki skanera (on_report, on_busy) idą z wątku skanera bez blokady
+ * skanera i nie biorą żadnej blokady biblioteki: czytają tylko pola, które
+ * nie zmieniają się po library_new() (emit, busy, user), i wołają
+ * nieblokujące funkcje serwera IPC. Dlatego scanner_cancel_and_wait() pod
+ * lib->ops nie może się zakleszczyć: wątek skanera nigdy nie czeka na ops.
+ */
+#include "library.h"
+
+#include <string.h>
+
+#include <glib.h>
+
+#include "db.h"
+#include "logfile.h"
+#include "scanner.h"
+
+struct library {
+    library_config config; /* stałe po library_new() */
+    char *db_path;
+
+    GMutex ops;
+    GMutex db_lock;
+    db *d; /* pod db_lock */
+    scanner *scan;
+};
+
+static void on_report(void *user, const scanner_stats *st, bool finished)
+{
+    const library *lib = user;
+    if (lib->config.emit == NULL)
+        return;
+    protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
+    msg.u.event.type =
+        finished ? PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED : PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS;
+    msg.u.event.scan = (protocol_scan){
+        .scan_id = st->scan_id,
+        .total = st->total,
+        .scanned = st->scanned,
+        .changed = st->changed,
+        .removed = st->removed,
+        .failed = st->failed,
+        .cancelled = st->cancelled,
+    };
+    lib->config.emit(lib->config.user, &msg);
+}
+
+static void on_busy(void *user, bool active)
+{
+    const library *lib = user;
+    if (lib->config.busy != NULL)
+        lib->config.busy(lib->config.user, active);
+}
+
+int library_new(const library_config *config, library **out)
+{
+    if (out == NULL)
+        return LIBRARY_ERR_INVAL;
+    *out = NULL;
+    if (config == NULL || config->db_path == NULL)
+        return LIBRARY_ERR_INVAL;
+
+    library *lib = g_new0(library, 1);
+    lib->config = *config;
+    lib->db_path = g_strdup(config->db_path);
+    lib->config.db_path = lib->db_path;
+    g_mutex_init(&lib->ops);
+    g_mutex_init(&lib->db_lock);
+
+    /* Najpierw połączenie poleceń: ono przeprowadza migracje. */
+    int rc = db_open(lib->db_path, DB_READ_WRITE, &lib->d);
+    if (rc != DB_OK) {
+        logfile_write(LOGFILE_ERROR, "biblioteka: nie da się otworzyć bazy %s: %s", lib->db_path,
+                      db_error_text(rc));
+        library_free(lib);
+        return LIBRARY_ERR_DB;
+    }
+    const scanner_config sc = {
+        .db_path = lib->db_path,
+        .progress_interval_ms = config->progress_interval_ms,
+        .report = on_report,
+        .busy = on_busy,
+        .user = lib,
+    };
+    rc = scanner_new(&sc, &lib->scan);
+    if (rc != SCANNER_OK) {
+        library_free(lib);
+        return rc == SCANNER_ERR_NOMEM ? LIBRARY_ERR_NOMEM : LIBRARY_ERR_DB;
+    }
+    *out = lib;
+    return LIBRARY_OK;
+}
+
+bool library_handles(protocol_cmd cmd)
+{
+    switch (cmd) {
+    case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
+    case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
+    case PROTOCOL_CMD_LIBRARY_FOLDERS:
+    case PROTOCOL_CMD_LIBRARY_SCAN:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static void fail(protocol_response *resp, protocol_error_code code, char *message)
+{
+    resp->ok = false;
+    resp->error = code;
+    resp->error_message = message;
+}
+
+static void fail_db(protocol_response *resp, int rc)
+{
+    fail(resp, PROTOCOL_ERROR_INTERNAL, g_strdup_printf("baza biblioteki: %s", db_error_text(rc)));
+}
+
+/* Ścieżka folderu z bazy o danym id; NULL, gdy nie ma. Pod db_lock. g_free(). */
+static char *folder_path(library *lib, int64_t id)
+{
+    db_folder *list = NULL;
+    size_t count = 0;
+    char *path = NULL;
+    if (db_folder_list(lib->d, &list, &count) == DB_OK) {
+        for (size_t i = 0; i < count && path == NULL; i++) {
+            if (list[i].id == id)
+                path = g_strdup(list[i].path);
+        }
+    }
+    db_folder_list_free(list, count);
+    return path;
+}
+
+static void add_folder(library *lib, const char *path, protocol_response *resp)
+{
+    if (!g_path_is_absolute(path)) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS, g_strdup("ścieżka folderu musi być bezwzględna"));
+        return;
+    }
+    if (!g_file_test(path, G_FILE_TEST_IS_DIR)) {
+        fail(resp, PROTOCOL_ERROR_NOT_FOUND, g_strdup_printf("nie ma takiego katalogu: %s", path));
+        return;
+    }
+
+    g_mutex_lock(&lib->db_lock);
+    int64_t id = 0;
+    const int rc = db_folder_add(lib->d, path, &id);
+    if (rc == DB_OK) {
+        resp->result = PROTOCOL_RESULT_FOLDER;
+        resp->folder.id = id;
+        resp->folder.path = db_folder_normalize(path);
+        logfile_write(LOGFILE_INFO, "biblioteka: dodany folder %s", resp->folder.path);
+    } else if (rc == DB_ERR_CONFLICT) {
+        char *other = folder_path(lib, id);
+        fail(resp, PROTOCOL_ERROR_CONFLICT,
+             g_strdup_printf("folder pokrywa się z już dodanym: %s", other != NULL ? other : "?"));
+        g_free(other);
+    } else if (rc == DB_ERR_INVAL) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS, g_strdup("niepoprawna ścieżka folderu"));
+    } else {
+        fail_db(resp, rc);
+    }
+    g_mutex_unlock(&lib->db_lock);
+}
+
+static void remove_folder(library *lib, const char *path, protocol_response *resp)
+{
+    g_mutex_lock(&lib->ops);
+
+    g_mutex_lock(&lib->db_lock);
+    int64_t id = 0;
+    int rc = db_folder_find(lib->d, path, &id);
+    g_mutex_unlock(&lib->db_lock);
+    if (rc == DB_ERR_INVAL) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS, g_strdup("ścieżka folderu musi być bezwzględna"));
+    } else if (rc != DB_OK) {
+        fail_db(resp, rc);
+    } else if (id == 0) {
+        fail(resp, PROTOCOL_ERROR_NOT_FOUND,
+             g_strdup_printf("tego folderu nie ma w bibliotece: %s", path));
+    } else {
+        /*
+         * Trwający skan wstawiałby utwory folderu, którego już nie ma: przerywamy
+         * go i czekamy na koniec. Bez db_lock — skaner go nie potrzebuje, ale
+         * inne polecenia (lista folderów) nie muszą czekać.
+         */
+        scanner_cancel_and_wait(lib->scan);
+        g_mutex_lock(&lib->db_lock);
+        rc = db_folder_remove(lib->d, id);
+        g_mutex_unlock(&lib->db_lock);
+        if (rc != DB_OK)
+            fail_db(resp, rc);
+        else
+            logfile_write(LOGFILE_INFO, "biblioteka: usunięty folder %s", path);
+    }
+
+    g_mutex_unlock(&lib->ops);
+}
+
+static void list_folders(library *lib, protocol_response *resp)
+{
+    db_folder *list = NULL;
+    size_t count = 0;
+    g_mutex_lock(&lib->db_lock);
+    const int rc = db_folder_list(lib->d, &list, &count);
+    g_mutex_unlock(&lib->db_lock);
+    if (rc != DB_OK) {
+        fail_db(resp, rc);
+        return;
+    }
+
+    resp->result = PROTOCOL_RESULT_FOLDERS;
+    resp->folder_count = count;
+    resp->folders = count > 0 ? g_new0(protocol_folder, count) : NULL;
+    for (size_t i = 0; i < count; i++) {
+        resp->folders[i] = (protocol_folder){
+            .id = list[i].id,
+            .path = g_strdup(list[i].path),
+            .scanned_at = list[i].scanned_at,
+            .tracks = list[i].tracks,
+        };
+    }
+    db_folder_list_free(list, count);
+}
+
+static void start_scan(library *lib, protocol_response *resp)
+{
+    g_mutex_lock(&lib->ops);
+    int64_t id = 0;
+    const int rc = scanner_start(lib->scan, &id);
+    g_mutex_unlock(&lib->ops);
+    if (rc != SCANNER_OK) {
+        fail(resp, PROTOCOL_ERROR_BAD_STATE, g_strdup("skaner jest zatrzymany"));
+        return;
+    }
+    resp->result = PROTOCOL_RESULT_SCAN;
+    resp->scan_id = id;
+}
+
+int library_command(library *lib, const protocol_command *cmd, protocol_response *resp)
+{
+    if (lib == NULL || cmd == NULL || resp == NULL)
+        return LIBRARY_ERR_INVAL;
+
+    switch (cmd->cmd) {
+    case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
+        add_folder(lib, cmd->path, resp);
+        break;
+    case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
+        remove_folder(lib, cmd->path, resp);
+        break;
+    case PROTOCOL_CMD_LIBRARY_FOLDERS:
+        list_folders(lib, resp);
+        break;
+    case PROTOCOL_CMD_LIBRARY_SCAN:
+        start_scan(lib, resp);
+        break;
+    default:
+        fail(resp, PROTOCOL_ERROR_UNKNOWN_COMMAND, g_strdup("to nie polecenie biblioteki"));
+        break;
+    }
+    return LIBRARY_OK;
+}
+
+void library_free(library *lib)
+{
+    if (lib == NULL)
+        return;
+    /* Najpierw skaner (przerwanie i join): jego callbacki czytają `lib`. */
+    scanner_free(lib->scan);
+    db_close(lib->d);
+    g_mutex_clear(&lib->ops);
+    g_mutex_clear(&lib->db_lock);
+    g_free(lib->db_path);
+    g_free(lib);
+}

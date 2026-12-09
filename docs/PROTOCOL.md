@@ -115,6 +115,12 @@ pracę, gdy:
 4. przez 10 minut nie było żadnego połączenia ani odtwarzania
    (`apollond --idle-timeout <sekundy>` zmienia ten czas).
 
+**Skan biblioteki** (`library_scan`) traktowany jest jak odtwarzanie: póki trwa, zegar
+reguły 4 stoi. Odtwarzanie zatrzymane w trakcie skanu (reguła 3) nie kończy demona od
+razu: demon kończy pracę, gdy skan się skończy, chyba że odtwarzanie ruszy znowu
+wcześniej. Dzięki temu `apollonctl scan` przerwany przez Ctrl+C zostawia skan, który
+dobiega do końca.
+
 Klient liczy się do reguł 2 i 3 dopiero od udanego `hello`. Rozłączenie bez pożegnania
 (zabity proces, zerwane połączenie) działa tak samo jak zwykłe. Przed zakończeniem demon
 dosyła odpowiedzi, które już powstały, i zamyka połączenia.
@@ -148,8 +154,12 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `queue_clear` | — | — |
 | `status` | — | stan, patrz niżej |
 | `quit` | — | — |
+| `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
+| `library_remove_folder` | `path` | — |
+| `library_folders` | — | `folders` |
+| `library_scan` | — | `scan_id` |
 
-Polecenia wykonują się po kolei, w kolejności, w jakiej dotarły do demona — także gdy
+Polecenia odtwarzania wykonują się po kolei, w kolejności, w jakiej dotarły do demona — także gdy
 przychodzą od kilku klientów naraz. Polecenie, które niczego nie zmienia (np. `pause`
 na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 
@@ -167,6 +177,14 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
 | `status` | Zwraca bieżący stan. | — |
 | `quit` | Kończy pracę demona, niezależnie od podłączonych klientów. Odpowiedź przychodzi przed zamknięciem połączenia. | — |
+| `library_add_folder` | Dodaje folder z muzyką do biblioteki (bez skanowania). Ścieżka jest normalizowana: ukośniki `/`, bez `.` i `..`, bez końcowego `/`, wielka litera dysku; wynik podaje ją w tej postaci. | ścieżka względna → `bad_args`; katalogu nie ma → `not_found`; folder równy już dodanemu, leżący w nim albo go zawierający (na Windowsie bez rozróżniania wielkości liter) → `conflict` z dodanym folderem w `message` |
+| `library_remove_folder` | Usuwa folder z biblioteki razem z jego utworami. Trwający skan jest przerywany (dostaje `library_scan_finished` z `cancelled`). | folderu nie ma w bibliotece → `not_found` |
+| `library_folders` | Lista folderów biblioteki, po ścieżce. | — |
+| `library_scan` | Zleca skan wszystkich folderów i odpowiada od razu numerem skanu; postęp i koniec przychodzą jako zdarzenia. Skan jest przyrostowy: plik o tej samej ścieżce, czasie modyfikacji i rozmiarze nie jest otwierany; nowe i zmienione są czytane, zniknięte usuwane z biblioteki — ale tylko z folderu przejrzanego w całości (odłączony dysk, katalog bez dostępu ani przerwany skan niczego nie usuwają). Trwający skan jest przerywany i nowy zaczyna od początku; skan zlecony, a jeszcze niezaczęty, nie jest dublowany (ten sam `scan_id`). | — |
+
+Polecenia `library_*` nie czekają w kolejce odtwarzania, a skan biegnie we własnym
+wątku: nie wstrzymuje odtwarzania ani innych poleceń. Gdy demon nie mógł otworzyć bazy
+biblioteki, dostają `bad_state`.
 
 **Koniec utworu i kolejki.** Gdy utwór dogra do końca, demon gra następny
 (`track_changed`). Za ostatnim utworem — także po `next` na ostatnim — odtwarzanie się
@@ -226,8 +244,31 @@ jeszcze otwarty (np. po `next` bez odtwarzania), ma w `track` tylko `uri`: `dura
 to −1, pola liczbowe 0, a `codec` jest pusty. Po `play` przychodzi `track_changed`
 z pełnymi danymi.
 
+### Biblioteka
+
+Folder (w wyniku `library_add_folder` i w tablicy `folders`):
+
+| Pole | Typ | Znaczenie |
+| --- | --- | --- |
+| `id` | liczba | id folderu w bazie |
+| `path` | napis | ścieżka w postaci znormalizowanej |
+| `scanned_at` | liczba albo `null` | koniec ostatniego pełnego skanu (sekundy od 1970-01-01 UTC); `null` = jeszcze nie skanowany |
+| `tracks` | liczba | utwory w folderze |
+
+```
+{"id":20,"cmd":"library_add_folder","args":{"path":"C:/Muzyka/Łąka"}}
+{"id":20,"ok":true,"result":{"folder":{"id":1,"path":"C:/Muzyka/Łąka","scanned_at":null,"tracks":0}}}
+{"id":21,"ok":false,"error":{"code":"conflict","message":"folder pokrywa się z już dodanym: C:/Muzyka/Łąka"}}
+{"id":22,"cmd":"library_folders"}
+{"id":22,"ok":true,"result":{"folders":[{"id":1,"path":"C:/Muzyka/Łąka","scanned_at":1765300000,"tracks":10023}]}}
+{"id":23,"cmd":"library_scan"}
+{"id":23,"ok":true,"result":{"scan_id":7}}
+{"id":24,"cmd":"library_remove_folder","args":{"path":"C:/Muzyka/Łąka"}}
+```
+
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
-`status`, `added` — wynik `queue_add`.
+`status`, `added` — wynik `queue_add`, `folder` — `library_add_folder`, `folders` —
+`library_folders`, `scan_id` — `library_scan`.
 
 ## 6. Zdarzenia
 
@@ -239,6 +280,8 @@ Dostają je klienci z `events` równym `true`.
 | `track_changed` | `queue_index`, `track` (obiekt albo `null`) | zmiana bieżącego utworu albo jego danych; `null` i −1, gdy kolejka się skończyła albo została wyczyszczona |
 | `position` | `position_ms`, `duration_ms` | co 250 ms w stanie `playing` oraz od razu po skoku pozycji (`seek`, utwór od początku), także na pauzie |
 | `volume_changed` | `volume` | zmiana głośności |
+| `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed` | co ok. 250 ms w trakcie skanu |
+| `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
 
 ```
 {"event":"state_changed","state":"paused"}
@@ -246,7 +289,20 @@ Dostają je klienci z `events` równym `true`.
 {"event":"track_changed","queue_index":-1,"track":null}
 {"event":"position","position_ms":61750,"duration_ms":215000}
 {"event":"volume_changed","volume":80}
+{"event":"library_scan_progress","scan_id":7,"total":10023,"scanned":4512,"changed":120,"removed":3}
+{"event":"library_scan_finished","scan_id":7,"total":10023,"scanned":10023,"changed":250,"removed":3,"failed":2,"cancelled":false}
 ```
+
+Liczniki skanu: `total` — pliki audio znalezione w folderach (0, dopóki demon przegląda
+katalogi), `scanned` — pliki porównane z biblioteką, `changed` — nowe i zmienione,
+zapisane, `removed` — zniknięte z dysku i usunięte z biblioteki, `failed` — pliki,
+których nie dało się odczytać (nowy nie trafia do biblioteki, zmieniony zostaje
+w poprzedniej postaci; następny skan spróbuje znowu). `cancelled` — skan przerwał nowy
+skan, `library_remove_folder` albo koniec pracy demona; to, co zdążył zapisać, zostaje.
+
+Zdarzenia skanu dostają wszyscy subskrybenci, nie tylko klient, który go zlecił; klient
+rozpoznaje swój skan po `scan_id`. Mogą one wyprzedzić odpowiedź na `library_scan` —
+klient, który czeka na swój skan, zachowuje zdarzenia z nieznanym jeszcze `scan_id`.
 
 Klient ignoruje zdarzenia, których nie zna.
 
@@ -281,8 +337,9 @@ wyprzedzają odpowiedź na nie; gdy zmienia się i utwór, i stan, najpierw przy
 | `unsupported_version` | demon nie obsługuje wersji protokołu z `hello` |
 | `hello_required` | polecenie przed `hello` |
 | `bad_state` | polecenia nie da się wykonać w obecnym stanie (np. `seek` bez utworu) |
-| `not_found` | nie ma takiego utworu albo pozycji w kolejce |
+| `not_found` | nie ma takiego utworu, pozycji w kolejce, katalogu albo folderu biblioteki |
 | `internal` | błąd po stronie demona |
+| `conflict` | folder pokrywa się z folderem biblioteki dodanym wcześniej |
 
 Klient, który dostanie nieznany `code`, traktuje go jak `internal`.
 

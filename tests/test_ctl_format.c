@@ -245,9 +245,64 @@ static int test_format_output(void)
     e.volume = 40;
     CHECK(text_is(ctl_format_event(&e), "głośność: 40"));
 
+    e.type = PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS;
+    e.scan = (protocol_scan){.scan_id = 3, .total = 10, .scanned = 4, .changed = 2, .removed = 1};
+    CHECK(text_is(ctl_format_event(&e), "skan 3: 4/10, zmienionych 2, usuniętych 1"));
+    e.type = PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED;
+    e.scan.failed = 5;
+    CHECK(text_is(ctl_format_event(&e), "skan 3: skan zakończony: plików 10, zmienionych 2, "
+                                        "usuniętych 1, błędów odczytu 5"));
+
     e.type = PROTOCOL_EVENT_COUNT;
     CHECK(ctl_format_event(&e) == NULL);
     CHECK(ctl_format_event(NULL) == NULL);
+    return 0;
+}
+
+static int test_format_library(void)
+{
+    protocol_scan s = {.scan_id = 1};
+    CHECK(text_is(ctl_format_scan_progress(&s), "szukam plików…"));
+
+    s.total = 10023;
+    s.scanned = 4512;
+    s.changed = 120;
+    s.removed = 3;
+    CHECK(text_is(ctl_format_scan_progress(&s),
+                  "[#########-----------]  45%  4512/10023  zmienionych 120  usuniętych 3"));
+    s.scanned = 0;
+    CHECK(text_is(ctl_format_scan_progress(&s),
+                  "[--------------------]   0%  0/10023  zmienionych 120  usuniętych 3"));
+    s.scanned = 10023;
+    CHECK(text_is(ctl_format_scan_progress(&s),
+                  "[####################] 100%  10023/10023  zmienionych 120  usuniętych 3"));
+    CHECK(ctl_format_scan_progress(NULL) == NULL);
+
+    s.failed = 2;
+    CHECK(text_is(ctl_format_scan_summary(&s), "skan zakończony: plików 10023, zmienionych 120, "
+                                               "usuniętych 3, błędów odczytu 2"));
+    s.cancelled = true;
+    CHECK(text_is(ctl_format_scan_summary(&s), "skan przerwany: plików 10023, zmienionych 120, "
+                                               "usuniętych 3, błędów odczytu 2"));
+
+    protocol_folder f = {.id = 1, .path = "C:/Muzyka/Łąka", .scanned_at = 0, .tracks = 0};
+    CHECK(text_is(ctl_format_folder(&f), "C:/Muzyka/Łąka  (utworów: 0, ostatni skan: nigdy)"));
+    /* Czas lokalny: oczekiwany tekst liczy ta sama strefa co program. */
+    f.scanned_at = 1700000000;
+    f.tracks = 1234;
+    GDateTime *dt = g_date_time_new_from_unix_local(1700000000);
+    char *when = g_date_time_format(dt, "%Y-%m-%d %H:%M");
+    char *expected = g_strdup_printf("C:/Muzyka/Łąka  (utworów: 1234, ostatni skan: %s)", when);
+    g_date_time_unref(dt);
+    g_free(when);
+    char *got = ctl_format_folder(&f);
+    const bool same = got != NULL && strcmp(got, expected) == 0;
+    if (!same)
+        fprintf(stderr, "jest: %s\noczekiwane: %s\n", got != NULL ? got : "(null)", expected);
+    g_free(got);
+    g_free(expected);
+    CHECK(same);
+    CHECK(ctl_format_folder(NULL) == NULL);
     return 0;
 }
 
@@ -290,7 +345,8 @@ static int test_batches(void)
 int main(void)
 {
     if (test_parse_time() != 0 || test_seek_target() != 0 || test_parse_volume() != 0 ||
-        test_format_time() != 0 || test_format_output() != 0 || test_batches() != 0)
+        test_format_library() != 0 || test_format_time() != 0 || test_format_output() != 0 ||
+        test_batches() != 0)
         return 1;
     printf("test_ctl_format: OK\n");
     return 0;

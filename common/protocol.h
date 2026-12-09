@@ -58,6 +58,10 @@ typedef enum {
     PROTOCOL_CMD_QUEUE_CLEAR,
     PROTOCOL_CMD_STATUS,
     PROTOCOL_CMD_QUIT,
+    PROTOCOL_CMD_LIBRARY_ADD_FOLDER,
+    PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER,
+    PROTOCOL_CMD_LIBRARY_FOLDERS,
+    PROTOCOL_CMD_LIBRARY_SCAN,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -66,6 +70,8 @@ typedef enum {
     PROTOCOL_EVENT_TRACK_CHANGED,
     PROTOCOL_EVENT_POSITION,
     PROTOCOL_EVENT_VOLUME_CHANGED,
+    PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS,
+    PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -95,6 +101,7 @@ typedef enum {
     PROTOCOL_ERROR_BAD_STATE,
     PROTOCOL_ERROR_NOT_FOUND,
     PROTOCOL_ERROR_INTERNAL,
+    PROTOCOL_ERROR_CONFLICT,
     PROTOCOL_ERROR_COUNT,
 } protocol_error_code;
 
@@ -104,6 +111,9 @@ typedef enum {
     PROTOCOL_RESULT_HELLO,
     PROTOCOL_RESULT_STATUS,
     PROTOCOL_RESULT_QUEUE_ADD,
+    PROTOCOL_RESULT_FOLDER,
+    PROTOCOL_RESULT_FOLDERS,
+    PROTOCOL_RESULT_SCAN,
 } protocol_result_kind;
 
 typedef struct {
@@ -114,6 +124,25 @@ typedef struct {
     int bits_per_sample; /* 0 dla kodeków stratnych */
     const char *codec;
 } protocol_track;
+
+/* Folder biblioteki (wynik library_add_folder i library_folders). */
+typedef struct {
+    int64_t id;
+    const char *path;   /* postać znormalizowana, z ukośnikami / */
+    int64_t scanned_at; /* koniec ostatniego pełnego skanu, s od epoki; 0 = nigdy (null) */
+    int64_t tracks;
+} protocol_folder;
+
+/* Liczniki skanu biblioteki (zdarzenia library_scan_*). */
+typedef struct {
+    int64_t scan_id;
+    int64_t total;   /* pliki audio znalezione; 0, dopóki trwa przegląd katalogów */
+    int64_t scanned; /* porównane z bazą */
+    int64_t changed; /* nowe i zmienione, zapisane */
+    int64_t removed; /* zniknięte z dysku, usunięte z bazy */
+    int64_t failed;  /* tylko library_scan_finished: pliki, których nie dało się odczytać */
+    bool cancelled;  /* tylko library_scan_finished: skan przerwany */
+} protocol_scan;
 
 /* Pola poza `id` i `cmd` mają znaczenie tylko dla polecenia z komentarza. */
 typedef struct {
@@ -140,6 +169,9 @@ typedef struct {
     /* queue_add: `uri_count` napisów; po protocol_parse() tablica kończy się NULL-em */
     char **uris;
     size_t uri_count;
+
+    /* library_add_folder, library_remove_folder */
+    const char *path;
 } protocol_command;
 
 typedef struct {
@@ -170,6 +202,16 @@ typedef struct {
 
     /* PROTOCOL_RESULT_QUEUE_ADD */
     int64_t added;
+
+    /* PROTOCOL_RESULT_FOLDER */
+    protocol_folder folder;
+
+    /* PROTOCOL_RESULT_FOLDERS: `folder_count` elementów (może być 0 i NULL) */
+    protocol_folder *folders;
+    size_t folder_count;
+
+    /* PROTOCOL_RESULT_SCAN */
+    int64_t scan_id;
 } protocol_response;
 
 typedef struct {
@@ -189,6 +231,9 @@ typedef struct {
 
     /* volume_changed */
     int volume;
+
+    /* library_scan_progress, library_scan_finished */
+    protocol_scan scan;
 } protocol_event;
 
 typedef struct {
@@ -221,6 +266,12 @@ int protocol_parse(const char *line, size_t len, protocol_message **out, protoco
 
 /* Zwalnia wiadomość z protocol_parse() razem z jej napisami. NULL jest dozwolony. */
 void protocol_message_free(protocol_message *msg);
+
+/*
+ * Zwalnia napisy i tablice odpowiedzi (nie samą strukturę), zaalokowane przez
+ * g_malloc/g_strdup — tak jak zostawia je protocol_parse() i handler poleceń.
+ */
+void protocol_response_clear(protocol_response *r);
 
 /*
  * Zamienia wiadomość na linię JSON zakończoną '\n' (i bajtem zerowym, którego

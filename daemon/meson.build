@@ -41,13 +41,16 @@ apollond_core = static_library(
   'logfile.c',
   'output.c',
   'player.c',
+  'library.c',
   'queue.c',
   'ringbuf.c',
+  'scanner.c',
   'tags.c',
   dependencies: [
     common_dep,
     platform_dep,
     glib_dep,
+    gio_dep,
     flac_dep,
     mpg123_dep,
     miniaudio_dep,
@@ -61,7 +64,7 @@ apollond_core = static_library(
 apollond_core_dep = declare_dependency(
   link_with: apollond_core,
   include_directories: include_directories('.'),
-  dependencies: [common_dep, platform_dep, glib_dep, sqlite_dep],
+  dependencies: [common_dep, platform_dep, glib_dep, gio_dep, sqlite_dep],
 )
 
 # Na Windowsie bez okna konsoli: dziennik idzie do pliku, a --console

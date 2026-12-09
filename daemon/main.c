@@ -38,6 +38,7 @@
 #include "controller.h"
 #include "db.h"
 #include "ipc_server.h"
+#include "library.h"
 #include "logfile.h"
 #include "platform/ipc.h"
 #include "platform/startup.h"
@@ -179,17 +180,36 @@ static int run_play(const char *path, const char *backend)
 
 #define EXIT_ALREADY_RUNNING 3
 
-/* Serwer i kontroler znają się tylko przez te trzy funkcje. */
+/* Serwer, kontroler i biblioteka znają się tylko przez te funkcje. */
 typedef struct {
     ipc_server *server;
     controller *ctl;
+    library *lib; /* NULL: biblioteka niedostępna */
 } daemon_ctx;
 
-/* Wołane równolegle z wątków klientów; kontroler ustawia polecenia w kolejce. */
+/*
+ * Wołane równolegle z wątków klientów. Polecenia library_* idą do biblioteki
+ * (sama pilnuje blokad), reszta do kolejki kontrolera.
+ */
 static int on_command(void *user, const protocol_command *cmd, protocol_response *resp)
 {
     daemon_ctx *ctx = user;
+    if (library_handles(cmd->cmd)) {
+        if (ctx->lib == NULL) {
+            resp->ok = false;
+            resp->error = PROTOCOL_ERROR_BAD_STATE;
+            resp->error_message = g_strdup("biblioteka niedostępna (szczegóły w dzienniku)");
+            return 0;
+        }
+        return library_command(ctx->lib, cmd, resp);
+    }
     return controller_command(ctx->ctl, cmd, resp);
+}
+
+static void on_busy(void *user, bool active)
+{
+    daemon_ctx *ctx = user;
+    ipc_server_busy_changed(ctx->server, active);
 }
 
 static void on_event(void *user, const protocol_message *event)
@@ -271,19 +291,25 @@ static void open_log(const daemon_options *o)
     g_log_set_default_handler(on_glib_log, NULL);
 }
 
-/* Baza biblioteki do zapisu; NULL, gdy się nie da (powód w dzienniku). */
-static db *open_library(const daemon_options *o)
+/* Biblioteka (baza + skaner); NULL, gdy się nie da (powód w dzienniku). */
+static library *open_library(const daemon_options *o, daemon_ctx *ctx)
 {
     char *path = o->db_path != NULL ? g_strdup(o->db_path) : db_default_path();
-    db *library = NULL;
-    const int rc = db_open(path, DB_READ_WRITE, &library);
-    if (rc == DB_OK)
+    const library_config config = {
+        .db_path = path,
+        .emit = on_event,
+        .busy = on_busy,
+        .user = ctx,
+    };
+    library *lib = NULL;
+    const int rc = library_new(&config, &lib);
+    if (rc == LIBRARY_OK)
         logfile_write(LOGFILE_INFO, "biblioteka: %s (schemat %d)", path, DB_SCHEMA_VERSION);
     else
-        report(o, LOGFILE_WARNING, "biblioteka niedostępna (%s): %s; odtwarzanie działa bez niej",
-               path, db_error_text(rc));
+        report(o, LOGFILE_WARNING, "biblioteka niedostępna (%s); odtwarzanie działa bez niej",
+               path);
     g_free(path);
-    return library;
+    return lib;
 }
 
 static int run_daemon(const daemon_options *o)
@@ -300,7 +326,7 @@ static int run_daemon(const daemon_options *o)
     char *address = NULL;
     platform_ipc_describe(name, &address);
 
-    daemon_ctx ctx = {NULL, NULL};
+    daemon_ctx ctx = {NULL, NULL, NULL};
     const ipc_server_config config = {
         .name = name,
         .idle_timeout_ms = o->idle_timeout_ms,
@@ -308,7 +334,8 @@ static int run_daemon(const daemon_options *o)
         .user = &ctx,
     };
     const int rc = ipc_server_new(&config, &ctx.server);
-    db *library = rc == IPC_SERVER_OK ? open_library(o) : NULL;
+    if (rc == IPC_SERVER_OK)
+        ctx.lib = open_library(o, &ctx);
 
     /*
      * Klienci mogą się już łączyć, ale obsłuży ich dopiero ipc_server_run(),
@@ -345,10 +372,13 @@ static int run_daemon(const daemon_options *o)
     }
     const lifecycle_exit reason = ipc_server_exit_reason(ctx.server);
 
-    /* Najpierw kontroler: jego callbacki piszą do serwera, który musi jeszcze istnieć. */
+    /*
+     * Najpierw kontroler i biblioteka (przerwanie skanu): ich callbacki piszą
+     * do serwera, który musi jeszcze istnieć.
+     */
     controller_free(ctx.ctl);
+    library_free(ctx.lib);
     ipc_server_free(ctx.server);
-    db_close(library);
     if (reason != LIFECYCLE_RUNNING)
         logfile_write(LOGFILE_INFO, "koniec pracy: %s", exit_reason_text(reason));
     logfile_close();

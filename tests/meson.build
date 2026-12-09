@@ -101,7 +101,6 @@ test('ipc-server', test_ipc_server, is_parallel: false, timeout: 60)
 
 # Prawdziwy apollond jako proces. GSubprocess (gio) daje czekanie z limitem
 # czasu i ubicie zawieszonego demona bez kodu zależnego od systemu.
-gio_dep = dependency('gio-2.0', version: '>=2.70', include_type: 'system')
 
 test_daemon_ipc = executable(
   'test_daemon_ipc',
@@ -488,8 +487,27 @@ if have_flac_files
         ],
       )
     endforeach
+    # Bez Xing: długość tylko z oszacowania avformat_find_stream_info
+    tags_test_args += sine_44_noxing_mp3
   endif
   test('tags', test_tags, args: tags_test_args)
 else
   test('tags', test_tags, args: ['--skip'])
+endif
+
+# Skaner biblioteki (daemon/scanner.h) i blokady daemon/library.h. Kopiuje
+# pliki z tagami (także 2000 kopii do pomiaru czasu), więc nie równolegle.
+test_scanner = executable(
+  'test_scanner',
+  'test_scanner.c',
+  dependencies: [apollond_core_dep, sqlite_dep],
+)
+if have_flac_files
+  scanner_args = tags_flac_files
+  if have_mp3_files
+    scanner_args += sine_44_mp3
+  endif
+  test('scanner', test_scanner, args: scanner_args, is_parallel: false, timeout: 300)
+else
+  test('scanner', test_scanner, args: ['--skip'])
 endif

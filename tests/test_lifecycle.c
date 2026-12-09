@@ -217,6 +217,99 @@ static int test_idle(void)
     return 0;
 }
 
+/* Praca w tle (skan) zatrzymuje zegar bezczynności jak odtwarzanie. */
+static int test_busy_idle(void)
+{
+    lifecycle l;
+    lifecycle_init(&l, IDLE, 0);
+    lifecycle_busy_changed(&l, true, 10);
+    CHECK(lifecycle_idle_deadline(&l) == -1);
+    CHECK(!lifecycle_should_exit(&l, 10 + 5 * IDLE));
+
+    /* Koniec pracy: zegar rusza od tej chwili, nie od początku. */
+    lifecycle_busy_changed(&l, false, 20 * IDLE);
+    CHECK(lifecycle_idle_deadline(&l) == 20 * IDLE + IDLE);
+    CHECK(!lifecycle_should_exit(&l, 20 * IDLE + IDLE - 1));
+    CHECK(lifecycle_should_exit(&l, 20 * IDLE + IDLE));
+    CHECK(lifecycle_exit_reason(&l) == LIFECYCLE_EXIT_IDLE);
+    return 0;
+}
+
+/* Reguła 3 w trakcie skanu: zakończenie czeka na koniec pracy w tle. */
+static int test_busy_defers_stop(void)
+{
+    lifecycle l;
+    lifecycle_init(&l, IDLE, 0);
+    lifecycle_conn_opened(&l, 1);
+    lifecycle_client_joined(&l, PROTOCOL_ROLE_TRANSIENT);
+    lifecycle_playback_changed(&l, true, 2);
+    lifecycle_busy_changed(&l, true, 3);
+    lifecycle_client_left(&l, PROTOCOL_ROLE_TRANSIENT);
+    lifecycle_conn_closed(&l, 4);
+
+    lifecycle_playback_changed(&l, false, 5);
+    CHECK(!lifecycle_should_exit(&l, 5));
+    CHECK(!lifecycle_should_exit(&l, 5 + 3 * IDLE)); /* skan trwa: zegar też stoi */
+
+    lifecycle_busy_changed(&l, false, 6 + 3 * IDLE);
+    CHECK(lifecycle_should_exit(&l, 6 + 3 * IDLE));
+    CHECK(lifecycle_exit_reason(&l) == LIFECYCLE_EXIT_PLAYBACK_STOPPED);
+    return 0;
+}
+
+/* Odtwarzanie wznowione przed końcem skanu odwołuje odłożone zakończenie. */
+static int test_busy_stop_then_play(void)
+{
+    lifecycle l;
+    lifecycle_init(&l, IDLE, 0);
+    lifecycle_playback_changed(&l, true, 1);
+    lifecycle_busy_changed(&l, true, 2);
+    lifecycle_playback_changed(&l, false, 3);
+    lifecycle_playback_changed(&l, true, 4);
+    lifecycle_busy_changed(&l, false, 5);
+    CHECK(!lifecycle_should_exit(&l, 5));
+
+    /* Zwykłe zatrzymanie po skanie działa jak dawniej. */
+    lifecycle_playback_changed(&l, false, 6);
+    CHECK(lifecycle_should_exit(&l, 6));
+    CHECK(lifecycle_exit_reason(&l) == LIFECYCLE_EXIT_PLAYBACK_STOPPED);
+
+    /* Skan bez odtwarzania niczego nie kończy przy swoim końcu. */
+    lifecycle l2;
+    lifecycle_init(&l2, IDLE, 0);
+    lifecycle_conn_opened(&l2, 1);
+    lifecycle_busy_changed(&l2, true, 2);
+    lifecycle_busy_changed(&l2, false, 3);
+    CHECK(!lifecycle_should_exit(&l2, 3));
+    return 0;
+}
+
+/* Z klientem persistent reguła 3 nie działa, także odłożona. */
+static int test_busy_with_persistent(void)
+{
+    lifecycle l;
+    lifecycle_init(&l, IDLE, 0);
+    lifecycle_conn_opened(&l, 1);
+    lifecycle_client_joined(&l, PROTOCOL_ROLE_PERSISTENT);
+    lifecycle_playback_changed(&l, true, 2);
+    lifecycle_busy_changed(&l, true, 3);
+    lifecycle_playback_changed(&l, false, 4);
+    lifecycle_busy_changed(&l, false, 5);
+    CHECK(!lifecycle_should_exit(&l, 5));
+
+    /* Persistent dołączył w trakcie skanu, po odłożonym zatrzymaniu. */
+    lifecycle l2;
+    lifecycle_init(&l2, IDLE, 0);
+    lifecycle_playback_changed(&l2, true, 1);
+    lifecycle_busy_changed(&l2, true, 2);
+    lifecycle_playback_changed(&l2, false, 3);
+    lifecycle_conn_opened(&l2, 4);
+    lifecycle_client_joined(&l2, PROTOCOL_ROLE_PERSISTENT);
+    lifecycle_busy_changed(&l2, false, 5);
+    CHECK(!lifecycle_should_exit(&l2, 5));
+    return 0;
+}
+
 int main(void)
 {
     static int (*const tests[])(void) = {
@@ -226,6 +319,10 @@ int main(void)
         test_playback_stopped,
         test_playback_with_persistent,
         test_idle,
+        test_busy_idle,
+        test_busy_defers_stop,
+        test_busy_stop_then_play,
+        test_busy_with_persistent,
     };
 
     for (unsigned i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {

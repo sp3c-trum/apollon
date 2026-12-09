@@ -92,6 +92,10 @@ static int test_names(void)
     CHECK(strcmp(protocol_state_name(PROTOCOL_STATE_PAUSED), "paused") == 0);
     CHECK(protocol_state_name(PROTOCOL_STATE_COUNT) == NULL);
     CHECK(strcmp(protocol_error_name(PROTOCOL_ERROR_INTERNAL), "internal") == 0);
+    CHECK(strcmp(protocol_error_name(PROTOCOL_ERROR_CONFLICT), "conflict") == 0);
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_LIBRARY_SCAN), "library_scan") == 0);
+    CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED),
+                 "library_scan_finished") == 0);
     CHECK(protocol_error_name(PROTOCOL_ERROR_COUNT) == NULL);
 
     /* Każda wartość ma nazwę (pilnuje tablic przy dopisywaniu nowych pozycji). */
@@ -377,6 +381,101 @@ static int test_events(void)
     return 0;
 }
 
+/* Polecenia, wyniki i zdarzenia biblioteki poza przykładami z dokumentu. */
+static int test_library_messages(void)
+{
+    protocol_message *got = NULL;
+    char *line = NULL;
+
+    /* path jest wymagany, niepusty i napisem. */
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"library_add_folder\"}", &got) == PROTOCOL_ERR_ARGS);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"library_add_folder\",\"args\":{\"path\":\"\"}}", &got) ==
+          PROTOCOL_ERR_ARGS);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"library_remove_folder\",\"args\":{\"path\":5}}", &got) ==
+          PROTOCOL_ERR_ARGS);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"library_add_folder\",\"args\":{\"path\":\"a\\u0000b\"}}",
+                    &got) == PROTOCOL_ERR_ARGS);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"library_remove_folder\",\"args\":{\"path\":\"D:/ż\"}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.cmd == PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER);
+    CHECK(strcmp(got->u.command.path, "D:/ż") == 0);
+    protocol_message_free(got);
+    got = NULL;
+
+    /* Pusta lista folderów to też wynik library_folders. */
+    protocol_message empty = {.kind = PROTOCOL_MSG_RESPONSE};
+    empty.u.response.has_id = true;
+    empty.u.response.id = 3;
+    empty.u.response.ok = true;
+    empty.u.response.result = PROTOCOL_RESULT_FOLDERS;
+    CHECK(protocol_serialize(&empty, &line, NULL) == PROTOCOL_OK);
+    CHECK(strcmp(line, "{\"id\":3,\"ok\":true,\"result\":{\"folders\":[]}}\n") == 0);
+    g_free(line);
+    line = NULL;
+    CHECK(roundtrip(&empty, &got) == 0);
+    CHECK(got->u.response.result == PROTOCOL_RESULT_FOLDERS && got->u.response.folder_count == 0);
+    protocol_message_free(got);
+    got = NULL;
+
+    /* Kilka folderów w obie strony. */
+    protocol_folder list[2] = {
+        {.id = 1, .path = "C:/A", .scanned_at = 0, .tracks = 0},
+        {.id = 2, .path = "D:/Łąka", .scanned_at = 1765300000, .tracks = 12},
+    };
+    protocol_message folders = empty;
+    folders.u.response.folders = list;
+    folders.u.response.folder_count = 2;
+    CHECK(roundtrip(&folders, &got) == 0);
+    CHECK(got->u.response.folder_count == 2);
+    CHECK(got->u.response.folders[0].scanned_at == 0 && got->u.response.folders[0].id == 1);
+    CHECK(strcmp(got->u.response.folders[1].path, "D:/Łąka") == 0);
+    CHECK(got->u.response.folders[1].tracks == 12);
+    protocol_message_free(got);
+    got = NULL;
+
+    /* Złe wartości nie wychodzą: folder bez id, ścieżki, ujemne liczniki. */
+    list[0].id = 0;
+    CHECK(protocol_serialize(&folders, &line, NULL) == PROTOCOL_ERR_INVAL);
+    list[0].id = 1;
+    list[1].path = NULL;
+    CHECK(protocol_serialize(&folders, &line, NULL) == PROTOCOL_ERR_INVAL);
+    folders.u.response.folders = NULL;
+    CHECK(protocol_serialize(&folders, &line, NULL) == PROTOCOL_ERR_INVAL);
+
+    protocol_message finished = {.kind = PROTOCOL_MSG_EVENT};
+    finished.u.event.type = PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED;
+    finished.u.event.scan = (protocol_scan){
+        .scan_id = 9, .total = 5, .scanned = 2, .changed = 1, .failed = 1, .cancelled = true};
+    CHECK(roundtrip(&finished, &got) == 0);
+    CHECK(got->u.event.scan.scan_id == 9 && got->u.event.scan.cancelled);
+    CHECK(got->u.event.scan.failed == 1 && got->u.event.scan.scanned == 2);
+    protocol_message_free(got);
+    got = NULL;
+    finished.u.event.scan.removed = -1;
+    CHECK(protocol_serialize(&finished, &line, NULL) == PROTOCOL_ERR_INVAL);
+    finished.u.event.scan.removed = 0;
+    finished.u.event.scan.scan_id = 0;
+    CHECK(protocol_serialize(&finished, &line, NULL) == PROTOCOL_ERR_INVAL);
+
+    /* finished bez failed/cancelled to nie wiadomość protokołu; progress ich nie ma. */
+    CHECK(parse_str("{\"event\":\"library_scan_finished\",\"scan_id\":1,\"total\":0,"
+                    "\"scanned\":0,\"changed\":0,\"removed\":0}",
+                    &got) == PROTOCOL_ERR_MESSAGE);
+    CHECK(parse_str("{\"event\":\"library_scan_progress\",\"scan_id\":1,\"total\":0,"
+                    "\"scanned\":0,\"changed\":0,\"removed\":0}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.event.type == PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS);
+    protocol_message_free(got);
+    got = NULL;
+
+    /* Wynik library_scan z id spoza zakresu. */
+    CHECK(parse_str("{\"id\":1,\"ok\":true,\"result\":{\"scan_id\":0}}", &got) ==
+          PROTOCOL_ERR_MESSAGE);
+    CHECK(parse_str("{\"id\":1,\"ok\":true,\"result\":{\"folder\":[]}}", &got) ==
+          PROTOCOL_ERR_MESSAGE);
+    return 0;
+}
+
 /* Rola mówi o cyklu życia demona, "events" o subskrypcji — niezależnie od siebie. */
 static int test_hello_events(void)
 {
@@ -450,6 +549,17 @@ static const char *const doc_examples[] = {
     "16,\"codec\":\"flac\"}}}",
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":100,"
     "\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
+    "{\"id\":20,\"cmd\":\"library_add_folder\",\"args\":{\"path\":\"C:/Muzyka/Łąka\"}}",
+    "{\"id\":20,\"ok\":true,\"result\":{\"folder\":{\"id\":1,\"path\":\"C:/Muzyka/Łąka\","
+    "\"scanned_at\":null,\"tracks\":0}}}",
+    "{\"id\":21,\"ok\":false,\"error\":{\"code\":\"conflict\",\"message\":\"folder pokrywa się "
+    "z już dodanym: C:/Muzyka/Łąka\"}}",
+    "{\"id\":22,\"cmd\":\"library_folders\"}",
+    "{\"id\":22,\"ok\":true,\"result\":{\"folders\":[{\"id\":1,\"path\":\"C:/Muzyka/Łąka\","
+    "\"scanned_at\":1765300000,\"tracks\":10023}]}}",
+    "{\"id\":23,\"cmd\":\"library_scan\"}",
+    "{\"id\":23,\"ok\":true,\"result\":{\"scan_id\":7}}",
+    "{\"id\":24,\"cmd\":\"library_remove_folder\",\"args\":{\"path\":\"C:/Muzyka/Łąka\"}}",
     "{\"event\":\"state_changed\",\"state\":\"paused\"}",
     "{\"event\":\"track_changed\",\"queue_index\":1,\"track\":{\"uri\":\"local:C:/Muzyka/"
     "b.mp3\",\"duration_ms\":-1,\"sample_rate\":48000,\"channels\":2,\"bits_per_sample\":0,"
@@ -457,6 +567,10 @@ static const char *const doc_examples[] = {
     "{\"event\":\"track_changed\",\"queue_index\":-1,\"track\":null}",
     "{\"event\":\"position\",\"position_ms\":61750,\"duration_ms\":215000}",
     "{\"event\":\"volume_changed\",\"volume\":80}",
+    "{\"event\":\"library_scan_progress\",\"scan_id\":7,\"total\":10023,\"scanned\":4512,"
+    "\"changed\":120,\"removed\":3}",
+    "{\"event\":\"library_scan_finished\",\"scan_id\":7,\"total\":10023,\"scanned\":10023,"
+    "\"changed\":250,\"removed\":3,\"failed\":2,\"cancelled\":false}",
     "{\"id\":5,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"position_ms musi być "
     "liczbą >= 0\"}}",
     "{\"id\":null,\"ok\":false,\"error\":{\"code\":\"parse_error\",\"message\":\"niepoprawny "
@@ -1357,12 +1471,12 @@ static int test_fuzz(void)
 int main(void)
 {
     static int (*const tests[])(void) = {
-        test_names,      test_commands,       test_responses,
-        test_events,     test_hello_events,   test_doc_examples,
-        test_uri,        test_malicious,      test_tolerated,
-        test_parse_info, test_error_response, test_serialize_invalid,
-        test_line_limit, test_deep_nesting,   test_framer,
-        test_fuzz,
+        test_names,      test_commands,         test_responses,
+        test_events,     test_hello_events,     test_doc_examples,
+        test_uri,        test_malicious,        test_tolerated,
+        test_parse_info, test_error_response,   test_serialize_invalid,
+        test_line_limit, test_deep_nesting,     test_framer,
+        test_fuzz,       test_library_messages,
     };
 
     for (size_t i = 0; i < G_N_ELEMENTS(tests); i++) {

@@ -359,6 +359,10 @@ void tags_guess_from_path(tags_info *t, const char *path, const char *root)
 
 /* ---- libavformat -------------------------------------------------------- */
 
+/* Limity avformat_find_stream_info, gdy jest potrzebne. */
+#define TAGS_PROBE_SIZE (256 * 1024)
+#define TAGS_ANALYZE_US (500 * 1000)
+
 static int io_read(void *opaque, uint8_t *buf, int size)
 {
     FILE *file = opaque;
@@ -455,14 +459,27 @@ static void read_metadata(const AVFormatContext *fmt, const AVStream *st, tags_i
     t->rg_album_peak = read_gain(fmt, st, KEYS_RG_ALBUM_PEAK);
 }
 
-static void read_technical(const AVFormatContext *fmt, const AVStream *st, tags_info *t)
+/*
+ * Czy nagłówek dał już wszystko, czego potrzebujemy: częstotliwość, kanały
+ * i długość strumienia. FLAC (STREAMINFO) i MP3 z Xing/Info dają; MP3 bez
+ * Xing nie zna długości, tę szacuje dopiero avformat_find_stream_info.
+ */
+static bool header_complete(const AVStream *st)
+{
+    const AVCodecParameters *par = st->codecpar;
+    return par->sample_rate > 0 && par->ch_layout.nb_channels > 0 && st->duration > 0 &&
+           st->duration != AV_NOPTS_VALUE;
+}
+
+static void read_technical(AVFormatContext *fmt, const AVStream *st, tags_info *t)
 {
     const AVCodecParameters *par = st->codecpar;
 
-    if (fmt->duration > 0 && fmt->duration != AV_NOPTS_VALUE)
-        t->duration_ms = av_rescale(fmt->duration, 1000, AV_TIME_BASE);
-    else if (st->duration > 0 && st->duration != AV_NOPTS_VALUE)
+    /* Najpierw strumień (dokładny z nagłówka), potem oszacowanie z find_stream_info. */
+    if (st->duration > 0 && st->duration != AV_NOPTS_VALUE)
         t->duration_ms = av_rescale_q(st->duration, st->time_base, (AVRational){1, 1000});
+    else if (fmt->duration > 0 && fmt->duration != AV_NOPTS_VALUE)
+        t->duration_ms = av_rescale(fmt->duration, 1000, AV_TIME_BASE);
 
     t->codec = g_strdup(avcodec_get_name(par->codec_id));
     t->sample_rate = par->sample_rate > 0 ? par->sample_rate : 0;
@@ -474,7 +491,13 @@ static void read_technical(const AVFormatContext *fmt, const AVStream *st, tags_
         t->bits_per_sample =
             par->bits_per_raw_sample > 0 ? par->bits_per_raw_sample : par->bits_per_coded_sample;
 
-    const int64_t bit_rate = par->bit_rate > 0 ? par->bit_rate : fmt->bit_rate;
+    int64_t bit_rate = par->bit_rate > 0 ? par->bit_rate : fmt->bit_rate;
+    if (bit_rate <= 0 && t->duration_ms > 0) {
+        /* Bez find_stream_info FLAC nie ma bitrate: średnia z rozmiaru pliku. */
+        const int64_t size = avio_size(fmt->pb);
+        if (size > 0)
+            bit_rate = av_rescale(size, 8000, t->duration_ms);
+    }
     if (bit_rate > 0)
         t->bitrate_kbps = (int)((bit_rate + 500) / 1000);
 
@@ -535,12 +558,22 @@ int tags_read(const char *path, const char *root, tags_info **out)
         rc = map_av_error(err);
         goto out;
     }
-    err = avformat_find_stream_info(fmt, NULL);
-    if (err < 0) {
-        rc = map_av_error(err);
-        goto out;
+    int audio = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+    if (audio < 0 || !header_complete(fmt->streams[audio])) {
+        /*
+         * Tylko gdy nagłówek nie wystarcza (np. MP3 bez Xing): to dekoduje
+         * początek pliku, więc z ciasnymi limitami — przy skanie tysięcy
+         * plików to on kosztuje najwięcej.
+         */
+        fmt->probesize = TAGS_PROBE_SIZE;
+        fmt->max_analyze_duration = TAGS_ANALYZE_US;
+        err = avformat_find_stream_info(fmt, NULL);
+        if (err < 0) {
+            rc = map_av_error(err);
+            goto out;
+        }
+        audio = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
     }
-    const int audio = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
     if (audio < 0) {
         rc = audio == AVERROR(ENOMEM) ? TAGS_ERR_NOMEM : TAGS_ERR_FORMAT;
         goto out;

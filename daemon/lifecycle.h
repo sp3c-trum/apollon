@@ -7,6 +7,11 @@
  *   3. nigdy nie było klienta "persistent", a odtwarzanie się zatrzymało, albo
  *   4. przez `idle_timeout` nie było żadnego połączenia ani odtwarzania.
  *
+ * Praca w tle (skan biblioteki, "busy") liczy się jak odtwarzanie do reguły 4:
+ * zegar bezczynności stoi. Odtwarzanie zatrzymane w trakcie takiej pracy nie
+ * kończy demona od razu (reguła 3): zakończenie czeka, aż praca się skończy,
+ * a wznowione w międzyczasie odtwarzanie je odwołuje.
+ *
  * To czysta maszyna stanów: bez wątków, blokad i zegara. Czas (mikrosekundy,
  * monotoniczny) podaje wołający, więc testy sterują nim bez czekania. Kto używa
  * jej z kilku wątków, sam trzyma blokadę.
@@ -34,6 +39,8 @@ typedef struct {
     int persistent;          /* klienci "persistent" po hello */
     bool ever_persistent;
     bool playback_active; /* gra albo pauza */
+    bool busy;            /* praca w tle (skan biblioteki) */
+    bool stop_deferred;   /* reguła 3 zadziałała w trakcie pracy w tle; czeka na jej koniec */
     lifecycle_exit exit;  /* zatrzaśnięte: raz ustawione, nie wraca do RUNNING */
 } lifecycle;
 
@@ -52,6 +59,9 @@ void lifecycle_quit(lifecycle *l);
 
 /* `active`: gra albo jest wstrzymane. Pauza nie jest zatrzymaniem. */
 void lifecycle_playback_changed(lifecycle *l, bool active, int64_t now_us);
+
+/* Praca w tle zaczęła się (true) albo skończyła (false). */
+void lifecycle_busy_changed(lifecycle *l, bool busy, int64_t now_us);
 
 /* Czy demon ma się skończyć; sprawdza przy okazji, czy minął czas bezczynności. */
 bool lifecycle_should_exit(lifecycle *l, int64_t now_us);

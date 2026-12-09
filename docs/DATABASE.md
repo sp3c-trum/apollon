@@ -20,9 +20,21 @@ znaczenie kolumny — zmień ten dokument, migrację i test jednocześnie.
 ### Kto pisze
 
 **Wyłącznie apollond.** Otwiera bazę do zapisu dopiero po zajęciu kanału IPC, więc
-jedna instancja demona oznacza jednego pisarza. Gdy bazy nie da się otworzyć, demon
+jedna instancja demona oznacza jeden proces piszący. Gdy bazy nie da się otworzyć, demon
 zapisuje ostrzeżenie w dzienniku i działa dalej bez biblioteki (odtwarzanie jej nie
-potrzebuje). Ustawienia połączenia pisarza:
+potrzebuje).
+
+W samym demonie połączeń do zapisu jest kilka — polecenia biblioteki i skaner (każdy
+we własnym wątku), później kolejne. Dlatego:
+
+- **każda transakcja zapisu zaczyna się od `BEGIN IMMEDIATE`** — także pojedynczy zapis
+  poza transakcją (`db.c` robi to sam). Transakcja odroczona, która najpierw czyta,
+  a potem pisze, dostaje `SQLITE_BUSY` od razu, bez czekania na `busy_timeout`, gdy
+  inne połączenie trzyma blokadę pisarza;
+- transakcje zapisu są krótkie: skaner pisze paczkami (do 500 utworów albo co sekundę),
+  a pliki czyta poza transakcją, więc pozostali czekają na blokadę najwyżej ułamek sekundy.
+
+Ustawienia każdego połączenia do zapisu:
 
 | Pragma | Wartość | Uwagi |
 | --- | --- | --- |

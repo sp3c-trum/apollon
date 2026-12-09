@@ -63,4 +63,10 @@ int platform_console_attach(bool allow_new);
  */
 void platform_on_interrupt(void (*fn)(void *user), void *user);
 
+/*
+ * Czy standardowe wyjście to okno terminala (a nie plik albo potok). Linię
+ * postępu nadpisywaną przez '\r' ma sens pisać tylko wtedy.
+ */
+bool platform_stdout_is_terminal(void);
+
 #endif

@@ -42,6 +42,11 @@ static bool is_console(DWORD std_handle)
     return handle != NULL && handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode);
 }
 
+bool platform_stdout_is_terminal(void)
+{
+    return is_console(STD_OUTPUT_HANDLE);
+}
+
 int platform_args_utf8(int argc, char **argv, int *out_argc, char ***out)
 {
     (void)argc;

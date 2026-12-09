@@ -1,0 +1,88 @@
+/*
+ * scanner — przyrostowy skan biblioteki w osobnym wątku.
+ *
+ * Przegląda rekurencyjnie foldery z tabeli `folders` (pliki .flac i .mp3, bez
+ * ukrytych, systemowych i dowiązań). Plik o tej samej ścieżce, czasie
+ * modyfikacji i rozmiarze co w bazie jest pomijany bez otwierania; nowy albo
+ * zmieniony idzie przez tags_read() i trafia do bazy paczkami w transakcjach.
+ * Plik, którego już nie ma, znika z `tracks` — ale tylko po pełnym przeglądzie
+ * folderu: odłączony dysk, katalog bez dostępu albo przerwany skan niczego nie
+ * usuwają.
+ *
+ * Skaner ma własne połączenie z bazą (RW) i własny wątek; nie dotyka
+ * kontrolera ani odtwarzacza.
+ *
+ * Blokady: scanner_*() biorą tylko wewnętrzną blokadę skanera, na krótko.
+ * Callbacki (report, busy) są wołane z wątku skanera BEZ tej blokady, więc
+ * wolno w nich brać blokady wołającego — ale nie takie, które ten trzyma,
+ * czekając w scanner_cancel_and_wait() albo scanner_free(), bo to zakleszczy.
+ */
+#ifndef APOLLON_SCANNER_H
+#define APOLLON_SCANNER_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum {
+    SCANNER_OK = 0,
+    SCANNER_ERR_INVAL = -1, /* błędny argument */
+    SCANNER_ERR_NOMEM = -2, /* brak pamięci */
+    SCANNER_ERR_DB = -3,    /* nie da się otworzyć bazy */
+};
+
+#define SCANNER_DEFAULT_PROGRESS_MS 250
+#define SCANNER_DEFAULT_BATCH 500
+/* Paczka idzie do bazy także wtedy, gdy od poprzedniej minęło tyle ms. */
+#define SCANNER_BATCH_MAX_MS 1000
+
+typedef struct {
+    int64_t scan_id;
+    int64_t total;     /* pliki audio znalezione; 0, dopóki trwa przegląd katalogów */
+    int64_t scanned;   /* porównane z bazą */
+    int64_t changed;   /* nowe i zmienione, zapisane */
+    int64_t removed;   /* zniknięte z dysku, usunięte z bazy */
+    int64_t failed;    /* nie dało się odczytać tagów albo zapisać */
+    int64_t tags_read; /* wywołania tags_read() (testy: ponowny skan bez zmian = 0) */
+    bool cancelled;
+} scanner_stats;
+
+typedef struct {
+    const char *db_path;      /* ścieżka bazy (UTF-8); skaner otwiera własne połączenie */
+    int progress_interval_ms; /* <= 0: SCANNER_DEFAULT_PROGRESS_MS */
+    int batch_size;           /* <= 0: SCANNER_DEFAULT_BATCH */
+
+    /*
+     * Postęp co progress_interval_ms i raz na końcu (finished = true, także
+     * po przerwaniu, wtedy s->cancelled). Każdy skan z scanner_start() kończy
+     * się dokładnie jednym finished. Może być NULL.
+     */
+    void (*report)(void *user, const scanner_stats *s, bool finished);
+    /* Wątek zaczął pracę (true) albo skończył wszystko i czeka (false). Może być NULL. */
+    void (*busy)(void *user, bool active);
+    void *user;
+} scanner_config;
+
+typedef struct scanner scanner;
+
+/* Otwiera połączenie z bazą i uruchamia (bezczynny) wątek. Zwolnić przez scanner_free(). */
+int scanner_new(const scanner_config *config, scanner **out);
+
+/*
+ * Zleca skan i wraca od razu; *scan_id (może być NULL) dostaje jego numer.
+ * Trwający skan jest przerywany (kończy się finished z cancelled) — nowy
+ * zaczyna od początku. Skan zlecony, a jeszcze niezaczęty, nie jest
+ * dublowany: drugie wywołanie dostaje ten sam numer.
+ */
+int scanner_start(scanner *s, int64_t *scan_id);
+
+/*
+ * Przerywa trwający i zlecony skan i czeka, aż wątek będzie bezczynny
+ * (finished już wysłane). Potem do bazy skaner nic nie pisze, dopóki ktoś
+ * nie zawoła scanner_start().
+ */
+void scanner_cancel_and_wait(scanner *s);
+
+/* Przerywa skan, kończy wątek i zwalnia. NULL dozwolony. */
+void scanner_free(scanner *s);
+
+#endif

@@ -734,6 +734,207 @@ out:
     return failed;
 }
 
+typedef struct {
+    int64_t count;
+    int64_t mtime_sum;
+    bool saw_polish;
+} folder_tracks_seen;
+
+static void count_folder_track(void *user, const char *uri, const char *path, int64_t mtime_us,
+                               int64_t size)
+{
+    folder_tracks_seen *seen = user;
+    seen->count++;
+    seen->mtime_sum += mtime_us + size;
+    if (strstr(uri, "Łąka") != NULL && strstr(path, "Łąka") != NULL)
+        seen->saw_polish = true;
+}
+
+static int test_folder_queries(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "foldery-lista.db", NULL);
+    db *d = NULL;
+    db_folder *list = NULL;
+    size_t count = 0;
+    int64_t music = 0, other = 0, id = -1;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_list(d, &list, &count) == DB_OK && count == 0);
+    db_folder_list_free(list, count);
+    list = NULL;
+
+    CHECK(db_folder_add(d, "C:/Muzyka/Łąka", &music) == DB_OK);
+    CHECK(db_folder_add(d, "D:/Audio", &other) == DB_OK);
+
+    db_track t = empty_track("local:C:/Muzyka/Łąka/a.flac");
+    t.folder_id = music;
+    t.mtime_us = 1000;
+    t.size = 5;
+    CHECK(db_track_put(d, &t, NULL) == DB_OK);
+    t = empty_track("local:C:/Muzyka/Łąka/b.flac");
+    t.folder_id = music;
+    t.mtime_us = 2000;
+    t.size = 7;
+    CHECK(db_track_put(d, &t, NULL) == DB_OK);
+
+    /* Lista po ścieżce, z liczbą utworów i "nigdy" jako 0. */
+    CHECK(db_folder_set_scanned(d, music, 1700000000) == DB_OK);
+    CHECK(db_folder_list(d, &list, &count) == DB_OK && count == 2);
+    CHECK(list[0].id == music && strcmp(list[0].path, "C:/Muzyka/Łąka") == 0);
+    CHECK(list[0].tracks == 2 && list[0].scanned_at == 1700000000);
+    CHECK(list[1].id == other && list[1].tracks == 0 && list[1].scanned_at == 0);
+
+    /* Szukanie po ścieżce w dowolnej postaci; tylko równa, nie nadrzędna ani podkatalog. */
+    CHECK(db_folder_find(d, "C:\\Muzyka\\Łąka\\", &id) == DB_OK && id == music);
+    if (platform_path_case_insensitive())
+        CHECK(db_folder_find(d, "c:/muzyka/ŁĄKA", &id) == DB_OK && id == music);
+    CHECK(db_folder_find(d, "C:/Muzyka", &id) == DB_OK && id == 0);
+    CHECK(db_folder_find(d, "C:/Muzyka/Łąka/Rock", &id) == DB_OK && id == 0);
+    CHECK(db_folder_find(d, "względna", &id) == DB_ERR_INVAL);
+
+    folder_tracks_seen seen = {0};
+    CHECK(db_folder_tracks(d, music, count_folder_track, &seen) == DB_OK);
+    CHECK(seen.count == 2 && seen.mtime_sum == 1000 + 5 + 2000 + 7 && seen.saw_polish);
+    seen = (folder_tracks_seen){0};
+    CHECK(db_folder_tracks(d, other, count_folder_track, &seen) == DB_OK && seen.count == 0);
+
+out:
+    db_folder_list_free(list, count);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
+/* Wątek drugiego pisarza: paczki w transakcji na przemian z pojedynczymi zapisami. */
+typedef struct {
+    const char *path;
+    int writer;
+    int64_t folder;
+    int errors;
+    int first_error;
+} writer_job;
+
+enum { WRITER_ROUNDS = 20, WRITER_BATCH = 50 };
+
+static gpointer writer_thread(gpointer data)
+{
+    writer_job *job = data;
+    db *d = NULL;
+    int rc = db_open(job->path, DB_READ_WRITE, &d);
+    if (rc != DB_OK) {
+        job->errors++;
+        job->first_error = rc;
+        return NULL;
+    }
+#define WRITER_CHECK(expr)                                                                         \
+    do {                                                                                           \
+        const int r_ = (expr);                                                                     \
+        if (r_ != DB_OK) {                                                                         \
+            if (job->errors++ == 0)                                                                \
+                job->first_error = r_;                                                             \
+        }                                                                                          \
+    } while (0)
+    for (int round = 0; round < WRITER_ROUNDS; round++) {
+        WRITER_CHECK(db_begin(d));
+        for (int i = 0; i < WRITER_BATCH; i++) {
+            char *uri = g_strdup_printf("local:C:/W%d/paczka-%d-%d.flac", job->writer, round, i);
+            db_track t = empty_track(uri);
+            t.folder_id = job->folder;
+            t.artist = job->writer == 0 ? "Pierwszy" : "Drugi";
+            t.album = "Wspólny";
+            WRITER_CHECK(db_track_put(d, &t, NULL));
+            g_free(uri);
+        }
+        WRITER_CHECK(db_commit(d));
+
+        /* Pojedyncze zapisy poza transakcją: każdy sam bierze blokadę pisarza. */
+        char *uri = g_strdup_printf("local:C:/W%d/sam-%d.flac", job->writer, round);
+        db_track t = empty_track(uri);
+        t.folder_id = job->folder;
+        t.album = "Wspólny";
+        t.artist = "Pojedynczy";
+        WRITER_CHECK(db_track_put(d, &t, NULL));
+        g_free(uri);
+        char *folder = g_strdup_printf("E:/Pisarz%d/%d", job->writer, round);
+        int64_t id = 0;
+        WRITER_CHECK(db_folder_add(d, folder, &id));
+        g_free(folder);
+    }
+#undef WRITER_CHECK
+    db_close(d);
+    return NULL;
+}
+
+typedef struct {
+    const char *path;
+    int rc;
+    int64_t id;
+} folder_add_job;
+
+static gpointer folder_add_thread(gpointer data)
+{
+    folder_add_job *job = data;
+    db *d = NULL;
+    job->rc = db_open(job->path, DB_READ_WRITE, &d);
+    if (job->rc == DB_OK)
+        job->rc = db_folder_add(d, "F:/Czeka", &job->id);
+    db_close(d);
+    return NULL;
+}
+
+static int test_two_writers(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "dwaj-pisarze.db", NULL);
+    db *d = NULL;
+    writer_job jobs[2] = {{.path = path, .writer = 0}, {.path = path, .writer = 1}};
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/W0", &jobs[0].folder) == DB_OK);
+    CHECK(db_folder_add(d, "C:/W1", &jobs[1].folder) == DB_OK);
+
+    GThread *threads[2];
+    for (int i = 0; i < 2; i++)
+        threads[i] = g_thread_new("pisarz", writer_thread, &jobs[i]);
+    for (int i = 0; i < 2; i++)
+        g_thread_join(threads[i]);
+
+    for (int i = 0; i < 2; i++) {
+        if (jobs[i].errors != 0)
+            fprintf(stderr, "pisarz %d: %d błędów, pierwszy: %s\n", i, jobs[i].errors,
+                    db_error_text(jobs[i].first_error));
+        CHECK(jobs[i].errors == 0);
+    }
+    CHECK(q_int(d, "SELECT count(*) FROM tracks") == 2 * WRITER_ROUNDS * (WRITER_BATCH + 1));
+    CHECK(q_int(d, "SELECT count(*) FROM folders") == 2 + 2 * WRITER_ROUNDS);
+    CHECK(q_int(d, "SELECT count(*) FROM pragma_foreign_key_check") == 0);
+
+    /*
+     * Deterministycznie: to połączenie trzyma transakcję zapisu, drugie woła
+     * db_folder_add, które najpierw czyta. Transakcja odroczona dostałaby
+     * SQLITE_BUSY od razu (przejście z odczytu w zapis nie czeka na busy_timeout);
+     * BEGIN IMMEDIATE czeka na nasze COMMIT i się udaje.
+     */
+    CHECK(db_begin(d) == DB_OK);
+    db_track held = empty_track("local:C:/W0/trzymany.flac");
+    held.folder_id = jobs[0].folder;
+    CHECK(db_track_put(d, &held, NULL) == DB_OK);
+    folder_add_job waiting = {.path = path};
+    GThread *waiter = g_thread_new("czekający", folder_add_thread, &waiting);
+    g_usleep(300 * 1000);
+    CHECK(db_commit(d) == DB_OK);
+    g_thread_join(waiter);
+    if (waiting.rc != DB_OK)
+        fprintf(stderr, "db_folder_add przy cudzej transakcji: %s\n", db_error_text(waiting.rc));
+    CHECK(waiting.rc == DB_OK && waiting.id > 0);
+
+out:
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
 int main(void)
 {
     char *base = g_dir_make_tmp("apollon-baza-XXXXXX", NULL);
@@ -745,7 +946,8 @@ int main(void)
                  test_unsupported_version(base) != 0 || test_uri_unique(base) != 0 ||
                  test_album_identity(base) != 0 || test_album_mbid(base) != 0 ||
                  test_folders(base) != 0 || test_cascade(base) != 0 || test_read_only(base) != 0 ||
-                 test_paths(base) != 0;
+                 test_paths(base) != 0 || test_folder_queries(base) != 0 ||
+                 test_two_writers(base) != 0;
 
     remove_tree(base);
     g_free(base);

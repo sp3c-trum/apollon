@@ -42,13 +42,13 @@ enum {
  * UWAGA: handler jest wołany RÓWNOLEGLE Z WIELU WĄTKÓW — z wątku czytającego
  * każdego klienta — i MUSI BYĆ BEZPIECZNY WĄTKOWO. Nie powinien blokować na
  * długo: wstrzymuje wtedy obsługę swojego klienta. Wolno mu wołać
- * ipc_server_broadcast() i ipc_server_playback_changed().
+ * ipc_server_broadcast(), ipc_server_playback_changed() i ipc_server_busy_changed().
  *
  * `resp` przychodzi przygotowane jako "ok bez wyniku" z id polecenia. Handler
  * ustawia wynik (result i jego pola) albo błąd (ok = false, error,
- * error_message). Napisy, które wpisuje do `resp` (error_message, server,
- * track.uri, track.codec), alokuje przez g_strdup()/g_malloc() — serwer zwalnia
- * je po wysłaniu. Pól has_id i id nie zmienia.
+ * error_message). Napisy i tablice, które wpisuje do `resp` (error_message,
+ * server, track.*, folder.path, folders), alokuje przez g_strdup()/g_malloc() —
+ * serwer zwalnia je po wysłaniu (protocol_response_clear). Pól has_id i id nie zmienia.
  *
  * Zwraca 0 albo wartość ujemną; ujemna (i odpowiedź, której nie da się
  * zapisać) kończy się błędem "internal" dla klienta.
@@ -95,6 +95,12 @@ int ipc_server_broadcast(ipc_server *s, const protocol_message *event);
  * regułom zakończenia. Wolno wołać z dowolnego wątku.
  */
 void ipc_server_playback_changed(ipc_server *s, bool active);
+
+/*
+ * Trwa praca w tle (skan biblioteki): zatrzymuje regułę 4 i odkłada regułę 3
+ * do jej końca (lifecycle.h). Wolno wołać z dowolnego wątku.
+ */
+void ipc_server_busy_changed(ipc_server *s, bool busy);
 
 /*
  * Dlaczego ipc_server_run() wróciło (reguły z lifecycle.h); LIFECYCLE_RUNNING,

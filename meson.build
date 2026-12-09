@@ -14,6 +14,8 @@ project(
 
 # GLib (bez GTK) jest biblioteką bazową wszystkich programów.
 glib_dep = dependency('glib-2.0', version: '>=2.70', include_type: 'system')
+# Skaner biblioteki przegląda katalogi przez GIO (rozmiar i czas pliku bez osobnego stat).
+gio_dep = dependency('gio-2.0', version: '>=2.70', include_type: 'system')
 
 subdir('common')
 subdir('platform')

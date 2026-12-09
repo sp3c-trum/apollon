@@ -31,11 +31,14 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 ## M3 — Biblioteka
 
 - [x] 1. Schemat SQLite z migracjami (tabela `schema_version`).
-- [ ] 2. Skaner w osobnym wątku: rekurencyjny przegląd katalogu muzyki, tagi i okładki przez libavformat.
+- [x] 2. Skaner w osobnym wątku: rekurencyjny przegląd katalogu muzyki, tagi i okładki przez libavformat.
   - [x] Moduł tagów `daemon/tags.c` (ścieżka → metadane, bez bazy i wątków).
-- [ ] 3. Ponowny skan obejmuje tylko zmienione pliki (mtime) i usuwa zniknięte.
+  - [x] Skaner `daemon/scanner.c` (własny wątek i połączenie z bazą, paczki w transakcjach, przerywanie) i polecenia `library_*` w protokole (`daemon/library.c`, `apollonctl library`).
+  - Okładki: skaner zna tylko `has_cover`; obrazki i miniatury czyta krok 4.
+- [x] 3. Ponowny skan obejmuje tylko zmienione pliki (mtime) i usuwa zniknięte.
 - [ ] 4. Miniatury okładek w dwóch rozmiarach w `%LOCALAPPDATA%\apollon\covers\`.
 - [ ] 5. Indeks FTS5 i polecenia `apollonctl scan` oraz `apollonctl search`.
+  - [x] `apollonctl scan` (z paskiem postępu) — razem z krokiem 3.
 - [ ] 6. Historia odsłuchań: tabela `plays` zapisywana przez kontroler przy końcu, pominięciu albo zatrzymaniu utworu. Zbieranie rusza już teraz, żeby przy budowie widoku statystyk w M11 była historia z wielu miesięcy.
 
 ## M4 — GUI: okno, biblioteka, odtwarzanie

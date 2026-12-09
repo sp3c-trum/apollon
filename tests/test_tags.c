@@ -294,6 +294,26 @@ out:
     return failed;
 }
 
+/*
+ * MP3 bez nagłówka Xing/Info (1 s): długości nie ma w nagłówku, tags_read
+ * musi ją oszacować przez avformat_find_stream_info mimo ciasnych limitów.
+ */
+static int test_mp3_no_xing(const char *path)
+{
+    int failed = 0;
+    tags_info *t = NULL;
+
+    CHECK(tags_read(path, NULL, &t) == TAGS_OK);
+    CHECK(same_text(t->codec, "mp3") && t->sample_rate == 44100 && t->channels == 2);
+    fprintf(stderr, "MP3 bez Xing: %lld ms, %d kb/s\n", (long long)t->duration_ms, t->bitrate_kbps);
+    CHECK(t->duration_ms >= 940 && t->duration_ms <= 1060);
+    CHECK(t->bitrate_kbps >= 120 && t->bitrate_kbps <= 136);
+
+out:
+    tags_free(t);
+    return failed;
+}
+
 /* Kopiuje plik pod nową ścieżkę, tworząc katalogi. */
 static bool copy_file(const char *from, const char *to)
 {
@@ -440,9 +460,9 @@ int main(int argc, char **argv)
     int failed =
         test_clean_and_parse() != 0 || test_title_from_filename() != 0 || test_guess_paths() != 0;
     const bool skip = argc == 2 && strcmp(args[1], "--skip") == 0;
-    if (!skip && argc != 5 && argc != 7) {
+    if (!skip && argc != 5 && argc != 8) {
         fprintf(stderr, "użycie: test_tags --skip | <pl.flac> <split.flac> <comp.flac> "
-                        "<none.flac> [<v24.mp3> <v23.mp3>]\n");
+                        "<none.flac> [<v24.mp3> <v23.mp3> <bez-xing.mp3>]\n");
         g_strfreev(args);
         return 2;
     }
@@ -451,8 +471,9 @@ int main(int argc, char **argv)
         char *base = g_dir_make_tmp("apollon-tagi-XXXXXX", NULL);
         failed = base == NULL || test_flac(args[1], args[2], args[3], args[4]) != 0 ||
                  test_guess_files(base, args[4]) != 0 || test_broken(base, args[1]) != 0;
-        if (!failed && argc == 7)
-            failed = test_mp3(args[5], "ID3v2.4") != 0 || test_mp3(args[6], "ID3v2.3") != 0;
+        if (!failed && argc == 8)
+            failed = test_mp3(args[5], "ID3v2.4") != 0 || test_mp3(args[6], "ID3v2.3") != 0 ||
+                     test_mp3_no_xing(args[7]) != 0;
         if (base != NULL)
             remove_tree(base);
         g_free(base);
@@ -465,6 +486,6 @@ int main(int argc, char **argv)
         printf("test_tags: pominięty (brak ffmpeg), czyste funkcje OK\n");
         return EXIT_SKIP;
     }
-    printf("test_tags: OK%s\n", argc == 7 ? "" : " (bez MP3: brak libmp3lame)");
+    printf("test_tags: OK%s\n", argc == 8 ? "" : " (bez MP3: brak libmp3lame)");
     return 0;
 }

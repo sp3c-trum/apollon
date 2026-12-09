@@ -103,7 +103,12 @@ const char *db_error_text(int rc);
 /* Komunikat SQLite o ostatnim błędzie tego połączenia (ważny do następnego wywołania). */
 const char *db_last_error(db *d);
 
-/* Transakcja obejmująca wiele zapisów (np. paczkę ze skanera). */
+/*
+ * Transakcja obejmująca wiele zapisów (np. paczkę ze skanera). db_begin to
+ * BEGIN IMMEDIATE; pojedyncze zapisy poza nią też biorą blokadę pisarza od
+ * razu, więc kilka połączeń RW w jednym procesie czeka na siebie (do
+ * DB_BUSY_TIMEOUT_MS) zamiast dostawać DB_ERR_BUSY. Paczki mają być krótkie.
+ */
 int db_begin(db *d);
 int db_commit(db *d);
 int db_rollback(db *d);
@@ -125,6 +130,33 @@ int db_folder_add(db *d, const char *path, int64_t *id);
 
 /* Usuwa folder razem z jego utworami; osierocone albumy, wykonawcy i okładki znikają. */
 int db_folder_remove(db *d, int64_t id);
+
+typedef struct {
+    int64_t id;
+    char *path;         /* postać znormalizowana */
+    int64_t scanned_at; /* koniec ostatniego pełnego skanu (s od epoki); 0 = nigdy */
+    int64_t tracks;     /* liczba utworów w folderze */
+} db_folder;
+
+/* Wszystkie foldery, po ścieżce. Zwolnić przez db_folder_list_free(). */
+int db_folder_list(db *d, db_folder **out, size_t *count);
+void db_folder_list_free(db_folder *folders, size_t count);
+
+/*
+ * Id folderu o tej ścieżce (normalizacja i porównanie wielkości liter jak
+ * w db_folder_add); *id = 0, gdy takiego nie ma. Ścieżka względna: DB_ERR_INVAL.
+ */
+int db_folder_find(db *d, const char *path, int64_t *id);
+
+/* Zapisuje koniec pełnego skanu folderu (s od epoki). */
+int db_folder_set_scanned(db *d, int64_t id, int64_t at);
+
+/* Wołana dla każdego utworu folderu; napisy ważne tylko na czas wywołania. */
+typedef void (*db_folder_track_fn)(void *user, const char *uri, const char *path, int64_t mtime_us,
+                                   int64_t size);
+
+/* Przechodzi utwory folderu (kolejność dowolna). */
+int db_folder_tracks(db *d, int64_t folder_id, db_folder_track_fn fn, void *user);
 
 /*
  * Okładka o danym skrócie treści (np. SHA-1 obrazka, szesnastkowo);

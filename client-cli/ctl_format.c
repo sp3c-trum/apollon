@@ -232,9 +232,65 @@ char *ctl_format_event(const protocol_event *e)
     }
     case PROTOCOL_EVENT_VOLUME_CHANGED:
         return g_strdup_printf("głośność: %d", e->volume);
+    case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
+        return g_strdup_printf("skan %" G_GINT64_FORMAT ": %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT
+                               ", zmienionych %" G_GINT64_FORMAT ", usuniętych %" G_GINT64_FORMAT,
+                               e->scan.scan_id, e->scan.scanned, e->scan.total, e->scan.changed,
+                               e->scan.removed);
+    case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED: {
+        char *summary = ctl_format_scan_summary(&e->scan);
+        char *line = g_strdup_printf("skan %" G_GINT64_FORMAT ": %s", e->scan.scan_id, summary);
+        g_free(summary);
+        return line;
+    }
     default:
         return NULL;
     }
+}
+
+char *ctl_format_scan_progress(const protocol_scan *s)
+{
+    if (s == NULL)
+        return NULL;
+    if (s->total <= 0)
+        return g_strdup("szukam plików…");
+
+    const int64_t done = MIN(s->scanned, s->total);
+    const int percent = (int)(done * 100 / s->total);
+    const int filled = (int)(done * CTL_SCAN_BAR_WIDTH / s->total);
+    char bar[CTL_SCAN_BAR_WIDTH + 1];
+    for (int i = 0; i < CTL_SCAN_BAR_WIDTH; i++)
+        bar[i] = i < filled ? '#' : '-';
+    bar[CTL_SCAN_BAR_WIDTH] = '\0';
+    return g_strdup_printf("[%s] %3d%%  %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT
+                           "  zmienionych %" G_GINT64_FORMAT "  usuniętych %" G_GINT64_FORMAT,
+                           bar, percent, s->scanned, s->total, s->changed, s->removed);
+}
+
+char *ctl_format_scan_summary(const protocol_scan *s)
+{
+    if (s == NULL)
+        return NULL;
+    return g_strdup_printf("skan %s: plików %" G_GINT64_FORMAT ", zmienionych %" G_GINT64_FORMAT
+                           ", usuniętych %" G_GINT64_FORMAT ", błędów odczytu %" G_GINT64_FORMAT,
+                           s->cancelled ? "przerwany" : "zakończony", s->total, s->changed,
+                           s->removed, s->failed);
+}
+
+char *ctl_format_folder(const protocol_folder *f)
+{
+    if (f == NULL || f->path == NULL)
+        return NULL;
+    char *when = NULL;
+    GDateTime *dt = f->scanned_at > 0 ? g_date_time_new_from_unix_local(f->scanned_at) : NULL;
+    if (dt != NULL) {
+        when = g_date_time_format(dt, "%Y-%m-%d %H:%M");
+        g_date_time_unref(dt);
+    }
+    char *line = g_strdup_printf("%s  (utworów: %" G_GINT64_FORMAT ", ostatni skan: %s)", f->path,
+                                 f->tracks, when != NULL ? when : "nigdy");
+    g_free(when);
+    return line;
 }
 
 size_t ctl_batch_size(char *const *uris, size_t count, size_t budget)

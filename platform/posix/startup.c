@@ -2,6 +2,7 @@
 
 #include <signal.h>
 #include <stddef.h>
+#include <unistd.h>
 
 #include <glib.h>
 
@@ -32,6 +33,11 @@ int platform_args_utf8(int argc, char **argv, int *out_argc, char ***out)
     *out_argc = argc;
     *out = args;
     return PLATFORM_OK;
+}
+
+bool platform_stdout_is_terminal(void)
+{
+    return isatty(STDOUT_FILENO) == 1;
 }
 
 void platform_console_init(void)

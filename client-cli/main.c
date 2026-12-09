@@ -44,6 +44,10 @@ static const char usage_text[] =
     "  volume [0-100]    pokaż albo ustaw głośność\n"
     "  status            stan odtwarzania\n"
     "  watch             zdarzenia na żywo, do Ctrl+C\n"
+    "  library add <katalog>     dodaj folder z muzyką do biblioteki\n"
+    "  library remove <katalog>  usuń folder (i jego utwory) z biblioteki\n"
+    "  library list              foldery biblioteki\n"
+    "  scan              przeskanuj foldery biblioteki (tylko zmiany), z postępem\n"
     "  quit              zakończ apollond\n"
     "  --version\n";
 
@@ -395,6 +399,186 @@ static int cmd_watch(const globals *g, char **args, int n)
     return code;
 }
 
+/* Ścieżka katalogu z wiersza poleceń jako bezwzględna (względna od bieżącego katalogu). */
+static char *absolute_dir(const char *arg)
+{
+    return g_canonicalize_filename(arg, NULL);
+}
+
+static int library_add(ctl_client *c, const char *arg)
+{
+    char *path = absolute_dir(arg);
+    protocol_command cmd = command_of(PROTOCOL_CMD_LIBRARY_ADD_FOLDER);
+    cmd.path = path;
+    protocol_message *reply = NULL;
+    int code = request(c, "library add", cmd, &reply);
+    if (code == EXIT_OK) {
+        const protocol_response *r = &reply->u.response;
+        printf("dodano: %s\n", r->result == PROTOCOL_RESULT_FOLDER ? r->folder.path : path);
+        printf("pliki trafią do biblioteki po: apollonctl scan\n");
+    }
+    protocol_message_free(reply);
+    g_free(path);
+    return code;
+}
+
+static int library_remove(ctl_client *c, const char *arg)
+{
+    char *path = absolute_dir(arg);
+    protocol_command cmd = command_of(PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER);
+    cmd.path = path;
+    const int code = request(c, "library remove", cmd, NULL);
+    if (code == EXIT_OK)
+        printf("usunięto: %s\n", path);
+    g_free(path);
+    return code;
+}
+
+static int library_list(ctl_client *c)
+{
+    protocol_message *reply = NULL;
+    int code = request(c, "library list", command_of(PROTOCOL_CMD_LIBRARY_FOLDERS), &reply);
+    if (code == EXIT_OK) {
+        const protocol_response *r = &reply->u.response;
+        if (r->result != PROTOCOL_RESULT_FOLDERS)
+            code = report_client_error(CTL_CLIENT_ERR_PROTOCOL, NULL);
+        else if (r->folder_count == 0)
+            printf("biblioteka nie ma folderów (dodaj: apollonctl library add <katalog>)\n");
+        for (size_t i = 0; code == EXIT_OK && i < r->folder_count; i++) {
+            char *line = ctl_format_folder(&r->folders[i]);
+            printf("%s\n", line);
+            g_free(line);
+        }
+    }
+    protocol_message_free(reply);
+    return code;
+}
+
+/* library add|remove <katalog>, library list. Demon startuje, gdy nie działa (nic nie gra). */
+static int cmd_library(const globals *g, char **args, int n)
+{
+    const char *sub = args[0];
+    const bool is_add = strcmp(sub, "add") == 0;
+    const bool is_remove = strcmp(sub, "remove") == 0;
+    const bool is_list = strcmp(sub, "list") == 0;
+    if (!is_add && !is_remove && !is_list) {
+        fprintf(stderr, "apollonctl: library: nieznane polecenie: %s\n", sub);
+        return usage_error();
+    }
+    if ((is_list && n != 1) || (!is_list && n != 2)) {
+        fprintf(stderr, "apollonctl: library %s: zła liczba argumentów\n", sub);
+        return usage_error();
+    }
+
+    ctl_client *c = NULL;
+    int code = connect_daemon(g, true, false, &c);
+    if (code == EXIT_OK)
+        code = is_add      ? library_add(c, args[1])
+               : is_remove ? library_remove(c, args[1])
+                           : library_list(c);
+    ctl_client_free(c);
+    return code;
+}
+
+/* Linia postępu nadpisywana w miejscu; poprzednią (dłuższą) zamazują spacje. */
+static void show_progress(const char *line, size_t *shown)
+{
+    const size_t len = g_utf8_strlen(line, -1);
+    printf("\r%s", line);
+    for (size_t i = len; i < *shown; i++)
+        putchar(' ');
+    fflush(stdout);
+    *shown = len;
+}
+
+static void clear_progress(size_t *shown)
+{
+    if (*shown == 0)
+        return;
+    printf("\r");
+    for (size_t i = 0; i < *shown; i++)
+        putchar(' ');
+    printf("\r");
+    *shown = 0;
+}
+
+static int cmd_scan(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    ctl_client *c = NULL;
+    protocol_message *msg = NULL;
+    int code = connect_daemon(g, true, true, &c);
+    if (code != EXIT_OK)
+        return code;
+
+    /* Zdarzenia, które przyjdą przed odpowiedzią, ctl_client zachowuje. */
+    code = request(c, "scan", command_of(PROTOCOL_CMD_LIBRARY_SCAN), &msg);
+    int64_t scan_id = 0;
+    if (code == EXIT_OK) {
+        if (msg->u.response.result == PROTOCOL_RESULT_SCAN)
+            scan_id = msg->u.response.scan_id;
+        else
+            code = report_client_error(CTL_CLIENT_ERR_PROTOCOL, NULL);
+    }
+    protocol_message_free(msg);
+    msg = NULL;
+    if (code != EXIT_OK) {
+        ctl_client_free(c);
+        return code;
+    }
+
+    atomic_store(&interrupted, false);
+    platform_on_interrupt(on_interrupt, c);
+    const bool terminal = platform_stdout_is_terminal();
+    size_t shown = 0;
+    for (;;) {
+        const int rc = ctl_client_next_event(c, &msg);
+        if (rc == CTL_CLIENT_ERR_CLOSED && atomic_load(&interrupted)) {
+            clear_progress(&shown);
+            fprintf(stderr, "apollonctl: przerwano; skan trwa dalej w apollond\n");
+            break;
+        }
+        if (rc == CTL_CLIENT_ERR_CLOSED) {
+            clear_progress(&shown);
+            fprintf(stderr, "apollonctl: apollond zakończył pracę w trakcie skanu\n");
+            code = EXIT_COMM;
+            break;
+        }
+        if (rc != CTL_CLIENT_OK) {
+            clear_progress(&shown);
+            code = report_client_error(rc, NULL);
+            break;
+        }
+
+        const protocol_event *ev = &msg->u.event;
+        const bool ours = ev->scan.scan_id == scan_id;
+        if (ours && ev->type == PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS && terminal) {
+            char *line = ctl_format_scan_progress(&ev->scan);
+            show_progress(line, &shown);
+            g_free(line);
+        } else if (ours && ev->type == PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED) {
+            clear_progress(&shown);
+            char *line = ctl_format_scan_summary(&ev->scan);
+            printf("%s\n", line);
+            g_free(line);
+            if (ev->scan.cancelled) {
+                fprintf(stderr, "apollonctl: skan przerwał nowy skan albo usunięcie folderu\n");
+                code = EXIT_REJECTED;
+            }
+            protocol_message_free(msg);
+            msg = NULL;
+            break;
+        }
+        protocol_message_free(msg);
+        msg = NULL;
+    }
+
+    platform_on_interrupt(NULL, NULL);
+    ctl_client_free(c);
+    return code;
+}
+
 static int cmd_quit(const globals *g, char **args, int n)
 {
     (void)args;
@@ -445,10 +629,11 @@ typedef struct {
 } command;
 
 static const command commands[] = {
-    {"play", 0, -1, cmd_play},    {"add", 1, -1, cmd_add},    {"pause", 0, 0, cmd_pause},
-    {"resume", 0, 0, cmd_resume}, {"stop", 0, 0, cmd_stop},   {"next", 0, 0, cmd_next},
-    {"prev", 0, 0, cmd_prev},     {"seek", 1, 1, cmd_seek},   {"volume", 0, 1, cmd_volume},
-    {"status", 0, 0, cmd_status}, {"watch", 0, 0, cmd_watch}, {"quit", 0, 0, cmd_quit},
+    {"play", 0, -1, cmd_play},      {"add", 1, -1, cmd_add},    {"pause", 0, 0, cmd_pause},
+    {"resume", 0, 0, cmd_resume},   {"stop", 0, 0, cmd_stop},   {"next", 0, 0, cmd_next},
+    {"prev", 0, 0, cmd_prev},       {"seek", 1, 1, cmd_seek},   {"volume", 0, 1, cmd_volume},
+    {"status", 0, 0, cmd_status},   {"watch", 0, 0, cmd_watch}, {"quit", 0, 0, cmd_quit},
+    {"library", 1, 2, cmd_library}, {"scan", 0, 0, cmd_scan},
 };
 
 static int run(int argc, char **argv)

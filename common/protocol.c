@@ -28,6 +28,10 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_QUEUE_CLEAR] = "queue_clear",
     [PROTOCOL_CMD_STATUS] = "status",
     [PROTOCOL_CMD_QUIT] = "quit",
+    [PROTOCOL_CMD_LIBRARY_ADD_FOLDER] = "library_add_folder",
+    [PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER] = "library_remove_folder",
+    [PROTOCOL_CMD_LIBRARY_FOLDERS] = "library_folders",
+    [PROTOCOL_CMD_LIBRARY_SCAN] = "library_scan",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -35,6 +39,8 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_TRACK_CHANGED] = "track_changed",
     [PROTOCOL_EVENT_POSITION] = "position",
     [PROTOCOL_EVENT_VOLUME_CHANGED] = "volume_changed",
+    [PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS] = "library_scan_progress",
+    [PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED] = "library_scan_finished",
 };
 
 static const char *const role_names[PROTOCOL_ROLE_COUNT] = {
@@ -59,6 +65,7 @@ static const char *const error_names[PROTOCOL_ERROR_COUNT] = {
     [PROTOCOL_ERROR_BAD_STATE] = "bad_state",
     [PROTOCOL_ERROR_NOT_FOUND] = "not_found",
     [PROTOCOL_ERROR_INTERNAL] = "internal",
+    [PROTOCOL_ERROR_CONFLICT] = "conflict",
 };
 
 static const char *name_of(const char *const *names, unsigned count, unsigned value)
@@ -219,6 +226,11 @@ static bool command_valid(const protocol_command *c)
                 return false;
         }
         return true;
+    case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
+    case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
+        return c->path != NULL && c->path[0] != '\0';
+    case PROTOCOL_CMD_LIBRARY_FOLDERS:
+    case PROTOCOL_CMD_LIBRARY_SCAN:
     case PROTOCOL_CMD_PAUSE:
     case PROTOCOL_CMD_RESUME:
     case PROTOCOL_CMD_STOP:
@@ -232,6 +244,19 @@ static bool command_valid(const protocol_command *c)
         break;
     }
     return false;
+}
+
+static bool folder_valid(const protocol_folder *f)
+{
+    return in_range(f->id, 1, PROTOCOL_MAX_ID) && f->path != NULL &&
+           in_range(f->scanned_at, 0, PROTOCOL_MAX_ID) && in_range(f->tracks, 0, PROTOCOL_MAX_ID);
+}
+
+static bool scan_valid(const protocol_scan *s)
+{
+    return in_range(s->scan_id, 1, PROTOCOL_MAX_ID) && in_range(s->total, 0, PROTOCOL_MAX_ID) &&
+           in_range(s->scanned, 0, PROTOCOL_MAX_ID) && in_range(s->changed, 0, PROTOCOL_MAX_ID) &&
+           in_range(s->removed, 0, PROTOCOL_MAX_ID) && in_range(s->failed, 0, PROTOCOL_MAX_ID);
 }
 
 static bool response_valid(const protocol_response *r)
@@ -255,6 +280,18 @@ static bool response_valid(const protocol_response *r)
                (!r->has_track || track_valid(&r->track));
     case PROTOCOL_RESULT_QUEUE_ADD:
         return in_range(r->added, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_RESULT_FOLDER:
+        return folder_valid(&r->folder);
+    case PROTOCOL_RESULT_FOLDERS:
+        if (r->folder_count > 0 && r->folders == NULL)
+            return false;
+        for (size_t i = 0; i < r->folder_count; i++) {
+            if (!folder_valid(&r->folders[i]))
+                return false;
+        }
+        return true;
+    case PROTOCOL_RESULT_SCAN:
+        return in_range(r->scan_id, 1, PROTOCOL_MAX_ID);
     }
     return false;
 }
@@ -272,6 +309,9 @@ static bool event_valid(const protocol_event *e)
                in_range(e->duration_ms, -1, PROTOCOL_MAX_ID);
     case PROTOCOL_EVENT_VOLUME_CHANGED:
         return in_range(e->volume, 0, PROTOCOL_VOLUME_MAX);
+    case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
+    case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
+        return scan_valid(&e->scan);
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -291,6 +331,26 @@ static void track_clear(protocol_track *t)
     free_str(t->codec);
 }
 
+void protocol_response_clear(protocol_response *r)
+{
+    if (r == NULL)
+        return;
+    free_str(r->error_message);
+    free_str(r->server);
+    track_clear(&r->track);
+    free_str(r->folder.path);
+    for (size_t i = 0; r->folders != NULL && i < r->folder_count; i++)
+        free_str(r->folders[i].path);
+    g_free(r->folders);
+    r->error_message = NULL;
+    r->server = NULL;
+    r->track.uri = NULL;
+    r->track.codec = NULL;
+    r->folder.path = NULL;
+    r->folders = NULL;
+    r->folder_count = 0;
+}
+
 void protocol_message_free(protocol_message *msg)
 {
     if (msg == NULL)
@@ -299,6 +359,7 @@ void protocol_message_free(protocol_message *msg)
     switch (msg->kind) {
     case PROTOCOL_MSG_COMMAND:
         free_str(msg->u.command.client);
+        free_str(msg->u.command.path);
         if (msg->u.command.uris != NULL) {
             for (size_t i = 0; i < msg->u.command.uri_count; i++)
                 g_free(msg->u.command.uris[i]);
@@ -306,9 +367,7 @@ void protocol_message_free(protocol_message *msg)
         }
         break;
     case PROTOCOL_MSG_RESPONSE:
-        free_str(msg->u.response.error_message);
-        free_str(msg->u.response.server);
-        track_clear(&msg->u.response.track);
+        protocol_response_clear(&msg->u.response);
         break;
     case PROTOCOL_MSG_EVENT:
         track_clear(&msg->u.event.track);
@@ -521,6 +580,10 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
     case PROTOCOL_CMD_QUEUE_ADD:
         rc = parse_queue_add(args, c);
         break;
+    case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
+    case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
+        rc = json_const_str(yyjson_obj_get(args, "path"), &c->path, PROTOCOL_ERR_ARGS);
+        break;
     default:
         break;
     }
@@ -528,6 +591,20 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
         return rc;
 
     return command_valid(c) ? PROTOCOL_OK : PROTOCOL_ERR_ARGS;
+}
+
+/* Folder: {"id","path","scanned_at" (liczba albo null),"tracks"}. */
+static int parse_folder(yyjson_val *obj, protocol_folder *f)
+{
+    if (!json_i64(yyjson_obj_get(obj, "id"), &f->id) ||
+        !json_i64(yyjson_obj_get(obj, "tracks"), &f->tracks))
+        return PROTOCOL_ERR_MESSAGE;
+    yyjson_val *scanned = yyjson_obj_get(obj, "scanned_at");
+    if (yyjson_is_null(scanned))
+        f->scanned_at = 0;
+    else if (!json_i64(scanned, &f->scanned_at))
+        return PROTOCOL_ERR_MESSAGE;
+    return json_const_str(yyjson_obj_get(obj, "path"), &f->path, PROTOCOL_ERR_MESSAGE);
 }
 
 static int parse_result(yyjson_val *result, protocol_response *r)
@@ -560,6 +637,43 @@ static int parse_result(yyjson_val *result, protocol_response *r)
         if (!json_i64(yyjson_obj_get(result, "added"), &r->added))
             return PROTOCOL_ERR_MESSAGE;
         return PROTOCOL_OK;
+    }
+
+    if (yyjson_obj_get(result, "folder") != NULL) {
+        r->result = PROTOCOL_RESULT_FOLDER;
+        yyjson_val *folder = yyjson_obj_get(result, "folder");
+        return yyjson_is_obj(folder) ? parse_folder(folder, &r->folder) : PROTOCOL_ERR_MESSAGE;
+    }
+
+    if (yyjson_obj_get(result, "folders") != NULL) {
+        r->result = PROTOCOL_RESULT_FOLDERS;
+        yyjson_val *arr = yyjson_obj_get(result, "folders");
+        if (!yyjson_is_arr(arr))
+            return PROTOCOL_ERR_MESSAGE;
+        const size_t count = yyjson_arr_size(arr);
+        if (count == 0)
+            return PROTOCOL_OK;
+        r->folders = g_try_malloc0_n(count, sizeof(protocol_folder));
+        if (r->folders == NULL)
+            return PROTOCOL_ERR_NOMEM;
+        size_t idx, max;
+        yyjson_val *item;
+        yyjson_arr_foreach(arr, idx, max, item)
+        {
+            if (!yyjson_is_obj(item))
+                return PROTOCOL_ERR_MESSAGE;
+            r->folder_count = idx + 1;
+            const int rc = parse_folder(item, &r->folders[idx]);
+            if (rc != PROTOCOL_OK)
+                return rc;
+        }
+        return PROTOCOL_OK;
+    }
+
+    if (yyjson_obj_get(result, "scan_id") != NULL) {
+        r->result = PROTOCOL_RESULT_SCAN;
+        return json_i64(yyjson_obj_get(result, "scan_id"), &r->scan_id) ? PROTOCOL_OK
+                                                                        : PROTOCOL_ERR_MESSAGE;
     }
 
     r->result = PROTOCOL_RESULT_NONE;
@@ -648,6 +762,24 @@ static int parse_event(yyjson_val *root, protocol_event *e)
         if (!json_int(yyjson_obj_get(root, "volume"), &e->volume))
             return PROTOCOL_ERR_MESSAGE;
         break;
+    case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
+    case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED: {
+        protocol_scan *sc = &e->scan;
+        if (!json_i64(yyjson_obj_get(root, "scan_id"), &sc->scan_id) ||
+            !json_i64(yyjson_obj_get(root, "total"), &sc->total) ||
+            !json_i64(yyjson_obj_get(root, "scanned"), &sc->scanned) ||
+            !json_i64(yyjson_obj_get(root, "changed"), &sc->changed) ||
+            !json_i64(yyjson_obj_get(root, "removed"), &sc->removed))
+            return PROTOCOL_ERR_MESSAGE;
+        if (e->type == PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED) {
+            yyjson_val *cancelled = yyjson_obj_get(root, "cancelled");
+            if (!json_i64(yyjson_obj_get(root, "failed"), &sc->failed) ||
+                !yyjson_is_bool(cancelled))
+                return PROTOCOL_ERR_MESSAGE;
+            sc->cancelled = yyjson_get_bool(cancelled);
+        }
+        break;
+    }
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -775,12 +907,29 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
         chk(ok, yyjson_mut_obj_add_val(doc, args, "uris", uris));
         break;
     }
+    case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
+    case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
+        chk(ok, yyjson_mut_obj_add_str(doc, args, "path", c->path));
+        break;
     default:
         break;
     }
 
     if (yyjson_mut_obj_size(args) > 0)
         chk(ok, yyjson_mut_obj_add_val(doc, root, "args", args));
+}
+
+static yyjson_mut_val *build_folder(yyjson_mut_doc *doc, const protocol_folder *f, bool *ok)
+{
+    yyjson_mut_val *obj = yyjson_mut_obj(doc);
+    chk(ok, yyjson_mut_obj_add_int(doc, obj, "id", f->id));
+    chk(ok, yyjson_mut_obj_add_str(doc, obj, "path", f->path));
+    if (f->scanned_at > 0)
+        chk(ok, yyjson_mut_obj_add_int(doc, obj, "scanned_at", f->scanned_at));
+    else
+        chk(ok, yyjson_mut_obj_add_null(doc, obj, "scanned_at"));
+    chk(ok, yyjson_mut_obj_add_int(doc, obj, "tracks", f->tracks));
+    return obj;
 }
 
 static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const protocol_response *r,
@@ -821,6 +970,19 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
     case PROTOCOL_RESULT_QUEUE_ADD:
         chk(ok, yyjson_mut_obj_add_int(doc, result, "added", r->added));
         break;
+    case PROTOCOL_RESULT_FOLDER:
+        chk(ok, yyjson_mut_obj_add_val(doc, result, "folder", build_folder(doc, &r->folder, ok)));
+        break;
+    case PROTOCOL_RESULT_FOLDERS: {
+        yyjson_mut_val *arr = yyjson_mut_arr(doc);
+        for (size_t i = 0; i < r->folder_count; i++)
+            chk(ok, yyjson_mut_arr_append(arr, build_folder(doc, &r->folders[i], ok)));
+        chk(ok, yyjson_mut_obj_add_val(doc, result, "folders", arr));
+        break;
+    }
+    case PROTOCOL_RESULT_SCAN:
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "scan_id", r->scan_id));
+        break;
     case PROTOCOL_RESULT_NONE:
         break;
     }
@@ -846,6 +1008,18 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
         break;
     case PROTOCOL_EVENT_VOLUME_CHANGED:
         chk(ok, yyjson_mut_obj_add_int(doc, root, "volume", e->volume));
+        break;
+    case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
+    case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "scan_id", e->scan.scan_id));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "total", e->scan.total));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "scanned", e->scan.scanned));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "changed", e->scan.changed));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "removed", e->scan.removed));
+        if (e->type == PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED) {
+            chk(ok, yyjson_mut_obj_add_int(doc, root, "failed", e->scan.failed));
+            chk(ok, yyjson_mut_obj_add_bool(doc, root, "cancelled", e->scan.cancelled));
+        }
         break;
     case PROTOCOL_EVENT_COUNT:
         break;
