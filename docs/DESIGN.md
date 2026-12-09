@@ -1,0 +1,228 @@
+# apollon — wygląd interfejsu (kierunek A+C 1)
+
+Ten dokument opisuje słowami to, co pokazują makiety w `docs/mockups/`. Gdy makieta
+i ten dokument się różnią, **rozstrzyga ten dokument**: makiety to obrazki poglądowe
+(okładki są zastępcze, ikony przykładowe).
+
+Kierunek: ciemny, „studyjny” układ z panelem bocznym (jak Spotify) i delikatną
+**poświatą w kolorach okładki** grającego utworu. Ciemny motyw jest domyślny i najważniejszy;
+jasny dojdzie jako jeden z motywów w M7.
+
+## 0. Zasady nadrzędne
+
+1. **W kodzie C nie ma kolorów, rozmiarów czcionek, odstępów ani promieni.** Widżety dostają
+   klasy CSS, a wartości żyją wyłącznie w `client-gtk/data/style.css`. Bez tego motywy z M7
+   nie zadziałają.
+2. Kolory są nazwane (sekcja 2) i używane tylko przez nazwy.
+3. Akcent (`accent`) i drugi kolor poświaty (`glow_2`) są **dynamiczne**: w M7 będą liczone
+   z okładki. W M4 są stałe (`#F5A524`, `#6D3FD1`), ale już teraz idą przez nazwy, żeby
+   później wystarczyło podmienić dwie wartości w jednym miejscu.
+4. Cele kliknięcia mają co najmniej 44×44 px. Każdy przycisk z samą ikoną ma podpowiedź
+   (tooltip) i etykietę dostępności.
+5. Liczby, które się zmieniają (czasy, liczniki), mają cyfry tabelaryczne
+   (`font-feature-settings: "tnum"`), żeby nie skakały.
+
+## 1. Makiety
+
+| Plik w `docs/mockups/` | Artboard na kanwie | Kiedy używać |
+| --- | --- | --- |
+| `albumy.png` | A+C 1 — WYBRANY kierunek | siatka albumów, panel boczny, pasek odtwarzania (M4.2, M4.3, M4.5) |
+| `album.png` | Widok albumu | M4.4 |
+| `utwory.png` | Utwory (tabela) | M4.4 |
+| `wykonawcy.png` | Wykonawcy | M4.4 |
+| `teraz.png` | Teraz odtwarzane | M4.6 |
+| `start.png` | Pusta biblioteka i skan | M4.3 (stan pusty) |
+| `mini.png` | Miniodtwarzacz | M5 |
+| `system.png` | System wyglądu | zawsze, razem z tym plikiem |
+
+## 2. Kolory
+
+Definiowane raz na górze `style.css` (`@define-color` albo zmienne CSS, zależnie od tego,
+co obsługuje wersja GTK z MSYS2 — sprawdź i wybierz jedno). Akcent i `glow_2` ustawia
+w czasie działania osobny, mały `GtkCssProvider` o wyższym priorytecie, podmieniany przy
+zmianie utworu.
+
+| Nazwa | Wartość | Do czego |
+| --- | --- | --- |
+| `window_bg` | `#0E0F11` | tło okna i widoków |
+| `sidebar_bg` | `#0B0C0E` przy 80% krycia | panel boczny (poświata lekko prześwituje) |
+| `surface` | `#141518` (pasek: 90% krycia) | pasek odtwarzania, karty, panele |
+| `field_bg` | `#17191C` | pola tekstowe, grupy pigułek, najechanie na wiersz i element panelu |
+| `raised` | `#1E2024` | aktywny element panelu, przyciski drugorzędne, zaznaczony wiersz |
+| `control` | `#2A2C31` | tor suwaka, aktywna pigułka, ramka plakietek |
+| `border` | `#1D1F23` / biały 6–8% | linie podziału, krawędzie paneli |
+| `text` | `#ECECEF` | tekst główny |
+| `text_strong` | `#FFFFFF` | aktywne elementy, tło przycisku play |
+| `text_2` | `#B4B6BD` | tekst drugorzędny, nieaktywne elementy panelu |
+| `text_muted` | `#8B8E96` | podpisy, czasy, nagłówki sekcji, numery ścieżek |
+| `accent` | `#F5A524` (dynamiczny) | główny przycisk, wypełnienie postępu, grający utwór, ikona aktywnego widoku, fokus pól |
+| `on_accent` | `#0E0F11` | tekst i ikony na tle akcentu |
+| `glow_2` | `#6D3FD1` (dynamiczny) | drugi kolor poświaty |
+| `accent_tint` | akcent przy 10% krycia | tło grającego wiersza i elementu kolejki |
+| `scrim` | `#0E0F11` przy 35% | przyciemnienie (najechanie na okładkę, tło „Teraz odtwarzane”) |
+
+Kontrast: `text_muted` na `window_bg` ma ok. 6:1, `text_2` ok. 9:1. Akcent z okładki (M7)
+musi mieć kontrast co najmniej 4,5:1 z `on_accent`; gdy nie ma, rozjaśnij go.
+
+## 3. Typografia
+
+Krój: **Inter** (licencja OFL). Na Windowsie nie jest zainstalowany — dołącz pliki TTF
+do zasobów/instalatora i zarejestruj je przy starcie przez `AddFontResourceExW(…, FR_PRIVATE)`
+w warstwie `platform/`. Zapas: `Segoe UI`, potem domyślny krój systemu.
+
+| Klasa CSS | Rozmiar / grubość / odstęp liter | Gdzie |
+| --- | --- | --- |
+| `.display` | 52 / 700 / −0.035em, interlinia 1.0 | tytuł w „Teraz odtwarzane” |
+| `.title-album` | 40 / 700 / −0.03em | tytuł w widoku albumu |
+| `.title-view` | 32 / 700 / −0.02em | „Albumy”, „Utwory”, „Wykonawcy” |
+| `.heading` | 22–24 / 700 / −0.02em | nagłówki sekcji, „Twoja biblioteka jest pusta” (28) |
+| `.body` | 15 / 400, interlinia 1.5 | teksty opisowe |
+| `.item-title` | 14 / 600 | tytuły na kartach, tytuł na pasku |
+| `.secondary` | 13 / 400, kolor `text_2` lub `text_muted` | wykonawca, statystyki |
+| `.caption` | 12 / 400, `text_muted`, cyfry tabelaryczne | czasy, daty |
+| `.label-caps` | 11 / 600 / +0.08em, WERSALIKI, `text_muted` | „TWOJE PLAYLISTY”, „PŁYTA 1”, „DALEJ” |
+
+## 4. Odstępy, promienie, wymiary
+
+- Siatka 4 px. Używane wartości: 4, 8, 12, 16, 20, 24, 32, 40.
+- Treść widoku: odstęp 32 px góra/dół, 40 px lewo/prawo. Odstęp między blokami: 24 px.
+- Siatka albumów i wykonawców: kolumny min. 150 px, odstęp 28 px pionowo × 24 px poziomo.
+- Panel boczny: 240 px (220–240). Pasek odtwarzania: min. 84 px wysokości.
+- Promienie: 6 (miniatury w tabeli), 8 (wiersze, miniatura na pasku), 10 (karty, okładki
+  w siatce, elementy panelu, pola), 12 (grupy pigułek, okładka w widoku albumu), 14 (panele),
+  18 (duża okładka „Teraz odtwarzane”), 999 (pigułki i przyciski okrągłe).
+
+## 5. Układ głównego okna
+
+```
+┌───────────┬──────────────────────────────────────────────┐
+│ panel     │ widok (GtkStack / AdwNavigationView)         │
+│ boczny    │   poświata w prawym górnym rogu (pod treścią) │
+│ 240 px    │                                              │
+├───────────┴──────────────────────────────────────────────┤
+│ pasek odtwarzania (cała szerokość okna)                  │
+└──────────────────────────────────────────────────────────┘
+```
+
+- Panel boczny, od góry: znak „apollon” (22/700), pole wyszukiwania, pięć widoków
+  (Albumy, Wykonawcy, Utwory, Playlisty, Statystyki), sekcja „TWOJE PLAYLISTY”,
+  na dole stan biblioteki („C:/Muzyka · 3 104 utwory · zeskanowano dziś”).
+- Pasek odtwarzania w trzech strefach: lewa (okładka 56 px z poświatą w akcencie, tytuł,
+  „wykonawca · album”, klik → widok albumu), środek (losowo, poprzedni, play/pauza,
+  następny, powtarzaj; pod spodem czas, suwak, czas całkowity), prawa (plakietka formatu,
+  głośność, przycisk kolejki).
+- Punkty przełamania (`AdwBreakpoint`): poniżej 900 px panel boczny chowa się
+  (przycisk w nagłówku go wysuwa); poniżej 640 px pasek ukrywa losowo/powtarzaj,
+  plakietkę i suwak głośności.
+
+## 6. Komponenty → widżety GTK
+
+| Komponent | Widżet | Klasa | Stany |
+| --- | --- | --- | --- |
+| Element panelu | `GtkListBoxRow` / przycisk w `GtkListBox` | `.sidebar-item` | zwykły: `text_2`; najechanie: tło `field_bg`, tekst `text`; aktywny: tło `raised`, tekst `text_strong` 600, ikona w akcencie |
+| Przycisk główny | `GtkButton` | `.pill .primary` | tło akcent, tekst `on_accent` 600; najechanie: jaśniejszy o ~10%; wciśnięcie: skala 0,97 przez 80 ms; nieaktywny: 40% krycia |
+| Przycisk drugorzędny | `GtkButton` | `.pill .secondary` | tło `raised` |
+| Przycisk ikony | `GtkButton` z ikoną | `.icon-button` | 44 px, okrągły; tło `raised` albo przezroczyste |
+| Play/pauza | `GtkButton` | `.play-button` | biały krąg 44 px (68 px w „Teraz odtwarzane”), ikona `window_bg` |
+| Przełącznik (losowo, powtarzaj) | `GtkToggleButton` | `.toggle-icon` | wył.: `text_muted`; wł.: akcent |
+| Pigułki sortowania | `GtkToggleButton` w grupie (`.linked`) | `.segmented` | grupa na `field_bg`, aktywna: `control` + 600 |
+| Karta albumu | element `GtkGridView` | `.album-card` | najechanie: przyciemnienie `scrim` + okrągły przycisk Odtwórz 44 px w akcencie w prawym dolnym rogu (150 ms); gra teraz: plakietka „● Teraz gra” w lewym dolnym rogu; brak okładki: tło `field_bg` + ikona nuty |
+| Wiersz utworu | wiersz `GtkColumnView` / `GtkListView` | `.track-row` | najechanie: tło `field_bg`, numer → ikona play; gra teraz: tło `accent_tint`, tytuł i wykonawca w akcencie 600, w miejscu numeru animowane trzy słupki (zatrzymane na pauzie); zaznaczony: tło `raised` + wewnętrzna ramka 1 px `control` |
+| Suwak pozycji/głośności | `GtkScale` | `.progress`, `.volume` | spoczynek: tor 4 px bez gałki; najechanie/przeciąganie: tor 6 px + biała gałka 14 px z cieniem |
+| Plakietka formatu | `GtkLabel` | `.format-badge` | ramka 1 px `control`, promień 6, 11/600, np. „FLAC 24/96”, „MP3 320” |
+| Pole wyszukiwania | `GtkSearchEntry` | `.search` | tło `field_bg`; fokus: pierścień 2 px w akcencie |
+| Nagłówek sekcji | `GtkLabel` | `.label-caps` | patrz typografia |
+| Pasek postępu skanu | `GtkProgressBar` | `.scan-progress` | tor 6 px `control`, wypełnienie akcent |
+
+Fokus klawiatury na przyciskach: pierścień 2 px `text_strong` z odstępem 2 px (podwójny
+cień jak w arkuszu systemu). Fokus nie może zniknąć przez własny CSS.
+
+## 7. Ekrany
+
+### Albumy (`albumy.png`)
+Nagłówek: „Albumy” (`.title-view`) i pod nim „248 albumów · 3 104 utwory · 214 godzin
+muzyki” (`.secondary`, `text_muted`). Po prawej grupa sortowania: Wykonawca, Tytuł, Rok,
+Ostatnio dodane. Siatka kart: okładka 1:1, pod nią tytuł (`.item-title`, jedna linia
+z wielokropkiem) i „wykonawca · rok”. Grający album ma plakietkę „● Teraz gra”.
+
+### Widok albumu (`album.png`)
+Przycisk „‹ Albumy” (powrót). Nagłówek: okładka 200 px (promień 12, cień + słaba poświata
+w akcencie), obok etykieta „ALBUM” w akcencie, tytuł (`.title-album`), wiersz „Wykonawca
+(link) · rok · N utworów na K płytach · czas”, przyciski: Odtwórz (główny), Losowo
+(drugorzędny), „…” (ikona) i plakietka formatu. Lista: nagłówek „# / Tytuł / Czas”,
+przy albumach wielopłytowych nagłówki „PŁYTA 1”, „PŁYTA 2”. Wykonawca utworu pokazywany
+po tytule tylko, gdy różni się od wykonawcy albumu (np. „feat. Wilga” w `text_muted`).
+
+### Utwory (`utwory.png`)
+Tabela: miniatura 36 px, Tytuł, Wykonawca, Album, Rok, Czas, Dodano. Aktywna kolumna
+sortowania ma nagłówek w `text` 600 i strzałkę. Wiersze 48 px. Pole filtrowania po prawej
+nad tabelą. Stany wierszy jak w sekcji 6.
+
+### Wykonawcy (`wykonawcy.png`)
+Siatka okrągłych awatarów (okładka pierwszego albumu wykonawcy przycięta do koła), nazwa,
+„N albumów · M utworów” (odmiana liczebników!). Grający wykonawca: pierścień 3 px w akcencie.
+Sortowanie: A–Z, Najczęściej słuchani (z tabeli `plays`), Liczba albumów.
+
+### Teraz odtwarzane (`teraz.png`)
+Pełny widok bez panelu bocznego i bez paska odtwarzania (sterowanie jest w środku).
+Tło: mocniejsza poświata (krycie 30–35%) + `scrim`. U góry: „˅ Zwiń”, napis „Teraz odtwarzane ·
+z albumu X”, przełącznik panelu Kolejka/Tekst. Środek: okładka 400 px (miniatura 1024 px,
+promień 18, duży cień), obok etykieta „UTWÓR 4 Z 8 · PŁYTA 1”, tytuł `.display`, „Wykonawca ·
+Album · rok” (linki), plakietki (FLAC, 24 bit / 96 kHz, Stereo, ReplayGain), duży suwak
+z gałką, czasy (pozostały czas ze znakiem minus), przyciski (play 68 px), głośność.
+Po prawej panel kolejki 300 px na półprzezroczystym tle: „TERAZ” (wiersz w `accent_tint`)
+i „DALEJ · N UTWORÓW”.
+
+### Pusta biblioteka i skan (`start.png`)
+Na środku: koło 88 px z ikoną folderu w akcencie, „Twoja biblioteka jest pusta”, opis,
+przycisk „Dodaj folder z muzyką”, podpowiedź o przeciąganiu folderu. Po dodaniu folderu
+pojawia się karta skanu: „Skanuję C:/Muzyka…”, przycisk „Przerwij”, pasek postępu,
+„4 512 z 10 023 plików · 120 nowych · albumy pojawiają się na bieżąco”. Pasek odtwarzania
+w stanie pustym: wyśrodkowany tekst „Nic nie gra — wybierz album, żeby zacząć”. Poświaty brak.
+
+### Miniodtwarzacz (`mini.png`, M5)
+Okno 380×140 px na `surface`: okładka 108 px z cieniem, tytuł, wykonawca, przyciski
+poprzedni / play / następny, cienki pasek postępu 3 px z czasem. W prawym górnym rogu
+„Otwórz pełne okno”. Mała poświata w akcencie za okładką.
+
+## 8. Poświata z okładki
+
+- Własny widżet tła (np. `ApollonGlow`) pod treścią okna. Rysuje miniaturę okładki
+  grającego utworu, mocno rozmytą (`gtk_snapshot_push_blur`, promień ok. 120–150 px),
+  w prawym górnym rogu widoku, krycie 20–24% (w „Teraz odtwarzane” 30–35%).
+- **Rozmycie liczone raz na utwór**, nie w każdej klatce: wyrenderuj je do tekstury
+  i trzymaj w pamięci podręcznej. Rozmywanie przy każdym przerysowaniu zabije płynność
+  przewijania.
+- Zmiana utworu: przenikanie starej i nowej poświaty przez 600 ms (`AdwTimedAnimation`).
+- Brak grającego utworu: brak poświaty. Gdy system ma wyłączone animacje
+  (`gtk-enable-animations`), zmiana bez przenikania.
+- W M4 wystarczy statyczna wersja z dwiema plamami w kolorach `accent` i `glow_2`;
+  rozmyta okładka może dojść w M7, ale miejsce na widżet ma być od początku.
+
+## 9. Ikony
+
+Liniowe, grubość ok. 1,8 px, zaokrąglone końce, rozmiar 20 px (16–18 w gęstych miejscach,
+22–26 w sterowaniu). Najpierw użyj ikon symbolicznych motywu Adwaita (zmieniają kolor razem
+z tekstem): `media-playback-start/pause-symbolic`, `media-skip-backward/forward-symbolic`,
+`media-playlist-shuffle-symbolic`, `media-playlist-repeat-symbolic`,
+`audio-volume-high-symbolic`, `system-search-symbolic`, `view-grid-symbolic`,
+`folder-music-symbolic`, `view-more-symbolic`, `go-previous-symbolic`. Ikony, których tam
+nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu. Żadnych emoji.
+
+## 10. Ruch
+
+- Najechanie, zmiana koloru: 150 ms ease-out.
+- Przejścia między widokami: domyślne `AdwNavigationView`.
+- Przenikanie poświaty: 600 ms.
+- Słupki „gra teraz”: spokojna animacja ok. 1 s na cykl, zatrzymana na pauzie.
+- Wszystko wyłączone, gdy `gtk-enable-animations` = false.
+
+## 11. Teksty
+
+Interfejs po polsku, napisy przez `_()`. Odmiana liczebników przez `ngettext`
+(1 utwór, 2–4 utwory, 5+ utworów; 1 album, 2–4 albumy, 5+ albumów). Czasy: `m:ss`,
+powyżej godziny `h:mm:ss`; łączny czas albumu „47 min” albo „1 godz. 12 min”.
+Stałe teksty z makiet (zachowaj dokładnie): „Twoja biblioteka jest pusta”,
+„Dodaj folder z muzyką”, „Możesz też przeciągnąć folder do tego okna.”, „Skanuję …”,
+„Przerwij”, „Nic nie gra — wybierz album, żeby zacząć”, „Teraz gra”, „Teraz odtwarzane”,
+„Zwiń”, „Kolejka”, „Tekst”, „Dalej”, „Twoje playlisty”.

@@ -35,6 +35,7 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Nazwy: snake_case z prefiksem modułu (queue_push, scanner_run).
 - Testy używają wyjścia audio "null", nie prawdziwej karty dźwiękowej.
 - Nowe zależności tylko po zapytaniu.
+- Wygląd GUI: docs/DESIGN.md (rozstrzyga) + docs/mockups/*.png.
 
 ## Pułapki (nie widać ich w kodzie)
 - Stan projektu, API modułów i znane ograniczenia: docs/M3 cycle.md (M3:
