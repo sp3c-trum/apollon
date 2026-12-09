@@ -38,7 +38,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 - [x] 4. Okładki: osadzone albo z pliku w katalogu albumu, deduplikacja po SHA-1, miniatury 256/512/1024 w `%LOCALAPPDATA%\apollon\covers\` (`daemon/covers.c`, FFmpeg), okładka albumu z pierwszego utworu (migracja 2).
 - [x] 5. Indeks FTS5 i polecenia `apollonctl scan` oraz `apollonctl search`.
   - [x] `apollonctl scan` (z paskiem postępu) — razem z krokiem 3.
-- [ ] 6. Historia odsłuchań: tabela `plays` zapisywana przez kontroler przy końcu, pominięciu albo zatrzymaniu utworu. Zbieranie rusza już teraz, żeby przy budowie widoku statystyk w M11 była historia z wielu miesięcy.
+- [x] 6. Historia odsłuchań: tabela `plays` zapisywana przez kontroler przy końcu, pominięciu albo zatrzymaniu utworu. Zbieranie rusza już teraz, żeby przy budowie widoku statystyk w M11 była historia z wielu miesięcy.
 
 ## M4 — GUI: okno, biblioteka, odtwarzanie
 

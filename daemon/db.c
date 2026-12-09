@@ -137,50 +137,49 @@ static const char migration_2[] =
         "NEW.album_id") "END;"
                         "CREATE TRIGGER tracks_album_cover_update"
                         " AFTER UPDATE OF album_id, cover_id, disc_no, track_no, path ON tracks "
-                        "BEGIN" SET_ALBUM_COVER("NEW.album_id")
-                            SET_ALBUM_COVER(
-                                "OLD.album_id") "END;"
-                                                "CREATE TRIGGER tracks_album_cover_delete AFTER "
-                                                "DELETE "
-                                                "ON tracks"
-                                                " WHEN OLD.album_id IS NOT NULL "
-                                                "BEGIN" SET_ALBUM_COVER(
-                                                    "OLD.album_id") "END;"
-                                                                    /* Okładka, z której zszedł
-                                                                       ostatni album, znika jak w
-                                                                       triggerach migracji 1. */
-                                                                    "CREATE TRIGGER "
-                                                                    "albums_cover_cleanup AFTER "
-                                                                    "UPDATE "
-                                                                    "OF cover_id ON albums"
-                                                                    " WHEN OLD.cover_id IS NOT "
-                                                                    "NULL "
-                                                                    "AND OLD.cover_id IS NOT "
-                                                                    "NEW.cover_id BEGIN"
-                                                                    "  DELETE FROM covers WHERE id "
-                                                                    "= "
-                                                                    "OLD.cover_id"
-                                                                    "    AND NOT EXISTS (SELECT 1 "
-                                                                    "FROM "
-                                                                    "tracks WHERE cover_id = "
-                                                                    "OLD.cover_id)"
-                                                                    "    AND NOT EXISTS (SELECT 1 "
-                                                                    "FROM "
-                                                                    "albums WHERE cover_id = "
-                                                                    "OLD.cover_id);"
-                                                                    "END;"
-                                                                    /* Dane sprzed migracji: dotąd
-                                                                       album brał okładkę pierwszego
-                                                                       zapisanego utworu. */
-                                                                    "UPDATE albums SET cover_id "
-                                                                    "= " ALBUM_COVER(
-                                                                        "albums.id") " WHERE "
-                                                                                     "cover_id "
-                                                                                     "IS "
-                                                                                     "NOT"
-                                                                                     " " ALBUM_COVER(
-                                                                                         "albums."
-                                                                                         "id") ";";
+                        "BEGIN" SET_ALBUM_COVER("NEW.album_id") SET_ALBUM_COVER(
+                            "OLD.album_id") "END;"
+                                            "CREATE TRIGGER tracks_album_cover_delete AFTER "
+                                            "DELETE "
+                                            "ON tracks"
+                                            " WHEN OLD.album_id IS NOT NULL "
+                                            "BEGIN" SET_ALBUM_COVER(
+                                                "OLD.album_id") "END;"
+                                                                /* Okładka, z której zszedł
+                                                                   ostatni album, znika jak w
+                                                                   triggerach migracji 1. */
+                                                                "CREATE TRIGGER "
+                                                                "albums_cover_cleanup AFTER "
+                                                                "UPDATE "
+                                                                "OF cover_id ON albums"
+                                                                " WHEN OLD.cover_id IS NOT "
+                                                                "NULL "
+                                                                "AND OLD.cover_id IS NOT "
+                                                                "NEW.cover_id BEGIN"
+                                                                "  DELETE FROM covers WHERE id "
+                                                                "= "
+                                                                "OLD.cover_id"
+                                                                "    AND NOT EXISTS (SELECT 1 "
+                                                                "FROM "
+                                                                "tracks WHERE cover_id = "
+                                                                "OLD.cover_id)"
+                                                                "    AND NOT EXISTS (SELECT 1 "
+                                                                "FROM "
+                                                                "albums WHERE cover_id = "
+                                                                "OLD.cover_id);"
+                                                                "END;"
+                                                                /* Dane sprzed migracji: dotąd
+                                                                   album brał okładkę pierwszego
+                                                                   zapisanego utworu. */
+                                                                "UPDATE albums SET cover_id "
+                                                                "= " ALBUM_COVER(
+                                                                    "albums.id") " WHERE "
+                                                                                 "cover_id "
+                                                                                 "IS "
+                                                                                 "NOT"
+                                                                                 " " ALBUM_COVER(
+                                                                                     "albums."
+                                                                                     "id") ";";
 
 /*
  * Wyszukiwanie: tracks.search_* to tekst po search_fold() (common/search.c),
@@ -218,10 +217,38 @@ static const char migration_3[] =
     "    VALUES(NEW.id, NEW.search_title, NEW.search_artist, NEW.search_album);"
     "END;";
 
+/*
+ * Historia odsłuchań. Trwałym kluczem jest uri; track_id to wygoda dla bieżącej
+ * biblioteki (NULL po usunięciu utworu i dla plików spoza niej). Kopia tagów
+ * z chwili odtworzenia, bo biblioteka się zmienia. Żaden trigger tracks nie
+ * usuwa wierszy plays.
+ */
+static const char migration_4[] = "CREATE TABLE plays ("
+                                  "  id INTEGER PRIMARY KEY,"
+                                  "  uri TEXT NOT NULL,"
+                                  "  track_id INTEGER REFERENCES tracks(id) ON DELETE SET NULL,"
+                                  "  started_at INTEGER NOT NULL,"
+                                  "  utc_offset_s INTEGER NOT NULL,"
+                                  "  listened_ms INTEGER NOT NULL,"
+                                  "  duration_ms INTEGER,"
+                                  "  completed INTEGER NOT NULL,"
+                                  "  skipped INTEGER NOT NULL,"
+                                  "  counted INTEGER NOT NULL,"
+                                  "  title TEXT,"
+                                  "  artist TEXT,"
+                                  "  album TEXT,"
+                                  "  album_artist TEXT,"
+                                  "  source TEXT NOT NULL DEFAULT 'apollon'"
+                                  ");"
+                                  "CREATE INDEX plays_started ON plays(started_at);"
+                                  "CREATE INDEX plays_uri ON plays(uri);"
+                                  "CREATE INDEX plays_track ON plays(track_id);";
+
 const db_migration db_migrations[] = {
     {1, migration_1},
     {2, migration_2},
     {3, migration_3},
+    {4, migration_4},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 
@@ -242,6 +269,8 @@ typedef enum {
     STMT_FOLDER_SCANNED,
     STMT_FOLDER_TRACKS,
     STMT_COVER_HASHES,
+    STMT_PLAY_ADD,
+    STMT_TRACK_BY_URI,
     STMT_COUNT,
 } stmt_id;
 
@@ -296,6 +325,13 @@ static const char *const stmt_sql[STMT_COUNT] = {
     [STMT_FOLDER_SCANNED] = "UPDATE folders SET scanned_at = ?2 WHERE id = ?1",
     [STMT_FOLDER_TRACKS] = "SELECT uri, path, mtime_us, size FROM tracks WHERE folder_id = ?1",
     [STMT_COVER_HASHES] = "SELECT hash FROM covers",
+    [STMT_PLAY_ADD] =
+        "INSERT INTO plays(uri, track_id, started_at, utc_offset_s, listened_ms,"
+        " duration_ms, completed, skipped, counted, title, artist, album,"
+        " album_artist)"
+        " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) RETURNING id",
+    [STMT_TRACK_BY_URI] = "SELECT id, title, artist, album, album_artist FROM tracks"
+                          " WHERE uri = ?1",
 };
 
 struct db {
@@ -1183,4 +1219,77 @@ int db_track_remove(db *d, const char *uri)
         return rc;
     bind_text(stmt, 1, uri);
     return write_end(d, own, stmt_run(d, stmt, NULL));
+}
+
+static char *column_dup(sqlite3_stmt *stmt, int col)
+{
+    const unsigned char *text = sqlite3_column_text(stmt, col);
+    return text != NULL ? g_strdup((const char *)text) : NULL;
+}
+
+int db_track_by_uri(db *d, const char *uri, db_track_info *out)
+{
+    if (out != NULL)
+        memset(out, 0, sizeof(*out));
+    if (d == NULL || uri == NULL || out == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_TRACK_BY_URI);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_text(stmt, 1, uri, -1, SQLITE_STATIC);
+    int rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW) {
+        out->id = sqlite3_column_int64(stmt, 0);
+        out->title = column_dup(stmt, 1);
+        out->artist = column_dup(stmt, 2);
+        out->album = column_dup(stmt, 3);
+        out->album_artist = column_dup(stmt, 4);
+        rc = SQLITE_DONE;
+    }
+    const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    sqlite3_clear_bindings(stmt);
+    return result;
+}
+
+void db_track_info_clear(db_track_info *info)
+{
+    if (info == NULL)
+        return;
+    g_free(info->title);
+    g_free(info->artist);
+    g_free(info->album);
+    g_free(info->album_artist);
+    memset(info, 0, sizeof(*info));
+}
+
+int db_play_add(db *d, const db_play *p, int64_t *id)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (p == NULL || p->uri == NULL || p->uri[0] == '\0' || p->listened_ms < 0)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAY_ADD);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_bind_text(stmt, 1, p->uri, -1, SQLITE_STATIC);
+    bind_positive(stmt, 2, p->track_id);
+    sqlite3_bind_int64(stmt, 3, p->started_at);
+    sqlite3_bind_int64(stmt, 4, p->utc_offset_s);
+    sqlite3_bind_int64(stmt, 5, p->listened_ms);
+    if (p->duration_ms >= 0)
+        sqlite3_bind_int64(stmt, 6, p->duration_ms);
+    sqlite3_bind_int(stmt, 7, p->completed ? 1 : 0);
+    sqlite3_bind_int(stmt, 8, p->skipped ? 1 : 0);
+    sqlite3_bind_int(stmt, 9, p->counted ? 1 : 0);
+    bind_text(stmt, 10, p->title);
+    bind_text(stmt, 11, p->artist);
+    bind_text(stmt, 12, p->album);
+    bind_text(stmt, 13, p->album_artist);
+    return write_end(d, own, stmt_run(d, stmt, id));
 }

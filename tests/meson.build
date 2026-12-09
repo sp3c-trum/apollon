@@ -193,6 +193,17 @@ if have_flac_files
     ],
   )
 
+  # 15 s — historia odsłuchań: next po 10 s, przewinięcie na 12 s
+  history_long_flac = custom_target(
+    'history_long.flac',
+    output: 'history_long.flac',
+    command: ffmpeg_gen + [
+      '-i', 'sine=frequency=330:sample_rate=44100:duration=15',
+      '-ac', '2', '-c:a', 'flac', '-sample_fmt', 's16',
+      '@OUTPUT@',
+    ],
+  )
+
   # Gapless: jeden ciągły sinus 2 s (88200 ramek) i ten sam pocięty na dwa
   # pliki na ramce 55000 — w szczycie fali, nie w przejściu przez zero.
   gapless_sine = 'sine=frequency=440:sample_rate=44100:duration=2'
@@ -363,6 +374,25 @@ if have_flac_files
   )
 else
   test('controller', test_controller, args: ['--skip'])
+endif
+
+# Historia odsłuchań: kontroler + wątek historii + baza tymczasowa.
+test_history = executable(
+  'test_history',
+  'test_history.c',
+  dependencies: apollond_core_dep,
+)
+
+if have_flac_files
+  test(
+    'history',
+    test_history,
+    args: [sine_long_flac, history_long_flac, gapless_a_flac],
+    is_parallel: false,
+    timeout: 120,
+  )
+else
+  test('history', test_history, args: ['--skip'])
 endif
 
 # Bez plików audio test demona pomija tylko przypadek z odtwarzaniem.

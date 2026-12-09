@@ -32,6 +32,22 @@ enum {
 /* Co ile w trakcie grania wychodzi zdarzenie "position". */
 #define CONTROLLER_POSITION_INTERVAL_MS 250
 
+/*
+ * Jedno skończone odtworzenie utworu (historia, docs/DATABASE.md „plays”).
+ * completed: dograny do końca (koniec pliku albo przejście bez przerwy).
+ * skipped: przed końcem przejście do innego utworu (next, prev, play z indeksem).
+ * Oba false: stop, queue_clear, zakończenie demona albo błąd pliku.
+ */
+typedef struct {
+    const char *uri;
+    int64_t started_at;   /* sekundy Unix, UTC */
+    int32_t utc_offset_s; /* przesunięcie strefy lokalnej względem UTC w chwili początku */
+    int64_t listened_ms;  /* jak controller_get_listened_ms() */
+    int64_t duration_ms;  /* -1 = nieznana */
+    bool completed;
+    bool skipped;
+} controller_play;
+
 typedef struct {
     const char *output_backend; /* jak w output.h: "default", "null" albo NULL */
 
@@ -43,9 +59,13 @@ typedef struct {
      * emit: zdarzenie dla klientów. Wiadomość i jej napisy są ważne tylko na
      * czas wywołania.
      * playback: przejście między "zatrzymany" (false) a "gra albo pauza" (true).
+     * played: koniec odtwarzania utworu, także przy controller_stop(); każde
+     * otwarcie utworu kończy się dokładnie jednym wywołaniem (także po 0 ms).
+     * Napisy ważne tylko na czas wywołania.
      */
     void (*emit)(void *user, const protocol_message *event);
     void (*playback)(void *user, bool active);
+    void (*played)(void *user, const controller_play *play);
     void *user;
 } controller_config;
 

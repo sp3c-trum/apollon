@@ -36,6 +36,7 @@ apollond_core = static_library(
   'decoder_flac.c',
   'decoder_mp3.c',
   'gain.c',
+  'history.c',
   'ipc_server.c',
   'lifecycle.c',
   'logfile.c',

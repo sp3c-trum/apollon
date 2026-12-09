@@ -14,6 +14,7 @@
 #ifndef APOLLON_DB_H
 #define APOLLON_DB_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 enum {
@@ -30,7 +31,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 3
+#define DB_SCHEMA_VERSION 4
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -176,6 +177,38 @@ int db_track_put(db *d, const db_track *t, int64_t *id);
 
 /* Usuwa utwór; nieistniejące uri to nie błąd. */
 int db_track_remove(db *d, const char *uri);
+
+/* Utwór biblioteki znaleziony po uri; id = 0, gdy go nie ma. Napisy g_free (db_track_info_clear).
+ */
+typedef struct {
+    int64_t id;
+    char *title;
+    char *artist;
+    char *album;
+    char *album_artist;
+} db_track_info;
+
+/* Szuka utworu po uri. Brak utworu to DB_OK z out->id == 0. */
+int db_track_by_uri(db *d, const char *uri, db_track_info *out);
+void db_track_info_clear(db_track_info *info);
+
+/*
+ * Jedno odtworzenie do historii (tabela plays, docs/DATABASE.md). track_id 0
+ * i duration_ms < 0 to NULL; puste napisy też. source zawsze 'apollon'.
+ */
+typedef struct {
+    const char *uri; /* wymagane */
+    int64_t track_id;
+    int64_t started_at; /* s Unix UTC */
+    int32_t utc_offset_s;
+    int64_t listened_ms;
+    int64_t duration_ms;
+    bool completed, skipped, counted;
+    const char *title, *artist, *album, *album_artist;
+} db_play;
+
+/* Dopisuje wiersz do plays. `id` może być NULL. */
+int db_play_add(db *d, const db_play *p, int64_t *id);
 
 /*
  * Klucz tożsamości napisu: NFKC, casefold, bez białych znaków na brzegach,

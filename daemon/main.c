@@ -37,6 +37,7 @@
 
 #include "controller.h"
 #include "db.h"
+#include "history.h"
 #include "ipc_server.h"
 #include "library.h"
 #include "logfile.h"
@@ -184,7 +185,8 @@ static int run_play(const char *path, const char *backend)
 typedef struct {
     ipc_server *server;
     controller *ctl;
-    library *lib; /* NULL: biblioteka niedostępna */
+    library *lib;     /* NULL: biblioteka niedostępna */
+    history *history; /* NULL: bez biblioteki nie ma też historii */
 } daemon_ctx;
 
 /*
@@ -222,6 +224,13 @@ static void on_playback(void *user, bool active)
 {
     daemon_ctx *ctx = user;
     ipc_server_playback_changed(ctx->server, active);
+}
+
+/* Wątek kontrolera: tylko kolejka, zapis robi wątek historii. */
+static void on_played(void *user, const controller_play *play)
+{
+    daemon_ctx *ctx = user;
+    history_record(ctx->history, play);
 }
 
 typedef struct {
@@ -291,8 +300,11 @@ static void open_log(const daemon_options *o)
     g_log_set_default_handler(on_glib_log, NULL);
 }
 
-/* Biblioteka (baza + skaner); NULL, gdy się nie da (powód w dzienniku). */
-static library *open_library(const daemon_options *o, daemon_ctx *ctx)
+/*
+ * Biblioteka (baza + skaner) i historia odsłuchań; bez biblioteki oba NULL
+ * (powód w dzienniku). Historia otwiera bazę już zmigrowaną przez bibliotekę.
+ */
+static void open_library(const daemon_options *o, daemon_ctx *ctx)
 {
     char *path = o->db_path != NULL ? g_strdup(o->db_path) : db_default_path();
     const library_config config = {
@@ -303,13 +315,16 @@ static library *open_library(const daemon_options *o, daemon_ctx *ctx)
     };
     library *lib = NULL;
     const int rc = library_new(&config, &lib);
-    if (rc == LIBRARY_OK)
+    if (rc == LIBRARY_OK) {
         logfile_write(LOGFILE_INFO, "biblioteka: %s (schemat %d)", path, DB_SCHEMA_VERSION);
-    else
+        ctx->lib = lib;
+        if (history_new(path, &ctx->history) != HISTORY_OK)
+            report(o, LOGFILE_WARNING, "historia odsłuchań niedostępna (%s)", path);
+    } else {
         report(o, LOGFILE_WARNING, "biblioteka niedostępna (%s); odtwarzanie działa bez niej",
                path);
+    }
     g_free(path);
-    return lib;
 }
 
 static int run_daemon(const daemon_options *o)
@@ -326,7 +341,7 @@ static int run_daemon(const daemon_options *o)
     char *address = NULL;
     platform_ipc_describe(name, &address);
 
-    daemon_ctx ctx = {NULL, NULL, NULL};
+    daemon_ctx ctx = {0};
     const ipc_server_config config = {
         .name = name,
         .idle_timeout_ms = o->idle_timeout_ms,
@@ -335,7 +350,7 @@ static int run_daemon(const daemon_options *o)
     };
     const int rc = ipc_server_new(&config, &ctx.server);
     if (rc == IPC_SERVER_OK)
-        ctx.lib = open_library(o, &ctx);
+        open_library(o, &ctx);
 
     /*
      * Klienci mogą się już łączyć, ale obsłuży ich dopiero ipc_server_run(),
@@ -345,6 +360,7 @@ static int run_daemon(const daemon_options *o)
         .output_backend = o->backend,
         .emit = on_event,
         .playback = on_playback,
+        .played = on_played,
         .user = &ctx,
     };
 
@@ -374,9 +390,11 @@ static int run_daemon(const daemon_options *o)
 
     /*
      * Najpierw kontroler i biblioteka (przerwanie skanu): ich callbacki piszą
-     * do serwera, który musi jeszcze istnieć.
+     * do serwera, który musi jeszcze istnieć. Kontroler przy zatrzymaniu oddaje
+     * historii ostatni wpis, więc historia (dopisanie kolejki) idzie po nim.
      */
     controller_free(ctx.ctl);
+    history_free(ctx.history);
     library_free(ctx.lib);
     ipc_server_free(ctx.server);
     if (reason != LIFECYCLE_RUNNING)

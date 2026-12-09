@@ -27,6 +27,14 @@
 /* Wynik start_from(): do końca kolejki nie dało się otworzyć żadnego utworu. */
 #define START_END 1
 
+/* Dlaczego odtwarzanie utworu się skończyło (controller_play). */
+typedef enum {
+    END_COMPLETED, /* koniec pliku albo przejście bez przerwy */
+    END_SKIPPED,   /* next, prev, play z indeksem */
+    END_STOPPED,   /* stop, queue_clear, zakończenie */
+    END_FAILED,    /* plik padł w trakcie */
+} end_reason;
+
 typedef enum {
     REQ_COMMAND,
     REQ_LISTENED,
@@ -82,6 +90,8 @@ struct controller {
     int64_t last_pos;        /* pozycja odtwarzacza przy ostatnim doliczeniu, w ramkach */
     int64_t listened_frames; /* suma przyrostów pozycji w trakcie grania */
     int listened_rate;       /* częstotliwość próbkowania tych ramek; 0 = nic nie grało */
+    int64_t play_started_at; /* początek odtwarzania bieżącego utworu (controller_play) */
+    int32_t play_utc_offset_s;
 
     /* Gapless: następny utwór przygotowany w odtwarzaczu i licznik jego przejść. */
     bool next_prepared;
@@ -222,11 +232,43 @@ static void account_now(controller *c)
         account(c, &st);
 }
 
-static void close_track(controller *c)
+/* Zapamiętuje chwilę początku odtwarzania (UTC i przesunięcie strefy w tej chwili). */
+static void mark_start(controller *c)
+{
+    c->play_started_at = g_get_real_time() / G_USEC_PER_SEC;
+    GDateTime *local = g_date_time_new_from_unix_local(c->play_started_at);
+    c->play_utc_offset_s =
+        local != NULL ? (int32_t)(g_date_time_get_utc_offset(local) / G_USEC_PER_SEC) : 0;
+    if (local != NULL)
+        g_date_time_unref(local);
+}
+
+/*
+ * Zgłasza koniec odtwarzania bieżącego utworu. Licznik musi być już doliczony,
+ * a kolejka stać jeszcze na tym utworze.
+ */
+static void finish_play(controller *c, end_reason reason)
+{
+    if (c->config.played == NULL || queue_current(c->q) == NULL)
+        return;
+    const controller_play play = {
+        .uri = queue_current(c->q),
+        .started_at = c->play_started_at,
+        .utc_offset_s = c->play_utc_offset_s,
+        .listened_ms = frames_to_ms(c->listened_frames, c->listened_rate),
+        .duration_ms = c->info_valid ? c->duration_ms : -1,
+        .completed = reason == END_COMPLETED,
+        .skipped = reason == END_SKIPPED,
+    };
+    c->config.played(c->config.user, &play);
+}
+
+static void close_track(controller *c, end_reason reason)
 {
     if (c->pl == NULL)
         return;
     account_now(c);
+    finish_play(c, reason);
     player_status st;
     if (player_get_status(c->pl, &st) == PLAYER_OK && st.underruns > 0)
         logfile_write(LOGFILE_WARNING,
@@ -266,7 +308,7 @@ static void drop_next(controller *c)
  * player_skip_to_next): kontroler przesuwa kolejkę i dane utworu. Zwraca true,
  * gdy przejście było. Zdarzenia wysyła publish() wołającego.
  */
-static bool sync_transition(controller *c)
+static bool sync_transition(controller *c, end_reason reason)
 {
     player_status st;
     if (c->pl == NULL || player_get_status(c->pl, &st) != PLAYER_OK ||
@@ -276,11 +318,13 @@ static bool sync_transition(controller *c)
 
     /*
      * Stary utwór grał do miejsca przejścia: tu jego licznik jest kompletny
-     * (od M3.6 powstanie z niego wpis do plays). Nowy liczy od zera.
+     * i idzie do historii. Nowy liczy od zera.
      */
     const int64_t tail = st.previous_end_frames - c->last_pos;
     if (tail > 0)
         c->listened_frames += tail;
+    finish_play(c, reason);
+    mark_start(c);
     c->listened_frames = 0;
     c->last_pos = 0;
     account(c, &st);
@@ -359,14 +403,15 @@ static int open_current(controller *c, bool playing)
     c->next_position_at = g_get_monotonic_time() + (gint64)CONTROLLER_POSITION_INTERVAL_MS * 1000;
     c->next_prepared = false;
     c->track_serial = st.track_serial;
+    mark_start(c);
     prepare_next(c);
     return PLAYER_OK;
 }
 
 /* Koniec kolejki: nic nie gra i żaden utwór nie jest bieżący. */
-static void end_of_queue(controller *c)
+static void end_of_queue(controller *c, end_reason reason)
 {
-    close_track(c);
+    close_track(c, reason);
     set_index(c, -1);
     c->state = PROTOCOL_STATE_STOPPED;
 }
@@ -379,9 +424,9 @@ static void end_of_queue(controller *c)
  * player.h, po którym nie ma sensu próbować dalej (wyjście audio, pamięć) —
  * wtedy stan to stopped, a bieżącą pozycją zostaje utwór, na którym stanęło.
  */
-static int start_from(controller *c, int64_t index, bool playing)
+static int start_from(controller *c, int64_t index, bool playing, end_reason reason)
 {
-    close_track(c);
+    close_track(c, reason);
 
     const int64_t length = (int64_t)queue_length(c->q);
     for (int64_t i = index; i < length; i++) {
@@ -402,7 +447,7 @@ static int start_from(controller *c, int64_t index, bool playing)
                       player_error_text(rc));
     }
 
-    end_of_queue(c);
+    end_of_queue(c, reason);
     return START_END;
 }
 
@@ -431,7 +476,7 @@ static void cmd_play(controller *c, const protocol_command *cmd, protocol_respon
         }
         const bool same = cmd->index == queue_index(c->q) && c->pl != NULL;
         drop_next(c);
-        report_start(resp, start_from(c, cmd->index, true));
+        report_start(resp, start_from(c, cmd->index, true, END_SKIPPED));
         /* Ten sam utwór od początku: nie ma track_changed, więc niech wyjdzie pozycja. */
         c->position_dirty = same;
         return;
@@ -450,7 +495,7 @@ static void cmd_play(controller *c, const protocol_command *cmd, protocol_respon
     }
 
     const int64_t index = queue_index(c->q);
-    report_start(resp, start_from(c, index >= 0 ? index : 0, true));
+    report_start(resp, start_from(c, index >= 0 ? index : 0, true, END_SKIPPED));
 }
 
 static void cmd_pause(controller *c, protocol_response *resp)
@@ -487,7 +532,7 @@ static void cmd_resume(controller *c, protocol_response *resp)
 
 static void cmd_stop(controller *c)
 {
-    close_track(c);
+    close_track(c, END_STOPPED);
     c->state = PROTOCOL_STATE_STOPPED;
 }
 
@@ -500,11 +545,11 @@ static void cmd_next(controller *c, protocol_response *resp)
     }
 
     /* Utwór mógł właśnie przejść sam: wtedy "next" liczy się od nowego. */
-    sync_transition(c);
+    sync_transition(c, END_COMPLETED);
 
     const int64_t target = queue_index(c->q) + 1;
     if (target >= length) {
-        end_of_queue(c);
+        end_of_queue(c, END_SKIPPED);
         return;
     }
     if (c->state == PROTOCOL_STATE_STOPPED) {
@@ -517,15 +562,15 @@ static void cmd_next(controller *c, protocol_response *resp)
         const int64_t index = queue_index(c->q);
         account_now(c);
         if (player_skip_to_next(c->pl) == PLAYER_OK) {
-            sync_transition(c);
+            sync_transition(c, END_SKIPPED);
             return;
         }
         /* Przejście nastąpiło samo w tej chwili: jesteśmy już na następnym. */
-        if (sync_transition(c) && queue_index(c->q) == index + 1)
+        if (sync_transition(c, END_COMPLETED) && queue_index(c->q) == index + 1)
             return;
         c->next_prepared = false;
     }
-    report_start(resp, start_from(c, target, c->state == PROTOCOL_STATE_PLAYING));
+    report_start(resp, start_from(c, target, c->state == PROTOCOL_STATE_PLAYING, END_SKIPPED));
 }
 
 static void cmd_prev(controller *c, protocol_response *resp)
@@ -554,7 +599,7 @@ static void cmd_prev(controller *c, protocol_response *resp)
         /* Strumień bez przewijania: otwieramy utwór jeszcze raz. */
     }
 
-    const int rc = start_from(c, restart ? index : previous, playing);
+    const int rc = start_from(c, restart ? index : previous, playing, END_SKIPPED);
     report_start(resp, rc);
     /* Ten sam utwór od początku: nie ma track_changed, więc niech wyjdzie pozycja. */
     c->position_dirty = rc == 0 && queue_index(c->q) == index;
@@ -635,7 +680,7 @@ static void cmd_queue_add(controller *c, const protocol_command *cmd, protocol_r
 static void cmd_queue_clear(controller *c)
 {
     drop_next(c);
-    close_track(c);
+    close_track(c, END_STOPPED);
     queue_clear(c->q);
     c->info_valid = false;
     c->state = PROTOCOL_STATE_STOPPED;
@@ -710,7 +755,7 @@ static void tick(controller *c)
 
     /* Przejście bez przerwy: nowy utwór, ten sam odtwarzacz. */
     const snapshot at_start = take_snapshot(c);
-    if (sync_transition(c))
+    if (sync_transition(c, END_COMPLETED))
         publish(c, &at_start);
 
     if (player_get_status(c->pl, &st) != PLAYER_OK)
@@ -726,10 +771,11 @@ static void tick(controller *c)
     if (finished) {
         const snapshot before = take_snapshot(c);
         const int64_t next = queue_index(c->q) + 1;
+        const end_reason reason = st.state == PLAYER_ENDED ? END_COMPLETED : END_FAILED;
         if (next >= (int64_t)queue_length(c->q))
-            end_of_queue(c);
+            end_of_queue(c, reason);
         else
-            start_from(c, next, true);
+            start_from(c, next, true, reason);
         publish(c, &before);
         return;
     }
@@ -759,8 +805,8 @@ static gpointer controller_thread(gpointer data)
 
         if (r != NULL) {
             if (r->kind == REQ_STOP) {
-                /* Bez zdarzeń: nikt już nie słucha. */
-                close_track(c);
+                /* Bez zdarzeń: nikt już nie słucha. Historia dostaje ostatni wpis. */
+                close_track(c, END_STOPPED);
                 c->state = PROTOCOL_STATE_STOPPED;
                 complete(r, CONTROLLER_OK);
                 break;
@@ -768,7 +814,7 @@ static gpointer controller_thread(gpointer data)
 
             const snapshot before = take_snapshot(c);
             /* Polecenie dotyczy utworu, który słychać: najpierw ewentualne przejście. */
-            sync_transition(c);
+            sync_transition(c, END_COMPLETED);
             if (r->kind == REQ_COMMAND) {
                 execute(c, r->cmd, r->resp);
             } else if (r->kind == REQ_UNDERRUNS) {

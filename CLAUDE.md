@@ -65,6 +65,12 @@ bieżącym krokiem i odhacz go po skończeniu.
   czyta z tracks). apollonctl search czyta bazę sam (--db, domyślnie jak
   demon: APOLLON_DB). FTS5 zrzuca dane przy każdym SAVEPOINT (db_track_put),
   co kosztuje ok. 0,4 ms na zapisany utwór.
+- Historia (daemon/history.c, tabela plays): kontroler zgłasza koniec każdego
+  odtworzenia callbackiem played (controller_play, powód z end_reason w
+  controller.c); history_record tylko kolejkuje, zapis robi wątek historii
+  z własnym połączeniem RW. Krótsze niż 1 s nie trafiają do bazy, więc pliki
+  testowe historii muszą trwać > 1 s (gapless_b ma 752 ms). Kolejność w main:
+  controller_free (oddaje ostatni wpis) przed history_free.
 - Skaner (daemon/scanner.c) ma własny wątek i własne połączenie RW; polecenia
   library_* idą przez daemon/library.c, nie przez kontroler. W procesie jest
   kilka połączeń RW, więc każdy zapis w db.c to BEGIN IMMEDIATE (test db

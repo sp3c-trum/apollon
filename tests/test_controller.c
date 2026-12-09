@@ -52,7 +52,17 @@ typedef struct {
 typedef struct {
     controller *ctl;
     GAsyncQueue *records;
+    GAsyncQueue *plays; /* played: kopie controller_play */
 } harness;
+
+static void play_free(gpointer data)
+{
+    controller_play *p = data;
+    if (p == NULL)
+        return;
+    g_free((char *)p->uri);
+    g_free(p);
+}
 
 static void record_free(gpointer data)
 {
@@ -90,14 +100,25 @@ static void on_playback(void *user, bool active)
     g_async_queue_push(h->records, r);
 }
 
+static void on_played(void *user, const controller_play *play)
+{
+    harness *h = user;
+    controller_play *copy = g_new(controller_play, 1);
+    *copy = *play;
+    copy->uri = g_strdup(play->uri);
+    g_async_queue_push(h->plays, copy);
+}
+
 static bool harness_init(harness *h)
 {
     h->ctl = NULL;
     h->records = g_async_queue_new_full(record_free);
+    h->plays = g_async_queue_new_full(play_free);
     const controller_config config = {
         .output_backend = "null",
         .emit = on_event,
         .playback = on_playback,
+        .played = on_played,
         .user = h,
     };
     return controller_new(&config, &h->ctl) == CONTROLLER_OK;
@@ -107,6 +128,22 @@ static void harness_free(harness *h)
 {
     controller_free(h->ctl);
     g_async_queue_unref(h->records);
+    g_async_queue_unref(h->plays);
+}
+
+/* Następne zgłoszenie played: utwór, flagi i przesłuchany czas w zakresie. */
+static bool expect_played(harness *h, const char *uri, bool completed, bool skipped, int64_t min_ms,
+                          int64_t max_ms)
+{
+    controller_play *p = g_async_queue_timeout_pop(h->plays, (guint64)EVENT_TIMEOUT_MS * 1000);
+    const bool good = p != NULL && g_strcmp0(p->uri, uri) == 0 && p->completed == completed &&
+                      p->skipped == skipped && p->listened_ms >= min_ms &&
+                      p->listened_ms <= max_ms && p->started_at > 0;
+    if (!good && p != NULL)
+        fprintf(stderr, "played: %s completed %d skipped %d listened %lld\n", p->uri,
+                (int)p->completed, (int)p->skipped, (long long)p->listened_ms);
+    play_free(p);
+    return good;
 }
 
 static void sleep_ms(unsigned ms)
@@ -1109,6 +1146,39 @@ static char *uri_of(const char *path)
     return uri;
 }
 
+/* Powody końca odtworzenia w callbacku played. */
+static int test_played(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_long, uri_short};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    sleep_ms(500);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_played(&h, uri_long, false, true, 400, 650));
+
+    /* Ostatni w kolejce dograny do końca. */
+    CHECK(expect_played(&h, uri_short, true, false, 950, 1000));
+
+    /* prev po 3 s przewija na początek: to dalej ten sam wpis. */
+    CHECK(ok(c, cmd_play_index(0)));
+    sleep_ms(3500);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(g_async_queue_timeout_pop(h.plays, 300 * 1000) == NULL);
+    sleep_ms(500);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_played(&h, uri_long, false, false, 3800, 4400));
+    CHECK(g_async_queue_try_pop(h.plays) == NULL);
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
 /* Kolejka w jednym formacie: drugi utwór bez przerwy, w tym samym odtwarzaczu. */
 static int test_gapless(void)
 {
@@ -1312,6 +1382,7 @@ int main(int argc, char **argv)
         test_skip_broken,
         test_concurrent,
         test_stop,
+        test_played,
         test_gapless,
         test_gapless_other_format,
         test_gapless_late_add,

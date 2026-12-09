@@ -170,7 +170,8 @@ static int test_fresh(const char *base)
     CHECK(q_int(d, "PRAGMA busy_timeout") == DB_BUSY_TIMEOUT_MS);
     CHECK(q_int(d, "SELECT count(*) FROM pragma_foreign_key_check") == 0);
     CHECK(q_int(d, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN"
-                   " ('schema_version', 'folders', 'tracks', 'albums', 'artists', 'covers')") == 6);
+                   " ('schema_version', 'folders', 'tracks', 'albums', 'artists', 'covers',"
+                   " 'plays')") == 7);
     db_close(d);
     d = NULL;
 
@@ -734,6 +735,14 @@ static int test_album_cover(const char *base)
     CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE search_title = 'zolw'"
                    " AND search_artist = 'ges' AND search_album = 'lodz'") == 1);
     CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE search_artist = 'ges rozni wykonawcy'") == 1);
+    /* Migracja 4 dokłada pustą historię; wiersz bez source dostaje 'apollon'. */
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 4) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM plays") == 0);
+    CHECK(sqlite3_exec(db_handle(d),
+                       "INSERT INTO plays(uri, started_at, utc_offset_s, listened_ms, completed,"
+                       " skipped, counted) VALUES('local:C:/O/01.flac', 1, 0, 1000, 0, 0, 0)",
+                       NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM plays WHERE source = 'apollon'") == 1);
     db_close(d);
     d = NULL;
 
@@ -751,6 +760,88 @@ out:
     sqlite3_free(sql);
     db_close(d);
     g_free(old_path);
+    g_free(path);
+    return failed;
+}
+
+/* Historia: zapis, dopasowanie po uri i przeżycie usunięcia utworu i folderu. */
+static int test_plays(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "historia.db", NULL);
+    char *text = NULL;
+    db *d = NULL;
+    db_track_info info = {0};
+    int64_t folder = 0, id1 = 0, id2 = 0, track = 0;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/H", &folder) == DB_OK);
+    CHECK(put(d, "local:C:/H/a.flac", folder, "Gęś", "Różni", "Łódź", 0) == DB_OK);
+    track = q_int(d, "SELECT id FROM tracks WHERE uri = 'local:C:/H/a.flac'");
+
+    CHECK(db_track_by_uri(d, "local:C:/H/a.flac", &info) == DB_OK);
+    CHECK(info.id == track && strcmp(info.title, "tytuł") == 0 && strcmp(info.artist, "Gęś") == 0 &&
+          strcmp(info.album, "Łódź") == 0 && strcmp(info.album_artist, "Różni") == 0);
+    db_track_info_clear(&info);
+    CHECK(info.id == 0 && info.title == NULL);
+    CHECK(db_track_by_uri(d, "local:C:/H/brak.flac", &info) == DB_OK && info.id == 0 &&
+          info.title == NULL);
+    CHECK(db_track_by_uri(d, NULL, &info) == DB_ERR_INVAL);
+
+    const db_play p1 = {
+        .uri = "local:C:/H/a.flac",
+        .track_id = track,
+        .started_at = 1700000000,
+        .utc_offset_s = 3600,
+        .listened_ms = 200000,
+        .duration_ms = 210000,
+        .completed = true,
+        .counted = true,
+        .title = "tytuł",
+        .artist = "Gęś",
+        .album = "Łódź",
+    };
+    CHECK(db_play_add(d, &p1, &id1) == DB_OK && id1 > 0);
+    /* Spoza biblioteki, bez długości i tagów: same NULL-e. */
+    const db_play p2 = {
+        .uri = "local:D:/x.mp3",
+        .started_at = 1700000300,
+        .utc_offset_s = -18000,
+        .listened_ms = 5000,
+        .duration_ms = -1,
+        .skipped = true,
+        .title = "",
+    };
+    CHECK(db_play_add(d, &p2, &id2) == DB_OK && id2 > id1);
+    CHECK(q_int(d,
+                "SELECT count(*) FROM plays WHERE id = %lld AND track_id = %lld"
+                " AND started_at = 1700000000 AND utc_offset_s = 3600 AND listened_ms = 200000"
+                " AND duration_ms = 210000 AND completed = 1 AND skipped = 0 AND counted = 1"
+                " AND title = 'tytuł' AND album_artist IS NULL AND source = 'apollon'",
+                (long long)id1, (long long)track) == 1);
+    CHECK(q_int(d,
+                "SELECT count(*) FROM plays WHERE id = %lld AND track_id IS NULL"
+                " AND duration_ms IS NULL AND utc_offset_s = -18000 AND skipped = 1"
+                " AND completed = 0 AND title IS NULL AND artist IS NULL",
+                (long long)id2) == 1);
+
+    const db_play bad = {.uri = NULL};
+    CHECK(db_play_add(d, &bad, NULL) == DB_ERR_INVAL);
+    CHECK(db_play_add(d, NULL, NULL) == DB_ERR_INVAL);
+
+    /* Usunięcie folderu: utwór znika, historia zostaje z kopią tagów. */
+    CHECK(db_folder_remove(d, folder) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM plays") == 2);
+    text =
+        q_text(d, "SELECT title FROM plays WHERE id = %lld AND track_id IS NULL", (long long)id1);
+    CHECK(text != NULL && strcmp(text, "tytuł") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM pragma_foreign_key_check") == 0);
+
+out:
+    db_track_info_clear(&info);
+    g_free(text);
+    db_close(d);
     g_free(path);
     return failed;
 }
@@ -1068,13 +1159,14 @@ int main(void)
     if (base == NULL)
         return 1;
 
-    int failed =
-        test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
-        test_each_version(base) != 0 || test_failed_migration(base) != 0 ||
-        test_unsupported_version(base) != 0 || test_uri_unique(base) != 0 ||
-        test_album_identity(base) != 0 || test_album_mbid(base) != 0 || test_folders(base) != 0 ||
-        test_cascade(base) != 0 || test_album_cover(base) != 0 || test_read_only(base) != 0 ||
-        test_paths(base) != 0 || test_folder_queries(base) != 0 || test_two_writers(base) != 0;
+    int failed = test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
+                 test_each_version(base) != 0 || test_failed_migration(base) != 0 ||
+                 test_unsupported_version(base) != 0 || test_uri_unique(base) != 0 ||
+                 test_album_identity(base) != 0 || test_album_mbid(base) != 0 ||
+                 test_folders(base) != 0 || test_cascade(base) != 0 ||
+                 test_album_cover(base) != 0 || test_plays(base) != 0 ||
+                 test_read_only(base) != 0 || test_paths(base) != 0 ||
+                 test_folder_queries(base) != 0 || test_two_writers(base) != 0;
 
     remove_tree(base);
     g_free(base);

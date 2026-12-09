@@ -1,6 +1,6 @@
 # apollon — baza biblioteki
 
-Wersja schematu: **1**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
+Wersja schematu: **4**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
 jako SQL). Testy: `tests/test_db.c`.
 
 Ten dokument to kontrakt, tak jak `PROTOCOL.md`. GUI czyta bazę bezpośrednio z SQLite,
@@ -24,8 +24,8 @@ jedna instancja demona oznacza jeden proces piszący. Gdy bazy nie da się otwor
 zapisuje ostrzeżenie w dzienniku i działa dalej bez biblioteki (odtwarzanie jej nie
 potrzebuje).
 
-W samym demonie połączeń do zapisu jest kilka — polecenia biblioteki i skaner (każdy
-we własnym wątku), później kolejne. Dlatego:
+W samym demonie połączeń do zapisu jest kilka, każde we własnym wątku: polecenia
+biblioteki, skaner i historia odsłuchań (`daemon/history.c`). Dlatego:
 
 - **każda transakcja zapisu zaczyna się od `BEGIN IMMEDIATE`** — także pojedynczy zapis
   poza transakcją (`db.c` robi to sam). Transakcja odroczona, która najpierw czyta,
@@ -33,6 +33,7 @@ we własnym wątku), później kolejne. Dlatego:
   inne połączenie trzyma blokadę pisarza;
 - transakcje zapisu są krótkie: skaner pisze paczkami (do 500 utworów albo co sekundę),
   a pliki czyta poza transakcją, więc pozostali czekają na blokadę najwyżej ułamek sekundy.
+  Historia tak samo: tagi plików spoza biblioteki czyta przed `BEGIN IMMEDIATE`.
 
 Ustawienia każdego połączenia do zapisu:
 
@@ -305,6 +306,52 @@ fts5(search_title, search_artist, search_album, content='tracks', content_rowid=
   `albums.year`, album, płyta, ścieżka, ścieżka pliku; braki na końcu. Zbiór wyników to
   zawsze N najtrafniejszych, a kolejność tylko je układa.
 
+### `plays` — historia odsłuchań
+
+Jeden wiersz to jedno odtworzenie utworu. Pisze wyłącznie demon. Kontroler zgłasza
+koniec odtworzenia, a do bazy zapisuje je wątek historii (`daemon/history.c`) poza
+wątkiem kontrolera i audio. Dane zostają na komputerze. Z tej tabeli liczone będą
+statystyki (M11).
+
+| Kolumna | Typ | Znaczenie |
+| --- | --- | --- |
+| `id` | INTEGER PK | kolejność zapisu |
+| `uri` | TEXT NOT NULL | utwór; **trwały klucz** (jak `tracks.uri`) |
+| `track_id` | INTEGER → `tracks(id)` ON DELETE SET NULL | utwór biblioteki w chwili zapisu; NULL dla plików spoza biblioteki i po usunięciu utworu |
+| `started_at` | INTEGER NOT NULL | początek odtwarzania, sekundy Unix UTC |
+| `utc_offset_s` | INTEGER NOT NULL | przesunięcie strefy lokalnej względem UTC **w chwili początku**, w sekundach (Polska: 3600 zimą, 7200 latem) |
+| `listened_ms` | INTEGER NOT NULL | faktycznie przesłuchany czas: bez pauz i fragmentów pominiętych przewijaniem; fragment odsłuchany dwa razy (np. `prev` po 3 s przewija na początek) liczy się dwa razy |
+| `duration_ms` | INTEGER | długość utworu; NULL = nieznana |
+| `completed` | INTEGER NOT NULL | 1: dograny do końca (koniec pliku albo przejście bez przerwy do następnego) |
+| `skipped` | INTEGER NOT NULL | 1: przed końcem przejście do innego utworu (`next`, `prev`, `play` z pozycją) |
+| `counted` | INTEGER NOT NULL | 1: odtworzenie liczy się do statystyk (reguła niżej) |
+| `title`, `artist`, `album`, `album_artist` | TEXT | kopia tagów z chwili odtworzenia: z biblioteki, a dla pliku spoza niej z samego pliku (tytuł może być zgadnięty z nazwy) |
+| `source` | TEXT NOT NULL DEFAULT `'apollon'` | skąd wpis: `'apollon'` (odtwarzanie w demonie); od M11 `'spotify'` (import historii) |
+
+- **Kiedy powstaje wiersz.** Przy końcu pliku, przejściu bez przerwy, `next`, `prev` do
+  innego utworu, `play` z pozycją, `stop`, `queue_clear` i zakończeniu demona. `stop`,
+  `queue_clear`, zakończenie demona i błąd pliku w trakcie dają `completed = 0`
+  i `skipped = 0`. **Odtworzenia krótsze niż 1 s nie są zapisywane wcale.**
+- **`counted`** = `listened_ms ≥ 30 000` i (`listened_ms ≥ duration_ms / 2` albo
+  `listened_ms ≥ 240 000`). Przy nieznanej długości zostaje sam warunek 4 minut. To
+  reguła w stylu Last.fm: liczy się słuchanie, nie przewinięcie.
+- **Czas lokalny** wpisu to `started_at + utc_offset_s`. Do godzin dnia i dni tygodnia
+  (M11) używaj tego, a nie bieżącej strefy komputera: przesunięcie jest zapisane
+  w każdym wierszu osobno, więc czas letni i podróże się zgadzają. Przykład w SQLite:
+  `strftime('%H', started_at + utc_offset_s, 'unixepoch')`.
+- **Grupowanie w statystykach:** po `uri` (ten sam plik), a po wykonawcy i albumie
+  według kopii tagów. `track_id` służy tylko do łączenia z bieżącą biblioteką (okładka,
+  ocena) i bywa NULL.
+- **`source`.** Wiersze z importu (`'spotify'`, M11) mogą nie mieć części pól albo mieć
+  je w innym znaczeniu (np. `uri` z innym prefiksem). Opis przyjdzie razem z importem.
+  Zapytania o odtwarzanie w apollonie filtrują `source = 'apollon'`.
+- **Zabicie demona** w trakcie utworu gubi wpis bieżącego utworu i ewentualnie
+  niezapisaną kolejkę wątku historii. Przy zwykłym zakończeniu (quit) bieżący utwór
+  dostaje wpis.
+
+Indeksy: `plays(started_at)`, `plays(uri)`, `plays(track_id)` (bez niego `ON DELETE SET
+NULL` przeglądałby całą tabelę przy każdym usunięciu utworu).
+
 ## 4. Niezmienniki
 
 Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kaskadę:
@@ -321,6 +368,9 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
   folderach zostaje, dopóki ma utwory w którymkolwiek.
 - **`tracks_fts` odpowiada `tracks`**: każdy utwór jest w indeksie dokładnie z bieżącymi
   `search_*` (test `search` sprawdza to przez `'integrity-check'`).
+- **Historia przeżywa bibliotekę.** Usunięcie utworu albo folderu i zmiana tagów nie
+  usuwają ani nie zmieniają wierszy `plays`; usunięcie utworu ustawia tylko
+  `track_id = NULL`.
 - Albumu ani wykonawcy, do którego coś się odwołuje, nie da się usunąć ręcznie
   (klucz obcy bez kaskady).
 
@@ -344,5 +394,4 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | 1 | `folders`, `artists`, `covers`, `albums`, `tracks`, indeksy i triggery sprzątające |
 | 2 | triggery okładki albumu (`tracks_album_cover_*`, `albums_cover_cleanup`); okładki istniejących albumów przeliczone według nowej reguły |
 | 3 | `tracks.search_title`, `search_artist`, `search_album` (uzupełnione przez `apollon_fold()`), tabela FTS5 `tracks_fts` i jej triggery |
-
-Zaplanowane: tabela `plays` (M3.6).
+| 4 | tabela `plays` (historia odsłuchań) i jej indeksy |
