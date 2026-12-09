@@ -4,12 +4,26 @@
  *   sterujący  — woła player_*(); z wątkiem dekodującym rozmawia przez `lock`
  *                i `cond`.
  *   dekodujący — player_thread(): czyta plik, dosypuje do ring buffera,
- *                wykonuje przewijanie, otwiera i zamyka wyjście audio.
+ *                wykonuje przewijanie i operacje na następnym utworze,
+ *                otwiera i zamyka wyjście audio.
  *   audio      — player_render(): wyjmuje próbki z ring buffera. Nie dotyka
  *                `lock`; z resztą łączą go tylko ring buffer i atomiki.
  *
  * Wyjście otwiera i zamyka zawsze wątek dekodujący (output.h wymaga jednego
  * wątku dla obu operacji); start i stop woła ten, kto trzyma `lock`.
+ *
+ * Gapless. `dec` to utwór, który słychać, `next_dec` — przygotowany następny.
+ * Gdy `dec` się skończy, wątek dekodujący zapisuje granicę (ile ramek weszło
+ * do bufora od ostatniego wyczyszczenia) i dekoduje dalej z `next_dec`
+ * (`feeding_next`). Wątek audio, mijając granicę, przestawia pozycję na nowy
+ * utwór i zwiększa licznik przejść; wątek dekodujący, widząc to, „awansuje”
+ * `next_dec` na `dec`. Kto pierwszy zdejmie `boundary_pending` (CAS), ten
+ * decyduje: wątek audio — przejście nastąpiło; wątek dekodujący (przewinięcie,
+ * odwołanie następnego) — przejścia nie będzie.
+ *
+ * Przejście (pozycja, pozycja końca poprzedniego, licznik) zapisuje się pod
+ * licznikiem sekwencji `seq` (nieparzysty = zapis w toku), żeby status nigdy
+ * nie pokazał nowej pozycji ze starym utworem.
  */
 #include "player.h"
 
@@ -45,9 +59,16 @@ _Static_assert(PLAYER_ERR_SEEK == DECODER_ERR_SEEK, "kody player i decoder musz�
 /* Co ile ponawiamy otwarcie wyjścia po utracie urządzenia. */
 #define PLAYER_REOPEN_INTERVAL_US (1000 * 1000)
 
+/* Operacje, które wątek sterujący zleca dekodującemu i czeka na wynik. */
+typedef enum {
+    OP_NONE,
+    OP_SEEK,
+    OP_CLEAR_NEXT,
+    OP_SKIP_TO_NEXT,
+} player_op;
+
 struct player {
-    decoder *dec;
-    decoder_format format;
+    uint32_t channels; /* stałe przez cały czas życia (warunek dołączenia następnego) */
     ringbuf *ring;
     char *backend;
     float *chunk; /* bufor roboczy wątku dekodującego */
@@ -57,33 +78,69 @@ struct player {
     GCond cond;
 
     /* --- pod `lock`: wątek sterujący i dekodujący --- */
+    decoder *dec;          /* utwór, który słychać (do awansu: ten przed granicą) */
+    decoder_format format; /* jego format */
+    decoder *
+        next_dec; /* przygotowany następny; zmienia go tylko set_next (z NULL) i wątek dekodujący */
+    decoder_format next_format;
+    bool feeding_next;        /* do bufora idzie już next_dec (granica zapisana) */
+    bool next_consumed;       /* przygotowany następny już gra (do player_clear_next) */
+    uint64_t promoted_serial; /* ostatnie przejście, po którym next_dec stał się dec */
+    int64_t written;          /* ramki zapisane do bufora od ostatniego wyczyszczenia */
+
     output *out; /* NULL, gdy urządzenie utracone i czekamy na ponowne otwarcie */
     bool ready;  /* wątek dekodujący skończył start (wynik w open_rc) */
     int open_rc;
     bool quit;
     bool want_playing;
-    bool seek_pending;
-    int64_t seek_target;
-    int seek_rc;
-    bool decoder_eof;
+    player_op op; /* zlecona operacja; OP_NONE, gdy żadnej */
+    int64_t op_target;
+    int op_rc;
+    bool decoder_eof;      /* źródło (dec albo next_dec) skończone, a dalej nic nie ma */
     int decode_error;      /* błąd dekodera; po nim nic więcej nie dosypujemy */
     int output_error;      /* PLAYER_ERR_OUTPUT, gdy wyjście nie działa */
     gint64 next_reopen_at; /* kiedy znów próbować otworzyć wyjście */
     bool output_broken;    /* wyjście nie dało się uruchomić: zamknąć i otworzyć od nowa */
 
     /* --- atomiki: wspólne z wątkiem audio --- */
-    atomic_bool flush_req;      /* dekodujący prosi audio o wyrzucenie bufora */
-    _Atomic int64_t flush_pos;  /* pozycja, od której liczyć po wyrzuceniu */
-    _Atomic int64_t position;   /* ramki oddane wyjściu, licząc od początku utworu */
-    atomic_bool source_done;    /* do bufora nie trafi już nic więcej */
-    atomic_bool ended;          /* bufor opróżniony po source_done: utwór dograł */
-    _Atomic uint64_t underruns; /* zabrakło próbek, choć utwór trwa */
-    atomic_bool refilling;      /* bufor świeżo pusty (start, przewinięcie): to nie underrun */
-    _Atomic float gain_target;  /* wzmocnienie ustawione przez player_set_volume() */
+    atomic_bool flush_req;        /* dekodujący prosi audio o wyrzucenie bufora */
+    atomic_bool flush_advance;    /* ...i o przejście do następnego utworu przy okazji */
+    _Atomic int64_t flush_pos;    /* pozycja, od której liczyć po wyrzuceniu */
+    _Atomic int64_t position;     /* ramki oddane wyjściu, licząc od początku utworu */
+    atomic_bool source_done;      /* do bufora nie trafi już nic więcej */
+    atomic_bool ended;            /* bufor opróżniony po source_done: utwór dograł */
+    _Atomic uint64_t underruns;   /* zabrakło próbek, choć utwór trwa */
+    atomic_bool refilling;        /* bufor świeżo pusty (start, przewinięcie): to nie underrun */
+    _Atomic float gain_target;    /* wzmocnienie ustawione przez player_set_volume() */
+    atomic_bool boundary_pending; /* w buforze jest granica utworów */
+    _Atomic int64_t boundary_at;  /* ...po tylu ramkach od wyczyszczenia */
+    _Atomic int64_t read_total;   /* ramki wyjęte z bufora od wyczyszczenia */
+    _Atomic uint64_t seq;         /* 2 * liczba przejść; nieparzysty = przejście w toku */
+    _Atomic int64_t previous_end; /* pozycja końca poprzedniego utworu */
 
-    /* --- tylko wątek audio --- */
+    /* --- tylko wątek audio (ustawiane przed startem) --- */
     float gain_current; /* wzmocnienie ostatniej oddanej ramki; < 0 = jeszcze nic nie oddano */
+    player_tap_fn tap;
+    void *tap_user;
 };
+
+/*
+ * Przejście do następnego utworu: pozycja końca poprzedniego i nowa pozycja.
+ * Pisze wątek audio albo — gdy wyjście stoi — dekodujący; nigdy oba naraz.
+ */
+static void player_mark_transition(player *p, int64_t previous_end, int64_t position)
+{
+    atomic_fetch_add(&p->seq, 1);
+    atomic_store(&p->previous_end, previous_end);
+    atomic_store(&p->position, position);
+    atomic_fetch_add(&p->seq, 1);
+}
+
+/* Liczba zakończonych przejść (przejście w toku jeszcze się nie liczy). */
+static uint64_t player_serial(player *p)
+{
+    return atomic_load(&p->seq) >> 1;
+}
 
 /*
  * Wątek audio. Zero malloc, zero locków, zero I/O: tylko ring buffer i atomiki.
@@ -91,15 +148,23 @@ struct player {
 static void player_render(void *user, float *out, size_t frames)
 {
     player *p = user;
-    const size_t channels = p->format.channels;
+    const size_t channels = p->channels;
     const size_t want = frames * channels;
 
     if (atomic_load(&p->flush_req)) {
         /* Po przewinięciu: stary dźwięk won, licznik pozycji od nowego miejsca. */
         ringbuf_clear(p->ring);
-        atomic_store(&p->position, atomic_load(&p->flush_pos));
+        atomic_store(&p->read_total, 0);
+        if (atomic_load(&p->flush_advance)) {
+            player_mark_transition(p, atomic_load(&p->position), atomic_load(&p->flush_pos));
+            atomic_store(&p->flush_advance, false);
+        } else {
+            atomic_store(&p->position, atomic_load(&p->flush_pos));
+        }
         atomic_store(&p->flush_req, false);
         memset(out, 0, want * sizeof(float));
+        if (p->tap != NULL)
+            p->tap(p->tap_user, out, frames);
         return;
     }
 
@@ -128,7 +193,26 @@ static void player_render(void *user, float *out, size_t frames)
     gain_apply_ramp(out, got / channels, channels, from, target);
     p->gain_current = target;
 
-    atomic_fetch_add(&p->position, (int64_t)(got / channels));
+    if (p->tap != NULL)
+        p->tap(p->tap_user, out, frames);
+
+    const int64_t got_frames = (int64_t)(got / channels);
+    const int64_t before = atomic_load(&p->read_total);
+    const int64_t after = before + got_frames;
+    atomic_store(&p->read_total, after);
+
+    /* Granica utworów w tym buforze: od niej liczy się już następny. */
+    if (atomic_load(&p->boundary_pending)) {
+        const int64_t boundary = atomic_load(&p->boundary_at);
+        bool expected = true;
+        if (after > boundary &&
+            atomic_compare_exchange_strong(&p->boundary_pending, &expected, false)) {
+            const int64_t end = atomic_load(&p->position) + (boundary - before);
+            player_mark_transition(p, end, after - boundary);
+            return;
+        }
+    }
+    atomic_fetch_add(&p->position, got_frames);
 }
 
 static int player_map_output_error(int rc)
@@ -151,7 +235,7 @@ static int player_open_output(player *p)
     const output_config config = {
         .backend = p->backend,
         .sample_rate = p->format.sample_rate,
-        .channels = p->format.channels,
+        .channels = p->channels,
         .render = player_render,
         .user = p,
     };
@@ -190,19 +274,32 @@ static void player_watch_output(player *p)
     }
 }
 
+/* Czyszczenie bufora przez samego wątek dekodujący (wątek audio nie działa). */
+static void player_flush_here(player *p, int64_t pos, bool advance)
+{
+    ringbuf_clear(p->ring);
+    atomic_store(&p->read_total, 0);
+    if (advance)
+        player_mark_transition(p, atomic_load(&p->position), pos);
+    else
+        atomic_store(&p->position, pos);
+}
+
 /*
- * Wątek dekodujący, `lock` trzymany. Wyrzuca z bufora dźwięk sprzed przewinięcia
- * i ustawia licznik pozycji na `pos`.
+ * Wątek dekodujący, `lock` trzymany. Wyrzuca dźwięk z bufora i ustawia licznik
+ * pozycji na `pos`; z `advance` — liczy to jako przejście do następnego utworu.
  *
  * Bufor wolno czyścić tylko od strony konsumenta. Gdy wyjście gra, robi to
  * wątek audio na naszą prośbę (flush_req). Gdy stoi, wątku audio nie ma
  * (output_stop to gwarantuje), więc czyścimy sami.
  */
-static void player_flush(player *p, int64_t pos)
+static void player_flush(player *p, int64_t pos, bool advance)
 {
+    p->written = 0;
     atomic_store(&p->flush_pos, pos);
 
     if (p->out != NULL && p->want_playing) {
+        atomic_store(&p->flush_advance, advance);
         atomic_store(&p->flush_req, true);
         const gint64 deadline = g_get_monotonic_time() + PLAYER_FLUSH_TIMEOUT_US;
         while (atomic_load(&p->flush_req) && g_get_monotonic_time() < deadline)
@@ -212,48 +309,179 @@ static void player_flush(player *p, int64_t pos)
 
         /* Wątek audio nie odpowiada (urządzenie stoi): zatrzymujemy i czyścimy sami. */
         output_stop(p->out);
-        ringbuf_clear(p->ring);
-        atomic_store(&p->position, pos);
         atomic_store(&p->flush_req, false);
+        atomic_store(&p->flush_advance, false);
+        player_flush_here(p, pos, advance);
         if (output_start(p->out) != OUTPUT_OK)
             p->output_broken = true; /* player_watch_output() otworzy je od nowa */
         return;
     }
 
-    ringbuf_clear(p->ring);
-    atomic_store(&p->position, pos);
+    player_flush_here(p, pos, advance);
 }
 
-/* Wątek dekodujący, `lock` trzymany. */
-static void player_do_seek(player *p)
+/* Wątek dekodujący, `lock` trzymany: po przejściu następny staje się bieżącym. */
+static void player_promote(player *p)
 {
-    const int rc = decoder_seek(p->dec, p->seek_target);
-    p->seek_rc = rc;
-
-    /* Zły argument: dekoder nietknięty, gramy dalej jak gdyby nigdy nic. */
-    if (rc == DECODER_ERR_INVAL)
+    const uint64_t serial = player_serial(p);
+    if (serial == p->promoted_serial || p->next_dec == NULL)
         return;
 
-    /* Od teraz do bufora idzie nowy dźwięk, więc koniec utworu przestaje obowiązywać. */
+    decoder_close(p->dec);
+    p->dec = p->next_dec;
+    p->format = p->next_format;
+    p->next_dec = NULL;
+    p->feeding_next = false;
+    p->next_consumed = true;
+    p->promoted_serial = serial;
+}
+
+/*
+ * Wątek dekodujący, `lock` trzymany, `feeding_next`. Zdejmuje granicę z bufora,
+ * zanim minie ją wątek audio. Zwraca false, gdy ten był pierwszy — wtedy
+ * przejście nastąpiło i po powrocie jest już obsłużone (awans).
+ */
+static bool player_cancel_boundary(player *p)
+{
+    bool expected = true;
+    if (atomic_compare_exchange_strong(&p->boundary_pending, &expected, false))
+        return true;
+
+    /* Wątek audio właśnie przechodzi: kończy w mikrosekundach. */
+    while (player_serial(p) == p->promoted_serial)
+        g_thread_yield();
+    player_promote(p);
+    return false;
+}
+
+/* Wątek dekodujący, `lock` trzymany. Od teraz do bufora idzie nowy dźwięk. */
+static void player_restart_source(player *p)
+{
     atomic_store(&p->source_done, false);
     p->decoder_eof = false;
     p->decode_error = 0;
+    atomic_store(&p->refilling, true);
+}
 
+/* Wątek dekodujący, `lock` trzymany. Przewija `dec`, czyli utwór, który słychać. */
+static int player_seek_current(player *p, int64_t frame)
+{
+    if (p->feeding_next && player_cancel_boundary(p)) {
+        /* Początek następnego jest już w buforze: odtąd od nowa. */
+        p->feeding_next = false;
+        if (decoder_seek(p->next_dec, 0) != DECODER_OK) {
+            decoder_close(p->next_dec);
+            p->next_dec = NULL;
+        }
+    }
+
+    const int rc = decoder_seek(p->dec, frame);
+
+    /* Zły argument: dekoder nietknięty, gramy dalej jak gdyby nigdy nic. */
+    if (rc == DECODER_ERR_INVAL)
+        return rc;
+
+    player_restart_source(p);
     if (rc < 0) {
         /* Pozycja w pliku jest nieokreślona: nie ma czego dalej dekodować. */
         p->decode_error = rc;
         atomic_store(&p->source_done, true);
     }
 
-    atomic_store(&p->refilling, true);
-    player_flush(p, p->seek_target);
+    player_flush(p, frame, false);
     atomic_store(&p->ended, false);
+    return rc;
+}
+
+/* Wątek dekodujący, `lock` trzymany. */
+static int player_do_clear_next(player *p)
+{
+    if (p->next_dec == NULL)
+        return p->next_consumed ? PLAYER_ERR_NEXT : PLAYER_OK;
+
+    if (p->feeding_next) {
+        if (!player_cancel_boundary(p))
+            return PLAYER_ERR_NEXT;
+        /* Bufor ma już początek następnego: wracamy do miejsca, które słychać. */
+        p->feeding_next = false;
+        int64_t pos = atomic_load(&p->position);
+        if (p->format.total_frames >= 0 && pos > p->format.total_frames)
+            pos = p->format.total_frames;
+        player_seek_current(p, pos);
+    }
+
+    decoder_close(p->next_dec);
+    p->next_dec = NULL;
+    p->next_consumed = false;
+    return PLAYER_OK;
+}
+
+/* Wątek dekodujący, `lock` trzymany. */
+static int player_do_skip_to_next(player *p)
+{
+    if (p->next_dec == NULL)
+        return PLAYER_ERR_NEXT;
+
+    if (p->feeding_next) {
+        if (!player_cancel_boundary(p))
+            return PLAYER_ERR_NEXT;
+        const int rc = decoder_seek(p->next_dec, 0);
+        if (rc != DECODER_OK) {
+            p->feeding_next = false;
+            decoder_close(p->next_dec);
+            p->next_dec = NULL;
+            return rc;
+        }
+    }
+
+    /* Od teraz dekodujemy następny; przejście liczy wyczyszczenie bufora. */
+    p->feeding_next = true;
+    player_restart_source(p);
+    player_flush(p, 0, true);
+    atomic_store(&p->ended, false);
+    player_promote(p);
+    return PLAYER_OK;
+}
+
+static void player_do_op(player *p)
+{
+    player_promote(p);
+    switch (p->op) {
+    case OP_SEEK:
+        p->op_rc = player_seek_current(p, p->op_target);
+        break;
+    case OP_CLEAR_NEXT:
+        p->op_rc = player_do_clear_next(p);
+        break;
+    case OP_SKIP_TO_NEXT:
+        p->op_rc = player_do_skip_to_next(p);
+        break;
+    default:
+        p->op_rc = PLAYER_OK;
+        break;
+    }
+    p->op = OP_NONE;
+    g_cond_broadcast(&p->cond);
+}
+
+/* Wątek dekodujący, `lock` trzymany: bieżące źródło dekodowania się skończyło. */
+static void player_source_ended(player *p)
+{
+    if (!p->feeding_next && p->next_dec != NULL) {
+        /* Gapless: granica w buforze, dalej dekodujemy następny utwór. */
+        atomic_store(&p->boundary_at, p->written);
+        atomic_store(&p->boundary_pending, true);
+        p->feeding_next = true;
+        return;
+    }
+    p->decoder_eof = true;
+    atomic_store(&p->source_done, true);
 }
 
 static gpointer player_thread(gpointer data)
 {
     player *p = data;
-    const size_t channels = p->format.channels;
+    const size_t channels = p->channels;
 
     g_mutex_lock(&p->lock);
     p->open_rc = player_open_output(p);
@@ -265,19 +493,18 @@ static gpointer player_thread(gpointer data)
     }
 
     while (!p->quit) {
-        if (p->seek_pending) {
-            player_do_seek(p);
-            p->seek_pending = false;
-            g_cond_broadcast(&p->cond);
+        if (p->op != OP_NONE) {
+            player_do_op(p);
             continue;
         }
 
+        player_promote(p);
         player_watch_output(p);
 
         /*
          * Nie ma co dekodować albo bufor pełny: czekamy. Z limitem czasu, bo
          * wątek audio zwalnia miejsce bez budzenia nas (nie wolno mu ruszać
-         * cond), a utratę urządzenia też trzeba kiedyś zauważyć.
+         * cond), a utratę urządzenia i przejście utworów też trzeba zauważyć.
          */
         const bool idle = p->decoder_eof || p->decode_error != 0;
         const size_t space = ringbuf_available_write(p->ring) / channels;
@@ -287,26 +514,35 @@ static gpointer player_thread(gpointer data)
             continue;
         }
 
-        /* Dekodowanie (I/O) poza blokadą, żeby nie wstrzymywać wątku sterującego. */
+        /*
+         * Dekodowanie (I/O) poza blokadą, żeby nie wstrzymywać wątku sterującego.
+         * Źródło zmienia tylko ten wątek, więc wskaźnik pozostaje ważny.
+         */
+        decoder *source = p->feeding_next ? p->next_dec : p->dec;
         g_mutex_unlock(&p->lock);
         size_t got = 0;
-        const int rc = decoder_read(p->dec, p->chunk, PLAYER_CHUNK_FRAMES, &got);
+        const int rc = decoder_read(source, p->chunk, PLAYER_CHUNK_FRAMES, &got);
         g_mutex_lock(&p->lock);
 
-        /* W międzyczasie przyszło przewinięcie albo koniec: ten kawałek jest już nieaktualny. */
-        if (p->quit || p->seek_pending)
+        /*
+         * Kawałek trafia do bufora nawet wtedy, gdy w międzyczasie przyszło
+         * zlecenie: wykona się zaraz potem, a jeśli czyści bufor, wyrzuci go
+         * razem z resztą. Wyrzucanie tutaj gubiłoby dźwięk przy zleceniach,
+         * które kończą się niczym (np. przeskok bez przygotowanego następnego).
+         */
+        if (p->quit)
             continue;
 
         /* Miejsce było sprawdzone, a tylko my piszemy, więc zapis mieści się w całości. */
         ringbuf_write(p->ring, p->chunk, got * channels);
+        p->written += (int64_t)got;
         atomic_store(&p->refilling, false);
 
         if (rc < 0) {
             p->decode_error = rc;
             atomic_store(&p->source_done, true);
         } else if (got < PLAYER_CHUNK_FRAMES) {
-            p->decoder_eof = true;
-            atomic_store(&p->source_done, true);
+            player_source_ended(p);
         }
     }
 
@@ -330,6 +566,7 @@ int player_open(const char *path, const char *output_backend, player **out)
     g_mutex_init(&p->lock);
     g_cond_init(&p->cond);
     atomic_init(&p->flush_req, false);
+    atomic_init(&p->flush_advance, false);
     atomic_init(&p->flush_pos, 0);
     atomic_init(&p->position, 0);
     atomic_init(&p->source_done, false);
@@ -337,6 +574,11 @@ int player_open(const char *path, const char *output_backend, player **out)
     atomic_init(&p->underruns, 0);
     atomic_init(&p->refilling, true);
     atomic_init(&p->gain_target, 1.0f);
+    atomic_init(&p->boundary_pending, false);
+    atomic_init(&p->boundary_at, 0);
+    atomic_init(&p->read_total, 0);
+    atomic_init(&p->seq, 0);
+    atomic_init(&p->previous_end, 0);
     p->gain_current = -1.0f;
 
     int rc = decoder_open(path, &p->dec);
@@ -345,15 +587,16 @@ int player_open(const char *path, const char *output_backend, player **out)
         return rc;
     }
     p->format = *decoder_get_format(p->dec);
+    p->channels = p->format.channels;
 
-    const size_t samples_per_second = (size_t)p->format.sample_rate * p->format.channels;
+    const size_t samples_per_second = (size_t)p->format.sample_rate * p->channels;
     size_t capacity = samples_per_second / PLAYER_BUFFER_DIVISOR;
-    const size_t min_capacity = (size_t)4 * PLAYER_CHUNK_FRAMES * p->format.channels;
+    const size_t min_capacity = (size_t)4 * PLAYER_CHUNK_FRAMES * p->channels;
     if (capacity < min_capacity)
         capacity = min_capacity;
 
     p->backend = output_backend != NULL ? g_strdup(output_backend) : NULL;
-    p->chunk = malloc((size_t)PLAYER_CHUNK_FRAMES * p->format.channels * sizeof(float));
+    p->chunk = malloc((size_t)PLAYER_CHUNK_FRAMES * p->channels * sizeof(float));
     if (p->chunk == NULL || ringbuf_new(capacity, &p->ring) != RINGBUF_OK) {
         player_close(p);
         return PLAYER_ERR_NOMEM;
@@ -394,6 +637,7 @@ void player_close(player *p)
     }
 
     decoder_close(p->dec);
+    decoder_close(p->next_dec);
     ringbuf_free(p->ring);
     free(p->chunk);
     g_free(p->backend);
@@ -438,38 +682,113 @@ int player_pause(player *p)
     return rc;
 }
 
+/* `lock` trzymany. Format utworu, który słychać (przed awansem: następnego). */
+static const decoder_format *player_audible_format(player *p, uint64_t serial)
+{
+    return serial != p->promoted_serial && p->next_dec != NULL ? &p->next_format : &p->format;
+}
+
+/* Zleca operację wątkowi dekodującemu i czeka na wynik. `lock` trzymany. */
+static int player_run_op(player *p, player_op op, int64_t target)
+{
+    p->op = op;
+    p->op_target = target;
+    g_cond_broadcast(&p->cond);
+    while (p->op != OP_NONE)
+        g_cond_wait(&p->cond, &p->lock);
+    return p->op_rc;
+}
+
 int player_seek(player *p, int64_t frame)
 {
     if (p == NULL)
         return PLAYER_ERR_INVAL;
 
     g_mutex_lock(&p->lock);
-    while (p->seek_pending)
+    while (p->op != OP_NONE)
         g_cond_wait(&p->cond, &p->lock);
 
-    /*
-     * Złe żądanie odrzucamy tutaj, zanim dowie się o nim wątek dekodujący:
-     * każde oczekujące przewinięcie unieważnia kawałek, który właśnie dekoduje.
-     */
-    int invalid = PLAYER_OK;
-    if (frame < 0 || (p->format.total_frames >= 0 && frame > p->format.total_frames))
-        invalid = PLAYER_ERR_INVAL;
-    else if (!p->format.seekable)
-        invalid = PLAYER_ERR_SEEK;
-    if (invalid != PLAYER_OK) {
-        g_mutex_unlock(&p->lock);
-        return invalid;
-    }
-
-    p->seek_target = frame;
-    p->seek_pending = true;
-    g_cond_broadcast(&p->cond);
-    while (p->seek_pending)
-        g_cond_wait(&p->cond, &p->lock);
-
-    const int rc = p->seek_rc;
+    /* Złe żądanie odrzucamy od razu, bez budzenia wątku dekodującego. */
+    const decoder_format *fmt = player_audible_format(p, player_serial(p));
+    int rc = PLAYER_OK;
+    if (frame < 0 || (fmt->total_frames >= 0 && frame > fmt->total_frames))
+        rc = PLAYER_ERR_INVAL;
+    else if (!fmt->seekable)
+        rc = PLAYER_ERR_SEEK;
+    if (rc == PLAYER_OK)
+        rc = player_run_op(p, OP_SEEK, frame);
     g_mutex_unlock(&p->lock);
     return rc;
+}
+
+int player_set_next(player *p, const char *path)
+{
+    if (p == NULL || path == NULL)
+        return PLAYER_ERR_INVAL;
+
+    /* Otwarcie (I/O, czasem przegląd całego pliku) poza blokadą. */
+    decoder *d = NULL;
+    const int rc = decoder_open(path, &d);
+    if (rc < 0)
+        return rc;
+    const decoder_format *fmt = decoder_get_format(d);
+
+    g_mutex_lock(&p->lock);
+    /*
+     * Gdy źródło już się skończyło bez następnego, wątek audio mógł zgłosić
+     * koniec utworu: tego nie da się odwołać, więc następny przejdzie zwyczajnie.
+     */
+    const bool accepted = fmt->sample_rate == p->format.sample_rate &&
+                          fmt->channels == p->channels && p->next_dec == NULL &&
+                          !atomic_load(&p->source_done) && p->decode_error == 0;
+    if (accepted) {
+        p->next_dec = d;
+        p->next_format = *fmt;
+        p->next_consumed = false;
+    }
+    g_mutex_unlock(&p->lock);
+
+    if (!accepted) {
+        decoder_close(d);
+        return PLAYER_ERR_NEXT;
+    }
+    return PLAYER_OK;
+}
+
+int player_clear_next(player *p)
+{
+    if (p == NULL)
+        return PLAYER_ERR_INVAL;
+
+    g_mutex_lock(&p->lock);
+    while (p->op != OP_NONE)
+        g_cond_wait(&p->cond, &p->lock);
+    const int rc = player_run_op(p, OP_CLEAR_NEXT, 0);
+    g_mutex_unlock(&p->lock);
+    return rc;
+}
+
+int player_skip_to_next(player *p)
+{
+    if (p == NULL)
+        return PLAYER_ERR_INVAL;
+
+    g_mutex_lock(&p->lock);
+    while (p->op != OP_NONE)
+        g_cond_wait(&p->cond, &p->lock);
+    const int rc = player_run_op(p, OP_SKIP_TO_NEXT, 0);
+    g_mutex_unlock(&p->lock);
+    return rc;
+}
+
+void player_set_tap(player *p, player_tap_fn fn, void *user)
+{
+    if (p == NULL)
+        return;
+    g_mutex_lock(&p->lock);
+    p->tap = fn;
+    p->tap_user = user;
+    g_mutex_unlock(&p->lock);
 }
 
 int player_set_volume(player *p, float gain)
@@ -496,11 +815,28 @@ int player_get_status(player *p, player_status *status)
     const bool want_playing = p->want_playing;
     const int decode_error = p->decode_error;
     const int output_error = p->output_error;
+
+    /* Pozycja i licznik przejść z jednej chwili (pod licznikiem sekwencji). */
+    uint64_t seq;
+    int64_t position;
+    int64_t previous_end;
+    for (;;) {
+        seq = atomic_load(&p->seq);
+        if (seq & 1u) {
+            g_thread_yield();
+            continue;
+        }
+        position = atomic_load(&p->position);
+        previous_end = atomic_load(&p->previous_end);
+        if (atomic_load(&p->seq) == seq)
+            break;
+    }
+    /* Awans wymaga `lock`, więc format pasuje do odczytanego licznika. */
+    const decoder_format fmt = *player_audible_format(p, seq >> 1);
     g_mutex_unlock(&p->lock);
 
-    int64_t position = atomic_load(&p->position);
-    if (p->format.total_frames >= 0 && position > p->format.total_frames)
-        position = p->format.total_frames;
+    if (fmt.total_frames >= 0 && position > fmt.total_frames)
+        position = fmt.total_frames;
 
     status->error = PLAYER_OK;
     if (output_error != PLAYER_OK) {
@@ -517,11 +853,13 @@ int player_get_status(player *p, player_status *status)
     }
 
     status->position_frames = position;
-    status->total_frames = p->format.total_frames;
-    status->sample_rate = p->format.sample_rate;
-    status->channels = p->format.channels;
-    status->bits_per_sample = p->format.bits_per_sample;
-    status->codec = p->format.codec;
+    status->total_frames = fmt.total_frames;
+    status->sample_rate = fmt.sample_rate;
+    status->channels = fmt.channels;
+    status->bits_per_sample = fmt.bits_per_sample;
+    status->codec = fmt.codec;
     status->underruns = atomic_load(&p->underruns);
+    status->track_serial = seq >> 1;
+    status->previous_end_frames = previous_end;
     return PLAYER_OK;
 }

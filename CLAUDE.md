@@ -48,6 +48,11 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Stan odtwarzania (kolejka, player, głośność) należy do wątku kontrolera
   i nie ma blokady: z innych wątków tylko przez controller_command().
   Callbacki kontrolera (emit, playback) nie mogą wołać controller_*().
+- Gapless: player trzyma następny utwór (player_set_next) i gra go w tym samym
+  buforze i wyjściu. Tylko przy tej samej częstotliwości i liczbie kanałów;
+  utwory krótsze niż bufor (0,5 s) mogą nie złapać się bez przerwy, bo kontroler
+  ustawia następny dopiero po przejściu. Testy w tests/test_gapless.c porównują
+  próbki z wyjścia (player_set_tap) ze wzorcem.
 - Testy wołają apollonctl z --ipc-name i --apollond <ścieżka> (programy leżą
   w różnych katalogach build). Demon uruchomiony przez apollonctl jest
   odłączony od konsoli i nie ma --output null: w testach startuje go tylko

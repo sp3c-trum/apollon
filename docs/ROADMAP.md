@@ -24,7 +24,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 - [x] 2. Serwer IPC: transport w warstwie platformowej (`platform/ipc.h`; na Windowsie named pipe `\\.\pipe\apollon-<nazwa użytkownika>`, tylko dla bieżącego użytkownika), sesje w `daemon/ipc_server.c` (wątek czytający i piszący na każdego klienta), jedna instancja, reguły zakończenia demona w `daemon/lifecycle.c`.
 - [x] 3. Kolejka i stan odtwarzania w kontrolerze (`daemon/controller.c`: jeden wątek-właściciel stanu, polecenia przez kolejkę komunikatów; `daemon/queue.c`; głośność z rampą w `player`; licznik przesłuchanego czasu utworu dla M3.6).
 - [x] 4. `apollonctl` z poleceniami `play`, `add`, `pause`, `resume`, `stop`, `next`, `prev`, `seek` (także względny), `volume`, `status`, `quit` oraz `watch` (wypisuje zdarzenia na żywo); sam uruchamia apollond przy `play`, `add` i `watch`.
-- [ ] 5. Gapless: następny utwór otwierany i buforowany przed końcem bieżącego.
+- [x] 5. Gapless: następny utwór otwierany i buforowany przed końcem bieżącego (ta sama częstotliwość i liczba kanałów; inaczej przejście z ponownym otwarciem wyjścia).
 - [ ] 6. apollond budowany jako program bez okna konsoli; apollonctl jako zwykły program konsolowy.
 - [ ] 7. Test integracyjny: uruchamia demona z wyjściem „null” i steruje nim przez apollonctl.
 

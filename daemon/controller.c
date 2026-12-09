@@ -29,6 +29,7 @@
 typedef enum {
     REQ_COMMAND,
     REQ_LISTENED,
+    REQ_UNDERRUNS,
     REQ_STOP,
 } request_kind;
 
@@ -38,6 +39,7 @@ typedef struct {
     const protocol_command *cmd;
     protocol_response *resp;
     int64_t *listened_ms;
+    uint64_t *underruns;
 
     GMutex lock;
     GCond cond;
@@ -79,6 +81,10 @@ struct controller {
     int64_t last_pos;        /* pozycja odtwarzacza przy ostatnim doliczeniu, w ramkach */
     int64_t listened_frames; /* suma przyrostów pozycji w trakcie grania */
     int listened_rate;       /* częstotliwość próbkowania tych ramek; 0 = nic nie grało */
+
+    /* Gapless: następny utwór przygotowany w odtwarzaczu i licznik jego przejść. */
+    bool next_prepared;
+    uint64_t track_serial;
 
     bool position_dirty; /* pozycja skoczyła (seek, od początku): wyślij "position" */
     gint64 next_position_at;
@@ -224,6 +230,71 @@ static void close_track(controller *c)
     c->pl = NULL;
 }
 
+/*
+ * Gapless: daje odtwarzaczowi następny utwór kolejki, żeby zagrał go bez
+ * przerwy. Odmowa (inny format, plik nie do otwarcia, za późno) nie jest
+ * błędem: koniec utworu przejdzie wtedy zwyczajnie przez start_from().
+ */
+static void prepare_next(controller *c)
+{
+    if (c->pl == NULL || c->next_prepared)
+        return;
+    const char *uri = queue_at(c->q, queue_index(c->q) + 1);
+    char *path = NULL;
+    if (uri == NULL || protocol_uri_to_path(uri, &path) != PROTOCOL_OK)
+        return;
+    c->next_prepared = player_set_next(c->pl, path) == PLAYER_OK;
+    g_free(path);
+}
+
+/* Odwołuje przygotowany następny (zanim kolejka się zmieni pod odtwarzaczem). */
+static void drop_next(controller *c)
+{
+    if (c->pl != NULL && c->next_prepared)
+        player_clear_next(c->pl);
+    c->next_prepared = false;
+}
+
+/*
+ * Odtwarzacz przeszedł bez przerwy do przygotowanego utworu (sam albo przez
+ * player_skip_to_next): kontroler przesuwa kolejkę i dane utworu. Zwraca true,
+ * gdy przejście było. Zdarzenia wysyła publish() wołającego.
+ */
+static bool sync_transition(controller *c)
+{
+    player_status st;
+    if (c->pl == NULL || player_get_status(c->pl, &st) != PLAYER_OK ||
+        st.track_serial == c->track_serial)
+        return false;
+    c->track_serial = st.track_serial;
+
+    /*
+     * Stary utwór grał do miejsca przejścia: tu jego licznik jest kompletny
+     * (od M3.6 powstanie z niego wpis do plays). Nowy liczy od zera.
+     */
+    const int64_t tail = st.previous_end_frames - c->last_pos;
+    if (tail > 0)
+        c->listened_frames += tail;
+    c->listened_frames = 0;
+    c->last_pos = 0;
+    account(c, &st);
+
+    queue_jump(c->q, queue_index(c->q) + 1);
+    c->info_valid = true;
+    c->total_frames = st.total_frames;
+    c->duration_ms = st.total_frames >= 0 ? frames_to_ms(st.total_frames, st.sample_rate) : -1;
+    c->sample_rate = (int)st.sample_rate;
+    c->channels = (int)st.channels;
+    c->bits_per_sample = (int)st.bits_per_sample;
+    g_strlcpy(c->codec, st.codec != NULL ? st.codec : "", sizeof(c->codec));
+    c->listened_rate = (int)st.sample_rate;
+    c->position_dirty = true;
+
+    c->next_prepared = false;
+    prepare_next(c);
+    return true;
+}
+
 /* Zmienia bieżącą pozycję kolejki (-1 = brak); dane starego utworu przepadają. */
 static void set_index(controller *c, int64_t index)
 {
@@ -278,6 +349,9 @@ static int open_current(controller *c, bool playing)
     c->listened_frames = 0;
     c->listened_rate = (int)st.sample_rate;
     c->next_position_at = g_get_monotonic_time() + (gint64)CONTROLLER_POSITION_INTERVAL_MS * 1000;
+    c->next_prepared = false;
+    c->track_serial = st.track_serial;
+    prepare_next(c);
     return PLAYER_OK;
 }
 
@@ -343,6 +417,7 @@ static void cmd_play(controller *c, const protocol_command *cmd, protocol_respon
             return;
         }
         const bool same = cmd->index == queue_index(c->q) && c->pl != NULL;
+        drop_next(c);
         report_start(resp, start_from(c, cmd->index, true));
         /* Ten sam utwór od początku: nie ma track_changed, więc niech wyjdzie pozycja. */
         c->position_dirty = same;
@@ -411,6 +486,9 @@ static void cmd_next(controller *c, protocol_response *resp)
         return;
     }
 
+    /* Utwór mógł właśnie przejść sam: wtedy "next" liczy się od nowego. */
+    sync_transition(c);
+
     const int64_t target = queue_index(c->q) + 1;
     if (target >= length) {
         end_of_queue(c);
@@ -419,6 +497,20 @@ static void cmd_next(controller *c, protocol_response *resp)
     if (c->state == PROTOCOL_STATE_STOPPED) {
         set_index(c, target);
         return;
+    }
+
+    /* Następny przygotowany: przeskok w tym samym odtwarzaczu, bez otwierania karty. */
+    if (c->next_prepared) {
+        const int64_t index = queue_index(c->q);
+        account_now(c);
+        if (player_skip_to_next(c->pl) == PLAYER_OK) {
+            sync_transition(c);
+            return;
+        }
+        /* Przejście nastąpiło samo w tej chwili: jesteśmy już na następnym. */
+        if (sync_transition(c) && queue_index(c->q) == index + 1)
+            return;
+        c->next_prepared = false;
     }
     report_start(resp, start_from(c, target, c->state == PROTOCOL_STATE_PLAYING));
 }
@@ -502,6 +594,7 @@ static void cmd_set_volume(controller *c, const protocol_command *cmd, protocol_
 
 static void cmd_queue_add(controller *c, const protocol_command *cmd, protocol_response *resp)
 {
+    /* Kolejka rośnie za bieżącym: może teraz mieć następny do zagrania bez przerwy. */
     /* Najpierw wszystko sprawdzamy: przy błędzie kolejka ma zostać nietknięta. */
     for (size_t i = 0; i < cmd->uri_count; i++) {
         char *path = NULL;
@@ -523,10 +616,12 @@ static void cmd_queue_add(controller *c, const protocol_command *cmd, protocol_r
     }
     resp->result = PROTOCOL_RESULT_QUEUE_ADD;
     resp->added = (int64_t)cmd->uri_count;
+    prepare_next(c);
 }
 
 static void cmd_queue_clear(controller *c)
 {
+    drop_next(c);
     close_track(c);
     queue_clear(c->q);
     c->info_valid = false;
@@ -597,7 +692,15 @@ static void execute(controller *c, const protocol_command *cmd, protocol_respons
 static void tick(controller *c)
 {
     player_status st;
-    if (c->pl == NULL || player_get_status(c->pl, &st) != PLAYER_OK)
+    if (c->pl == NULL)
+        return;
+
+    /* Przejście bez przerwy: nowy utwór, ten sam odtwarzacz. */
+    const snapshot at_start = take_snapshot(c);
+    if (sync_transition(c))
+        publish(c, &at_start);
+
+    if (player_get_status(c->pl, &st) != PLAYER_OK)
         return;
     account(c, &st);
 
@@ -651,8 +754,14 @@ static gpointer controller_thread(gpointer data)
             }
 
             const snapshot before = take_snapshot(c);
+            /* Polecenie dotyczy utworu, który słychać: najpierw ewentualne przejście. */
+            sync_transition(c);
             if (r->kind == REQ_COMMAND) {
                 execute(c, r->cmd, r->resp);
+            } else if (r->kind == REQ_UNDERRUNS) {
+                player_status st;
+                *r->underruns =
+                    c->pl != NULL && player_get_status(c->pl, &st) == PLAYER_OK ? st.underruns : 0;
             } else {
                 account_now(c);
                 *r->listened_ms = frames_to_ms(c->listened_frames, c->listened_rate);
@@ -748,6 +857,16 @@ int controller_get_listened_ms(controller *c, int64_t *ms)
 
     *ms = 0;
     request r = {.kind = REQ_LISTENED, .listened_ms = ms};
+    return submit(c, &r);
+}
+
+int controller_get_underruns(controller *c, uint64_t *underruns)
+{
+    if (c == NULL || underruns == NULL)
+        return CONTROLLER_ERR_INVAL;
+
+    *underruns = 0;
+    request r = {.kind = REQ_UNDERRUNS, .underruns = underruns};
     return submit(c, &r);
 }
 

@@ -37,6 +37,9 @@ int64_t queue_index(const queue *q);
 /* URI bieżącego utworu (własność kolejki, ważne do jej zmiany); NULL, gdy brak. */
 const char *queue_current(const queue *q);
 
+/* URI na pozycji `index` (własność kolejki, ważne do jej zmiany); NULL poza kolejką. */
+const char *queue_at(const queue *q, int64_t index);
+
 /* Ustawia bieżącą pozycję. QUEUE_ERR_RANGE: poza kolejką (nic się nie zmienia). */
 int queue_jump(queue *q, int64_t index);
 

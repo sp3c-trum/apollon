@@ -77,6 +77,13 @@ int controller_command(controller *c, const protocol_command *cmd, protocol_resp
 int controller_get_listened_ms(controller *c, int64_t *ms);
 
 /*
+ * Ile razy wyjściu audio zabrakło próbek w trakcie grania bieżącego odtwarzacza
+ * (przejścia bez przerwy go nie zmieniają). 0, gdy nic nie jest otwarte.
+ * Do testów i diagnostyki; bezpieczna wątkowo jak controller_command().
+ */
+int controller_get_underruns(controller *c, uint64_t *underruns);
+
+/*
  * Zatrzymuje odtwarzanie i kończy wątek kontrolera. Polecenia wysłane wcześniej
  * są jeszcze wykonywane; późniejsze dostają CONTROLLER_ERR_CLOSED. Po zatrzymaniu
  * kontroler nie woła już callbacków. Wolno wołać więcej niż raz, ale nie

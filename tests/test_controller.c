@@ -33,6 +33,11 @@ static char *uri_tiny;   /* 0,25 s, 48 kHz, mono */
 static char *uri_long;   /* 5 s, 44,1 kHz, stereo */
 static char *uri_polish; /* kopia krótkiego pod nazwą z polskimi znakami */
 static char *uri_broken; /* plik, który nie jest dźwiękiem */
+static char *uri_gap_a;  /* ciągły sinus, część 1: 55000 ramek (1247 ms), 44,1 kHz, stereo */
+static char *uri_gap_b;  /* część 2: 33200 ramek (752 ms) */
+
+#define GAP_A_MS 1247
+#define GAP_B_MS 752
 
 /* Zapis jednego wywołania callbacku. */
 typedef struct {
@@ -1104,6 +1109,150 @@ static char *uri_of(const char *path)
     return uri;
 }
 
+/* Kolejka w jednym formacie: drugi utwór bez przerwy, w tym samym odtwarzaczu. */
+static int test_gapless(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_gap_a, uri_gap_b};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    /* Przejście: samo track_changed, żadnego state_changed ani playback. */
+    CHECK(expect_track(&h, 1, uri_gap_b, GAP_B_MS));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 2));
+
+    /* Licznik przesłuchanego czasu liczy już drugi utwór. */
+    CHECK(listened_of(c) < 300);
+    uint64_t underruns = 1;
+    CHECK(controller_get_underruns(c, &underruns) == CONTROLLER_OK && underruns == 0);
+
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    const int64_t listened = listened_of(c);
+    CHECK(listened >= GAP_B_MS - 50 && listened <= GAP_B_MS);
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Inny format następnego: przejście starą drogą, z nowym wyjściem. */
+static int test_gapless_other_format(void)
+{
+    int failed = 0;
+    harness h;
+    protocol_response resp;
+    memset(&resp, 0, sizeof(resp));
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_gap_a, uri_tiny};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(expect_track(&h, 1, uri_tiny, 250));
+
+    CHECK(run_cmd(c, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK && resp.ok);
+    CHECK(resp.queue_index == 1 && resp.track.sample_rate == 48000 && resp.track.channels == 1);
+
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+
+out:
+    resp_clear(&resp);
+    harness_free(&h);
+    return failed;
+}
+
+/* Dopisanie do kolejki w trakcie ostatniego utworu: też bez przerwy. */
+static int test_gapless_late_add(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *first[] = {uri_gap_a};
+    char *second[] = {uri_gap_b};
+    CHECK(add(c, first, 1));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    sleep_ms(300);
+    CHECK(add(c, second, 1));
+    CHECK(expect_track(&h, 1, uri_gap_b, GAP_B_MS));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 2));
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Ręczne "next" z przygotowanym następnym: przeskok w tym samym wyjściu. */
+static int test_gapless_next(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_gap_a, uri_gap_b};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(300);
+
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 1, uri_gap_b, GAP_B_MS));
+    /* Zaraz za nim pozycja od zera: bez czekania na ponowne otwarcie wyjścia. */
+    CHECK(expect_position(&h, 0, 300, GAP_B_MS));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 2));
+    uint64_t underruns = 1;
+    CHECK(controller_get_underruns(c, &underruns) == CONTROLLER_OK && underruns == 0);
+
+    /* Dalej gra do końca kolejki, bez żadnego state_changed po drodze. */
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+
+    /* Na pauzie: przeskok i dalej pauza. */
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 1, uri_gap_b, GAP_B_MS));
+    CHECK(expect_position(&h, 0, 0, GAP_B_MS));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 1, 2));
+    CHECK(position_of(c) == 0);
+    CHECK(expect_silence(&h, 200));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -1114,8 +1263,9 @@ int main(int argc, char **argv)
         g_strfreev(args);
         return 77;
     }
-    if (argc != 4) {
-        fprintf(stderr, "użycie: test_controller <1s.flac> <0,25s.flac> <5s.flac>\n");
+    if (argc != 6) {
+        fprintf(stderr, "użycie: test_controller <1s.flac> <0,25s.flac> <5s.flac> "
+                        "<gapless_a.flac> <gapless_b.flac>\n");
         g_strfreev(args);
         return 2;
     }
@@ -1141,16 +1291,31 @@ int main(int argc, char **argv)
     uri_short = uri_of(args[1]);
     uri_tiny = uri_of(args[2]);
     uri_long = uri_of(args[3]);
+    uri_gap_a = uri_of(args[4]);
+    uri_gap_b = uri_of(args[5]);
     uri_polish = uri_of(polish);
     uri_broken = uri_of(broken);
     if (uri_short == NULL || uri_tiny == NULL || uri_long == NULL || uri_polish == NULL ||
-        uri_broken == NULL)
+        uri_broken == NULL || uri_gap_a == NULL || uri_gap_b == NULL)
         goto out;
 
     static int (*const tests[])(void) = {
-        test_queue,        test_states, test_position_events, test_end_of_queue, test_next_prev,
-        test_prev_restart, test_seek,   test_listened,        test_volume,       test_skip_broken,
-        test_concurrent,   test_stop,
+        test_queue,
+        test_states,
+        test_position_events,
+        test_end_of_queue,
+        test_next_prev,
+        test_prev_restart,
+        test_seek,
+        test_listened,
+        test_volume,
+        test_skip_broken,
+        test_concurrent,
+        test_stop,
+        test_gapless,
+        test_gapless_other_format,
+        test_gapless_late_add,
+        test_gapless_next,
     };
     failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)
@@ -1172,6 +1337,8 @@ out:
     g_free(uri_long);
     g_free(uri_polish);
     g_free(uri_broken);
+    g_free(uri_gap_a);
+    g_free(uri_gap_b);
     g_strfreev(args);
     if (failed == 0)
         printf("test_controller: OK\n");

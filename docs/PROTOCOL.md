@@ -173,6 +173,12 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 zatrzymuje i żaden utwór nie jest bieżący: przychodzi `track_changed` z `null` i −1,
 potem `state_changed` ze `stopped`. Następne `play` zaczyna od pierwszego utworu.
 
+**Bez przerw (gapless).** Następny utwór w tej samej częstotliwości i liczbie kanałów
+jest buforowany przed końcem bieżącego i gra bez ciszy na styku — także po `next`.
+Przejście daje tylko `track_changed` (i `position` od zera), bez `state_changed`;
+`track_changed` przychodzi, gdy z wyjścia rusza pierwsza próbka nowego utworu.
+Przy innym formacie przejście jest takie samo dla klienta, ale słychać krótką przerwę.
+
 **Utwory, których nie da się odtworzyć** (plik uszkodzony, w nieobsługiwanym formacie
 albo usunięty po dodaniu), są pomijane: demon próbuje następnego. Gdy do końca kolejki
 nie otworzy się żaden, kolejka się kończy jak wyżej, a polecenie, które to wywołało

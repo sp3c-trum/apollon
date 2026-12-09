@@ -82,6 +82,13 @@ const char *queue_current(const queue *q)
     return g_ptr_array_index(q->uris, (guint)q->index);
 }
 
+const char *queue_at(const queue *q, int64_t index)
+{
+    if (q == NULL || index < 0 || index >= (int64_t)q->uris->len)
+        return NULL;
+    return g_ptr_array_index(q->uris, (guint)index);
+}
+
 int queue_jump(queue *q, int64_t index)
 {
     if (q == NULL)

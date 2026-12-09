@@ -1,5 +1,9 @@
 /*
- * player — odtwarzanie jednego pliku: dekoder -> ring buffer -> wyjście audio.
+ * player — odtwarzanie pliku: dekoder -> ring buffer -> wyjście audio.
+ *
+ * Gapless: player_set_next() przygotowuje następny utwór; jego próbki trafiają
+ * do tego samego bufora zaraz po ostatniej próbce bieżącego, więc wyjście gra
+ * dalej bez przerwy. Działa tylko przy tej samej częstotliwości i liczbie kanałów.
  *
  * Ma własny wątek dekodujący, który czyta plik i dosypuje próbki do ring
  * buffera; wątek audio wyjścia tylko je stamtąd wyjmuje. Funkcje poniżej woła
@@ -20,6 +24,7 @@ enum {
     PLAYER_ERR_FORMAT = -5,      /* plik uszkodzony */
     PLAYER_ERR_SEEK = -6,        /* przewijanie nieudane */
     PLAYER_ERR_OUTPUT = -7,      /* nie da się otworzyć albo uruchomić wyjścia audio */
+    PLAYER_ERR_NEXT = -8,        /* następnego utworu nie da się dołączyć bez przerwy */
 };
 
 typedef struct player player;
@@ -41,7 +46,17 @@ typedef struct player_status {
     uint32_t bits_per_sample; /* 0 dla kodeków stratnych */
     const char *codec;        /* np. "flac"; ważne do player_close() */
     uint64_t underruns;       /* ile razy wyjściu zabrakło próbek w trakcie grania */
+    /*
+     * Ile razy odtwarzanie przeszło bez przerwy do następnego utworu. Zmienia
+     * się razem z pozycją: pola formatu, długości i pozycji opisują zawsze
+     * utwór, który właśnie słychać.
+     */
+    uint64_t track_serial;
+    int64_t previous_end_frames; /* pozycja, na której skończył się poprzedni utwór */
 } player_status;
+
+/* Podgląd buforów oddawanych wyjściu; patrz player_set_tap(). */
+typedef void (*player_tap_fn)(void *user, const float *buf, size_t frames);
 
 /*
  * Otwiera plik (ścieżka w UTF-8) i wyjście audio (`output_backend` jak
@@ -77,6 +92,38 @@ int player_seek(player *p, int64_t frame);
  * PLAYER_ERR_INVAL: wartość spoza zakresu albo NaN.
  */
 int player_set_volume(player *p, float gain);
+
+/*
+ * Następny utwór do zagrania bez przerwy po bieżącym. Plik otwiera się
+ * w wątku wołającego (I/O jak w player_open()) i trafia do wątku dekodującego.
+ *
+ * PLAYER_ERR_NEXT: inna częstotliwość albo liczba kanałów, następny jest już
+ * ustawiony albo bieżący utwór jest już cały zdekodowany (wtedy skończy się
+ * zwyczajnie). Błędy pliku jak w player_open(). Po błędzie nic się nie zmienia.
+ */
+int player_set_next(player *p, const char *path);
+
+/*
+ * Odwołuje przygotowany następny utwór. Jeśli jego początek był już w buforze,
+ * bufor jest wyrzucany i dekodowanie bieżącego wraca do miejsca, które słychać.
+ * PLAYER_OK także, gdy nic nie było przygotowane; PLAYER_ERR_NEXT, gdy
+ * przejście do przygotowanego już nastąpiło.
+ */
+int player_clear_next(player *p);
+
+/*
+ * Przechodzi do przygotowanego następnego utworu od razu (ręczne "next"):
+ * to samo wyjście, bez zamykania urządzenia. PLAYER_ERR_NEXT, gdy następnego
+ * nie ma albo przejście właśnie nastąpiło samo.
+ */
+int player_skip_to_next(player *p);
+
+/*
+ * Dla testów: `fn` dostaje każdy bufor oddany wyjściu (po głośności, z ciszą
+ * włącznie). Wołana z wątku audio: zero malloc, zero locków, zero I/O.
+ * Ustawiać przed pierwszym player_play(); NULL wyłącza.
+ */
+void player_set_tap(player *p, player_tap_fn fn, void *user);
 
 /* Bieżący stan; wolno wołać dowolnie często. */
 int player_get_status(player *p, player_status *status);

@@ -5,8 +5,10 @@
  * dostaje od nas własne funkcje odczytu na FILE* z g_fopen() — inaczej polskie
  * znaki w nazwach by nie działały.
  *
- * Tryb gapless jest domyślnie włączony: mpg123 odcina opóźnienie enkodera
- * i dopełnienie z nagłówka LAME, więc liczba ramek zgadza się ze źródłem.
+ * Tryb gapless włączamy jawnie (MPG123_GAPLESS): mpg123 odcina opóźnienie
+ * enkodera i dopełnienie z nagłówka LAME, więc liczba ramek zgadza się ze
+ * źródłem, a sąsiednie utwory albumu stykają się bez ciszy. Biblioteka bez
+ * obsługi gapless to DECODER_ERR_UNSUPPORTED — nie gramy po cichu z dziurami.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,6 +92,11 @@ static int mp3_open(const char *path, void **state, decoder_format *format)
     if (s->mh == NULL) {
         mp3_close(s);
         return err == MPG123_OUT_OF_MEM ? DECODER_ERR_NOMEM : DECODER_ERR_FORMAT;
+    }
+
+    if (mpg123_param2(s->mh, MPG123_ADD_FLAGS, MPG123_GAPLESS, 0.0) != MPG123_OK) {
+        mp3_close(s);
+        return DECODER_ERR_UNSUPPORTED;
     }
 
     /*

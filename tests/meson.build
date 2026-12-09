@@ -157,6 +157,28 @@ if have_flac_files
     ],
   )
 
+  # Gapless: jeden ciągły sinus 2 s (88200 ramek) i ten sam pocięty na dwa
+  # pliki na ramce 55000 — w szczycie fali, nie w przejściu przez zero.
+  gapless_sine = 'sine=frequency=440:sample_rate=44100:duration=2'
+  gapless_flac_args = ['-ac', '2', '-c:a', 'flac', '-sample_fmt', 's16', '@OUTPUT@']
+  gapless_full_flac = custom_target(
+    'gapless_full.flac',
+    output: 'gapless_full.flac',
+    command: ffmpeg_gen + ['-i', gapless_sine] + gapless_flac_args,
+  )
+  gapless_a_flac = custom_target(
+    'gapless_a.flac',
+    output: 'gapless_a.flac',
+    command: ffmpeg_gen + ['-i', gapless_sine, '-af', 'atrim=end_sample=55000'] + gapless_flac_args,
+  )
+  gapless_b_flac = custom_target(
+    'gapless_b.flac',
+    output: 'gapless_b.flac',
+    command: ffmpeg_gen + [
+      '-i', gapless_sine, '-af', 'atrim=start_sample=55000,asetpts=PTS-STARTPTS',
+    ] + gapless_flac_args,
+  )
+
   test(
     'decoder-flac',
     test_decoder,
@@ -201,6 +223,21 @@ if have_mp3_files
     ],
   )
 
+  # Połówki gapless w MP3 z nagłówkiem LAME (opóźnienie enkodera i dopełnienie).
+  gapless_mp3_args = ['-ac', '2', '-c:a', 'libmp3lame', '-b:a', '192k', '@OUTPUT@']
+  gapless_a_mp3 = custom_target(
+    'gapless_a.mp3',
+    output: 'gapless_a.mp3',
+    command: ffmpeg_gen + ['-i', gapless_sine, '-af', 'atrim=end_sample=55000'] + gapless_mp3_args,
+  )
+  gapless_b_mp3 = custom_target(
+    'gapless_b.mp3',
+    output: 'gapless_b.mp3',
+    command: ffmpeg_gen + [
+      '-i', gapless_sine, '-af', 'atrim=start_sample=55000,asetpts=PTS-STARTPTS',
+    ] + gapless_mp3_args,
+  )
+
   test(
     'decoder-mp3',
     test_decoder,
@@ -235,6 +272,24 @@ else
   test('player', test_player, args: ['--skip'])
 endif
 
+# Gapless: następny utwór w tym samym buforze i wyjściu. Próbki z wyjścia
+# porównywane z ciągłym wzorcem, więc test gra w czasie rzeczywistym.
+test_gapless = executable(
+  'test_gapless',
+  'test_gapless.c',
+  dependencies: apollond_core_dep,
+)
+
+if have_flac_files
+  gapless_files = [gapless_full_flac, gapless_a_flac, gapless_b_flac, sine_mono_48_flac]
+  if have_mp3_files
+    gapless_files += [gapless_a_mp3, gapless_b_mp3]
+  endif
+  test('gapless', test_gapless, args: gapless_files, is_parallel: false, timeout: 90)
+else
+  test('gapless', test_gapless, args: ['--skip'])
+endif
+
 # apollond uruchamiany z wiersza poleceń na ścieżkach z polskimi (i nie tylko)
 # znakami. Gra 2 x 1 s w czasie rzeczywistym, więc też nie biegnie równolegle.
 test_cli = executable(
@@ -266,7 +321,7 @@ if have_flac_files
   test(
     'controller',
     test_controller,
-    args: [sine_16_44_flac, sine_mono_48_flac, sine_long_flac],
+    args: [sine_16_44_flac, sine_mono_48_flac, sine_long_flac, gapless_a_flac, gapless_b_flac],
     is_parallel: false,
     timeout: 120,
   )
