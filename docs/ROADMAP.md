@@ -26,7 +26,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 - [x] 4. `apollonctl` z poleceniami `play`, `add`, `pause`, `resume`, `stop`, `next`, `prev`, `seek` (także względny), `volume`, `status`, `quit` oraz `watch` (wypisuje zdarzenia na żywo); sam uruchamia apollond przy `play`, `add` i `watch`.
 - [x] 5. Gapless: następny utwór otwierany i buforowany przed końcem bieżącego (ta sama częstotliwość i liczba kanałów; inaczej przejście z ponownym otwarciem wyjścia).
 - [x] 6. apollond budowany jako program bez okna konsoli; apollonctl jako zwykły program konsolowy. Dziennik w `%LOCALAPPDATA%\apollon\logs` z rotacją, `--console` do debugowania.
-- [ ] 7. Test integracyjny: uruchamia demona z wyjściem „null” i steruje nim przez apollonctl.
+- [x] 7. Test integracyjny: uruchamia demona z wyjściem „null” i steruje nim przez apollonctl.
 
 ## M3 — Biblioteka
 

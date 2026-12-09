@@ -384,3 +384,23 @@ if have_flac_files
 endif
 
 test('apollonctl', test_apollonctl, args: apollonctl_test_args, is_parallel: false, timeout: 90)
+
+# Test integracyjny M2: apollond z wyjściem "null" sterowany przez apollonctl,
+# zdarzenia zbiera osobny klient "persistent". Gra w czasie rzeczywistym.
+test_integration = executable(
+  'test_integration',
+  'test_integration.c',
+  dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
+)
+
+if have_flac_files
+  test(
+    'integracja',
+    test_integration,
+    args: [apollonctl, apollond, sine_long_flac, sine_mono_48_flac],
+    is_parallel: false,
+    timeout: 90,
+  )
+else
+  test('integracja', test_integration, args: ['--skip'])
+endif

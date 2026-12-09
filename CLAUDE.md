@@ -59,6 +59,10 @@ bieżącym krokiem i odhacz go po skończeniu.
   utwory krótsze niż bufor (0,5 s) mogą nie złapać się bez przerwy, bo kontroler
   ustawia następny dopiero po przejściu. Testy w tests/test_gapless.c porównują
   próbki z wyjścia (player_set_tap) ze wzorcem.
+- Test integracyjny (tests/test_integration.c) sprawdza kolejność zdarzeń
+  protokołu z prawdziwego demona — zmiana tego, co i kiedy rozgłasza
+  kontroler, wymaga poprawki także tam. Daje apollonctl nieistniejące
+  --apollond, żeby nigdy nie uruchomił demona na prawdziwej karcie.
 - Testy wołają apollonctl z --ipc-name i --apollond <ścieżka> (programy leżą
   w różnych katalogach build). Demon uruchomiony przez apollonctl jest
   odłączony od konsoli i nie ma --output null: w testach startuje go tylko
