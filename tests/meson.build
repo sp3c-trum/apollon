@@ -466,13 +466,46 @@ if have_flac_files
     )
   endforeach
 
+  # Okładki (M3.4): JPEG 1200x600, PNG 300x600 cały przezroczysty, PNG 64x64.
+  cover_jpg = custom_target(
+    'cover_1200x600.jpg',
+    output: 'cover_1200x600.jpg',
+    command: ffmpeg_gen + ['-i', 'testsrc=s=1200x600', '-frames:v', '1', '@OUTPUT@'],
+  )
+  cover_alpha_png = custom_target(
+    'cover_300x600.png',
+    output: 'cover_300x600.png',
+    # format=rgba w samym grafie lavfi: dopiero wtedy źródło rysuje z alfą 0.
+    command: ffmpeg_gen + ['-i', 'color=c=black@0.0:s=300x600,format=rgba',
+      '-frames:v', '1', '@OUTPUT@'],
+  )
+  cover_small_png = custom_target(
+    'cover_64.png',
+    output: 'cover_64.png',
+    command: ffmpeg_gen + ['-i', 'color=c=blue:s=64x64', '-frames:v', '1', '@OUTPUT@'],
+  )
+  # Dwa obrazy: najpierw "Cover (back)" PNG, potem "Cover (front)" JPEG —
+  # tags_read ma wybrać przód.
+  tags_cover_flac = custom_target(
+    'tags_cover.flac',
+    input: [tags_cover_png, cover_jpg],
+    output: 'tags_cover.flac',
+    command: ffmpeg_gen + tags_sine + [
+      '-i', '@INPUT0@', '-i', '@INPUT1@', '-map', '0:a', '-map', '1:v', '-map', '2:v',
+      '-c:v', 'copy', '-disposition:v', 'attached_pic',
+      '-metadata:s:v:0', 'comment=Cover (back)', '-metadata:s:v:1', 'comment=Cover (front)',
+      '-metadata', 'title=Z okladka', '-metadata', 'album=Album z okladka',
+      '-metadata', 'artist=Wykonawca',
+    ] + tags_flac_args + ['@OUTPUT@'],
+  )
+
   tags_flac_files += custom_target(
     'tags_none.flac',
     output: 'tags_none.flac',
     command: ffmpeg_gen + tags_sine + ['-map_metadata', '-1'] + tags_flac_args + ['@OUTPUT@'],
   )
 
-  tags_test_args = tags_flac_files
+  tags_test_args = tags_flac_files + [tags_cover_flac, cover_jpg]
   if have_mp3_files
     foreach version : ['4', '3']
       tags_test_args += custom_target(
@@ -489,6 +522,17 @@ if have_flac_files
     endforeach
     # Bez Xing: długość tylko z oszacowania avformat_find_stream_info
     tags_test_args += sine_44_noxing_mp3
+    # Okładka JPEG w ramce APIC.
+    tags_test_args += custom_target(
+      'tags_apic.mp3',
+      input: cover_jpg,
+      output: 'tags_apic.mp3',
+      command: ffmpeg_gen + tags_sine + [
+        '-i', '@INPUT@', '-map', '0:a', '-map', '1:v', '-c:v', 'copy',
+        '-disposition:v', 'attached_pic', '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k',
+        '-id3v2_version', '3', '-fflags', '+bitexact', '@OUTPUT@',
+      ],
+    )
   endif
   test('tags', test_tags, args: tags_test_args)
 else
@@ -503,11 +547,23 @@ test_scanner = executable(
   dependencies: [apollond_core_dep, sqlite_dep],
 )
 if have_flac_files
-  scanner_args = tags_flac_files
+  scanner_args = tags_flac_files + [tags_cover_flac, cover_jpg, cover_alpha_png]
   if have_mp3_files
     scanner_args += sine_44_mp3
   endif
   test('scanner', test_scanner, args: scanner_args, is_parallel: false, timeout: 300)
 else
   test('scanner', test_scanner, args: ['--skip'])
+endif
+
+# Moduł okładek (daemon/covers.h). Test sam dekoduje miniatury (libavcodec).
+test_covers = executable(
+  'test_covers',
+  'test_covers.c',
+  dependencies: [apollond_core_dep, avcodec_dep, avutil_dep],
+)
+if have_flac_files
+  test('covers', test_covers, args: [cover_jpg, cover_alpha_png, cover_small_png])
+else
+  test('covers', test_covers, args: ['--skip'])
 endif

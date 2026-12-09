@@ -5,7 +5,9 @@
 
 #include <gio/gio.h>
 #include <glib.h>
+#include <glib/gstdio.h>
 
+#include "covers.h"
 #include "db.h"
 #include "logfile.h"
 #include "protocol.h"
@@ -14,12 +16,13 @@
 /* Wszystko, czego potrzeba z wpisu katalogu, w jednym odczycie (bez stat na plik). */
 #define ENUM_ATTRS                                                                                 \
     G_FILE_ATTRIBUTE_STANDARD_NAME                                                                 \
-        "," G_FILE_ATTRIBUTE_STANDARD_TYPE "," G_FILE_ATTRIBUTE_STANDARD_IS_HIDDEN                 \
-        "," G_FILE_ATTRIBUTE_STANDARD_IS_SYMLINK ",dos::is-system," G_FILE_ATTRIBUTE_STANDARD_SIZE \
-        "," G_FILE_ATTRIBUTE_TIME_MODIFIED "," G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC
+    "," G_FILE_ATTRIBUTE_STANDARD_TYPE "," G_FILE_ATTRIBUTE_STANDARD_IS_HIDDEN                     \
+    "," G_FILE_ATTRIBUTE_STANDARD_IS_SYMLINK ",dos::is-system," G_FILE_ATTRIBUTE_STANDARD_SIZE     \
+    "," G_FILE_ATTRIBUTE_TIME_MODIFIED "," G_FILE_ATTRIBUTE_TIME_MODIFIED_USEC
 
 struct scanner {
     char *db_path;
+    char *covers_dir;
     int progress_ms;
     int batch_size;
     void (*report)(void *user, const scanner_stats *s, bool finished);
@@ -65,9 +68,17 @@ typedef struct {
     int64_t size;
 } known_file;
 
+/* Wynik obróbki jednego obrazu albo okładki katalogu (pamięć podręczna skanu). */
+typedef struct {
+    bool ok;
+    covers_info info;
+} cover_result;
+
 /* Odczytany utwór czekający na zapis w paczce. */
 typedef struct {
-    tags_info *tags;
+    tags_info *tags; /* bez bajtów okładki (tags_drop_cover) */
+    bool has_cover;
+    covers_info cover;
     char *path;
     int64_t folder_id;
     int64_t mtime_us;
@@ -81,6 +92,13 @@ typedef struct {
     int64_t last_report_us;
     int64_t last_flush_us;
     GPtrArray *batch; /* batch_item* */
+    /*
+     * Na czas jednego skanu: skrót → cover_result (ten sam obraz nie jest
+     * dekodowany drugi raz) i katalog → cover_result (okładka z pliku
+     * w katalogu czytana raz na album).
+     */
+    GHashTable *images;
+    GHashTable *dir_covers;
 } scan_run;
 
 static void found_file_free(gpointer p)
@@ -243,6 +261,116 @@ static void enumerate_folder(scan_run *r, folder_scan *f)
     }
 }
 
+/* ---- okładki ------------------------------------------------------------ */
+
+/* Obraz → miniatury; każdy obraz (po skrócie) tylko raz na skan. `what` do dziennika. */
+static const cover_result *prepare_image(scan_run *r, const uint8_t *data, size_t size,
+                                         const char *what)
+{
+    char hash[COVERS_HASH_LEN + 1];
+    covers_hash(data, size, hash);
+    const cover_result *seen = g_hash_table_lookup(r->images, hash);
+    if (seen != NULL)
+        return seen;
+
+    cover_result *res = g_new0(cover_result, 1);
+    r->st.covers_decoded++;
+    const int rc = covers_prepare(data, size, hash, r->s->covers_dir, &res->info);
+    res->ok = rc == COVERS_OK;
+    r->st.covers_generated += res->info.generated;
+    if (!res->ok) {
+        r->st.covers_failed++;
+        logfile_write(LOGFILE_WARNING, "skaner: okładka %s: %s", what, covers_error_text(rc));
+    }
+    g_hash_table_insert(r->images, g_strdup(hash), res);
+    return res;
+}
+
+/* Okładka z pliku w katalogu (cover.jpg, folder.jpg, ...); raz na katalog. */
+static const cover_result *folder_cover(scan_run *r, const char *dir)
+{
+    const cover_result *cached = g_hash_table_lookup(r->dir_covers, dir);
+    if (cached != NULL)
+        return cached;
+
+    cover_result *res = g_new0(cover_result, 1);
+    char *image = NULL;
+    if (covers_find_folder_image(dir, &image) == COVERS_OK && image != NULL) {
+        GStatBuf st;
+        gchar *data = NULL;
+        gsize len = 0;
+        GError *err = NULL;
+        if (g_stat(image, &st) == 0 && (guint64)st.st_size > COVERS_MAX_BYTES) {
+            r->st.covers_failed++;
+            logfile_write(LOGFILE_WARNING, "skaner: okładka %s: %s", image,
+                          covers_error_text(COVERS_ERR_TOO_BIG));
+        } else if (!g_file_get_contents(image, &data, &len, &err)) {
+            r->st.covers_failed++;
+            logfile_write(LOGFILE_WARNING, "skaner: okładka %s: %s", image, err->message);
+            g_clear_error(&err);
+        } else {
+            *res = *prepare_image(r, (const uint8_t *)data, len, image);
+        }
+        g_free(data);
+    }
+    g_free(image);
+    g_hash_table_insert(r->dir_covers, g_strdup(dir), res);
+    return res;
+}
+
+/*
+ * Okładka utworu: osadzona, a gdy jej nie ma albo jest zła — z katalogu.
+ * Zwalnia bajty okładki w `tags`.
+ */
+static void resolve_cover(scan_run *r, batch_item *b)
+{
+    const cover_result *res = NULL;
+    if (b->tags->cover_data != NULL)
+        res = prepare_image(r, b->tags->cover_data, b->tags->cover_size, b->path);
+    tags_drop_cover(b->tags);
+    if (res == NULL || !res->ok) {
+        char *dir = g_path_get_dirname(b->path);
+        res = folder_cover(r, dir);
+        g_free(dir);
+    }
+    b->has_cover = res->ok;
+    if (res->ok)
+        b->cover = res->info;
+}
+
+static void add_hash(void *user, const char *hash)
+{
+    g_hash_table_add(user, g_strdup(hash));
+}
+
+static bool hash_known(void *user, const char *hash)
+{
+    return g_hash_table_contains(user, hash);
+}
+
+/*
+ * Usuwa miniatury okładek, których nie ma już w bazie. Miniatury powstają
+ * przed wierszem w `covers`, a pisze je tylko ten wątek, więc po skończonym
+ * skanie każda potrzebna ma swój wiersz.
+ */
+static void sweep_covers(scan_run *r)
+{
+    GHashTable *known = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    int removed = 0;
+    const int dr = db_cover_hashes(r->s->d, add_hash, known);
+    const int cr =
+        dr == DB_OK ? covers_sweep(r->s->covers_dir, hash_known, known, &removed) : COVERS_OK;
+    if (dr != DB_OK)
+        logfile_write(LOGFILE_WARNING, "skaner: nie da się odczytać okładek z bazy: %s",
+                      db_error_text(dr));
+    else if (cr != COVERS_OK)
+        logfile_write(LOGFILE_WARNING, "skaner: nie da się posprzątać miniatur w %s: %s",
+                      r->s->covers_dir, covers_error_text(cr));
+    else if (removed > 0)
+        logfile_write(LOGFILE_INFO, "skaner: usunięte nieużywane miniatury: %d", removed);
+    g_hash_table_destroy(known);
+}
+
 /* ---- zapis -------------------------------------------------------------- */
 
 static void fill_track(db_track *t, const batch_item *b, const char *uri)
@@ -304,6 +432,16 @@ static void flush_batch(scan_run *r)
         }
         db_track t;
         fill_track(&t, b, uri);
+        if (b->has_cover) {
+            const int cr = db_cover_put(d, b->cover.hash, b->cover.mime, b->cover.width,
+                                        b->cover.height, &t.cover_id);
+            if (cr != DB_OK) {
+                t.cover_id = 0;
+                r->st.covers_failed++;
+                logfile_write(LOGFILE_WARNING, "skaner: nie da się zapisać okładki %s: %s", b->path,
+                              db_error_text(cr));
+            }
+        }
         /*
          * Błąd jednego utworu cofa tylko jego (punkt zapisu w db_track_put).
          * Tak kończy się też wyścig z usunięciem folderu (klucz obcy).
@@ -411,6 +549,7 @@ static void process_folder(scan_run *r, folder_scan *f)
                 b->folder_id = f->id;
                 b->mtime_us = file->mtime_us;
                 b->size = file->size;
+                resolve_cover(r, b);
                 g_ptr_array_add(r->batch, b);
             }
         }
@@ -460,6 +599,8 @@ static void run_scan(scanner *s, int64_t id)
         .last_report_us = now,
         .last_flush_us = now,
         .batch = g_ptr_array_new_with_free_func(batch_item_free),
+        .images = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free),
+        .dir_covers = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free),
     };
 
     db_folder *folders = NULL;
@@ -492,13 +633,17 @@ static void run_scan(scanner *s, int64_t id)
             process_folder(&r, &scans[i]);
     }
     flush_batch(&r);
+    if (!cancelled(&r))
+        sweep_covers(&r);
 
     r.st.cancelled = r.stopped;
     logfile_write(LOGFILE_INFO,
                   "skaner: skan %lld %s: plików %lld, zmienionych %lld, usuniętych %lld, "
-                  "błędów %lld",
+                  "błędów %lld; okładki: zdekodowane %lld, nowe miniatury %lld, błędy %lld",
                   (long long)id, r.stopped ? "przerwany" : "skończony", (long long)r.st.total,
-                  (long long)r.st.changed, (long long)r.st.removed, (long long)r.st.failed);
+                  (long long)r.st.changed, (long long)r.st.removed, (long long)r.st.failed,
+                  (long long)r.st.covers_decoded, (long long)r.st.covers_generated,
+                  (long long)r.st.covers_failed);
     report(&r, true);
 
     for (size_t i = 0; i < count; i++) {
@@ -509,6 +654,8 @@ static void run_scan(scanner *s, int64_t id)
     g_free(scans);
     db_folder_list_free(folders, count);
     g_ptr_array_free(r.batch, TRUE);
+    g_hash_table_destroy(r.images);
+    g_hash_table_destroy(r.dir_covers);
 }
 
 /* ---- wątek i API -------------------------------------------------------- */
@@ -569,6 +716,8 @@ int scanner_new(const scanner_config *config, scanner **out)
 
     scanner *s = g_new0(scanner, 1);
     s->db_path = g_strdup(config->db_path);
+    s->covers_dir = config->covers_dir != NULL ? g_strdup(config->covers_dir)
+                                               : covers_dir_for_db(config->db_path);
     s->progress_ms = config->progress_interval_ms > 0 ? config->progress_interval_ms
                                                       : SCANNER_DEFAULT_PROGRESS_MS;
     s->batch_size = config->batch_size > 0 ? config->batch_size : SCANNER_DEFAULT_BATCH;
@@ -586,6 +735,7 @@ int scanner_new(const scanner_config *config, scanner **out)
         g_mutex_clear(&s->lock);
         g_cond_clear(&s->cond);
         g_free(s->db_path);
+        g_free(s->covers_dir);
         g_free(s);
         return SCANNER_ERR_DB;
     }
@@ -644,5 +794,6 @@ void scanner_free(scanner *s)
     g_mutex_clear(&s->lock);
     g_cond_clear(&s->cond);
     g_free(s->db_path);
+    g_free(s->covers_dir);
     g_free(s);
 }

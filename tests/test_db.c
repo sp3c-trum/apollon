@@ -601,11 +601,15 @@ static int test_cascade(const char *base)
     CHECK(q_int(d, "SELECT count(*) FROM albums WHERE title = 'Tylko A'") == 0);
     CHECK(q_int(d, "SELECT count(*) FROM artists WHERE name = 'Artysta A'") == 0);
     CHECK(q_int(d, "SELECT count(*) FROM artists WHERE name = 'Artysta S'") == 1);
-    /* Okładka 1 trzyma się albumu, okładka 2 nie miała już odwołań. */
-    CHECK(q_int(d, "SELECT count(*) FROM covers WHERE id = %lld", (long long)cover_1) == 1);
-    CHECK(q_int(d, "SELECT count(*) FROM covers WHERE id = %lld", (long long)cover_2) == 0);
+    /*
+     * Okładka albumu idzie za utworami (migracja 2): w "Wspólnym" został utwór
+     * bez okładki, więc album jest bez niej, a obie okładki straciły odwołania.
+     */
+    CHECK(q_int(d, "SELECT count(*) FROM albums WHERE title = 'Wspólny' AND cover_id IS NULL") ==
+          1);
+    CHECK(q_int(d, "SELECT count(*) FROM covers") == 0);
 
-    /* Zmiana tagu: stary album bez utworów znika razem ze swoją okładką. */
+    /* Zmiana tagu: stary album bez utworów znika. */
     CHECK(put(d, "local:D:/B/w2.flac", folder_b, "Artysta S", NULL, "Inny", 0) == DB_OK);
     CHECK(q_int(d, "SELECT count(*) FROM albums WHERE title = 'Wspólny'") == 0);
     CHECK(q_int(d, "SELECT count(*) FROM covers") == 0);
@@ -624,6 +628,95 @@ static int test_cascade(const char *base)
 
 out:
     db_close(d);
+    g_free(path);
+    return failed;
+}
+
+/* Utwór albumu "Okładkowy" z numerem płyty i ścieżki (0 = brak). */
+static int put_numbered(db *d, const char *uri, int disc, int track, int64_t cover)
+{
+    db_track t = empty_track(uri);
+    t.artist = "Wykonawca O";
+    t.album = "Okładkowy";
+    t.title = "tytuł";
+    t.disc_no = disc;
+    t.track_no = track;
+    t.cover_id = cover;
+    return db_track_put(d, &t, NULL);
+}
+
+#define ALBUM_COVER_Q "SELECT COALESCE(cover_id, 0) FROM albums WHERE title = 'Okładkowy'"
+
+/*
+ * Okładka albumu = okładka jego pierwszego utworu, który ją ma (migracja 2),
+ * liczona od nowa przy każdej zmianie. Także dla danych sprzed migracji.
+ */
+static int test_album_cover(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "okładka-albumu.db", NULL);
+    char *old_path = g_build_filename(base, "okładka-sprzed-migracji.db", NULL);
+    db *d = NULL;
+    int64_t x = 0, y = 0, z = 0;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_cover_put(d, "xxxx", "image/jpeg", 10, 10, &x) == DB_OK);
+    CHECK(db_cover_put(d, "yyyy", "image/png", 10, 10, &y) == DB_OK);
+    CHECK(db_cover_put(d, "zzzz", "image/png", 10, 10, &z) == DB_OK);
+
+    /* Utwór 2 z X zapisany pierwszy; utwór 1 z Y go wyprzedza. */
+    CHECK(put_numbered(d, "local:C:/O/02.flac", 1, 2, x) == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == x);
+    CHECK(put_numbered(d, "local:C:/O/01.flac", 1, 1, y) == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == y);
+    /* Utwór bez numeru i bez okładki niczego nie zmienia; z okładką idzie na koniec. */
+    CHECK(put_numbered(d, "local:C:/O/bonus.flac", 0, 0, z) == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == y);
+    /* Płyta 2 przegrywa z płytą 1 mimo niższego numeru ścieżki. */
+    CHECK(put_numbered(d, "local:C:/O/2-00.flac", 2, 0, z) == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == y);
+
+    /* Utwór 1 traci okładkę: album bierze X, a Y nie ma już odwołań. */
+    CHECK(put_numbered(d, "local:C:/O/01.flac", 1, 1, 0) == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == x);
+    CHECK(q_int(d, "SELECT count(*) FROM covers WHERE id = %lld", (long long)y) == 0);
+
+    /* Zmiana numeru też przelicza: utwór z płyty 2 przechodzi na początek płyty 1 i z powrotem. */
+    CHECK(put_numbered(d, "local:C:/O/2-00.flac", 1, 1, z) == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == z);
+    CHECK(put_numbered(d, "local:C:/O/2-00.flac", 2, 0, z) == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == x);
+
+    /* Utwór 1 usunięty: album dalej ma X. Utwór 2 usunięty: Z (płyta 2). */
+    CHECK(db_track_remove(d, "local:C:/O/01.flac") == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == x);
+    CHECK(db_track_remove(d, "local:C:/O/02.flac") == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == z);
+    CHECK(q_int(d, "SELECT count(*) FROM covers WHERE id = %lld", (long long)x) == 0);
+
+    /* Ostatnie utwory usunięte: nie zostaje ani album, ani okładka. */
+    CHECK(db_track_remove(d, "local:C:/O/2-00.flac") == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == z);
+    CHECK(db_track_remove(d, "local:C:/O/bonus.flac") == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM albums") + q_int(d, "SELECT count(*) FROM covers") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM pragma_foreign_key_check") == 0);
+    db_close(d);
+    d = NULL;
+
+    /* Baza w wersji 1: albumy bez okładek, migracja 2 je uzupełnia. */
+    CHECK(db_open_unmigrated(old_path, &d) == DB_OK);
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 1) == DB_OK);
+    CHECK(db_cover_put(d, "xxxx", "image/jpeg", 10, 10, &x) == DB_OK);
+    CHECK(db_cover_put(d, "yyyy", "image/png", 10, 10, &y) == DB_OK);
+    CHECK(put_numbered(d, "local:C:/O/02.flac", 1, 2, x) == DB_OK);
+    CHECK(put_numbered(d, "local:C:/O/01.flac", 1, 1, y) == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == 0);
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 2) == DB_OK);
+    CHECK(q_int(d, ALBUM_COVER_Q) == y);
+
+out:
+    db_close(d);
+    g_free(old_path);
     g_free(path);
     return failed;
 }
@@ -941,13 +1034,13 @@ int main(void)
     if (base == NULL)
         return 1;
 
-    int failed = test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
-                 test_each_version(base) != 0 || test_failed_migration(base) != 0 ||
-                 test_unsupported_version(base) != 0 || test_uri_unique(base) != 0 ||
-                 test_album_identity(base) != 0 || test_album_mbid(base) != 0 ||
-                 test_folders(base) != 0 || test_cascade(base) != 0 || test_read_only(base) != 0 ||
-                 test_paths(base) != 0 || test_folder_queries(base) != 0 ||
-                 test_two_writers(base) != 0;
+    int failed =
+        test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
+        test_each_version(base) != 0 || test_failed_migration(base) != 0 ||
+        test_unsupported_version(base) != 0 || test_uri_unique(base) != 0 ||
+        test_album_identity(base) != 0 || test_album_mbid(base) != 0 || test_folders(base) != 0 ||
+        test_cascade(base) != 0 || test_album_cover(base) != 0 || test_read_only(base) != 0 ||
+        test_paths(base) != 0 || test_folder_queries(base) != 0 || test_two_writers(base) != 0;
 
     remove_tree(base);
     g_free(base);

@@ -1,7 +1,8 @@
 /*
  * Testy skanera biblioteki (daemon/scanner.h) i blokad fasady (daemon/library.h).
  *
- *   test_scanner --skip | <pl.flac> <split.flac> <comp.flac> <none.flac> [<plik.mp3>]
+ *   test_scanner --skip | <pl.flac> <split.flac> <comp.flac> <none.flac>
+ *                         <okładka.flac> <okładka.jpg> <okładka.png> [<plik.mp3>]
  *
  * Pliki z builda (ffmpeg) są kopiowane do katalogu tymczasowego z polskimi
  * znakami w nazwach. Przypadek wydajnościowy wypisuje czasy na stdout
@@ -12,10 +13,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <gio/gio.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <sqlite3.h>
 
+#include "covers.h"
 #include "db.h"
 #include "db_internal.h"
 #include "library.h"
@@ -40,6 +43,8 @@ enum { PERF_FILES = 2000, PERF_DIRS = 20 };
 
 typedef struct {
     const char *pl, *split, *comp, *none, *mp3;
+    const char *cover_flac; /* osadzony JPEG (front) — ten sam co cover_jpg */
+    const char *cover_jpg, *cover_png;
 } inputs;
 
 /* ---- pliki -------------------------------------------------------------- */
@@ -602,6 +607,231 @@ out:
     return failed;
 }
 
+/* ---- okładki ------------------------------------------------------------ */
+
+static int count_entries(const char *path)
+{
+    GDir *dir = g_dir_open(path, 0, NULL);
+    if (dir == NULL)
+        return 0;
+    int n = 0;
+    while (g_dir_read_name(dir) != NULL)
+        n++;
+    g_dir_close(dir);
+    return n;
+}
+
+/* Czy są wszystkie miniatury okładki o tym id (skrót z bazy). */
+static bool thumbs_exist(db *d, const char *dir, int64_t cover_id)
+{
+    char *hash = q_text(d, "SELECT hash FROM covers WHERE id = %lld", (long long)cover_id);
+    bool ok = hash != NULL;
+    for (int i = 0; ok && i < COVERS_SIZE_COUNT; i++) {
+        char *path = covers_thumb_path(dir, hash, covers_sizes[i]);
+        ok = g_file_test(path, G_FILE_TEST_IS_REGULAR);
+        g_free(path);
+    }
+    g_free(hash);
+    return ok;
+}
+
+static void print_cover_stats(const char *what, const scanner_stats *s)
+{
+    print_stats(what, s);
+    fprintf(stderr, "  okładki: zdekodowane %lld, miniatury %lld, błędy %lld\n",
+            (long long)s->covers_decoded, (long long)s->covers_generated,
+            (long long)s->covers_failed);
+}
+
+#define TRACKS_IN(dir) "SELECT count(*) FROM tracks WHERE path LIKE '%%/" dir "/%%'"
+#define COVERS_IN(dir) "SELECT count(DISTINCT cover_id) FROM tracks WHERE path LIKE '%%/" dir "/%%'"
+#define COVER_OF(dir)                                                                              \
+    "SELECT COALESCE(max(cover_id), 0) FROM tracks WHERE path LIKE '%%/" dir "/%%'"
+#define NO_COVER_IN(dir)                                                                           \
+    "SELECT count(*) FROM tracks WHERE path LIKE '%%/" dir "/%%' AND cover_id IS NULL"
+/* Albumy utworów z katalogu, których okładka nie jest okładką tych utworów. */
+#define ALBUM_MISMATCH(dir)                                                                        \
+    "SELECT count(*) FROM tracks t JOIN albums a ON a.id = t.album_id"                             \
+    " WHERE t.path LIKE '%%/" dir "/%%' AND a.cover_id IS NOT t.cover_id"
+
+/*
+ * Okładki w skanerze (katalogi z polskimi znakami):
+ *   Album A źdźbło/01..12.flac  — ten sam osadzony JPEG (front; tył PNG)
+ *   Album B/x1, x2.flac + Folder.PNG — bez osadzonej, okładka z pliku
+ *   Album C/c.flac              — bez żadnej okładki
+ *   Album D/d1, d2.flac + cover.jpg — uszkodzony obraz
+ *   Album E/e.flac + cover.jpg  — te same bajty co JPEG osadzony w A
+ */
+static int test_covers(const char *base, const inputs *in)
+{
+    int failed = 0;
+    char *db_path = g_build_filename(base, "okładki.db", NULL);
+    char *covers_dir = g_build_filename(base, "miniatury okładek", NULL);
+    char *root = g_build_filename(base, "Okładki ąę", NULL);
+    char *dir_a = g_build_filename(root, "Album A źdźbło", NULL);
+    char *dir_e = g_build_filename(root, "Album E", NULL);
+    char *path = NULL;
+    char *thumb = NULL;
+    char *hash = NULL;
+    gchar *data = NULL;
+    gsize len = 0;
+    db *d = NULL;
+    scanner *s = NULL;
+    watcher w;
+    watcher_init(&w);
+    scanner_stats st;
+    int64_t folder = 0, jpeg = 0, png = 0;
+
+    fprintf(stderr, "okładki\n");
+    for (int i = 1; i <= 12; i++) {
+        char name[16];
+        g_snprintf(name, sizeof(name), "%02d.flac", i);
+        g_free(path);
+        path = g_build_filename(dir_a, name, NULL);
+        CHECK(copy_file(in->cover_flac, path));
+    }
+    CHECK(db_open(db_path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, root, &folder) == DB_OK);
+    const scanner_config config = {
+        .db_path = db_path,
+        .covers_dir = covers_dir,
+        .progress_interval_ms = 10,
+        .report = on_report,
+        .busy = on_busy,
+        .user = &w,
+    };
+    CHECK(scanner_new(&config, &s) == SCANNER_OK);
+
+    /* 1. Album A: 12 utworów, jeden obraz — jedno dekodowanie, trzy miniatury. */
+    CHECK(scan_once(s, &w, &st) == 0);
+    print_cover_stats("album A", &st);
+    CHECK(st.changed == 12 && st.failed == 0);
+    CHECK(st.covers_decoded == 1 && st.covers_generated == COVERS_SIZE_COUNT);
+    CHECK(st.covers_failed == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM covers") == 1);
+    CHECK(q_int(d, COVERS_IN("Album A źdźbło")) == 1);
+    CHECK(q_int(d, NO_COVER_IN("Album A źdźbło")) == 0);
+    jpeg = q_int(d, COVER_OF("Album A źdźbło"));
+    CHECK(q_int(d, "SELECT count(*) FROM albums") == 1);
+    CHECK(q_int(d, "SELECT cover_id FROM albums") == jpeg);
+    CHECK(q_int(d, "SELECT width * 10000 + height FROM covers") == 1200 * 10000 + 600);
+    hash = q_text(d, "SELECT hash || ' ' || mime FROM covers");
+    CHECK(hash != NULL && g_str_has_suffix(hash, " image/jpeg"));
+    CHECK(thumbs_exist(d, covers_dir, jpeg));
+    CHECK(count_entries(covers_dir) == COVERS_SIZE_COUNT);
+
+    /* 2. Albumy B–E. */
+    g_free(path);
+    path = g_build_filename(root, "Album B", "x1.flac", NULL);
+    CHECK(copy_file(in->split, path));
+    g_free(path);
+    path = g_build_filename(root, "Album B", "x2.flac", NULL);
+    CHECK(copy_file(in->split, path));
+    g_free(path);
+    path = g_build_filename(root, "Album B", "Folder.PNG", NULL);
+    CHECK(copy_file(in->cover_png, path));
+    g_free(path);
+    path = g_build_filename(root, "Album C", "c.flac", NULL);
+    CHECK(copy_file(in->comp, path));
+    CHECK(g_file_get_contents(in->cover_jpg, &data, &len, NULL));
+    g_free(path);
+    path = g_build_filename(root, "Album D", "cover.jpg", NULL);
+    CHECK(write_file(path, data, len / 2));
+    g_free(path);
+    path = g_build_filename(root, "Album D", "d1.flac", NULL);
+    CHECK(copy_file(in->none, path));
+    g_free(path);
+    path = g_build_filename(root, "Album D", "d2.flac", NULL);
+    CHECK(copy_file(in->none, path));
+    g_free(path);
+    path = g_build_filename(dir_e, "cover.jpg", NULL);
+    CHECK(write_file(path, data, len));
+    g_free(path);
+    path = g_build_filename(dir_e, "e.flac", NULL);
+    CHECK(copy_file(in->none, path));
+
+    CHECK(scan_once(s, &w, &st) == 0);
+    print_cover_stats("albumy B-E", &st);
+    CHECK(st.changed == 6 && st.failed == 0 && !st.cancelled);
+    /* B (PNG), D (uszkodzony, raz na katalog), E (ten sam JPEG — nowy skan, więc dekodowany). */
+    CHECK(st.covers_decoded == 3 && st.covers_failed == 1);
+    CHECK(st.covers_generated == COVERS_SIZE_COUNT); /* tylko B; E ma już miniatury */
+    CHECK(q_int(d, "SELECT count(*) FROM covers") == 2);
+
+    png = q_int(d, COVER_OF("Album B"));
+    CHECK(png > 0 && png != jpeg && q_int(d, COVERS_IN("Album B")) == 1);
+    CHECK(q_int(d, NO_COVER_IN("Album B")) == 0);
+    CHECK(q_int(d,
+                "SELECT count(*) FROM covers WHERE id = %lld AND mime = 'image/png'"
+                " AND width = 300 AND height = 600",
+                (long long)png) == 1);
+    CHECK(thumbs_exist(d, covers_dir, png));
+    CHECK(q_int(d, NO_COVER_IN("Album C")) == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM albums a JOIN tracks t ON t.album_id = a.id"
+                   " WHERE t.path LIKE '%%/Album C/%%' AND a.cover_id IS NULL") == 1);
+    CHECK(q_int(d, NO_COVER_IN("Album D")) == 2);
+    CHECK(q_int(d, COVER_OF("Album E")) == jpeg);
+    CHECK(q_int(d, ALBUM_MISMATCH("Album A źdźbło")) == 0);
+    CHECK(q_int(d, ALBUM_MISMATCH("Album B")) == 0);
+    CHECK(count_entries(covers_dir) == 2 * COVERS_SIZE_COUNT);
+    CHECK(db_consistent(d));
+
+    /*
+     * 3. Zmieniony plik z A (inny czas modyfikacji, ta sama okładka): tylko jego
+     * tagi i bez nowych miniatur. Podmieniona miniatura zostaje nietknięta.
+     */
+    g_free(hash);
+    hash = q_text(d, "SELECT hash FROM covers WHERE id = %lld", (long long)jpeg);
+    thumb = covers_thumb_path(covers_dir, hash, covers_sizes[0]);
+    CHECK(write_file(thumb, "x", 1));
+    g_free(path);
+    path = g_build_filename(dir_a, "05.flac", NULL);
+    GFile *gf = g_file_new_for_path(path);
+    const gboolean touched = g_file_set_attribute_uint64(
+        gf, G_FILE_ATTRIBUTE_TIME_MODIFIED, 1000000000, G_FILE_QUERY_INFO_NONE, NULL, NULL);
+    g_object_unref(gf);
+    CHECK(touched);
+    CHECK(scan_once(s, &w, &st) == 0);
+    print_cover_stats("zmieniony plik A", &st);
+    CHECK(st.tags_read == 1 && st.changed == 1 && st.covers_generated == 0);
+    CHECK(st.covers_decoded == 1 && st.covers_failed == 0);
+    gchar *content = NULL;
+    CHECK(g_file_get_contents(thumb, &content, NULL, NULL));
+    const bool untouched = strcmp(content, "x") == 0;
+    g_free(content);
+    CHECK(untouched);
+    CHECK(q_int(d, COVERS_IN("Album A źdźbło")) == 1 &&
+          q_int(d, COVER_OF("Album A źdźbło")) == jpeg);
+
+    /* 4. A i E znikają: okładka JPEG i jej miniatury też. B zostaje. */
+    remove_tree(dir_a);
+    remove_tree(dir_e);
+    CHECK(scan_once(s, &w, &st) == 0);
+    print_cover_stats("bez A i E", &st);
+    CHECK(st.removed == 13 && st.tags_read == 0 && st.covers_decoded == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM covers") == 1);
+    CHECK(q_int(d, "SELECT id FROM covers") == png);
+    CHECK(thumbs_exist(d, covers_dir, png));
+    CHECK(!g_file_test(thumb, G_FILE_TEST_EXISTS));
+    CHECK(count_entries(covers_dir) == COVERS_SIZE_COUNT);
+    CHECK(db_consistent(d));
+
+out:
+    scanner_free(s);
+    db_close(d);
+    watcher_clear(&w);
+    g_free(data);
+    g_free(hash);
+    g_free(thumb);
+    g_free(path);
+    g_free(dir_e);
+    g_free(dir_a);
+    g_free(root);
+    g_free(covers_dir);
+    g_free(db_path);
+    return failed;
+}
+
 /* Skaner i biblioteka bez bazy: błąd, nie awaria. */
 static int test_bad_config(void)
 {
@@ -629,19 +859,28 @@ int main(int argc, char **argv)
 
     int failed = test_bad_config();
     const bool skip = argc == 2 && strcmp(args[1], "--skip") == 0;
-    if (!skip && argc != 5 && argc != 6) {
+    if (!skip && argc != 8 && argc != 9) {
         fprintf(stderr, "użycie: test_scanner --skip | <pl.flac> <split.flac> <comp.flac> "
-                        "<none.flac> [<plik.mp3>]\n");
+                        "<none.flac> <okładka.flac> <okładka.jpg> <okładka.png> [<plik.mp3>]\n");
         g_strfreev(args);
         return 2;
     }
 
     if (!failed && !skip) {
-        const inputs in = {args[1], args[2], args[3], args[4], argc == 6 ? args[5] : NULL};
+        const inputs in = {
+            .pl = args[1],
+            .split = args[2],
+            .comp = args[3],
+            .none = args[4],
+            .cover_flac = args[5],
+            .cover_jpg = args[6],
+            .cover_png = args[7],
+            .mp3 = argc == 9 ? args[8] : NULL,
+        };
         char *base = g_dir_make_tmp("apollon-skaner-XXXXXX", NULL);
         failed = base == NULL || test_incremental(base, &in, SCANNER_DEFAULT_BATCH) != 0 ||
                  test_incremental(base, &in, 2) != 0 || test_perf_and_cancel(base, &in) != 0 ||
-                 test_library_locks(base) != 0;
+                 test_covers(base, &in) != 0 || test_library_locks(base) != 0;
         if (base != NULL)
             remove_tree(base);
         g_free(base);

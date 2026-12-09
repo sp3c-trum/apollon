@@ -30,7 +30,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 1
+#define DB_SCHEMA_VERSION 2
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -163,6 +163,9 @@ int db_folder_tracks(db *d, int64_t folder_id, db_folder_track_fn fn, void *user
  * istniejący skrót zwraca swoje id. mime może być NULL, wymiary 0 = nieznane.
  */
 int db_cover_put(db *d, const char *hash, const char *mime, int width, int height, int64_t *id);
+
+/* Przechodzi skróty wszystkich okładek (sprzątanie miniatur); napis ważny na czas wywołania. */
+int db_cover_hashes(db *d, void (*fn)(void *user, const char *hash), void *user);
 
 /*
  * Dodaje utwór albo aktualizuje istniejący o tym samym uri (added_at zostaje).

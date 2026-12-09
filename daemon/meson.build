@@ -7,6 +7,8 @@ sqlite_dep = dependency('sqlite3', version: '>=3.35', include_type: 'system')
 avformat_dep = dependency('libavformat', version: '>=61', include_type: 'system')
 avcodec_dep = dependency('libavcodec', version: '>=61', include_type: 'system')
 avutil_dep = dependency('libavutil', version: '>=59', include_type: 'system')
+# Miniatury okładek (covers.c): skalowanie. Ten sam pakiet FFmpeg co libavcodec.
+swscale_dep = dependency('libswscale', version: '>=8', include_type: 'system')
 
 # miniaudio zawsze z subprojektu (subprojects/miniaudio.wrap), okrojone do samego
 # odtwarzania: bez dekoderów, enkoderów, silnika i generatorów.
@@ -31,6 +33,7 @@ miniaudio_dep = dependency('miniaudio', include_type: 'system')
 apollond_core = static_library(
   'apollond-core',
   'controller.c',
+  'covers.c',
   'db.c',
   'decoder.c',
   'decoder_flac.c',
@@ -58,6 +61,7 @@ apollond_core = static_library(
     avformat_dep,
     avcodec_dep,
     avutil_dep,
+    swscale_dep,
   ],
 )
 

@@ -43,6 +43,15 @@ typedef struct {
     int64_t removed;   /* zniknięte z dysku, usunięte z bazy */
     int64_t failed;    /* nie dało się odczytać tagów albo zapisać */
     int64_t tags_read; /* wywołania tags_read() (testy: ponowny skan bez zmian = 0) */
+    /*
+     * Okładki (poza protokołem; testy i dziennik). covers_decoded: zdekodowane
+     * obrazy — ten sam obraz w jednym skanie tylko raz. covers_generated:
+     * zapisane pliki miniatur. covers_failed: uszkodzone albo nieczytelne
+     * obrazy (każdy raz) i błędy zapisu okładki; utwór idzie wtedy bez niej.
+     */
+    int64_t covers_decoded;
+    int64_t covers_generated;
+    int64_t covers_failed;
     bool cancelled;
 } scanner_stats;
 
@@ -50,6 +59,8 @@ typedef struct {
     const char *db_path;      /* ścieżka bazy (UTF-8); skaner otwiera własne połączenie */
     int progress_interval_ms; /* <= 0: SCANNER_DEFAULT_PROGRESS_MS */
     int batch_size;           /* <= 0: SCANNER_DEFAULT_BATCH */
+    /* Katalog miniatur okładek; NULL: covers_dir_for_db(db_path). */
+    const char *covers_dir;
 
     /*
      * Postęp co progress_interval_ms i raz na końcu (finished = true, także

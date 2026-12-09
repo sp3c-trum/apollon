@@ -50,6 +50,12 @@ bieżącym krokiem i odhacz go po skończeniu.
   poleceń ffmpeg; okładkę testową wkładaj z pliku PNG, nie z lavfi (inaczej
   FLAC traci długość). avformat_find_stream_info idzie tylko, gdy nagłówek
   nie daje długości (MP3 bez Xing) — test tags to sprawdza.
+- Okładki (daemon/covers.c): miniatury 256/512/1024 w <katalog bazy>/covers,
+  więc baza testowa ma własny katalog miniatur. Dekoduje i skaluje FFmpeg
+  (libavcodec + libswscale). albums.cover_id ustawiają wyłącznie triggery
+  migracji 2 (pierwszy utwór z okładką), nie db_track_put. Przezroczysty PNG
+  testowy: format=rgba w samym grafie lavfi (z -vf alfa wychodzi 255).
+  g_file_set_contents zawiodło w testach w %TEMP% — w testach zapis przez g_fopen.
 - Skaner (daemon/scanner.c) ma własny wątek i własne połączenie RW; polecenia
   library_* idą przez daemon/library.c, nie przez kontroler. W procesie jest
   kilka połączeń RW, więc każdy zapis w db.c to BEGIN IMMEDIATE (test db

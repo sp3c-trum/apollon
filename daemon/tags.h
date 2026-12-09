@@ -18,6 +18,7 @@
 #define APOLLON_TAGS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 enum {
@@ -62,8 +63,18 @@ typedef struct {
     int bits_per_sample; /* 0 dla kodeków stratnych */
     int bitrate_kbps;
 
-    bool has_cover;   /* osadzony obrazek (okładka); sam obrazek czyta M3.4 */
+    bool has_cover;   /* osadzony obrazek (okładka) */
     unsigned guessed; /* TAGS_GUESSED_* */
+
+    /*
+     * Bajty osadzonej okładki (kopia; przy kilku obrazach — "Cover (front)",
+     * a bez niego pierwszy). NULL, gdy brak. cover_mime: "image/jpeg",
+     * "image/png" albo NULL dla innego formatu. Zwalnia je tags_free() albo
+     * wcześniej tags_drop_cover().
+     */
+    uint8_t *cover_data;
+    size_t cover_size;
+    const char *cover_mime;
 } tags_info;
 
 /*
@@ -76,6 +87,9 @@ int tags_read(const char *path, const char *root, tags_info **out);
 
 /* NULL wolno. */
 void tags_free(tags_info *t);
+
+/* Zwalnia same bajty okładki (has_cover zostaje). NULL wolno. */
+void tags_drop_cover(tags_info *t);
 
 /* Opis kodu błędu po polsku. */
 const char *tags_error_text(int rc);

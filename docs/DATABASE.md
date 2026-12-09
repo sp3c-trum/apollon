@@ -108,7 +108,12 @@ albums.key = key(album_artist ?: artist) || U+001F || key(album)  -- gdy nie ma
 - Utwór bez tagu album (albo z samymi spacjami) ma `album_id = NULL`.
 - Album bez żadnego wykonawcy ma `artist_id = NULL`.
 - Tytuł albumu, jego wykonawca (`artist_id`) i nazwa wykonawcy pochodzą od pierwszego
-  zapisanego utworu. `year` i `cover_id` albumu pochodzą od pierwszego utworu, który je ma.
+  zapisanego utworu. `year` albumu pochodzi od pierwszego zapisanego utworu, który go ma.
+- **Okładka albumu** (`albums.cover_id`) to okładka jego pierwszego utworu, który ją ma.
+  „Pierwszy” w kolejności: płyta, ścieżka, ścieżka pliku; utwory bez numeru płyty albo
+  ścieżki idą na koniec. Triggery (migracja 2) liczą ją od nowa przy każdym dodaniu,
+  zmianie i usunięciu utworu, więc zmiana okładki pierwszego utworu albo jego usunięcie
+  przenosi okładkę albumu na następny.
 
 ## 3. Tabele
 
@@ -160,12 +165,46 @@ Wykonawcą jest zarówno wykonawca utworu (`tracks.artist_id`), jak i wykonawca 
 | Kolumna | Typ | Opis |
 | --- | --- | --- |
 | `id` | INTEGER PK | |
-| `hash` | TEXT NOT NULL UNIQUE | skrót treści obrazka (szesnastkowo); ten sam obrazek w wielu plikach to jeden wiersz |
-| `mime` | TEXT | np. `image/jpeg` |
+| `hash` | TEXT NOT NULL UNIQUE | SHA-1 treści obrazka, szesnastkowo, małymi literami; ten sam obrazek w wielu plikach to jeden wiersz |
+| `mime` | TEXT | `image/jpeg` albo `image/png` (format oryginału) |
 | `width`, `height` | INTEGER | piksele oryginału |
 | `added_at` | INTEGER NOT NULL | |
 
-Miniatury i ich ścieżki dojdą w M3.4.
+Skąd skaner bierze okładkę utworu:
+
+1. Obraz osadzony w pliku (FLAC `PICTURE`, MP3 `APIC`). Przy kilku wygrywa
+   „Cover (front)”, a bez niego pierwszy.
+2. Gdy go nie ma albo jest uszkodzony: plik w katalogu utworu, bez rozróżniania wielkości
+   liter, w kolejności `cover`, `folder`, `front` (`.jpg`, `.jpeg`, `.png`), na końcu
+   `AlbumArt_*_Large.jpg` (Windows Media Player). Pliki ukryte i systemowe też się liczą,
+   bo tak zapisuje `Folder.jpg` WMP. Pomijane są tylko nazwy zaczynające się od kropki.
+
+Obsługiwane formaty to JPEG i PNG. Obraz uszkodzony, większy niż 32 MB albo ponad 64 Mpx
+jest pomijany, a utwór zapisuje się bez okładki; skan idzie dalej.
+
+#### Miniatury
+
+Obrazów w bazie nie ma, są tylko pliki JPEG obok niej:
+
+```
+<katalog bazy>/covers/<hash>_<rozmiar>.jpg      rozmiar: 256, 512, 1024
+```
+
+Przy domyślnej bazie to `%LOCALAPPDATA%\apollon\covers\`. Baza z `--db` albo
+`APOLLON_DB` ma swój katalog `covers` obok siebie.
+
+- `<rozmiar>` to dłuższy bok w pikselach, z zachowaniem proporcji. **Bez powiększania**:
+  oryginał mniejszy niż rozmiar daje plik w rozmiarze oryginału (okładka 300×600 ma
+  `_1024.jpg` 300×600). Wszystkie trzy pliki istnieją zawsze, więc GUI nie musi
+  sprawdzać, który jest.
+- Przeznaczenie: 256 do siatek i list, 512 do większych kafelków i ekranów HiDPI, 1024 do
+  widoku „Teraz odtwarzane” i rozmytego tła.
+- Przezroczystość PNG ląduje na białym tle.
+- Gdy wiersz jest w `covers`, wszystkie jego miniatury już są na dysku: skaner zapisuje
+  je przed wierszem, przez plik tymczasowy i zmianę nazwy, więc czytelnik nie trafi na
+  połowę pliku.
+- Miniatury bez wiersza w `covers` (np. po usunięciu folderu) skaner usuwa na końcu
+  pełnego, nieprzerwanego skanu.
 
 ### `albums`
 
@@ -231,6 +270,8 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 - **Nie ma wykonawcy bez utworów i albumów.**
 - **Nie ma okładki, do której nie odwołuje się żaden utwór ani album.** Wyjątek: okładka
   zapisana przez skaner tuż przed utworem, którego zapis się nie powiódł.
+- **Okładka albumu to okładka jego pierwszego utworu, który ją ma** (wyżej, „Tożsamość
+  albumu”). Album bez żadnego utworu z okładką ma `cover_id = NULL`.
 - **Usunięcie folderu** usuwa jego utwory (`ON DELETE CASCADE`), a triggery sprzątają
   albumy, wykonawców i okładki, które przez to straciły odwołania. Album obecny w dwóch
   folderach zostaje, dopóki ma utwory w którymkolwiek.
@@ -255,5 +296,6 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | Wersja | Zmiana |
 | --- | --- |
 | 1 | `folders`, `artists`, `covers`, `albums`, `tracks`, indeksy i triggery sprzątające |
+| 2 | triggery okładki albumu (`tracks_album_cover_*`, `albums_cover_cleanup`); okładki istniejących albumów przeliczone według nowej reguły |
 
 Zaplanowane: indeks FTS5 `tracks_fts` (M3.5), tabela `plays` (M3.6).

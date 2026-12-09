@@ -450,6 +450,58 @@ static void remove_tree(const char *path)
     g_rmdir(path);
 }
 
+/* Czy bajty okładki są dokładnie takie jak w pliku `image`. */
+static bool same_bytes(const tags_info *t, const char *image)
+{
+    gchar *data = NULL;
+    gsize len = 0;
+    if (!g_file_get_contents(image, &data, &len, NULL))
+        return false;
+    const bool same =
+        t->cover_data != NULL && t->cover_size == len && memcmp(t->cover_data, data, len) == 0;
+    g_free(data);
+    return same;
+}
+
+/*
+ * Bajty osadzonej okładki: przy dwóch obrazach wygrywa "Cover (front)" (JPEG),
+ * choć pierwszy jest "Cover (back)" (PNG). pl.flac ma jeden PNG, none.flac nic.
+ */
+static int test_cover(const char *cover_flac, const char *cover_jpg, const char *pl,
+                      const char *none, const char *apic_mp3)
+{
+    int failed = 0;
+    tags_info *t = NULL;
+
+    fprintf(stderr, "okładka osadzona\n");
+    CHECK(tags_read(cover_flac, NULL, &t) == TAGS_OK);
+    CHECK(t->has_cover && same_text(t->cover_mime, "image/jpeg"));
+    CHECK(same_bytes(t, cover_jpg));
+    tags_drop_cover(t);
+    CHECK(t->has_cover && t->cover_data == NULL && t->cover_size == 0 && t->cover_mime == NULL);
+    g_clear_pointer(&t, tags_free);
+
+    CHECK(tags_read(pl, NULL, &t) == TAGS_OK);
+    CHECK(t->has_cover && same_text(t->cover_mime, "image/png"));
+    CHECK(t->cover_size > 8 && memcmp(t->cover_data, "\x89PNG", 4) == 0);
+    g_clear_pointer(&t, tags_free);
+
+    CHECK(tags_read(none, NULL, &t) == TAGS_OK);
+    CHECK(!t->has_cover && t->cover_data == NULL && t->cover_size == 0 && t->cover_mime == NULL);
+    g_clear_pointer(&t, tags_free);
+
+    if (apic_mp3 != NULL) {
+        CHECK(tags_read(apic_mp3, NULL, &t) == TAGS_OK);
+        CHECK(t->has_cover && same_text(t->cover_mime, "image/jpeg"));
+        CHECK(same_bytes(t, cover_jpg));
+        CHECK(t->duration_ms >= 150 && t->duration_ms <= 300);
+    }
+
+out:
+    tags_free(t);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     platform_console_init();
@@ -460,9 +512,10 @@ int main(int argc, char **argv)
     int failed =
         test_clean_and_parse() != 0 || test_title_from_filename() != 0 || test_guess_paths() != 0;
     const bool skip = argc == 2 && strcmp(args[1], "--skip") == 0;
-    if (!skip && argc != 5 && argc != 8) {
+    if (!skip && argc != 7 && argc != 11) {
         fprintf(stderr, "użycie: test_tags --skip | <pl.flac> <split.flac> <comp.flac> "
-                        "<none.flac> [<v24.mp3> <v23.mp3> <bez-xing.mp3>]\n");
+                        "<none.flac> <okładka.flac> <okładka.jpg> "
+                        "[<v24.mp3> <v23.mp3> <bez-xing.mp3> <apic.mp3>]\n");
         g_strfreev(args);
         return 2;
     }
@@ -470,10 +523,11 @@ int main(int argc, char **argv)
     if (!failed && !skip) {
         char *base = g_dir_make_tmp("apollon-tagi-XXXXXX", NULL);
         failed = base == NULL || test_flac(args[1], args[2], args[3], args[4]) != 0 ||
-                 test_guess_files(base, args[4]) != 0 || test_broken(base, args[1]) != 0;
-        if (!failed && argc == 8)
-            failed = test_mp3(args[5], "ID3v2.4") != 0 || test_mp3(args[6], "ID3v2.3") != 0 ||
-                     test_mp3_no_xing(args[7]) != 0;
+                 test_guess_files(base, args[4]) != 0 || test_broken(base, args[1]) != 0 ||
+                 test_cover(args[5], args[6], args[1], args[4], argc == 11 ? args[10] : NULL) != 0;
+        if (!failed && argc == 11)
+            failed = test_mp3(args[7], "ID3v2.4") != 0 || test_mp3(args[8], "ID3v2.3") != 0 ||
+                     test_mp3_no_xing(args[9]) != 0;
         if (base != NULL)
             remove_tree(base);
         g_free(base);
@@ -486,6 +540,6 @@ int main(int argc, char **argv)
         printf("test_tags: pominięty (brak ffmpeg), czyste funkcje OK\n");
         return EXIT_SKIP;
     }
-    printf("test_tags: OK%s\n", argc == 8 ? "" : " (bez MP3: brak libmp3lame)");
+    printf("test_tags: OK%s\n", argc == 11 ? "" : " (bez MP3: brak libmp3lame)");
     return 0;
 }

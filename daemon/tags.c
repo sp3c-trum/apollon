@@ -71,7 +71,17 @@ void tags_free(tags_info *t)
     g_free(t->genre);
     g_free(t->musicbrainz_album_id);
     g_free(t->codec);
+    g_free(t->cover_data);
     g_free(t);
+}
+
+void tags_drop_cover(tags_info *t)
+{
+    if (t == NULL)
+        return;
+    g_clear_pointer(&t->cover_data, g_free);
+    t->cover_size = 0;
+    t->cover_mime = NULL;
 }
 
 /* ---- Czyste funkcje normalizacji ---------------------------------------- */
@@ -471,6 +481,40 @@ static bool header_complete(const AVStream *st)
            st->duration != AV_NOPTS_VALUE;
 }
 
+/* Kopiuje osadzony obraz: "Cover (front)", a bez niego pierwszy. */
+static void read_cover(const AVFormatContext *fmt, tags_info *t)
+{
+    const AVStream *best = NULL;
+    for (unsigned i = 0; i < fmt->nb_streams; i++) {
+        const AVStream *st = fmt->streams[i];
+        if ((st->disposition & AV_DISPOSITION_ATTACHED_PIC) == 0 || st->attached_pic.size <= 0)
+            continue;
+        t->has_cover = true;
+        const AVDictionaryEntry *comment = av_dict_get(st->metadata, "comment", NULL, 0);
+        const bool front =
+            comment != NULL && g_ascii_strcasecmp(comment->value, "Cover (front)") == 0;
+        if (best == NULL || front)
+            best = st;
+        if (front)
+            break;
+    }
+    if (best == NULL)
+        return;
+    t->cover_data = g_memdup2(best->attached_pic.data, (gsize)best->attached_pic.size);
+    t->cover_size = (size_t)best->attached_pic.size;
+    switch (best->codecpar->codec_id) {
+    case AV_CODEC_ID_MJPEG:
+        t->cover_mime = "image/jpeg";
+        break;
+    case AV_CODEC_ID_PNG:
+        t->cover_mime = "image/png";
+        break;
+    default:
+        t->cover_mime = NULL;
+        break;
+    }
+}
+
 static void read_technical(AVFormatContext *fmt, const AVStream *st, tags_info *t)
 {
     const AVCodecParameters *par = st->codecpar;
@@ -501,10 +545,7 @@ static void read_technical(AVFormatContext *fmt, const AVStream *st, tags_info *
     if (bit_rate > 0)
         t->bitrate_kbps = (int)((bit_rate + 500) / 1000);
 
-    for (unsigned i = 0; i < fmt->nb_streams; i++) {
-        if ((fmt->streams[i]->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0)
-            t->has_cover = true;
-    }
+    read_cover(fmt, t);
 }
 
 static gpointer silence_ffmpeg(gpointer unused)

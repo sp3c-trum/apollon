@@ -9,6 +9,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "platform/error.h"
+
 /*
  * fseek/ftell z 64-bitowym przesunięciem (standardowe biorą long, czyli 32 bity
  * na Windowsie). `whence` jak w fseek: SEEK_SET, SEEK_CUR, SEEK_END.
@@ -25,5 +27,13 @@ int64_t platform_file_tell(FILE *file);
  * C:/Muzyka i c:/MUZYKA to ten sam katalog; POSIX: nie).
  */
 bool platform_path_case_insensitive(void);
+
+/*
+ * Nadaje plikowi (ścieżka UTF-8) atrybuty "ukryty" i "systemowy" — tak, jak
+ * zapisuje Folder.jpg Windows Media Player. Do testów. PLATFORM_OK,
+ * PLATFORM_ERR_IO, PLATFORM_ERR_ENCODING; bez takich atrybutów (POSIX):
+ * PLATFORM_ERR_UNSUPPORTED.
+ */
+int platform_file_set_hidden_system(const char *path);
 
 #endif

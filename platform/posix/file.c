@@ -20,3 +20,9 @@ bool platform_path_case_insensitive(void)
 {
     return false;
 }
+
+int platform_file_set_hidden_system(const char *path)
+{
+    (void)path;
+    return PLATFORM_ERR_UNSUPPORTED;
+}
