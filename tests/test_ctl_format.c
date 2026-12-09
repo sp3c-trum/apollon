@@ -259,6 +259,33 @@ static int test_format_output(void)
     return 0;
 }
 
+static int test_format_search_hit(void)
+{
+    search_hit h = {
+        .uri = "local:C:/M/Żółw.flac",
+        .path = "C:/M/Żółw.flac",
+        .title = "Żółw",
+        .artist = "Gęś",
+        .album = "Łódź",
+        .duration_ms = 225000,
+    };
+    CHECK(text_is(ctl_format_search_hit(&h), "Żółw — Gęś · Łódź  3:45"));
+    h.duration_ms = 3723000;
+    CHECK(text_is(ctl_format_search_hit(&h), "Żółw — Gęś · Łódź  1:02:03"));
+    h.duration_ms = 0;
+    CHECK(text_is(ctl_format_search_hit(&h), "Żółw — Gęś · Łódź"));
+    h.artist = NULL;
+    CHECK(text_is(ctl_format_search_hit(&h), "Żółw — Łódź"));
+    h.album = "";
+    CHECK(text_is(ctl_format_search_hit(&h), "Żółw"));
+    h.artist = "Gęś";
+    h.album = NULL;
+    h.title = NULL;
+    h.duration_ms = 1000;
+    CHECK(text_is(ctl_format_search_hit(&h), "Żółw.flac — Gęś  0:01"));
+    return 0;
+}
+
 static int test_format_library(void)
 {
     protocol_scan s = {.scan_id = 1};
@@ -345,8 +372,8 @@ static int test_batches(void)
 int main(void)
 {
     if (test_parse_time() != 0 || test_seek_target() != 0 || test_parse_volume() != 0 ||
-        test_format_library() != 0 || test_format_time() != 0 || test_format_output() != 0 ||
-        test_batches() != 0)
+        test_format_library() != 0 || test_format_search_hit() != 0 || test_format_time() != 0 ||
+        test_format_output() != 0 || test_batches() != 0)
         return 1;
     printf("test_ctl_format: OK\n");
     return 0;

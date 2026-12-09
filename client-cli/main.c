@@ -1,7 +1,7 @@
 /*
  * apollonctl — sterowanie demonem apollond z wiersza poleceń.
  *
- *   apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] <polecenie> [argumenty]
+ *   apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] [--db <plik>] <polecenie> [argumenty]
  *
  * Kody wyjścia: 0 — sukces, 1 — demon odrzucił polecenie, 2 — złe użycie,
  * 3 — apollond nie działa albo nie dał się uruchomić, 4 — błąd komunikacji.
@@ -16,6 +16,7 @@
 #include "ctl_client.h"
 #include "ctl_format.h"
 #include "platform/startup.h"
+#include "search.h"
 #include "version.h"
 
 enum {
@@ -29,15 +30,22 @@ enum {
 /* Linia queue_add z zapasem poniżej limitu protokołu (1 MiB). */
 #define QUEUE_ADD_BUDGET ((size_t)512 * 1024)
 
+/* Ile wyników wypisuje search i ile utworów najwyżej kolejkuje play --search. */
+#define SEARCH_SHOW_LIMIT 50
+#define SEARCH_PLAY_LIMIT 1000
+
 typedef struct {
     const char *ipc_name;
     const char *apollond;
+    const char *db; /* NULL: search_default_db_path() */
 } globals;
 
 static const char usage_text[] =
-    "użycie: apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] <polecenie> [argumenty]\n"
+    "użycie: apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] [--db <plik>]\n"
+    "                   <polecenie> [argumenty]\n"
     "\n"
     "  play [<plik>...]  bez plików: graj albo wznów; z plikami: zastąp kolejkę i graj\n"
+    "  play --search <fraza>     zastąp kolejkę wynikami wyszukiwania (porządek albumowy)\n"
     "  add <plik>...     dopisz pliki na koniec kolejki\n"
     "  pause | resume | stop | next | prev\n"
     "  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"
@@ -48,6 +56,8 @@ static const char usage_text[] =
     "  library remove <katalog>  usuń folder (i jego utwory) z biblioteki\n"
     "  library list              foldery biblioteki\n"
     "  scan              przeskanuj foldery biblioteki (tylko zmiany), z postępem\n"
+    "  search <fraza>    szukaj w bibliotece (bez polskich znaków, początki słów);\n"
+    "                    czyta bazę sam, bez demona (--db: inna baza niż domyślna)\n"
     "  quit              zakończ apollond\n"
     "  --version\n";
 
@@ -206,22 +216,26 @@ static int add_uris(ctl_client *c, const char *what, char **uris, size_t count)
     return EXIT_OK;
 }
 
-static int cmd_play(const globals *g, char **args, int n)
+/* "utwór", "utwory", "utworów" — po liczbie. */
+static const char *tracks_word(size_t n)
 {
-    if (n == 0)
-        return run_simple(g, "play", PROTOCOL_CMD_PLAY);
+    if (n == 1)
+        return "utwór";
+    const size_t tens = n % 100;
+    if (n % 10 >= 2 && n % 10 <= 4 && (tens < 12 || tens > 14))
+        return "utwory";
+    return "utworów";
+}
 
-    char **uris = NULL;
-    int code = collect_uris(args, n, &uris);
-    if (code != EXIT_OK)
-        return code;
-
+/* Zastępuje kolejkę podanymi URI i gra od pierwszego. */
+static int play_uris(const globals *g, char **uris, size_t count)
+{
     ctl_client *c = NULL;
-    code = connect_daemon(g, true, false, &c);
+    int code = connect_daemon(g, true, false, &c);
     if (code == EXIT_OK)
         code = request(c, "play", command_of(PROTOCOL_CMD_QUEUE_CLEAR), NULL);
     if (code == EXIT_OK)
-        code = add_uris(c, "play", uris, (size_t)n);
+        code = add_uris(c, "play", uris, count);
     if (code == EXIT_OK) {
         protocol_command play = command_of(PROTOCOL_CMD_PLAY);
         play.has_index = true;
@@ -229,7 +243,88 @@ static int cmd_play(const globals *g, char **args, int n)
         code = request(c, "play", play, NULL);
     }
     ctl_client_free(c);
+    return code;
+}
+
+/*
+ * Wyszukiwanie bezpośrednio w bazie (bez demona). Słowa frazy łączone spacją.
+ * Kod wyjścia: 0, gdy coś znaleziono; 1, gdy nic albo bazy nie da się czytać.
+ */
+static int run_search(const globals *g, char **words, int n, int limit, search_order order,
+                      search_hit **hits, size_t *count)
+{
+    char *db_path = g->db != NULL ? g_strdup(g->db) : search_default_db_path();
+    GString *joined = g_string_new(NULL);
+    for (int i = 0; i < n; i++)
+        g_string_append_printf(joined, "%s%s", i > 0 ? " " : "", words[i]);
+    char *phrase = g_string_free(joined, FALSE);
+    search *s = NULL;
+    int rc = search_open(db_path, &s);
+    if (rc == SEARCH_OK)
+        rc = search_query(s, phrase, limit, order, hits, count);
+    search_close(s);
+
+    int code = EXIT_OK;
+    if (rc != SEARCH_OK) {
+        fprintf(stderr, "apollonctl: %s: %s\n", db_path, search_error_text(rc));
+        code = EXIT_REJECTED;
+    } else if (*count == 0) {
+        fprintf(stderr, "apollonctl: nic nie znaleziono: %s\n", phrase);
+        code = EXIT_REJECTED;
+    }
+    g_free(phrase);
+    g_free(db_path);
+    return code;
+}
+
+static int cmd_play(const globals *g, char **args, int n)
+{
+    if (n == 0)
+        return run_simple(g, "play", PROTOCOL_CMD_PLAY);
+
+    if (strcmp(args[0], "--search") == 0) {
+        if (n < 2) {
+            fprintf(stderr, "apollonctl: play --search: brak frazy\n");
+            return usage_error();
+        }
+        search_hit *hits = NULL;
+        size_t count = 0;
+        int code =
+            run_search(g, args + 1, n - 1, SEARCH_PLAY_LIMIT, SEARCH_ORDER_ALBUM, &hits, &count);
+        if (code == EXIT_OK) {
+            char **uris = g_new0(char *, count + 1);
+            for (size_t i = 0; i < count; i++)
+                uris[i] = g_strdup(hits[i].uri);
+            code = play_uris(g, uris, count);
+            if (code == EXIT_OK)
+                printf("w kolejce: %zu %s\n", count, tracks_word(count));
+            g_strfreev(uris);
+        }
+        search_hits_free(hits, count);
+        return code;
+    }
+
+    char **uris = NULL;
+    int code = collect_uris(args, n, &uris);
+    if (code == EXIT_OK)
+        code = play_uris(g, uris, (size_t)n);
     g_strfreev(uris);
+    return code;
+}
+
+static int cmd_search(const globals *g, char **args, int n)
+{
+    search_hit *hits = NULL;
+    size_t count = 0;
+    const int code = run_search(g, args, n, SEARCH_SHOW_LIMIT, SEARCH_ORDER_RANK, &hits, &count);
+    for (size_t i = 0; i < count; i++) {
+        char *line = ctl_format_search_hit(&hits[i]);
+        printf("%s\n", line);
+        g_free(line);
+    }
+    if (count == SEARCH_SHOW_LIMIT)
+        printf("(pokazano pierwsze %d — zawęź zapytanie)\n", SEARCH_SHOW_LIMIT);
+    search_hits_free(hits, count);
     return code;
 }
 
@@ -633,12 +728,12 @@ static const command commands[] = {
     {"resume", 0, 0, cmd_resume},   {"stop", 0, 0, cmd_stop},   {"next", 0, 0, cmd_next},
     {"prev", 0, 0, cmd_prev},       {"seek", 1, 1, cmd_seek},   {"volume", 0, 1, cmd_volume},
     {"status", 0, 0, cmd_status},   {"watch", 0, 0, cmd_watch}, {"quit", 0, 0, cmd_quit},
-    {"library", 1, 2, cmd_library}, {"scan", 0, 0, cmd_scan},
+    {"library", 1, 2, cmd_library}, {"scan", 0, 0, cmd_scan},   {"search", 1, -1, cmd_search},
 };
 
 static int run(int argc, char **argv)
 {
-    globals g = {NULL, NULL};
+    globals g = {NULL, NULL, NULL};
     int i = 1;
 
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
@@ -658,6 +753,8 @@ static int run(int argc, char **argv)
             g.ipc_name = argv[i + 1];
         else if (strcmp(argv[i], "--apollond") == 0)
             g.apollond = argv[i + 1];
+        else if (strcmp(argv[i], "--db") == 0)
+            g.db = argv[i + 1];
         else
             return usage_error();
         i += 2;

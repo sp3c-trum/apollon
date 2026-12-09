@@ -18,6 +18,7 @@
 #include "db.h"
 #include "db_internal.h"
 #include "platform/file.h"
+#include "search.h"
 
 #define CHECK(cond)                                                                                \
     do {                                                                                           \
@@ -658,6 +659,10 @@ static int test_album_cover(const char *base)
     char *old_path = g_build_filename(base, "okładka-sprzed-migracji.db", NULL);
     db *d = NULL;
     int64_t x = 0, y = 0, z = 0;
+    char *sql = NULL;
+    search *reader = NULL;
+    search_hit *hits = NULL;
+    size_t count = 0;
 
     CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
     CHECK(db_cover_put(d, "xxxx", "image/jpeg", 10, 10, &x) == DB_OK);
@@ -703,18 +708,47 @@ static int test_album_cover(const char *base)
     db_close(d);
     d = NULL;
 
-    /* Baza w wersji 1: albumy bez okładek, migracja 2 je uzupełnia. */
+    /*
+     * Baza w wersji 1 z danymi zapisanymi tak, jak wtedy (surowy SQL: dzisiejszy
+     * db_track_put zna nowsze kolumny). Migracja 2 uzupełnia okładkę albumu,
+     * migracja 3 — kolumny wyszukiwania i indeks FTS (apollon_fold).
+     */
     CHECK(db_open_unmigrated(old_path, &d) == DB_OK);
     CHECK(db_migrate(d, db_migrations, db_migration_count, 1) == DB_OK);
     CHECK(db_cover_put(d, "xxxx", "image/jpeg", 10, 10, &x) == DB_OK);
     CHECK(db_cover_put(d, "yyyy", "image/png", 10, 10, &y) == DB_OK);
-    CHECK(put_numbered(d, "local:C:/O/02.flac", 1, 2, x) == DB_OK);
-    CHECK(put_numbered(d, "local:C:/O/01.flac", 1, 1, y) == DB_OK);
+    sql = sqlite3_mprintf(
+        "INSERT INTO albums(id, key, title, added_at) VALUES(1, 'k', 'Okładkowy', 0);"
+        "INSERT INTO tracks(uri, path, album_id, disc_no, track_no, cover_id, title, artist,"
+        "  album_artist, album, added_at, updated_at) VALUES"
+        "  ('local:C:/O/02.flac', 'C:/O/02.flac', 1, 1, 2, %lld, 'Żółw', 'Gęś', NULL,"
+        "   'Łódź', 0, 0),"
+        "  ('local:C:/O/01.flac', 'C:/O/01.flac', 1, 1, 1, %lld, 'Inny', 'Gęś',"
+        "   'Różni wykonawcy', 'Łódź', 0, 0);",
+        (long long)x, (long long)y);
+    CHECK(sqlite3_exec(db_handle(d), sql, NULL, NULL, NULL) == SQLITE_OK);
     CHECK(q_int(d, ALBUM_COVER_Q) == 0);
     CHECK(db_migrate(d, db_migrations, db_migration_count, 2) == DB_OK);
     CHECK(q_int(d, ALBUM_COVER_Q) == y);
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 3) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE search_title = 'zolw'"
+                   " AND search_artist = 'ges' AND search_album = 'lodz'") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE search_artist = 'ges rozni wykonawcy'") == 1);
+    db_close(d);
+    d = NULL;
+
+    CHECK(search_open(old_path, &reader) == SEARCH_OK);
+    CHECK(search_query(reader, "zolw lodz", 10, SEARCH_ORDER_RANK, &hits, &count) == SEARCH_OK);
+    CHECK(count == 1 && strcmp(hits[0].title, "Żółw") == 0);
+    search_hits_free(hits, count);
+    hits = NULL;
+    CHECK(search_query(reader, "rozni", 10, SEARCH_ORDER_RANK, &hits, &count) == SEARCH_OK);
+    CHECK(count == 1 && strcmp(hits[0].title, "Inny") == 0);
 
 out:
+    search_hits_free(hits, count);
+    search_close(reader);
+    sqlite3_free(sql);
     db_close(d);
     g_free(old_path);
     g_free(path);

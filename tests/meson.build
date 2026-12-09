@@ -556,6 +556,15 @@ else
   test('scanner', test_scanner, args: ['--skip'])
 endif
 
+# Wyszukiwanie (common/search.h) na bazie pisanej przez daemon/db.h. Wypisuje
+# czasy zapytań na 10 000 utworów (testlog.txt).
+test_search = executable(
+  'test_search',
+  'test_search.c',
+  dependencies: [apollond_core_dep, sqlite_dep],
+)
+test('search', test_search, timeout: 120)
+
 # Moduł okładek (daemon/covers.h). Test sam dekoduje miniatury (libavcodec).
 test_covers = executable(
   'test_covers',

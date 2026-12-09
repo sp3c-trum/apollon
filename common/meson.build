@@ -16,12 +16,13 @@ yyjson_dep = dependency('yyjson')
 apollon_common = static_library(
   'apollon-common',
   'protocol.c',
-  dependencies: [glib_dep, yyjson_dep],
+  'search.c',
+  dependencies: [glib_dep, yyjson_dep, sqlite_dep],
 )
 
 common_dep = declare_dependency(
   sources: version_h,
   include_directories: include_directories('.'),
   link_with: apollon_common,
-  dependencies: glib_dep,
+  dependencies: [glib_dep, sqlite_dep],
 )

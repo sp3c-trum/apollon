@@ -128,6 +128,30 @@ char *ctl_format_time(int64_t ms)
     return g_strdup_printf("%d:%02d", minutes, seconds);
 }
 
+char *ctl_format_search_hit(const search_hit *h)
+{
+    GString *out = g_string_new(NULL);
+    if (h->title != NULL && h->title[0] != '\0') {
+        g_string_append(out, h->title);
+    } else {
+        char *name = h->path != NULL ? g_path_get_basename(h->path) : g_strdup("?");
+        g_string_append(out, name);
+        g_free(name);
+    }
+    const bool artist = h->artist != NULL && h->artist[0] != '\0';
+    const bool album = h->album != NULL && h->album[0] != '\0';
+    if (artist)
+        g_string_append_printf(out, " — %s", h->artist);
+    if (album)
+        g_string_append_printf(out, "%s%s", artist ? " · " : " — ", h->album);
+    if (h->duration_ms > 0) {
+        char *time = ctl_format_time(h->duration_ms);
+        g_string_append_printf(out, "  %s", time);
+        g_free(time);
+    }
+    return g_string_free(out, FALSE);
+}
+
 char *ctl_display_uri(const char *uri)
 {
     if (uri == NULL)

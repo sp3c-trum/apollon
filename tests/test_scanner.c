@@ -24,6 +24,7 @@
 #include "library.h"
 #include "platform/startup.h"
 #include "scanner.h"
+#include "search.h"
 
 #define EXIT_SKIP 77
 
@@ -129,6 +130,20 @@ static char *q_text(db *d, const char *fmt, ...)
     sqlite3_finalize(stmt);
     sqlite3_free(sql);
     return value;
+}
+
+/* Liczba wyników wyszukiwania przez common/search (osobne połączenie tylko do odczytu). */
+static int search_count(const char *db_path, const char *phrase)
+{
+    search *s = NULL;
+    search_hit *hits = NULL;
+    size_t count = 0;
+    int rc = search_open(db_path, &s);
+    if (rc == SEARCH_OK)
+        rc = search_query(s, phrase, 100, SEARCH_ORDER_RANK, &hits, &count);
+    search_hits_free(hits, count);
+    search_close(s);
+    return rc == SEARCH_OK ? (int)count : -1;
 }
 
 /* Spójność po przerwaniach: klucze obce i integralność pliku. */
@@ -345,6 +360,9 @@ static int test_incremental(const char *base, const inputs *in, int batch_size)
           expected);
     CHECK(q_int(d, "SELECT scanned_at FROM folders WHERE id = %lld", (long long)folder) > 0);
     CHECK(wait_idle(&w));
+    /* Wyszukiwanie widzi zeskanowane pliki, bez polskich znaków. */
+    CHECK(search_count(db_path, "zazolc gesla") == 1);
+    CHECK(search_count(db_path, "skladanka wykonawca b") == 1);
 
     /* 2. Ponowny skan bez zmian: żadnego odczytu tagów. */
     CHECK(scan_once(s, &w, &st) == 0);
@@ -371,6 +389,8 @@ static int test_incremental(const char *base, const inputs *in, int batch_size)
     CHECK(q_int(d, "SELECT count(*) FROM tracks") == expected - 1);
     CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE path LIKE '%%03 comp.flac'") == 0);
     CHECK(q_int(d, "SELECT count(*) FROM albums WHERE title = 'Składanka'") == 0);
+    CHECK(search_count(db_path, "skladanka wykonawca b") == 0);
+    CHECK(search_count(db_path, "zazolc gesla") == 1);
 
     /* 5. Odłączony folder (korzenia nie ma): nic nie znika z bazy. */
     CHECK(g_rename(root, moved) == 0);

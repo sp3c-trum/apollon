@@ -520,12 +520,15 @@ static int test_library(const char *tmp_dir)
     char *music = g_build_filename(tmp_dir, "Muzyka ąę", NULL);
     char *album = g_build_filename(music, "Album Łąka", NULL);
     char *first = g_build_filename(album, "01 Pierwszy.flac", NULL);
-    char *second = g_build_filename(album, "02 Drugi.flac", NULL);
+    /* "Łąka" w tytule drugiego: trafność i porządek albumowy dają inną kolejność. */
+    char *second = g_build_filename(album, "02 Łąka.flac", NULL);
+    char *missing = g_build_filename(tmp_dir, "nie ma", "bazy.db", NULL);
     char *out = NULL;
     char *err = NULL;
     GSubprocess *proc = NULL;
 
-    CHECK(copy_into(audio_tiny, first) && copy_into(audio_short, second));
+    /* Długie pliki: play --search nie może przejść do następnego, zanim zajrzymy w status. */
+    CHECK(copy_into(audio_long, first) && copy_into(audio_long, second));
     proc = spawn_daemon_db(name, db);
     CHECK(proc != NULL);
 
@@ -552,6 +555,30 @@ static int test_library(const char *tmp_dir)
     CHECK(CTL(name, &out, NULL, "library", "list") == 0);
     CHECK(has_text("library list", out, "(utworów: 2, ostatni skan: 2"));
     g_clear_pointer(&out, g_free);
+
+    /* search czyta bazę sam: bez polskich znaków, prefiks, według trafności. */
+    CHECK(CTL(name, &out, NULL, "--db", db, "search", "laka") == 0);
+    CHECK(has_text("search", out, "Łąka — Album Łąka  0:05"));
+    CHECK(has_text("search", out, "Pierwszy — Album Łąka  0:05"));
+    CHECK(strstr(out, "Łąka —") < strstr(out, "Pierwszy —"));
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "--db", db, "search", "ALBUM", "pierw") == 0);
+    CHECK(has_text("search", out, "Pierwszy") && strstr(out, "Łąka —") == NULL);
+    g_clear_pointer(&out, g_free);
+    CHECK(FAILS(name, 1, "nic nie znaleziono", "--db", db, "search", "xyzzy"));
+    CHECK(FAILS(name, 1, "biblioteka jest pusta", "--db", missing, "search", "laka"));
+    CHECK(!g_file_test(missing, G_FILE_TEST_EXISTS));
+    CHECK(FAILS(name, 2, "zła liczba argumentów", "search"));
+    CHECK(FAILS(name, 2, "brak frazy", "play", "--search"));
+    CHECK(FAILS(name, 1, "nic nie znaleziono", "--db", db, "play", "--search", "xyzzy"));
+
+    /* play --search: kolejka w porządku albumowym (01 przed 02), nie według trafności. */
+    CHECK(CTL(name, &out, NULL, "--db", db, "play", "--search", "laka") == 0);
+    CHECK(has_text("play --search", out, "w kolejce: 2 utwory"));
+    g_clear_pointer(&out, g_free);
+    CHECK(STATUS_HAS(name, "01 Pierwszy.flac", "kolejka:   1/2"));
+    CHECK(OK(name, "next"));
+    CHECK(STATUS_HAS(name, "02 Łąka.flac", "kolejka:   2/2"));
 
     /* Podkatalog dodanego folderu, katalog, którego nie ma, złe użycie. */
     CHECK(FAILS(name, 1, "pokrywa się z już dodanym", "library", "add", album));
@@ -586,6 +613,7 @@ out:
     g_remove(db);
     g_free(wal);
     g_free(shm);
+    g_free(missing);
     g_free(second);
     g_free(first);
     g_free(album);

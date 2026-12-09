@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "protocol.h"
+#include "search.h"
 
 enum {
     CTL_FORMAT_OK = 0,
@@ -37,6 +38,12 @@ int ctl_parse_volume(const char *text, int *volume);
 
 /* "m:ss" albo "h:mm:ss"; ujemny czas (nieznany) to "-:--". g_free(). */
 char *ctl_format_time(int64_t ms);
+
+/*
+ * Wiersz wyniku wyszukiwania: "Tytuł — Wykonawca · Album  3:45". Bez tytułu
+ * nazwa pliku; brakujący wykonawca, album albo czas (0) są pomijane. g_free().
+ */
+char *ctl_format_search_hit(const search_hit *hit);
 
 /* URI do pokazania człowiekowi: "local:..." jako ścieżka, inne bez zmian. g_free(). */
 char *ctl_display_uri(const char *uri);

@@ -56,7 +56,8 @@ Ustawienia każdego połączenia do zapisu:
 5. Nie zakładaj, że id są stałe między skanami: utwór usunięty i dodany ponownie
    dostaje nowe id. Trwałym kluczem utworu jest `uri`.
 
-W C wszystko to robi `db_open(path, DB_READ_ONLY, &d)`.
+W C wszystko to robi `db_open(path, DB_READ_ONLY, &d)` w demonie, a w klientach
+`search_open()` z `common/search.h`.
 
 ## 2. Konwencje
 
@@ -251,6 +252,9 @@ Przy domyślnej bazie to `%LOCALAPPDATA%\apollon\covers\`. Baza z `--db` albo
 | `cover_id` | INTEGER → `covers`, ON DELETE SET NULL | okładka utworu |
 | `added_at` | INTEGER NOT NULL | pierwsze dodanie; zostaje przy aktualizacji |
 | `updated_at` | INTEGER NOT NULL | ostatni zapis tagów |
+| `search_title` | TEXT | `title` po `search_fold()` (wyszukiwanie, niżej) |
+| `search_artist` | TEXT | `artist`, a gdy `album_artist` jest inny — oba, po `search_fold()` |
+| `search_album` | TEXT | `album` po `search_fold()` |
 
 Teksty tagów (`artist`, `album` …) są zapisane dosłownie, do wyświetlania. Do grupowania
 służą `artist_id` i `album_id`.
@@ -260,6 +264,46 @@ służą `artist_id` i `album_id`.
 `tracks(folder_id)`, `tracks(album_id, disc_no, track_no)` (lista utworów albumu
 w kolejności), `tracks(artist_id)`, `tracks(cover_id)`, `albums(artist_id)`,
 `albums(cover_id)`.
+
+### `tracks_fts` — wyszukiwanie
+
+Tabela FTS5 typu external content nad `tracks`: tekst trzyma `tracks`, a `tracks_fts`
+sam indeks. Ma kolumny `search_title`, `search_artist` i `search_album`, nazwane jak
+w `tracks`, bo stamtąd `rebuild` czyta tekst. `rowid` = `tracks.id`.
+
+```
+fts5(search_title, search_artist, search_album, content='tracks', content_rowid='id',
+     tokenize='unicode61 remove_diacritics 2', prefix='2 3')
+```
+
+- **Indeksowany jest tekst złożony** przez `search_fold()` z `common/search.c`. Tej samej
+  funkcji używa zapytanie, więc obie strony składają znaki tak samo:
+  - bez znaków diakrytycznych (NFKD, potem usunięcie znaków łączących);
+  - litery, których Unicode nie rozkłada, z tabeli: ł→l, đ/ð→d, ø→o, ß→ss, æ→ae, œ→oe,
+    þ→th, ı→i, ħ→h, ŧ→t;
+  - małymi literami (casefold);
+  - wszystko, co nie jest literą ani cyfrą, to pojedynczy odstęp.
+
+  „Zażółć gęślą jaźń” → `zazolc gesla jazn`, „ŁÓDŹ” → `lodz`. Sam `unicode61
+  remove_diacritics` nie zamienia „ł” na „l”, stąd własne składanie.
+- **Aktualizację robią triggery** `tracks_fts_insert`, `tracks_fts_delete` (także przy
+  kaskadzie z `folders`) i `tracks_fts_update` (zmiana `search_*`), w tej samej
+  transakcji co zapis do `tracks`. Kolumny `search_*` wypełnia demon w `db_track_put`.
+- **Zmiana reguł `search_fold()` wymaga nowej migracji**, która przelicza `search_*`
+  (`UPDATE tracks SET search_title = apollon_fold(title), …`) i przebudowuje indeks
+  (`INSERT INTO tracks_fts(tracks_fts) VALUES('rebuild')`). `apollon_fold()` to funkcja
+  SQL rejestrowana na połączeniach do zapisu demona; czytelnicy jej nie mają
+  i nie potrzebują.
+
+**Jak szukać** (to robi `search_query()`):
+
+- fraza → `search_fold()` → słowa → `"słowo"*` złączone spacjami, czyli każde słowo jako
+  prefiks, wszystkie wymagane, w dowolnej kolumnie i kolejności. Po składaniu słowa mają
+  same litery i cyfry, więc nic z frazy nie staje się składnią FTS5;
+- trafność: `bm25(tracks_fts, 10, 5, 2)` (tytuł > wykonawca > album);
+- kolejność albumowa (np. kolejka z wyników): wykonawca albumu (bez niego wykonawca),
+  `albums.year`, album, płyta, ścieżka, ścieżka pliku; braki na końcu. Zbiór wyników to
+  zawsze N najtrafniejszych, a kolejność tylko je układa.
 
 ## 4. Niezmienniki
 
@@ -275,6 +319,8 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 - **Usunięcie folderu** usuwa jego utwory (`ON DELETE CASCADE`), a triggery sprzątają
   albumy, wykonawców i okładki, które przez to straciły odwołania. Album obecny w dwóch
   folderach zostaje, dopóki ma utwory w którymkolwiek.
+- **`tracks_fts` odpowiada `tracks`**: każdy utwór jest w indeksie dokładnie z bieżącymi
+  `search_*` (test `search` sprawdza to przez `'integrity-check'`).
 - Albumu ani wykonawcy, do którego coś się odwołuje, nie da się usunąć ręcznie
   (klucz obcy bez kaskady).
 
@@ -297,5 +343,6 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | --- | --- |
 | 1 | `folders`, `artists`, `covers`, `albums`, `tracks`, indeksy i triggery sprzątające |
 | 2 | triggery okładki albumu (`tracks_album_cover_*`, `albums_cover_cleanup`); okładki istniejących albumów przeliczone według nowej reguły |
+| 3 | `tracks.search_title`, `search_artist`, `search_album` (uzupełnione przez `apollon_fold()`), tabela FTS5 `tracks_fts` i jej triggery |
 
-Zaplanowane: indeks FTS5 `tracks_fts` (M3.5), tabela `plays` (M3.6).
+Zaplanowane: tabela `plays` (M3.6).

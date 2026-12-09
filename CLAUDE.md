@@ -56,6 +56,15 @@ bieżącym krokiem i odhacz go po skończeniu.
   migracji 2 (pierwszy utwór z okładką), nie db_track_put. Przezroczysty PNG
   testowy: format=rgba w samym grafie lavfi (z -vf alfa wychodzi 255).
   g_file_set_contents zawiodło w testach w %TEMP% — w testach zapis przez g_fopen.
+- Wyszukiwanie: common/search.c (tylko odczyt, dla apollonctl i GUI).
+  search_fold() składa znaki i dla indeksu (db_track_put wypełnia
+  tracks.search_*), i dla zapytań — zmiana jej reguł to nowa migracja
+  przeliczająca search_* (funkcja SQL apollon_fold na połączeniach RW).
+  SEARCH_SCHEMA_VERSION musi równać się DB_SCHEMA_VERSION (_Static_assert).
+  Kolumny FTS nazywają się jak kolumny tracks (external content: 'rebuild'
+  czyta z tracks). apollonctl search czyta bazę sam (--db, domyślnie jak
+  demon: APOLLON_DB). FTS5 zrzuca dane przy każdym SAVEPOINT (db_track_put),
+  co kosztuje ok. 0,4 ms na zapisany utwór.
 - Skaner (daemon/scanner.c) ma własny wątek i własne połączenie RW; polecenia
   library_* idą przez daemon/library.c, nie przez kontroler. W procesie jest
   kilka połączeń RW, więc każdy zapis w db.c to BEGIN IMMEDIATE (test db

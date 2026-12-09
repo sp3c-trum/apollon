@@ -1,8 +1,5 @@
 flac_dep = dependency('flac', include_type: 'system')
 mpg123_dep = dependency('libmpg123', version: '>=1.33.0', include_type: 'system')
-# Baza biblioteki (docs/DATABASE.md). 3.35: INSERT ... RETURNING. Pakiet z MSYS2
-# ma FTS5, potrzebne w M3.5 (sprawdza tests/test_db.c).
-sqlite_dep = dependency('sqlite3', version: '>=3.35', include_type: 'system')
 # Tagi i dane techniczne plików (tags.c). Wersje z FFmpeg 7.0 (ch_layout, const w AVIO).
 avformat_dep = dependency('libavformat', version: '>=61', include_type: 'system')
 avcodec_dep = dependency('libavcodec', version: '>=61', include_type: 'system')
