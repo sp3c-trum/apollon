@@ -39,6 +39,10 @@ bieżącym krokiem i odhacz go po skończeniu.
 ## Pułapki (nie widać ich w kodzie)
 - Stan projektu, API modułów i znane ograniczenia: docs/M2 cycle.md (M2)
   i docs/M0 cycle.md (M0–M1: dekodery, ring buffer, wyjście).
+- Baza biblioteki: docs/DATABASE.md to kontrakt z GUI (czyta SQLite samo,
+  tylko do odczytu). Zmiana schematu = nowa migracja w daemon/db.c + dokument
+  + tests/test_db.c; wydanych migracji nie zmieniaj. Pisze wyłącznie apollond.
+  Testy kierują bazę zmienną APOLLON_DB (add_test_setup) albo --db.
 - Protokół IPC: docs/PROTOCOL.md. Jego przykłady są wklejone dosłownie do
   tests/test_protocol.c — zmieniasz jedno, zmień drugie.
 - apollond bez argumentów to demon na \\.\pipe\apollon-<użytkownik>; kod

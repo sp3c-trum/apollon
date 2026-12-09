@@ -5,6 +5,7 @@
 #ifndef APOLLON_PLATFORM_FILE_H
 #define APOLLON_PLATFORM_FILE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -18,5 +19,11 @@ int platform_file_seek(FILE *file, int64_t offset, int whence);
 
 /* Zwraca bieżącą pozycję albo -1 przy błędzie. */
 int64_t platform_file_tell(FILE *file);
+
+/*
+ * Czy system plików nie rozróżnia wielkości liter w ścieżkach (Windows: tak,
+ * C:/Muzyka i c:/MUZYKA to ten sam katalog; POSIX: nie).
+ */
+bool platform_path_case_insensitive(void);
 
 #endif

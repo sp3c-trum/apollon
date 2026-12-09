@@ -1,5 +1,8 @@
 flac_dep = dependency('flac', include_type: 'system')
 mpg123_dep = dependency('libmpg123', version: '>=1.33.0', include_type: 'system')
+# Baza biblioteki (docs/DATABASE.md). 3.35: INSERT ... RETURNING. Pakiet z MSYS2
+# ma FTS5, potrzebne w M3.5 (sprawdza tests/test_db.c).
+sqlite_dep = dependency('sqlite3', version: '>=3.35', include_type: 'system')
 
 # miniaudio zawsze z subprojektu (subprojects/miniaudio.wrap), okrojone do samego
 # odtwarzania: bez dekoderów, enkoderów, silnika i generatorów.
@@ -24,6 +27,7 @@ miniaudio_dep = dependency('miniaudio', include_type: 'system')
 apollond_core = static_library(
   'apollond-core',
   'controller.c',
+  'db.c',
   'decoder.c',
   'decoder_flac.c',
   'decoder_mp3.c',
@@ -35,13 +39,13 @@ apollond_core = static_library(
   'player.c',
   'queue.c',
   'ringbuf.c',
-  dependencies: [common_dep, platform_dep, glib_dep, flac_dep, mpg123_dep, miniaudio_dep],
+  dependencies: [common_dep, platform_dep, glib_dep, flac_dep, mpg123_dep, miniaudio_dep, sqlite_dep],
 )
 
 apollond_core_dep = declare_dependency(
   link_with: apollond_core,
   include_directories: include_directories('.'),
-  dependencies: [common_dep, platform_dep, glib_dep],
+  dependencies: [common_dep, platform_dep, glib_dep, sqlite_dep],
 )
 
 # Na Windowsie bez okna konsoli: dziennik idzie do pliku, a --console

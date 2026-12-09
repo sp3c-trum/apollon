@@ -1,0 +1,151 @@
+/*
+ * db — baza biblioteki (SQLite w trybie WAL). Schemat, zasady dostępu i znaczenie
+ * kolumn opisuje docs/DATABASE.md; to kontrakt z GUI, które czyta bazę samo.
+ *
+ * Pisze wyłącznie apollond (DB_READ_WRITE). Każdy inny program otwiera bazę
+ * w trybie DB_READ_ONLY: bez tworzenia pliku, bez migracji, z odmową, gdy
+ * wersja schematu nie jest dokładnie DB_SCHEMA_VERSION.
+ *
+ * Jeden `db` to jedno połączenie SQLite. Wolno go używać z dowolnego wątku,
+ * ale tylko z jednego naraz; każdy wątek, który potrzebuje bazy równolegle,
+ * otwiera własne połączenie. Robi I/O i może czekać na blokadę pliku
+ * (busy_timeout): NIGDY z wątku audio ani z callbacków kontrolera.
+ */
+#ifndef APOLLON_DB_H
+#define APOLLON_DB_H
+
+#include <stdint.h>
+
+enum {
+    DB_OK = 0,
+    DB_ERR_INVAL = -1,      /* błędny argument */
+    DB_ERR_NOMEM = -2,      /* brak pamięci */
+    DB_ERR_IO = -3,         /* nie da się otworzyć ani utworzyć pliku, błąd dysku */
+    DB_ERR_VERSION = -4,    /* schemat nowszy niż znany albo (tylko odczyt) inny niż znany */
+    DB_ERR_READONLY = -5,   /* zapis przez połączenie tylko do odczytu */
+    DB_ERR_CONSTRAINT = -6, /* naruszenie ograniczenia (UNIQUE, klucz obcy) */
+    DB_ERR_SQL = -7,        /* inny błąd SQLite, szczegóły w db_last_error() */
+    DB_ERR_BUSY = -8,       /* baza zablokowana dłużej niż busy_timeout */
+    DB_ERR_CONFLICT = -9,   /* folder równy dodanemu, w nim albo go zawierający */
+};
+
+/* Wersja schematu, którą zna ten program (najwyższa migracja). */
+#define DB_SCHEMA_VERSION 1
+
+/* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
+#define DB_BUSY_TIMEOUT_MS 5000
+
+typedef enum {
+    DB_READ_WRITE, /* tworzy plik i katalogi, ustawia WAL, wykonuje migracje */
+    DB_READ_ONLY,  /* plik musi istnieć i mieć schemat w wersji DB_SCHEMA_VERSION */
+} db_mode;
+
+typedef struct db db;
+
+/*
+ * Utwór do zapisania przez db_track_put(). Brak wartości: NULL dla napisów,
+ * 0 dla liczb całkowitych i identyfikatorów, NAN dla ReplayGain — w bazie
+ * każdy taki brak to NULL.
+ */
+typedef struct {
+    const char *uri;  /* wymagane, np. "local:C:/Muzyka/a.flac"; klucz utworu */
+    const char *path; /* wymagane: ścieżka absolutna w UTF-8, z ukośnikami / */
+    int64_t folder_id;
+    int64_t mtime_us; /* czas modyfikacji pliku, mikrosekundy Unix */
+    int64_t size;     /* bajty */
+
+    const char *title;
+    const char *artist;
+    const char *album_artist;
+    const char *album;
+    const char *musicbrainz_album_id; /* gdy jest, wyznacza album (docs/DATABASE.md) */
+    const char *genre;
+    int track_no, track_total;
+    int disc_no, disc_total;
+    int year;
+
+    int64_t duration_ms;
+    const char *codec; /* "flac", "mp3", ... */
+    int sample_rate;
+    int bits_per_sample;
+    int channels;
+    int bitrate_kbps;
+
+    double rg_track_gain, rg_track_peak; /* dB, współczynnik; NAN = brak */
+    double rg_album_gain, rg_album_peak;
+
+    int64_t cover_id; /* z db_cover_put() */
+} db_track;
+
+/*
+ * Otwiera bazę. DB_READ_WRITE: tworzy katalog i plik, ustawia WAL,
+ * foreign_keys i busy_timeout, po czym doprowadza schemat do
+ * DB_SCHEMA_VERSION (każda migracja w osobnej transakcji). Ścieżka w UTF-8.
+ */
+int db_open(const char *path, db_mode mode, db **out);
+
+/* Zamyka połączenie. NULL wolno. */
+void db_close(db *d);
+
+/*
+ * Domyślna ścieżka bazy: zmienna środowiska APOLLON_DB (testy), a bez niej
+ * na Windowsie %LOCALAPPDATA%\apollon\library.db, gdzie indziej
+ * $XDG_STATE_HOME/apollon/library.db. g_free().
+ */
+char *db_default_path(void);
+
+/* Wersja schematu zapisana w pliku (0 = pusta baza). */
+int db_schema_version(db *d, int *out);
+
+/* Opis kodu błędu po polsku. */
+const char *db_error_text(int rc);
+
+/* Komunikat SQLite o ostatnim błędzie tego połączenia (ważny do następnego wywołania). */
+const char *db_last_error(db *d);
+
+/* Transakcja obejmująca wiele zapisów (np. paczkę ze skanera). */
+int db_begin(db *d);
+int db_commit(db *d);
+int db_rollback(db *d);
+
+/*
+ * Postać ścieżki folderu, w jakiej trafia do bazy: absolutna, bez "." i "..",
+ * z ukośnikami /, bez końcowego / (poza korzeniem "C:/" albo "/"), litera
+ * dysku wielka. NULL, gdy ścieżka nie jest absolutna albo nie jest UTF-8. g_free().
+ */
+char *db_folder_normalize(const char *path);
+
+/*
+ * Dodaje folder z muzyką (ścieżka absolutna, normalizowana db_folder_normalize).
+ * Foldery nie mogą się pokrywać: równy już dodanemu, leżący w nim albo go
+ * zawierający to DB_ERR_CONFLICT, a *id dostaje id tamtego folderu. Na
+ * Windowsie porównanie nie rozróżnia wielkości liter. Ścieżka względna: DB_ERR_INVAL.
+ */
+int db_folder_add(db *d, const char *path, int64_t *id);
+
+/* Usuwa folder razem z jego utworami; osierocone albumy, wykonawcy i okładki znikają. */
+int db_folder_remove(db *d, int64_t id);
+
+/*
+ * Okładka o danym skrócie treści (np. SHA-1 obrazka, szesnastkowo);
+ * istniejący skrót zwraca swoje id. mime może być NULL, wymiary 0 = nieznane.
+ */
+int db_cover_put(db *d, const char *hash, const char *mime, int width, int height, int64_t *id);
+
+/*
+ * Dodaje utwór albo aktualizuje istniejący o tym samym uri (added_at zostaje).
+ * Sam znajduje lub tworzy wykonawcę i album (tożsamość albumu: docs/DATABASE.md).
+ * Całość jest atomowa, także wewnątrz db_begin(). `id` może być NULL.
+ */
+int db_track_put(db *d, const db_track *t, int64_t *id);
+
+/* Usuwa utwór; nieistniejące uri to nie błąd. */
+int db_track_remove(db *d, const char *uri);
+
+/*
+ * Klucz tożsamości napisu: NFKC, casefold, bez białych znaków na brzegach,
+ * ciągi białych znaków jako jedna spacja. NULL dla NULL. g_free().
+ */
+char *db_key(const char *text);
+
+#endif

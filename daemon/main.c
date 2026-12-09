@@ -2,10 +2,15 @@
  * apollond — demon odtwarzacza.
  *
  *   apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>] [--output default|null]
- *            [--log-dir <katalog>] [--console]
+ *            [--log-dir <katalog>] [--db <plik>] [--console]
  *
  * Słucha poleceń klientów (docs/PROTOCOL.md), prowadzi kolejkę i odtwarzanie
  * (controller.h) i kończy pracę według reguł z lifecycle.h.
+ *
+ * Bazę biblioteki (db.h, docs/DATABASE.md) otwiera do zapisu dopiero po zajęciu
+ * kanału IPC: jedna instancja demona to jeden pisarz. Domyślny plik to
+ * %LOCALAPPDATA%\apollon\library.db (albo APOLLON_DB); --db go zastępuje.
+ * Bez bazy demon nadal gra — biblioteka nie jest potrzebna do odtwarzania.
  *
  * Na Windowsie to program bez okna konsoli. Komunikaty idą do dziennika
  * (logfile.h) w %LOCALAPPDATA%\apollon\logs, a z --console także na konsolę:
@@ -31,6 +36,7 @@
 #include <glib.h>
 
 #include "controller.h"
+#include "db.h"
 #include "ipc_server.h"
 #include "logfile.h"
 #include "platform/ipc.h"
@@ -41,7 +47,8 @@
 static void print_usage(void)
 {
     fprintf(stderr, "użycie: apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>]\n"
-                    "                 [--output default|null] [--log-dir <katalog>] [--console]\n"
+                    "                 [--output default|null] [--log-dir <katalog>] [--db <plik>]\n"
+                    "                 [--console]\n"
                     "        apollond --play <plik> [--output default|null]\n"
                     "        apollond --version\n");
 }
@@ -202,6 +209,7 @@ typedef struct {
     int idle_timeout_ms; /* 0 = domyślny limit serwera */
     const char *backend; /* NULL = domyślne wyjście audio */
     const char *log_dir; /* NULL = logfile_default_dir() */
+    const char *db_path; /* NULL = db_default_path() */
     bool console;
 } daemon_options;
 
@@ -263,6 +271,21 @@ static void open_log(const daemon_options *o)
     g_log_set_default_handler(on_glib_log, NULL);
 }
 
+/* Baza biblioteki do zapisu; NULL, gdy się nie da (powód w dzienniku). */
+static db *open_library(const daemon_options *o)
+{
+    char *path = o->db_path != NULL ? g_strdup(o->db_path) : db_default_path();
+    db *library = NULL;
+    const int rc = db_open(path, DB_READ_WRITE, &library);
+    if (rc == DB_OK)
+        logfile_write(LOGFILE_INFO, "biblioteka: %s (schemat %d)", path, DB_SCHEMA_VERSION);
+    else
+        report(o, LOGFILE_WARNING, "biblioteka niedostępna (%s): %s; odtwarzanie działa bez niej",
+               path, db_error_text(rc));
+    g_free(path);
+    return library;
+}
+
 static int run_daemon(const daemon_options *o)
 {
     open_log(o);
@@ -285,6 +308,7 @@ static int run_daemon(const daemon_options *o)
         .user = &ctx,
     };
     const int rc = ipc_server_new(&config, &ctx.server);
+    db *library = rc == IPC_SERVER_OK ? open_library(o) : NULL;
 
     /*
      * Klienci mogą się już łączyć, ale obsłuży ich dopiero ipc_server_run(),
@@ -324,6 +348,7 @@ static int run_daemon(const daemon_options *o)
     /* Najpierw kontroler: jego callbacki piszą do serwera, który musi jeszcze istnieć. */
     controller_free(ctx.ctl);
     ipc_server_free(ctx.server);
+    db_close(library);
     if (reason != LIFECYCLE_RUNNING)
         logfile_write(LOGFILE_INFO, "koniec pracy: %s", exit_reason_text(reason));
     logfile_close();
@@ -358,6 +383,8 @@ static bool parse_daemon_args(int argc, char **argv, daemon_options *o)
                 return false;
         } else if (strcmp(argv[i], "--log-dir") == 0) {
             o->log_dir = argv[++i];
+        } else if (strcmp(argv[i], "--db") == 0) {
+            o->db_path = argv[++i];
         } else {
             return false;
         }

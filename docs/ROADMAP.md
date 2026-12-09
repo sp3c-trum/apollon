@@ -30,7 +30,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 
 ## M3 — Biblioteka
 
-- [ ] 1. Schemat SQLite z migracjami (tabela `schema_version`).
+- [x] 1. Schemat SQLite z migracjami (tabela `schema_version`).
 - [ ] 2. Skaner w osobnym wątku: rekurencyjny przegląd katalogu muzyki, tagi i okładki przez libavformat.
 - [ ] 3. Ponowny skan obejmuje tylko zmienione pliki (mtime) i usuwa zniknięte.
 - [ ] 4. Miniatury okładek w dwóch rozmiarach w `%LOCALAPPDATA%\apollon\covers\`.

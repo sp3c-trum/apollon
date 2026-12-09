@@ -9,3 +9,8 @@ int64_t platform_file_tell(FILE *file)
 {
     return _ftelli64(file);
 }
+
+bool platform_path_case_insensitive(void)
+{
+    return true;
+}

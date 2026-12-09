@@ -1,8 +1,11 @@
-# Demony uruchamiane przez testy (także przez apollonctl) piszą dziennik tutaj,
-# a nie do %LOCALAPPDATA% użytkownika.
+# Demony uruchamiane przez testy (także przez apollonctl) piszą dziennik i bazę
+# biblioteki tutaj, a nie do %LOCALAPPDATA% użytkownika.
 add_test_setup(
   'default',
-  env: {'APOLLON_LOG_DIR': meson.current_build_dir() / 'logs'},
+  env: {
+    'APOLLON_LOG_DIR': meson.current_build_dir() / 'logs',
+    'APOLLON_DB': meson.current_build_dir() / 'data' / 'library.db',
+  },
   is_default: true,
 )
 
@@ -22,6 +25,15 @@ test_logfile = executable(
   dependencies: apollond_core_dep,
 )
 test('logfile', test_logfile)
+
+# Baza biblioteki: migracje, ograniczenia, kaskady, czytelnik obok pisarza.
+# Każdy przypadek ma własny plik w katalogu tymczasowym, więc biegnie równolegle.
+test_db = executable(
+  'test_db',
+  'test_db.c',
+  dependencies: [apollond_core_dep, sqlite_dep],
+)
+test('db', test_db)
 
 # apollond bez okna konsoli, apollonctl konsolowy (nagłówek PE; poza Windows SKIP).
 test_subsystem = executable(
@@ -94,7 +106,7 @@ gio_dep = dependency('gio-2.0', version: '>=2.70', include_type: 'system')
 test_daemon_ipc = executable(
   'test_daemon_ipc',
   'test_daemon_ipc.c',
-  dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
+  dependencies: [apollond_core_dep, gio_dep],
 )
 
 # Sam test('apollond-ipc') jest niżej, za plikami audio, których używa.

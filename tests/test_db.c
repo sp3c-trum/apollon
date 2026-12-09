@@ -1,0 +1,755 @@
+/*
+ * Test bazy biblioteki (daemon/db.h): FTS5 w SQLite, migracje od pustej bazy
+ * i od każdej poprzedniej wersji, transakcyjność migracji, odmowa przy nowszym
+ * schemacie, unikalność uri, tożsamość albumu, kaskady przy usuwaniu folderu,
+ * odczyt tylko do odczytu podczas zapisu z drugiego połączenia, polskie znaki
+ * w ścieżce i domyślna ścieżka z APOLLON_DB.
+ */
+#include <math.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <glib.h>
+#include <glib/gstdio.h>
+#include <sqlite3.h>
+
+#include "db.h"
+#include "db_internal.h"
+#include "platform/file.h"
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "%s:%d: niespełnione: %s\n", __FILE__, __LINE__, #cond);               \
+            failed = 1;                                                                            \
+            goto out;                                                                              \
+        }                                                                                          \
+    } while (0)
+
+/* Pierwsza kolumna pierwszego wiersza jako liczba; -1 przy błędzie albo braku wiersza. */
+static int64_t q_int(db *d, const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    char *sql = sqlite3_vmprintf(fmt, args);
+    va_end(args);
+
+    int64_t value = -1;
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db_handle(d), sql, -1, &stmt, NULL) == SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW)
+        value = sqlite3_column_int64(stmt, 0);
+    else
+        fprintf(stderr, "zapytanie nie poszło: %s: %s\n", sql, sqlite3_errmsg(db_handle(d)));
+    sqlite3_finalize(stmt);
+    sqlite3_free(sql);
+    return value;
+}
+
+/* Pierwsza kolumna pierwszego wiersza jako napis (g_free); NULL przy braku. */
+static char *q_text(db *d, const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    char *sql = sqlite3_vmprintf(fmt, args);
+    va_end(args);
+
+    char *value = NULL;
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db_handle(d), sql, -1, &stmt, NULL) == SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_text(stmt, 0) != NULL)
+        value = g_strdup((const char *)sqlite3_column_text(stmt, 0));
+    sqlite3_finalize(stmt);
+    sqlite3_free(sql);
+    return value;
+}
+
+/* Cały schemat (tabele, indeksy, triggery) w stałej kolejności. g_free(). */
+static char *schema_dump(db *d)
+{
+    GString *out = g_string_new(NULL);
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db_handle(d),
+                           "SELECT type, name, COALESCE(sql, '') FROM sqlite_master"
+                           " ORDER BY type, name",
+                           -1, &stmt, NULL) == SQLITE_OK) {
+        while (sqlite3_step(stmt) == SQLITE_ROW)
+            g_string_append_printf(out, "%s %s %s\n", (const char *)sqlite3_column_text(stmt, 0),
+                                   (const char *)sqlite3_column_text(stmt, 1),
+                                   (const char *)sqlite3_column_text(stmt, 2));
+    }
+    sqlite3_finalize(stmt);
+    return g_string_free(out, FALSE);
+}
+
+/* Usuwa katalog z całą zawartością. */
+static void remove_tree(const char *path)
+{
+    GDir *dir = g_dir_open(path, 0, NULL);
+    if (dir != NULL) {
+        const char *entry;
+        while ((entry = g_dir_read_name(dir)) != NULL) {
+            char *child = g_build_filename(path, entry, NULL);
+            if (g_file_test(child, G_FILE_TEST_IS_DIR))
+                remove_tree(child);
+            else
+                g_remove(child);
+            g_free(child);
+        }
+        g_dir_close(dir);
+    }
+    g_rmdir(path);
+}
+
+/* Utwór z samymi brakami (ReplayGain jako NAN, nie 0 dB). */
+static db_track empty_track(const char *uri)
+{
+    db_track t;
+    memset(&t, 0, sizeof(t));
+    t.uri = uri;
+    t.path = uri + strlen("local:");
+    t.rg_track_gain = t.rg_track_peak = t.rg_album_gain = t.rg_album_peak = NAN;
+    return t;
+}
+
+static int put(db *d, const char *uri, int64_t folder, const char *artist, const char *album_artist,
+               const char *album, int64_t cover)
+{
+    db_track t = empty_track(uri);
+    t.folder_id = folder;
+    t.artist = artist;
+    t.album_artist = album_artist;
+    t.album = album;
+    t.cover_id = cover;
+    t.title = "tytuł";
+    return db_track_put(d, &t, NULL);
+}
+
+static int64_t album_of(db *d, const char *uri)
+{
+    return q_int(d, "SELECT COALESCE(album_id, 0) FROM tracks WHERE uri = %Q", uri);
+}
+
+static int test_sqlite_build(void)
+{
+    int failed = 0;
+    sqlite3 *mem = NULL;
+
+    /* FTS5 jest potrzebne w M3.5 — pakiet bez niego ma wywrócić test już teraz. */
+    CHECK(sqlite3_compileoption_used("ENABLE_FTS5") == 1);
+    CHECK(sqlite3_libversion_number() >= 3035000);
+    CHECK(sqlite3_open(":memory:", &mem) == SQLITE_OK);
+    CHECK(sqlite3_exec(mem, "CREATE VIRTUAL TABLE t USING fts5(a)", NULL, NULL, NULL) == SQLITE_OK);
+
+out:
+    sqlite3_close(mem);
+    return failed;
+}
+
+static int test_fresh(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "świeża.db", NULL);
+    char *text = NULL;
+    db *d = NULL;
+    int version = -1;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_schema_version(d, &version) == DB_OK && version == DB_SCHEMA_VERSION);
+    CHECK(q_int(d, "SELECT count(*) FROM schema_version") == DB_SCHEMA_VERSION);
+    text = q_text(d, "PRAGMA journal_mode");
+    CHECK(text != NULL && strcmp(text, "wal") == 0);
+    g_clear_pointer(&text, g_free);
+    text = q_text(d, "PRAGMA integrity_check");
+    CHECK(text != NULL && strcmp(text, "ok") == 0);
+    g_clear_pointer(&text, g_free);
+    CHECK(q_int(d, "PRAGMA foreign_keys") == 1);
+    CHECK(q_int(d, "PRAGMA busy_timeout") == DB_BUSY_TIMEOUT_MS);
+    CHECK(q_int(d, "SELECT count(*) FROM pragma_foreign_key_check") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN"
+                   " ('schema_version', 'folders', 'tracks', 'albums', 'artists', 'covers')") == 6);
+    db_close(d);
+    d = NULL;
+
+    /* Ponowne otwarcie niczego nie migruje drugi raz. */
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM schema_version") == DB_SCHEMA_VERSION);
+
+out:
+    db_close(d);
+    g_free(text);
+    g_free(path);
+    return failed;
+}
+
+static int test_each_version(const char *base)
+{
+    int failed = 0;
+    char *ref_path = g_build_filename(base, "wzorzec.db", NULL);
+    char *path = NULL;
+    char *reference = NULL;
+    char *dump = NULL;
+    db *d = NULL;
+    int version = -1;
+
+    CHECK(db_open(ref_path, DB_READ_WRITE, &d) == DB_OK);
+    reference = schema_dump(d);
+    db_close(d);
+    d = NULL;
+
+    for (int k = 0; k < DB_SCHEMA_VERSION; k++) {
+        g_free(path);
+        char *name = g_strdup_printf("wersja-%d.db", k);
+        path = g_build_filename(base, name, NULL);
+        g_free(name);
+
+        CHECK(db_open_unmigrated(path, &d) == DB_OK);
+        CHECK(db_migrate(d, db_migrations, db_migration_count, k) == DB_OK);
+        CHECK(db_schema_version(d, &version) == DB_OK && version == k);
+        db_close(d);
+        d = NULL;
+
+        /* Zwykłe otwarcie dociąga do bieżącej wersji; wynik jak baza świeża. */
+        CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+        CHECK(db_schema_version(d, &version) == DB_OK && version == DB_SCHEMA_VERSION);
+        g_free(dump);
+        dump = schema_dump(d);
+        CHECK(strcmp(dump, reference) == 0);
+        CHECK(q_int(d, "SELECT count(*) FROM pragma_foreign_key_check") == 0);
+        db_close(d);
+        d = NULL;
+    }
+
+out:
+    db_close(d);
+    g_free(dump);
+    g_free(reference);
+    g_free(path);
+    g_free(ref_path);
+    return failed;
+}
+
+static int test_failed_migration(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "zła-migracja.db", NULL);
+    db *d = NULL;
+    int version = -1;
+
+    const db_migration list[] = {
+        db_migrations[0],
+        /* Pierwsza instrukcja się uda, druga nie: cała migracja ma się cofnąć. */
+        {2, "CREATE TABLE extra(a INTEGER); INSERT INTO nie_ma_takiej VALUES(1);"},
+    };
+
+    CHECK(db_open_unmigrated(path, &d) == DB_OK);
+    CHECK(db_migrate(d, list, G_N_ELEMENTS(list), 2) == DB_ERR_SQL);
+    CHECK(db_schema_version(d, &version) == DB_OK && version == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM sqlite_master WHERE name = 'extra'") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM schema_version") == 1);
+    /* Po błędzie połączenie nie wisi w transakcji. */
+    CHECK(sqlite3_get_autocommit(db_handle(d)) != 0);
+    db_close(d);
+    d = NULL;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+
+out:
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
+static int test_unsupported_version(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "z-przyszłości.db", NULL);
+    char *empty_path = g_build_filename(base, "pusta.db", NULL);
+    char *before = NULL;
+    char *after = NULL;
+    db *d = NULL;
+    db *other = NULL;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(sqlite3_exec(db_handle(d), "INSERT INTO schema_version VALUES(99, 0)", NULL, NULL,
+                       NULL) == SQLITE_OK);
+    before = schema_dump(d);
+    db_close(d);
+    d = NULL;
+
+    CHECK(db_open(path, DB_READ_WRITE, &other) == DB_ERR_VERSION && other == NULL);
+    CHECK(db_open(path, DB_READ_ONLY, &other) == DB_ERR_VERSION && other == NULL);
+
+    /* Plik nietknięty: ten sam schemat i ta sama wersja. */
+    CHECK(db_open_unmigrated(path, &d) == DB_OK);
+    after = schema_dump(d);
+    CHECK(strcmp(before, after) == 0);
+    CHECK(q_int(d, "SELECT max(version) FROM schema_version") == 99);
+    db_close(d);
+    d = NULL;
+
+    /* Czytelnik nie migruje: baza starsza (tu pusta) to też odmowa. */
+    CHECK(db_open_unmigrated(empty_path, &d) == DB_OK);
+    db_close(d);
+    d = NULL;
+    CHECK(db_open(empty_path, DB_READ_ONLY, &other) == DB_ERR_VERSION);
+
+out:
+    db_close(d);
+    db_close(other);
+    g_free(before);
+    g_free(after);
+    g_free(empty_path);
+    g_free(path);
+    return failed;
+}
+
+static int test_uri_unique(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "uri.db", NULL);
+    char *title = NULL;
+    db *d = NULL;
+    int64_t folder = 0, again = 0, first = 0, second = 0;
+    const char *uri = "local:C:/Muzyka/Łąka/żółw.flac";
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/Muzyka", &folder) == DB_OK && folder > 0);
+    CHECK(db_folder_add(d, "C:/Muzyka", &again) == DB_ERR_CONFLICT && again == folder);
+
+    db_track t = empty_track(uri);
+    t.folder_id = folder;
+    t.title = "Pierwszy";
+    t.artist = "Wykonawca";
+    t.year = 1999;
+    t.rg_track_gain = -6.5;
+    CHECK(db_track_put(d, &t, &first) == DB_OK && first > 0);
+    CHECK(q_int(d, "UPDATE tracks SET added_at = 1 RETURNING added_at") == 1);
+
+    /* Ten sam uri: ten sam wiersz, nowe tagi, stara data dodania. */
+    t.title = "Drugi";
+    t.year = 0;
+    t.rg_track_gain = NAN;
+    CHECK(db_track_put(d, &t, &second) == DB_OK && second == first);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks") == 1);
+    title = q_text(d, "SELECT title FROM tracks WHERE id = %lld", (long long)first);
+    CHECK(title != NULL && strcmp(title, "Drugi") == 0);
+    CHECK(q_int(d, "SELECT added_at FROM tracks") == 1);
+    CHECK(q_int(d, "SELECT updated_at > 1 FROM tracks") == 1);
+    CHECK(q_int(d, "SELECT year IS NULL AND rg_track_gain IS NULL FROM tracks") == 1);
+
+    /* Ograniczenie siedzi w schemacie, nie tylko w db_track_put. */
+    CHECK(sqlite3_exec(db_handle(d),
+                       "INSERT INTO tracks(uri, path, added_at, updated_at)"
+                       " VALUES('local:C:/Muzyka/Łąka/żółw.flac', 'x', 0, 0)",
+                       NULL, NULL, NULL) == SQLITE_CONSTRAINT_UNIQUE);
+
+    db_track bad = empty_track(uri);
+    bad.uri = "";
+    CHECK(db_track_put(d, &bad, NULL) == DB_ERR_INVAL);
+    CHECK(db_track_put(d, NULL, NULL) == DB_ERR_INVAL);
+
+    CHECK(db_track_remove(d, uri) == DB_OK);
+    CHECK(db_track_remove(d, uri) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks") == 0);
+
+out:
+    db_close(d);
+    g_free(title);
+    g_free(path);
+    return failed;
+}
+
+static int test_keys(void)
+{
+    int failed = 0;
+    char *key = NULL;
+
+    key = db_key("  ŁĄKA\t  Zielona \n");
+    CHECK(strcmp(key, "łąka zielona") == 0);
+    g_clear_pointer(&key, g_free);
+    key = db_key("Ｂｅｅ ﬁsh"); /* pełna szerokość i ligatura: NFKC */
+    CHECK(strcmp(key, "bee fish") == 0);
+    g_clear_pointer(&key, g_free);
+    key = db_key("STRASSE");
+    char *eszett = db_key("Straße");
+    const bool same = strcmp(key, eszett) == 0;
+    g_free(eszett);
+    CHECK(same);
+    g_clear_pointer(&key, g_free);
+    key = db_key(" \t ");
+    CHECK(strcmp(key, "") == 0);
+    CHECK(db_key(NULL) == NULL);
+
+out:
+    g_free(key);
+    return failed;
+}
+
+static int test_album_identity(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "albumy.db", NULL);
+    char *text = NULL;
+    db *d = NULL;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+
+    /* Składanka: różni wykonawcy utworów, wspólny wykonawca albumu w różnej pisowni. */
+    CHECK(put(d, "local:C:/k/1.flac", 0, "Wykonawca A", "Różni wykonawcy", "Kompilacja", 0) ==
+          DB_OK);
+    CHECK(put(d, "local:C:/k/2.flac", 0, "Wykonawca B", "RÓŻNI WYKONAWCY", "KOMPILACJA", 0) ==
+          DB_OK);
+    CHECK(put(d, "local:C:/k/3.flac", 0, "Wykonawca C", "  różni   wykonawcy ", "kompilacja", 0) ==
+          DB_OK);
+    const int64_t compilation = album_of(d, "local:C:/k/1.flac");
+    CHECK(compilation > 0);
+    CHECK(album_of(d, "local:C:/k/2.flac") == compilation);
+    CHECK(album_of(d, "local:C:/k/3.flac") == compilation);
+    /* Tytuł i wykonawca albumu z pierwszego utworu; każdy utwór ma własnego wykonawcę. */
+    text = q_text(d, "SELECT title FROM albums WHERE id = %lld", (long long)compilation);
+    CHECK(text != NULL && strcmp(text, "Kompilacja") == 0);
+    g_clear_pointer(&text, g_free);
+    text = q_text(d,
+                  "SELECT ar.name FROM albums al JOIN artists ar ON ar.id = al.artist_id"
+                  " WHERE al.id = %lld",
+                  (long long)compilation);
+    CHECK(text != NULL && strcmp(text, "Różni wykonawcy") == 0);
+    g_clear_pointer(&text, g_free);
+    CHECK(q_int(d, "SELECT count(DISTINCT artist_id) FROM tracks WHERE album_id = %lld",
+                (long long)compilation) == 3);
+
+    /* Bez wykonawcy albumu decyduje wykonawca; wielkość liter i polskie znaki bez znaczenia. */
+    CHECK(put(d, "local:C:/l/1.flac", 0, "Zespół", NULL, "Łąka", 0) == DB_OK);
+    CHECK(put(d, "local:C:/l/2.flac", 0, "ZESPÓŁ", "", "ŁĄKA", 0) == DB_OK);
+    CHECK(put(d, "local:C:/l/3.flac", 0, "Ktoś gościnnie", "zespół", "łąka", 0) == DB_OK);
+    const int64_t meadow = album_of(d, "local:C:/l/1.flac");
+    CHECK(meadow > 0 && meadow != compilation);
+    CHECK(album_of(d, "local:C:/l/2.flac") == meadow);
+    CHECK(album_of(d, "local:C:/l/3.flac") == meadow);
+
+    /* Ten sam tytuł u dwóch wykonawców bez wspólnego wykonawcy albumu: dwa albumy. */
+    CHECK(put(d, "local:C:/s/1.flac", 0, "X", NULL, "Greatest Hits", 0) == DB_OK);
+    CHECK(put(d, "local:C:/s/2.flac", 0, "Y", NULL, "Greatest Hits", 0) == DB_OK);
+    CHECK(album_of(d, "local:C:/s/1.flac") != album_of(d, "local:C:/s/2.flac"));
+
+    /* Bez tagu albumu (albo z samymi spacjami): utwór bez albumu. */
+    CHECK(put(d, "local:C:/n/1.flac", 0, "X", NULL, NULL, 0) == DB_OK);
+    CHECK(put(d, "local:C:/n/2.flac", 0, "X", NULL, "   ", 0) == DB_OK);
+    CHECK(album_of(d, "local:C:/n/1.flac") == 0);
+    CHECK(album_of(d, "local:C:/n/2.flac") == 0);
+
+    /* Bez żadnego wykonawcy album nadal powstaje, z pustym artist_id. */
+    CHECK(put(d, "local:C:/b/1.flac", 0, NULL, NULL, "Bezimienny", 0) == DB_OK);
+    CHECK(q_int(d, "SELECT artist_id IS NULL FROM albums WHERE title = 'Bezimienny'") == 1);
+
+    CHECK(q_int(d, "SELECT count(*) FROM albums") == 5);
+
+out:
+    db_close(d);
+    g_free(text);
+    g_free(path);
+    return failed;
+}
+
+static int put_mbid(db *d, const char *uri, const char *artist, const char *album, const char *mbid)
+{
+    db_track t = empty_track(uri);
+    t.artist = artist;
+    t.album = album;
+    t.musicbrainz_album_id = mbid;
+    return db_track_put(d, &t, NULL);
+}
+
+static int test_album_mbid(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "mbid.db", NULL);
+    char *text = NULL;
+    db *d = NULL;
+    const char *mbid_1 = "6f1c3c2a-1b5e-4f3e-9d2a-0a1b2c3d4e5f";
+    const char *mbid_2 = "0e6a1f7b-77c4-4a1e-8f3b-9b8a7c6d5e4f";
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+
+    /* Ten sam wykonawca i tytuł, różne wydania (różne MBID): dwa albumy. */
+    CHECK(put_mbid(d, "local:C:/m/1.flac", "Zespół", "Album", mbid_1) == DB_OK);
+    CHECK(put_mbid(d, "local:C:/m/2.flac", "Zespół", "Album", mbid_2) == DB_OK);
+    CHECK(album_of(d, "local:C:/m/1.flac") != album_of(d, "local:C:/m/2.flac"));
+
+    /* Ten sam MBID przy innej pisowni tytułu i wielkości liter w MBID: jeden album. */
+    char *upper = g_ascii_strup(mbid_1, -1);
+    const int rc = put_mbid(d, "local:C:/m/3.flac", "ZESPÓŁ", "Album (Remaster)", upper);
+    g_free(upper);
+    CHECK(rc == DB_OK);
+    CHECK(put_mbid(d, "local:C:/m/4.flac", "Zespół", " album ", mbid_1) == DB_OK);
+    CHECK(album_of(d, "local:C:/m/3.flac") == album_of(d, "local:C:/m/1.flac"));
+    CHECK(album_of(d, "local:C:/m/4.flac") == album_of(d, "local:C:/m/1.flac"));
+    text = q_text(d, "SELECT musicbrainz_album_id FROM albums WHERE id = %lld",
+                  (long long)album_of(d, "local:C:/m/1.flac"));
+    CHECK(text != NULL && strcmp(text, mbid_1) == 0);
+    g_clear_pointer(&text, g_free);
+    text = q_text(d, "SELECT musicbrainz_album_id FROM tracks WHERE uri = 'local:C:/m/2.flac'");
+    CHECK(text != NULL && strcmp(text, mbid_2) == 0);
+
+    /* Bez MBID ten sam wykonawca i tytuł to jeszcze inny album (opisane w DATABASE.md). */
+    CHECK(put_mbid(d, "local:C:/m/5.flac", "Zespół", "Album", NULL) == DB_OK);
+    CHECK(album_of(d, "local:C:/m/5.flac") != album_of(d, "local:C:/m/1.flac"));
+    CHECK(album_of(d, "local:C:/m/5.flac") != album_of(d, "local:C:/m/2.flac"));
+    CHECK(q_int(d, "SELECT count(*) FROM albums") == 3);
+
+out:
+    db_close(d);
+    g_free(text);
+    g_free(path);
+    return failed;
+}
+
+static int test_folders(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "foldery.db", NULL);
+    char *text = NULL;
+    db *d = NULL;
+    int64_t music = 0, other = 0, id = 0;
+
+    /* Normalizacja. */
+    text = db_folder_normalize("C:\\Muzyka\\");
+    CHECK(text != NULL && strcmp(text, "C:/Muzyka") == 0);
+    g_clear_pointer(&text, g_free);
+    text = db_folder_normalize("c:/Muzyka//Łąka/./x/../");
+    CHECK(text != NULL && strcmp(text, "C:/Muzyka/Łąka") == 0);
+    g_clear_pointer(&text, g_free);
+    text = db_folder_normalize("D:\\");
+    CHECK(text != NULL && strcmp(text, "D:/") == 0);
+    g_clear_pointer(&text, g_free);
+    CHECK(db_folder_normalize("Muzyka") == NULL);
+    CHECK(db_folder_normalize("") == NULL);
+    CHECK(db_folder_normalize(NULL) == NULL);
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:\\Muzyka\\", &music) == DB_OK && music > 0);
+    text = q_text(d, "SELECT path FROM folders");
+    CHECK(text != NULL && strcmp(text, "C:/Muzyka") == 0);
+    g_clear_pointer(&text, g_free);
+
+    /* Ten sam folder w innej postaci, zagnieżdżony, nadrzędny: konflikt z id tamtego. */
+    CHECK(db_folder_add(d, "C:/Muzyka", &id) == DB_ERR_CONFLICT && id == music);
+    id = 0;
+    CHECK(db_folder_add(d, "c:/Muzyka/Rock/../", &id) == DB_ERR_CONFLICT && id == music);
+    id = 0;
+    CHECK(db_folder_add(d, "C:/Muzyka/Rock", &id) == DB_ERR_CONFLICT && id == music);
+    id = 0;
+    CHECK(db_folder_add(d, "C:/", &id) == DB_ERR_CONFLICT && id == music);
+
+    /* Wielkość liter: na Windowsie ten sam katalog, gdzie indziej inny. */
+    id = 0;
+    const int case_rc = db_folder_add(d, "C:/MUZYKA/rock", &id);
+    if (platform_path_case_insensitive())
+        CHECK(case_rc == DB_ERR_CONFLICT && id == music);
+    else
+        CHECK(case_rc == DB_OK);
+
+    /* Wspólny początek nazwy to nie zagnieżdżenie. */
+    CHECK(db_folder_add(d, "C:/Muzyka2", &other) == DB_OK && other != music);
+    CHECK(db_folder_add(d, "C:/Muz", &id) == DB_OK);
+
+    CHECK(db_folder_add(d, "Muzyka/względna", &id) == DB_ERR_INVAL);
+    CHECK(db_folder_add(d, NULL, &id) == DB_ERR_INVAL);
+    /* Odmowa niczego nie zostawiła ani nie zawiesiła transakcji. */
+    CHECK(sqlite3_get_autocommit(db_handle(d)) != 0);
+    CHECK(q_int(d, "SELECT count(*) FROM folders") == (platform_path_case_insensitive() ? 3 : 4));
+
+    /* Po usunięciu folderu jego podkatalog można dodać osobno. */
+    CHECK(db_folder_remove(d, music) == DB_OK);
+    CHECK(db_folder_add(d, "C:/Muzyka/Rock", &id) == DB_OK);
+
+out:
+    db_close(d);
+    g_free(text);
+    g_free(path);
+    return failed;
+}
+
+static int test_cascade(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "kaskady.db", NULL);
+    db *d = NULL;
+    int64_t folder_a = 0, folder_b = 0, cover_1 = 0, cover_2 = 0, same = 0;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/A", &folder_a) == DB_OK);
+    CHECK(db_folder_add(d, "D:/Muzyka żółta", &folder_b) == DB_OK);
+    CHECK(db_cover_put(d, "aaaa", "image/jpeg", 500, 500, &cover_1) == DB_OK);
+    CHECK(db_cover_put(d, "bbbb", NULL, 0, 0, &cover_2) == DB_OK && cover_2 != cover_1);
+    CHECK(db_cover_put(d, "aaaa", "image/png", 1, 1, &same) == DB_OK && same == cover_1);
+
+    /* Album wspólny dla obu folderów, album tylko z A, album tylko z B. */
+    CHECK(put(d, "local:C:/A/w1.flac", folder_a, "Artysta S", NULL, "Wspólny", cover_1) == DB_OK);
+    CHECK(put(d, "local:D:/B/w2.flac", folder_b, "Artysta S", NULL, "Wspólny", 0) == DB_OK);
+    CHECK(put(d, "local:C:/A/a.flac", folder_a, "Artysta A", NULL, "Tylko A", cover_2) == DB_OK);
+    CHECK(put(d, "local:D:/B/b.flac", folder_b, "Artysta B", NULL, "Tylko B", 0) == DB_OK);
+    CHECK(q_int(d, "SELECT cover_id FROM albums WHERE title = 'Wspólny'") == cover_1);
+
+    CHECK(db_folder_remove(d, folder_a) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM folders") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks") == 2);
+    CHECK(q_int(d, "SELECT count(*) FROM albums WHERE title = 'Wspólny'") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM albums WHERE title = 'Tylko A'") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM artists WHERE name = 'Artysta A'") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM artists WHERE name = 'Artysta S'") == 1);
+    /* Okładka 1 trzyma się albumu, okładka 2 nie miała już odwołań. */
+    CHECK(q_int(d, "SELECT count(*) FROM covers WHERE id = %lld", (long long)cover_1) == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM covers WHERE id = %lld", (long long)cover_2) == 0);
+
+    /* Zmiana tagu: stary album bez utworów znika razem ze swoją okładką. */
+    CHECK(put(d, "local:D:/B/w2.flac", folder_b, "Artysta S", NULL, "Inny", 0) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM albums WHERE title = 'Wspólny'") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM covers") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM artists WHERE name = 'Artysta S'") == 1);
+
+    CHECK(db_folder_remove(d, folder_b) == DB_OK);
+    CHECK(q_int(d, "SELECT (SELECT count(*) FROM folders) + (SELECT count(*) FROM tracks) +"
+                   " (SELECT count(*) FROM albums) + (SELECT count(*) FROM artists) +"
+                   " (SELECT count(*) FROM covers)") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM pragma_foreign_key_check") == 0);
+
+    /* Album, do którego odwołuje się utwór, nie da się usunąć ręcznie (klucz obcy). */
+    CHECK(put(d, "local:C:/x.flac", 0, "Z", NULL, "Z", 0) == DB_OK);
+    CHECK(sqlite3_exec(db_handle(d), "DELETE FROM albums", NULL, NULL, NULL) ==
+          SQLITE_CONSTRAINT_FOREIGNKEY);
+
+out:
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
+static int test_read_only(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "czytelnik.db", NULL);
+    char *missing = g_build_filename(base, "nie-ma", "takiej.db", NULL);
+    db *writer = NULL;
+    db *reader = NULL;
+    bool in_transaction = false;
+
+    CHECK(db_open(path, DB_READ_WRITE, &writer) == DB_OK);
+    CHECK(put(writer, "local:C:/1.flac", 0, "A", NULL, "Album", 0) == DB_OK);
+
+    /* Pisarz w trakcie transakcji z niezatwierdzonym utworem. */
+    CHECK(db_begin(writer) == DB_OK);
+    in_transaction = true;
+    CHECK(put(writer, "local:C:/2.flac", 0, "A", NULL, "Album", 0) == DB_OK);
+
+    CHECK(db_open(path, DB_READ_ONLY, &reader) == DB_OK);
+    CHECK(q_int(reader, "SELECT count(*) FROM tracks") == 1);
+    CHECK(q_int(reader, "PRAGMA query_only") == 1);
+    CHECK((sqlite3_exec(db_handle(reader), "DELETE FROM tracks", NULL, NULL, NULL) & 0xff) ==
+          SQLITE_READONLY);
+    CHECK(put(reader, "local:C:/3.flac", 0, "A", NULL, "Album", 0) == DB_ERR_READONLY);
+    CHECK(db_begin(reader) != DB_OK);
+
+    /* Czytelnik trzyma migawkę; pisarz i tak zatwierdza (WAL), bez czekania. */
+    CHECK(sqlite3_exec(db_handle(reader), "BEGIN", NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(q_int(reader, "SELECT count(*) FROM tracks") == 1);
+    CHECK(db_commit(writer) == DB_OK);
+    in_transaction = false;
+    CHECK(q_int(reader, "SELECT count(*) FROM tracks") == 1);
+    CHECK(sqlite3_exec(db_handle(reader), "COMMIT", NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(q_int(reader, "SELECT count(*) FROM tracks") == 2);
+    db_close(reader);
+    reader = NULL;
+
+    /* Po zamknięciu pisarza (pliki -wal i -shm znikają) czytelnik też się otwiera. */
+    db_close(writer);
+    writer = NULL;
+    CHECK(db_open(path, DB_READ_ONLY, &reader) == DB_OK);
+    CHECK(q_int(reader, "SELECT count(*) FROM tracks") == 2);
+
+    /* Czytelnik nigdy nie tworzy pliku ani katalogu. */
+    db *none = NULL;
+    CHECK(db_open(missing, DB_READ_ONLY, &none) == DB_ERR_IO && none == NULL);
+    CHECK(!g_file_test(missing, G_FILE_TEST_EXISTS));
+
+out:
+    if (in_transaction)
+        db_rollback(writer);
+    db_close(reader);
+    db_close(writer);
+    g_free(missing);
+    g_free(path);
+    return failed;
+}
+
+static int test_paths(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "biblioteka żółta", "głęboko", "library.db", NULL);
+    char *file = g_build_filename(base, "to-jest-plik", NULL);
+    char *under_file = g_build_filename(file, "library.db", NULL);
+    char *saved = g_strdup(g_getenv("APOLLON_DB"));
+    char *got = NULL;
+    char *expected = NULL;
+    db *d = NULL;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/Muzyka/Łąka", &(int64_t){0}) == DB_OK);
+    db_close(d);
+    d = NULL;
+    CHECK(g_file_test(path, G_FILE_TEST_IS_REGULAR));
+    CHECK(db_open(path, DB_READ_ONLY, &d) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM folders WHERE path = 'C:/Muzyka/Łąka'") == 1);
+    db_close(d);
+    d = NULL;
+
+    /* Katalogu nie da się utworzyć pod zwykłym plikiem. */
+    CHECK(g_file_set_contents(file, "x", -1, NULL));
+    CHECK(db_open(under_file, DB_READ_WRITE, &d) == DB_ERR_IO && d == NULL);
+    CHECK(db_open(NULL, DB_READ_WRITE, &d) == DB_ERR_INVAL);
+
+    g_setenv("APOLLON_DB", "C:/gdzieś/baza żółta.db", TRUE);
+    got = db_default_path();
+    CHECK(strcmp(got, "C:/gdzieś/baza żółta.db") == 0);
+    g_clear_pointer(&got, g_free);
+
+    g_unsetenv("APOLLON_DB");
+    got = db_default_path();
+    expected = g_build_filename(g_get_user_state_dir(), "apollon", "library.db", NULL);
+    CHECK(strcmp(got, expected) == 0);
+
+out:
+    if (saved != NULL)
+        g_setenv("APOLLON_DB", saved, TRUE);
+    db_close(d);
+    g_free(saved);
+    g_free(got);
+    g_free(expected);
+    g_free(under_file);
+    g_free(file);
+    g_free(path);
+    return failed;
+}
+
+int main(void)
+{
+    char *base = g_dir_make_tmp("apollon-baza-XXXXXX", NULL);
+    if (base == NULL)
+        return 1;
+
+    int failed = test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
+                 test_each_version(base) != 0 || test_failed_migration(base) != 0 ||
+                 test_unsupported_version(base) != 0 || test_uri_unique(base) != 0 ||
+                 test_album_identity(base) != 0 || test_album_mbid(base) != 0 ||
+                 test_folders(base) != 0 || test_cascade(base) != 0 || test_read_only(base) != 0 ||
+                 test_paths(base) != 0;
+
+    remove_tree(base);
+    g_free(base);
+    if (!failed)
+        printf("test_db: OK\n");
+    return failed;
+}

@@ -15,3 +15,8 @@ int64_t platform_file_tell(FILE *file)
 {
     return (int64_t)ftello(file);
 }
+
+bool platform_path_case_insensitive(void)
+{
+    return false;
+}

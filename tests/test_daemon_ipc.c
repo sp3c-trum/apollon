@@ -12,6 +12,7 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 
+#include "db.h"
 #include "ipc_test_client.h"
 #include "platform/startup.h"
 
@@ -744,6 +745,62 @@ out:
     return failed;
 }
 
+/*
+ * Baza biblioteki: --db (katalog z polskimi znakami, tworzony przez demona)
+ * daje plik w bieżącej wersji schematu, czytelny także podczas pracy demona.
+ */
+static int test_library(void)
+{
+    int failed = 0;
+    char *name = test_unique_name("baza");
+    char *base = g_dir_make_tmp("apollond-baza-XXXXXX", NULL);
+    char *path = base != NULL ? g_build_filename(base, "baza żółta", "library.db", NULL) : NULL;
+    GSubprocess *proc = NULL;
+    db *reader = NULL;
+    int version = -1;
+    CHECK(base != NULL);
+
+    const char *argv[] = {apollond_exe, "--output", "null", "--ipc-name", name, "--db", path, NULL};
+    GError *error = NULL;
+    proc = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_NONE, &error);
+    if (proc == NULL) {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", apollond_exe, error->message);
+        g_error_free(error);
+    }
+    CHECK(proc != NULL);
+    CHECK(daemon_alive(name));
+
+    /* Demon pisze, test czyta równolegle. */
+    CHECK(db_open(path, DB_READ_ONLY, &reader) == DB_OK);
+    CHECK(db_schema_version(reader, &version) == DB_OK && version == DB_SCHEMA_VERSION);
+    db_close(reader);
+    reader = NULL;
+
+    CHECK(quit_daemon(name, proc));
+    g_clear_object(&proc);
+    CHECK(db_open(path, DB_READ_ONLY, &reader) == DB_OK);
+
+out:
+    db_close(reader);
+    kill_daemon(proc);
+    if (base != NULL) {
+        char *dir = g_path_get_dirname(path);
+        const char *suffixes[] = {"", "-wal", "-shm"};
+        for (size_t i = 0; i < G_N_ELEMENTS(suffixes); i++) {
+            char *file = g_strconcat(path, suffixes[i], NULL);
+            g_remove(file);
+            g_free(file);
+        }
+        g_rmdir(dir);
+        g_rmdir(base);
+        g_free(dir);
+    }
+    g_free(path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -770,8 +827,15 @@ int main(int argc, char **argv)
     }
 
     static int (*const tests[])(void) = {
-        test_connection,         test_many_clients, test_abrupt_disconnect, test_second_instance,
-        test_transient_and_quit, test_idle_timeout, test_playback,          test_log,
+        test_connection,
+        test_many_clients,
+        test_abrupt_disconnect,
+        test_second_instance,
+        test_transient_and_quit,
+        test_idle_timeout,
+        test_playback,
+        test_log,
+        test_library,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

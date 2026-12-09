@@ -1,0 +1,881 @@
+#include "db.h"
+
+#include <math.h>
+#include <stdbool.h>
+#include <string.h>
+
+#include <glib.h>
+#include <sqlite3.h>
+
+#include "db_internal.h"
+#include "platform/file.h"
+
+/*
+ * Migracje. Wydanej migracji nie wolno zmieniać — tylko dopisywać kolejne.
+ * Opis kolumn i niezmienników: docs/DATABASE.md (zmieniasz jedno, zmień drugie).
+ */
+static const char migration_1[] =
+    "CREATE TABLE folders ("
+    "  id INTEGER PRIMARY KEY,"
+    "  path TEXT NOT NULL UNIQUE,"
+    "  added_at INTEGER NOT NULL,"
+    "  scanned_at INTEGER"
+    ");"
+    "CREATE TABLE artists ("
+    "  id INTEGER PRIMARY KEY,"
+    "  name TEXT NOT NULL,"
+    "  key TEXT NOT NULL UNIQUE"
+    ");"
+    "CREATE TABLE covers ("
+    "  id INTEGER PRIMARY KEY,"
+    "  hash TEXT NOT NULL UNIQUE,"
+    "  mime TEXT,"
+    "  width INTEGER,"
+    "  height INTEGER,"
+    "  added_at INTEGER NOT NULL"
+    ");"
+    "CREATE TABLE albums ("
+    "  id INTEGER PRIMARY KEY,"
+    "  key TEXT NOT NULL UNIQUE,"
+    "  title TEXT NOT NULL,"
+    "  artist_id INTEGER REFERENCES artists(id),"
+    "  musicbrainz_album_id TEXT,"
+    "  year INTEGER,"
+    "  cover_id INTEGER REFERENCES covers(id) ON DELETE SET NULL,"
+    "  added_at INTEGER NOT NULL"
+    ");"
+    "CREATE TABLE tracks ("
+    "  id INTEGER PRIMARY KEY,"
+    "  uri TEXT NOT NULL UNIQUE,"
+    "  path TEXT NOT NULL,"
+    "  folder_id INTEGER REFERENCES folders(id) ON DELETE CASCADE,"
+    "  mtime_us INTEGER,"
+    "  size INTEGER,"
+    "  title TEXT,"
+    "  artist TEXT,"
+    "  album_artist TEXT,"
+    "  album TEXT,"
+    "  musicbrainz_album_id TEXT,"
+    "  artist_id INTEGER REFERENCES artists(id),"
+    "  album_id INTEGER REFERENCES albums(id),"
+    "  track_no INTEGER,"
+    "  track_total INTEGER,"
+    "  disc_no INTEGER,"
+    "  disc_total INTEGER,"
+    "  year INTEGER,"
+    "  genre TEXT,"
+    "  duration_ms INTEGER,"
+    "  codec TEXT,"
+    "  sample_rate INTEGER,"
+    "  bits_per_sample INTEGER,"
+    "  channels INTEGER,"
+    "  bitrate_kbps INTEGER,"
+    "  rg_track_gain REAL,"
+    "  rg_track_peak REAL,"
+    "  rg_album_gain REAL,"
+    "  rg_album_peak REAL,"
+    "  cover_id INTEGER REFERENCES covers(id) ON DELETE SET NULL,"
+    "  added_at INTEGER NOT NULL,"
+    "  updated_at INTEGER NOT NULL"
+    ");"
+    "CREATE INDEX tracks_folder ON tracks(folder_id);"
+    "CREATE INDEX tracks_album ON tracks(album_id, disc_no, track_no);"
+    "CREATE INDEX tracks_artist ON tracks(artist_id);"
+    "CREATE INDEX tracks_cover ON tracks(cover_id);"
+    "CREATE INDEX albums_artist ON albums(artist_id);"
+    "CREATE INDEX albums_cover ON albums(cover_id);"
+    /* Niezmiennik: nie ma albumów bez utworów ani wykonawców i okładek bez odwołań. */
+    "CREATE TRIGGER tracks_cleanup_delete AFTER DELETE ON tracks BEGIN"
+    "  DELETE FROM albums WHERE id = OLD.album_id"
+    "    AND NOT EXISTS (SELECT 1 FROM tracks WHERE album_id = OLD.album_id);"
+    "  DELETE FROM artists WHERE id = OLD.artist_id"
+    "    AND NOT EXISTS (SELECT 1 FROM tracks WHERE artist_id = OLD.artist_id)"
+    "    AND NOT EXISTS (SELECT 1 FROM albums WHERE artist_id = OLD.artist_id);"
+    "  DELETE FROM covers WHERE id = OLD.cover_id"
+    "    AND NOT EXISTS (SELECT 1 FROM tracks WHERE cover_id = OLD.cover_id)"
+    "    AND NOT EXISTS (SELECT 1 FROM albums WHERE cover_id = OLD.cover_id);"
+    "END;"
+    "CREATE TRIGGER tracks_cleanup_update AFTER UPDATE OF album_id, artist_id, cover_id ON tracks"
+    " BEGIN"
+    "  DELETE FROM albums WHERE id = OLD.album_id"
+    "    AND NOT EXISTS (SELECT 1 FROM tracks WHERE album_id = OLD.album_id);"
+    "  DELETE FROM artists WHERE id = OLD.artist_id"
+    "    AND NOT EXISTS (SELECT 1 FROM tracks WHERE artist_id = OLD.artist_id)"
+    "    AND NOT EXISTS (SELECT 1 FROM albums WHERE artist_id = OLD.artist_id);"
+    "  DELETE FROM covers WHERE id = OLD.cover_id"
+    "    AND NOT EXISTS (SELECT 1 FROM tracks WHERE cover_id = OLD.cover_id)"
+    "    AND NOT EXISTS (SELECT 1 FROM albums WHERE cover_id = OLD.cover_id);"
+    "END;"
+    "CREATE TRIGGER albums_cleanup_delete AFTER DELETE ON albums BEGIN"
+    "  DELETE FROM artists WHERE id = OLD.artist_id"
+    "    AND NOT EXISTS (SELECT 1 FROM tracks WHERE artist_id = OLD.artist_id)"
+    "    AND NOT EXISTS (SELECT 1 FROM albums WHERE artist_id = OLD.artist_id);"
+    "  DELETE FROM covers WHERE id = OLD.cover_id"
+    "    AND NOT EXISTS (SELECT 1 FROM tracks WHERE cover_id = OLD.cover_id)"
+    "    AND NOT EXISTS (SELECT 1 FROM albums WHERE cover_id = OLD.cover_id);"
+    "END;";
+
+const db_migration db_migrations[] = {
+    {1, migration_1},
+};
+const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
+
+_Static_assert(G_N_ELEMENTS(db_migrations) == DB_SCHEMA_VERSION,
+               "DB_SCHEMA_VERSION musi być numerem ostatniej migracji");
+
+/* Instrukcje przygotowywane raz na połączenie. */
+typedef enum {
+    STMT_FOLDER_ADD,
+    STMT_FOLDER_LIST,
+    STMT_FOLDER_REMOVE,
+    STMT_COVER_PUT,
+    STMT_ARTIST_PUT,
+    STMT_ALBUM_PUT,
+    STMT_TRACK_PUT,
+    STMT_TRACK_REMOVE,
+    STMT_COUNT,
+} stmt_id;
+
+/* "DO UPDATE SET x = x" zamiast DO NOTHING, żeby RETURNING oddało id także istniejącego wiersza. */
+static const char *const stmt_sql[STMT_COUNT] = {
+    [STMT_FOLDER_ADD] = "INSERT INTO folders(path, added_at) VALUES(?1, ?2) RETURNING id",
+    [STMT_FOLDER_LIST] = "SELECT id, path FROM folders",
+    [STMT_FOLDER_REMOVE] = "DELETE FROM folders WHERE id = ?1",
+    [STMT_COVER_PUT] = "INSERT INTO covers(hash, mime, width, height, added_at)"
+                       " VALUES(?1, ?2, ?3, ?4, ?5)"
+                       " ON CONFLICT(hash) DO UPDATE SET hash = covers.hash RETURNING id",
+    [STMT_ARTIST_PUT] = "INSERT INTO artists(name, key) VALUES(?1, ?2)"
+                        " ON CONFLICT(key) DO UPDATE SET key = artists.key RETURNING id",
+    [STMT_ALBUM_PUT] = "INSERT INTO albums(key, title, artist_id, year, cover_id, added_at,"
+                       "  musicbrainz_album_id)"
+                       " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)"
+                       " ON CONFLICT(key) DO UPDATE SET"
+                       "   year = COALESCE(albums.year, excluded.year),"
+                       "   cover_id = COALESCE(albums.cover_id, excluded.cover_id)"
+                       " RETURNING id",
+    [STMT_TRACK_PUT] =
+        "INSERT INTO tracks(uri, path, folder_id, mtime_us, size, title, artist, album_artist,"
+        "  album, artist_id, album_id, track_no, track_total, disc_no, disc_total, year, genre,"
+        "  duration_ms, codec, sample_rate, bits_per_sample, channels, bitrate_kbps,"
+        "  rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, cover_id,"
+        "  added_at, updated_at, musicbrainz_album_id)"
+        " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,"
+        "  ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, ?30)"
+        " ON CONFLICT(uri) DO UPDATE SET"
+        "  path = excluded.path, folder_id = excluded.folder_id,"
+        "  mtime_us = excluded.mtime_us, size = excluded.size,"
+        "  title = excluded.title, artist = excluded.artist,"
+        "  album_artist = excluded.album_artist, album = excluded.album,"
+        "  artist_id = excluded.artist_id, album_id = excluded.album_id,"
+        "  track_no = excluded.track_no, track_total = excluded.track_total,"
+        "  disc_no = excluded.disc_no, disc_total = excluded.disc_total,"
+        "  year = excluded.year, genre = excluded.genre,"
+        "  duration_ms = excluded.duration_ms, codec = excluded.codec,"
+        "  sample_rate = excluded.sample_rate, bits_per_sample = excluded.bits_per_sample,"
+        "  channels = excluded.channels, bitrate_kbps = excluded.bitrate_kbps,"
+        "  rg_track_gain = excluded.rg_track_gain, rg_track_peak = excluded.rg_track_peak,"
+        "  rg_album_gain = excluded.rg_album_gain, rg_album_peak = excluded.rg_album_peak,"
+        "  cover_id = excluded.cover_id, updated_at = excluded.updated_at,"
+        "  musicbrainz_album_id = excluded.musicbrainz_album_id"
+        " RETURNING id",
+    [STMT_TRACK_REMOVE] = "DELETE FROM tracks WHERE uri = ?1",
+};
+
+struct db {
+    sqlite3 *conn;
+    db_mode mode;
+    sqlite3_stmt *stmts[STMT_COUNT];
+};
+
+static int map_rc(int rc)
+{
+    switch (rc & 0xff) {
+    case SQLITE_OK:
+    case SQLITE_ROW:
+    case SQLITE_DONE:
+        return DB_OK;
+    case SQLITE_NOMEM:
+        return DB_ERR_NOMEM;
+    case SQLITE_READONLY:
+        return DB_ERR_READONLY;
+    case SQLITE_CONSTRAINT:
+        return DB_ERR_CONSTRAINT;
+    case SQLITE_BUSY:
+    case SQLITE_LOCKED:
+        return DB_ERR_BUSY;
+    case SQLITE_CANTOPEN:
+    case SQLITE_IOERR:
+    case SQLITE_FULL:
+    case SQLITE_PERM:
+        return DB_ERR_IO;
+    default:
+        return DB_ERR_SQL;
+    }
+}
+
+const char *db_error_text(int rc)
+{
+    switch (rc) {
+    case DB_OK:
+        return "bez błędu";
+    case DB_ERR_INVAL:
+        return "błędny argument";
+    case DB_ERR_NOMEM:
+        return "brak pamięci";
+    case DB_ERR_IO:
+        return "nie da się otworzyć ani zapisać pliku bazy";
+    case DB_ERR_VERSION:
+        return "nieobsługiwana wersja schematu bazy";
+    case DB_ERR_READONLY:
+        return "baza otwarta tylko do odczytu";
+    case DB_ERR_CONSTRAINT:
+        return "naruszone ograniczenie bazy";
+    case DB_ERR_BUSY:
+        return "baza zablokowana przez inny proces";
+    case DB_ERR_CONFLICT:
+        return "folder pokrywa się z folderem już dodanym";
+    default:
+        return "błąd SQLite";
+    }
+}
+
+const char *db_last_error(db *d)
+{
+    return d != NULL && d->conn != NULL ? sqlite3_errmsg(d->conn) : "brak połączenia";
+}
+
+sqlite3 *db_handle(db *d)
+{
+    return d != NULL ? d->conn : NULL;
+}
+
+static int exec(db *d, const char *sql)
+{
+    return map_rc(sqlite3_exec(d->conn, sql, NULL, NULL, NULL));
+}
+
+static int64_t now_seconds(void)
+{
+    return g_get_real_time() / G_USEC_PER_SEC;
+}
+
+void db_close(db *d)
+{
+    if (d == NULL)
+        return;
+    for (int i = 0; i < STMT_COUNT; i++)
+        sqlite3_finalize(d->stmts[i]);
+    sqlite3_close(d->conn);
+    g_free(d);
+}
+
+/* Otwiera samo połączenie; RW tworzy katalog i plik. */
+static int open_connection(const char *path, db_mode mode, db **out)
+{
+    if (path == NULL || path[0] == '\0' || out == NULL ||
+        (mode != DB_READ_WRITE && mode != DB_READ_ONLY))
+        return DB_ERR_INVAL;
+    *out = NULL;
+
+    if (mode == DB_READ_WRITE) {
+        char *dir = g_path_get_dirname(path);
+        const int made = g_mkdir_with_parents(dir, 0700);
+        g_free(dir);
+        if (made != 0)
+            return DB_ERR_IO;
+    }
+
+    db *d = g_new0(db, 1);
+    d->mode = mode;
+    /*
+     * Wyjątek od zasady „pliki przez GLib”: SQLite robi własne I/O. Ścieżkę
+     * bierze w UTF-8 i na Windowsie sam otwiera ją przez API szerokich znaków,
+     * więc polskie znaki działają (sprawdza to tests/test_db.c).
+     * NOMUTEX: jedno połączenie używane naraz tylko z jednego wątku (db.h).
+     */
+    const int flags = (mode == DB_READ_WRITE ? SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
+                                             : SQLITE_OPEN_READONLY) |
+                      SQLITE_OPEN_NOMUTEX;
+    const int rc = sqlite3_open_v2(path, &d->conn, flags, NULL);
+    if (rc != SQLITE_OK) {
+        const int mapped = rc == SQLITE_NOMEM ? DB_ERR_NOMEM : DB_ERR_IO;
+        db_close(d);
+        return mapped;
+    }
+    sqlite3_extended_result_codes(d->conn, 1);
+    sqlite3_busy_timeout(d->conn, DB_BUSY_TIMEOUT_MS);
+    *out = d;
+    return DB_OK;
+}
+
+/* Pragmy pisarza. journal_mode=WAL zapisuje się w pliku, reszta dotyczy połączenia. */
+static int configure_writer(db *d)
+{
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(d->conn, "PRAGMA journal_mode=WAL", -1, &stmt, NULL);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_step(stmt);
+    const char *mode = rc == SQLITE_ROW ? (const char *)sqlite3_column_text(stmt, 0) : NULL;
+    const bool wal = mode != NULL && g_ascii_strcasecmp(mode, "wal") == 0;
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_ROW)
+        return map_rc(rc);
+    if (!wal)
+        return DB_ERR_IO;
+
+    rc = exec(d, "PRAGMA synchronous=NORMAL");
+    if (rc == DB_OK)
+        rc = exec(d, "PRAGMA foreign_keys=ON");
+    return rc;
+}
+
+int db_schema_version(db *d, int *out)
+{
+    if (d == NULL || out == NULL)
+        return DB_ERR_INVAL;
+
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(
+        d->conn, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'", -1,
+        &stmt, NULL);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_step(stmt);
+    const bool exists = rc == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    if (rc != SQLITE_ROW && rc != SQLITE_DONE)
+        return map_rc(rc);
+    if (!exists) {
+        *out = 0;
+        return DB_OK;
+    }
+
+    stmt = NULL;
+    rc = sqlite3_prepare_v2(d->conn, "SELECT COALESCE(MAX(version), 0) FROM schema_version", -1,
+                            &stmt, NULL);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW)
+        *out = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    return rc == SQLITE_ROW ? DB_OK : map_rc(rc);
+}
+
+/* Jedna migracja w otwartej transakcji: tabela wersji, SQL migracji, wpis o wersji. */
+static int apply_migration(db *d, const db_migration *m)
+{
+    int rc = exec(d, "CREATE TABLE IF NOT EXISTS schema_version ("
+                     "  version INTEGER PRIMARY KEY,"
+                     "  applied_at INTEGER NOT NULL"
+                     ")");
+    if (rc == DB_OK)
+        rc = exec(d, m->sql);
+    if (rc != DB_OK)
+        return rc;
+
+    sqlite3_stmt *stmt = NULL;
+    int src = sqlite3_prepare_v2(
+        d->conn, "INSERT INTO schema_version(version, applied_at) VALUES(?1, ?2)", -1, &stmt, NULL);
+    if (src == SQLITE_OK) {
+        sqlite3_bind_int(stmt, 1, m->version);
+        sqlite3_bind_int64(stmt, 2, now_seconds());
+        src = sqlite3_step(stmt);
+    }
+    sqlite3_finalize(stmt);
+    return map_rc(src);
+}
+
+int db_migrate(db *d, const db_migration *list, size_t count, int target)
+{
+    if (d == NULL || (count > 0 && list == NULL))
+        return DB_ERR_INVAL;
+    if (d->mode != DB_READ_WRITE)
+        return DB_ERR_READONLY;
+
+    const int known = count > 0 ? list[count - 1].version : 0;
+    int current = 0;
+    int rc = db_schema_version(d, &current);
+    if (rc != DB_OK)
+        return rc;
+    if (current > known)
+        return DB_ERR_VERSION;
+
+    for (size_t i = 0; i < count && list[i].version <= target; i++) {
+        if (list[i].version <= current)
+            continue;
+
+        rc = exec(d, "BEGIN IMMEDIATE");
+        if (rc != DB_OK)
+            return rc;
+        /* Inny proces mógł zmigrować bazę, zanim dostaliśmy blokadę zapisu. */
+        rc = db_schema_version(d, &current);
+        if (rc == DB_OK && current < list[i].version)
+            rc = apply_migration(d, &list[i]);
+        if (rc == DB_OK)
+            rc = exec(d, "COMMIT");
+        if (rc != DB_OK) {
+            exec(d, "ROLLBACK");
+            return rc;
+        }
+        if (current < list[i].version)
+            current = list[i].version;
+    }
+    return DB_OK;
+}
+
+int db_open_unmigrated(const char *path, db **out)
+{
+    db *d = NULL;
+    int rc = open_connection(path, DB_READ_WRITE, &d);
+    if (rc == DB_OK)
+        rc = configure_writer(d);
+    if (rc != DB_OK) {
+        db_close(d);
+        return rc;
+    }
+    *out = d;
+    return DB_OK;
+}
+
+int db_open(const char *path, db_mode mode, db **out)
+{
+    db *d = NULL;
+    int rc = open_connection(path, mode, &d);
+    if (rc != DB_OK)
+        return rc;
+
+    int version = 0;
+    rc = db_schema_version(d, &version);
+    if (mode == DB_READ_ONLY) {
+        if (rc == DB_OK && version != DB_SCHEMA_VERSION)
+            rc = DB_ERR_VERSION;
+        if (rc == DB_OK)
+            rc = exec(d, "PRAGMA query_only=1");
+    } else {
+        /* Nowszego schematu nie dotykamy, nawet pragmami. */
+        if (rc == DB_OK && version > DB_SCHEMA_VERSION)
+            rc = DB_ERR_VERSION;
+        if (rc == DB_OK)
+            rc = configure_writer(d);
+        if (rc == DB_OK)
+            rc = db_migrate(d, db_migrations, db_migration_count, DB_SCHEMA_VERSION);
+    }
+
+    if (rc != DB_OK) {
+        db_close(d);
+        return rc;
+    }
+    *out = d;
+    return DB_OK;
+}
+
+char *db_default_path(void)
+{
+    const char *forced = g_getenv("APOLLON_DB");
+    if (forced != NULL && forced[0] != '\0')
+        return g_strdup(forced);
+    /* Na Windowsie GLib zwraca tu %LOCALAPPDATA%. */
+    return g_build_filename(g_get_user_state_dir(), "apollon", "library.db", NULL);
+}
+
+int db_begin(db *d)
+{
+    return d != NULL ? exec(d, "BEGIN IMMEDIATE") : DB_ERR_INVAL;
+}
+
+int db_commit(db *d)
+{
+    return d != NULL ? exec(d, "COMMIT") : DB_ERR_INVAL;
+}
+
+int db_rollback(db *d)
+{
+    return d != NULL ? exec(d, "ROLLBACK") : DB_ERR_INVAL;
+}
+
+char *db_key(const char *text)
+{
+    if (text == NULL)
+        return NULL;
+
+    char *valid = g_utf8_make_valid(text, -1);
+    char *compat = g_utf8_normalize(valid, -1, G_NORMALIZE_NFKC);
+    char *folded = g_utf8_casefold(compat, -1);
+    /* Casefold może zostawić napis nieznormalizowany (np. „İ”), więc jeszcze raz NFKC. */
+    char *norm = g_utf8_normalize(folded, -1, G_NORMALIZE_NFKC);
+    g_free(valid);
+    g_free(compat);
+    g_free(folded);
+
+    GString *key = g_string_sized_new(strlen(norm));
+    bool space = false;
+    for (const char *p = norm; *p != '\0'; p = g_utf8_next_char(p)) {
+        const gunichar c = g_utf8_get_char(p);
+        if (g_unichar_isspace(c)) {
+            space = key->len > 0;
+            continue;
+        }
+        if (space)
+            g_string_append_c(key, ' ');
+        space = false;
+        g_string_append_unichar(key, c);
+    }
+    g_free(norm);
+    return g_string_free(key, FALSE);
+}
+
+/* Przygotowana instrukcja połączenia, gotowa do wiązania; NULL przy błędzie. */
+static sqlite3_stmt *stmt_get(db *d, stmt_id id)
+{
+    if (d->stmts[id] == NULL &&
+        sqlite3_prepare_v3(d->conn, stmt_sql[id], -1, SQLITE_PREPARE_PERSISTENT, &d->stmts[id],
+                           NULL) != SQLITE_OK)
+        return NULL;
+    return d->stmts[id];
+}
+
+/* Wykonuje instrukcję do końca; z RETURNING pierwsza kolumna trafia do *id. */
+static int stmt_run(db *d, sqlite3_stmt *stmt, int64_t *id)
+{
+    int rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW && id != NULL)
+        *id = sqlite3_column_int64(stmt, 0);
+    while (rc == SQLITE_ROW)
+        rc = sqlite3_step(stmt);
+    /* Kod błędu zostaje odczytany przed reset, który by go nadpisał. */
+    const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    sqlite3_clear_bindings(stmt);
+    return result;
+}
+
+/* Napis; pusty i NULL to brak (NULL w bazie). */
+static void bind_text(sqlite3_stmt *stmt, int index, const char *text)
+{
+    if (text != NULL && text[0] != '\0')
+        sqlite3_bind_text(stmt, index, text, -1, SQLITE_STATIC);
+}
+
+/* Liczba dodatnia; 0 i mniej to brak. */
+static void bind_positive(sqlite3_stmt *stmt, int index, int64_t value)
+{
+    if (value > 0)
+        sqlite3_bind_int64(stmt, index, value);
+}
+
+static void bind_real(sqlite3_stmt *stmt, int index, double value)
+{
+    if (!isnan(value))
+        sqlite3_bind_double(stmt, index, value);
+}
+
+static int writable(db *d)
+{
+    if (d == NULL)
+        return DB_ERR_INVAL;
+    return d->mode == DB_READ_WRITE ? DB_OK : DB_ERR_READONLY;
+}
+
+char *db_folder_normalize(const char *path)
+{
+    if (path == NULL || path[0] == '\0' || !g_utf8_validate(path, -1, NULL) ||
+        !g_path_is_absolute(path))
+        return NULL;
+
+    /* Rozwiązuje "." i "..", skleja separatory, zdejmuje końcowy (poza korzeniem). */
+    char *canon = g_canonicalize_filename(path, NULL);
+    g_strdelimit(canon, "\\", '/');
+
+    GString *out = g_string_sized_new(strlen(canon));
+    for (const char *p = canon; *p != '\0'; p++) {
+        if (*p == '/' && out->len > 0 && out->str[out->len - 1] == '/')
+            continue;
+        g_string_append_c(out, *p);
+    }
+    g_free(canon);
+
+    /* Korzeń to "/" albo "X:/"; tylko on kończy się ukośnikiem. */
+    const bool drive = out->len >= 2 && g_ascii_isalpha(out->str[0]) && out->str[1] == ':';
+    const size_t root_len = drive ? 3 : 1;
+    while (out->len > root_len && out->str[out->len - 1] == '/')
+        g_string_truncate(out, out->len - 1);
+    if (drive)
+        out->str[0] = g_ascii_toupper(out->str[0]);
+    return g_string_free(out, FALSE);
+}
+
+/* Postać do porównań: na systemach bez rozróżniania wielkości liter casefold. g_free(). */
+static char *folder_compare_key(const char *normalized)
+{
+    return platform_path_case_insensitive() ? g_utf8_casefold(normalized, -1)
+                                            : g_strdup(normalized);
+}
+
+/* Czy `inner` to `outer` albo katalog w nim (po całych komponentach ścieżki). */
+static bool path_within(const char *outer, const char *inner)
+{
+    const size_t len = strlen(outer);
+    if (strncmp(outer, inner, len) != 0)
+        return false;
+    return inner[len] == '\0' || inner[len] == '/' || (len > 0 && outer[len - 1] == '/');
+}
+
+/* Szuka folderu równego, nadrzędnego albo zagnieżdżonego; *conflict = 0, gdy brak. */
+static int folder_find_conflict(db *d, const char *key, int64_t *conflict)
+{
+    *conflict = 0;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_FOLDER_LIST);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        char *other = folder_compare_key((const char *)sqlite3_column_text(stmt, 1));
+        const bool clash = path_within(other, key) || path_within(key, other);
+        g_free(other);
+        if (clash) {
+            *conflict = sqlite3_column_int64(stmt, 0);
+            break;
+        }
+    }
+    const int result =
+        rc == SQLITE_ROW || rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    return result;
+}
+
+static int folder_add(db *d, const char *normalized, int64_t *id)
+{
+    char *key = folder_compare_key(normalized);
+    int64_t conflict = 0;
+    int rc = folder_find_conflict(d, key, &conflict);
+    g_free(key);
+    if (rc != DB_OK)
+        return rc;
+    if (conflict != 0) {
+        *id = conflict;
+        return DB_ERR_CONFLICT;
+    }
+
+    sqlite3_stmt *stmt = stmt_get(d, STMT_FOLDER_ADD);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_text(stmt, 1, normalized, -1, SQLITE_STATIC);
+    sqlite3_bind_int64(stmt, 2, now_seconds());
+    return stmt_run(d, stmt, id);
+}
+
+int db_folder_add(db *d, const char *path, int64_t *id)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (id == NULL)
+        return DB_ERR_INVAL;
+    char *normalized = db_folder_normalize(path);
+    if (normalized == NULL)
+        return DB_ERR_INVAL;
+
+    /* Sprawdzenie i wstawienie razem: drugi pisarz nie wciśnie się pomiędzy. */
+    rc = exec(d, "SAVEPOINT db_folder_add");
+    if (rc == DB_OK) {
+        rc = folder_add(d, normalized, id);
+        if (rc != DB_OK)
+            exec(d, "ROLLBACK TO db_folder_add");
+        const int released = exec(d, "RELEASE db_folder_add");
+        if (rc == DB_OK)
+            rc = released;
+    }
+    g_free(normalized);
+    return rc;
+}
+
+int db_folder_remove(db *d, int64_t id)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_FOLDER_REMOVE);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(stmt, 1, id);
+    return stmt_run(d, stmt, NULL);
+}
+
+int db_cover_put(db *d, const char *hash, const char *mime, int width, int height, int64_t *id)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (hash == NULL || hash[0] == '\0' || id == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_COVER_PUT);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bind_text(stmt, 1, hash);
+    bind_text(stmt, 2, mime);
+    bind_positive(stmt, 3, width);
+    bind_positive(stmt, 4, height);
+    sqlite3_bind_int64(stmt, 5, now_seconds());
+    return stmt_run(d, stmt, id);
+}
+
+/*
+ * Wykonawca o nazwie `name`; *id = 0, gdy nazwy brak. *key dostaje klucz
+ * (pusty, gdy brak nazwy) do złożenia klucza albumu. g_free(*key).
+ */
+static int artist_put(db *d, const char *name, int64_t *id, char **key)
+{
+    *id = 0;
+    *key = name != NULL ? db_key(name) : g_strdup("");
+    if ((*key)[0] == '\0')
+        return DB_OK;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_ARTIST_PUT);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_text(stmt, 1, name, -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 2, *key, -1, SQLITE_STATIC);
+    return stmt_run(d, stmt, id);
+}
+
+/* Czy napis ma treść (niepusty klucz). */
+static bool has_text(const char *text)
+{
+    if (text == NULL)
+        return false;
+    char *key = db_key(text);
+    const bool ok = key[0] != '\0';
+    g_free(key);
+    return ok;
+}
+
+/*
+ * Album utworu. Tożsamość (docs/DATABASE.md): gdy utwór ma MusicBrainz Album Id —
+ * "mb:" + klucz MBID; inaczej (wykonawca albumu, a gdy go brak — wykonawca;
+ * tytuł albumu), oba jako klucze db_key(). *id = 0, gdy utwór nie ma albumu.
+ */
+static int album_put(db *d, const db_track *t, int64_t now, int64_t *id)
+{
+    *id = 0;
+    char *title_key = t->album != NULL ? db_key(t->album) : NULL;
+    if (title_key == NULL || title_key[0] == '\0') {
+        g_free(title_key);
+        return DB_OK;
+    }
+
+    const char *owner = has_text(t->album_artist) ? t->album_artist : t->artist;
+    int64_t artist_id = 0;
+    char *artist_key = NULL;
+    int rc = artist_put(d, owner, &artist_id, &artist_key);
+
+    char *key = NULL;
+    if (has_text(t->musicbrainz_album_id)) {
+        char *mbid_key = db_key(t->musicbrainz_album_id);
+        key = g_strconcat("mb:", mbid_key, NULL);
+        g_free(mbid_key);
+    } else {
+        /* U+001F (separator jednostek) nie występuje w tagach, więc klucze się nie zlewają. */
+        key = g_strconcat(artist_key, "\x1f", title_key, NULL);
+    }
+    sqlite3_stmt *stmt = rc == DB_OK ? stmt_get(d, STMT_ALBUM_PUT) : NULL;
+    if (rc == DB_OK && stmt == NULL)
+        rc = DB_ERR_SQL;
+    if (rc == DB_OK) {
+        sqlite3_bind_text(stmt, 1, key, -1, SQLITE_STATIC);
+        bind_text(stmt, 2, t->album);
+        bind_positive(stmt, 3, artist_id);
+        bind_positive(stmt, 4, t->year);
+        bind_positive(stmt, 5, t->cover_id);
+        sqlite3_bind_int64(stmt, 6, now);
+        bind_text(stmt, 7, t->musicbrainz_album_id);
+        rc = stmt_run(d, stmt, id);
+    }
+    g_free(key);
+    g_free(artist_key);
+    g_free(title_key);
+    return rc;
+}
+
+static int track_put(db *d, const db_track *t, int64_t *id)
+{
+    const int64_t now = now_seconds();
+    int64_t artist_id = 0;
+    char *artist_key = NULL;
+    int rc = artist_put(d, t->artist, &artist_id, &artist_key);
+    g_free(artist_key);
+    int64_t album_id = 0;
+    if (rc == DB_OK)
+        rc = album_put(d, t, now, &album_id);
+    if (rc != DB_OK)
+        return rc;
+
+    sqlite3_stmt *stmt = stmt_get(d, STMT_TRACK_PUT);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bind_text(stmt, 1, t->uri);
+    bind_text(stmt, 2, t->path);
+    bind_positive(stmt, 3, t->folder_id);
+    sqlite3_bind_int64(stmt, 4, t->mtime_us);
+    sqlite3_bind_int64(stmt, 5, t->size);
+    bind_text(stmt, 6, t->title);
+    bind_text(stmt, 7, t->artist);
+    bind_text(stmt, 8, t->album_artist);
+    bind_text(stmt, 9, t->album);
+    bind_positive(stmt, 10, artist_id);
+    bind_positive(stmt, 11, album_id);
+    bind_positive(stmt, 12, t->track_no);
+    bind_positive(stmt, 13, t->track_total);
+    bind_positive(stmt, 14, t->disc_no);
+    bind_positive(stmt, 15, t->disc_total);
+    bind_positive(stmt, 16, t->year);
+    bind_text(stmt, 17, t->genre);
+    bind_positive(stmt, 18, t->duration_ms);
+    bind_text(stmt, 19, t->codec);
+    bind_positive(stmt, 20, t->sample_rate);
+    bind_positive(stmt, 21, t->bits_per_sample);
+    bind_positive(stmt, 22, t->channels);
+    bind_positive(stmt, 23, t->bitrate_kbps);
+    bind_real(stmt, 24, t->rg_track_gain);
+    bind_real(stmt, 25, t->rg_track_peak);
+    bind_real(stmt, 26, t->rg_album_gain);
+    bind_real(stmt, 27, t->rg_album_peak);
+    bind_positive(stmt, 28, t->cover_id);
+    sqlite3_bind_int64(stmt, 29, now);
+    bind_text(stmt, 30, t->musicbrainz_album_id);
+    int64_t track_id = 0;
+    rc = stmt_run(d, stmt, &track_id);
+    if (rc == DB_OK && id != NULL)
+        *id = track_id;
+    return rc;
+}
+
+int db_track_put(db *d, const db_track *t, int64_t *id)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (t == NULL || t->uri == NULL || t->uri[0] == '\0' || t->path == NULL || t->path[0] == '\0')
+        return DB_ERR_INVAL;
+
+    /* Punkt zapisu: błąd w połowie nie zostawia wykonawcy ani albumu bez utworu. */
+    rc = exec(d, "SAVEPOINT db_track_put");
+    if (rc != DB_OK)
+        return rc;
+    rc = track_put(d, t, id);
+    if (rc != DB_OK)
+        exec(d, "ROLLBACK TO db_track_put");
+    const int released = exec(d, "RELEASE db_track_put");
+    return rc != DB_OK ? rc : released;
+}
+
+int db_track_remove(db *d, const char *uri)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (uri == NULL || uri[0] == '\0')
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_TRACK_REMOVE);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bind_text(stmt, 1, uri);
+    return stmt_run(d, stmt, NULL);
+}
