@@ -37,7 +37,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Nowe zależności tylko po zapytaniu.
 
 ## Pułapki (nie widać ich w kodzie)
-- Stan projektu, API modułów i znane ograniczenia: docs/M2 cycle.md (M2)
+- Stan projektu, API modułów i znane ograniczenia: docs/M3 cycle.md (M3:
+  baza, skaner, okładki, wyszukiwanie, historia), docs/M2 cycle.md (M2)
   i docs/M0 cycle.md (M0–M1: dekodery, ring buffer, wyjście).
 - Baza biblioteki: docs/DATABASE.md to kontrakt z GUI (czyta SQLite samo,
   tylko do odczytu). Zmiana schematu = nowa migracja w daemon/db.c + dokument
