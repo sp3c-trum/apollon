@@ -84,6 +84,28 @@ int platform_args_utf8(int argc, char **argv, int *out_argc, char ***out)
     return PLATFORM_OK;
 }
 
+static void (*interrupt_fn)(void *user);
+static void *interrupt_user;
+
+/* Rejestrowana po console_ctrl_handler, więc system woła ją pierwszą. */
+static BOOL WINAPI interrupt_handler(DWORD event)
+{
+    if ((event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT) && interrupt_fn != NULL) {
+        interrupt_fn(interrupt_user);
+        return TRUE; /* obsłużone: proces kończy się sam, zwykłą drogą (atexit) */
+    }
+    return FALSE;
+}
+
+void platform_on_interrupt(void (*fn)(void *user), void *user)
+{
+    static bool registered;
+    interrupt_fn = fn;
+    interrupt_user = user;
+    if (!registered && fn != NULL)
+        registered = SetConsoleCtrlHandler(interrupt_handler, TRUE) != 0;
+}
+
 void platform_console_init(void)
 {
     /* Wyjście do pliku albo potoku zostawiamy w spokoju: UTF-8 trafia tam bez zmian. */

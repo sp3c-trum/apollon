@@ -1,0 +1,522 @@
+/*
+ * Test apollonctl jako programu: prawdziwy apollond z wyjściem "null" pod
+ * losową nazwą kanału i apollonctl uruchamiany z --ipc-name.
+ *
+ * Argumenty: <apollonctl> <apollond> [<sine_mono_48.flac> <sine_16_44.flac> <sine_long.flac>]
+ * Bez plików audio (brak ffmpeg) biegną tylko przypadki bez odtwarzania.
+ *
+ * Demon kończy pracę, gdy odtwarzanie stanie, a nigdy nie było klienta
+ * "persistent" (reguła 3) — dlatego testy sterujące trzymają takie połączenie.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include <gio/gio.h>
+#include <glib.h>
+#include <glib/gstdio.h>
+
+#include "ipc_test_client.h"
+#include "platform/startup.h"
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "%s:%d: niespełnione: %s\n", __FILE__, __LINE__, #cond);               \
+            failed = 1;                                                                            \
+            goto out;                                                                              \
+        }                                                                                          \
+    } while (0)
+
+#define EXIT_TIMEOUT_MS 15000
+
+static const char *ctl_exe;
+static const char *daemon_exe;
+static const char *audio_tiny;  /* 0,25 s; NULL bez plików */
+static const char *audio_short; /* 1 s */
+static const char *audio_long;  /* 5 s */
+
+/*
+ * Uruchamia apollonctl z podanymi argumentami (tablica zakończona NULL-em)
+ * i czeka na koniec. Zwraca kod wyjścia albo -1. Wyjścia trafiają do *out
+ * i *err (g_free()); gdy wskaźnik jest NULL, są wyrzucane.
+ */
+static int ctl_run(const char *name, char **out, char **err, const char *const *args)
+{
+    GPtrArray *argv = g_ptr_array_new();
+    g_ptr_array_add(argv, (gpointer)ctl_exe);
+    g_ptr_array_add(argv, "--ipc-name");
+    g_ptr_array_add(argv, (gpointer)name);
+    g_ptr_array_add(argv, "--apollond");
+    g_ptr_array_add(argv, (gpointer)daemon_exe);
+    for (size_t i = 0; args[i] != NULL; i++)
+        g_ptr_array_add(argv, (gpointer)args[i]);
+    g_ptr_array_add(argv, NULL);
+
+    char *o = NULL;
+    char *e = NULL;
+    gint status = 0;
+    GError *error = NULL;
+    int code = -1;
+    if (g_spawn_sync(NULL, (gchar **)argv->pdata, NULL, G_SPAWN_DEFAULT, NULL, NULL, &o, &e,
+                     &status, &error)) {
+        GError *exit_error = NULL;
+        if (g_spawn_check_wait_status(status, &exit_error))
+            code = 0;
+        else if (exit_error->domain == G_SPAWN_EXIT_ERROR)
+            code = exit_error->code;
+        g_clear_error(&exit_error);
+    } else {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", ctl_exe, error->message);
+        g_error_free(error);
+    }
+    g_ptr_array_free(argv, TRUE);
+
+    if (out != NULL)
+        *out = o;
+    else
+        g_free(o);
+    if (err != NULL)
+        *err = e;
+    else
+        g_free(e);
+    return code;
+}
+
+#define CTL(name, out, err, ...)                                                                   \
+    ctl_run((name), (out), (err), (const char *const[]){__VA_ARGS__, NULL})
+
+/* Kod wyjścia `expected` i (gdy `needle` nie jest NULL) ten tekst na stderr. */
+static bool ctl_fails(const char *name, int expected, const char *needle, const char *const *args)
+{
+    char *err = NULL;
+    const int code = ctl_run(name, NULL, &err, args);
+    const bool ok = code == expected && (needle == NULL || strstr(err, needle) != NULL);
+    if (!ok)
+        fprintf(stderr, "%s: kod %d, stderr: %s\n", args[0], code, err != NULL ? err : "");
+    g_free(err);
+    return ok;
+}
+
+#define FAILS(name, code, needle, ...)                                                             \
+    ctl_fails((name), (code), (needle), (const char *const[]){__VA_ARGS__, NULL})
+
+/* Polecenie kończy się kodem 0. */
+#define OK(name, ...) (CTL((name), NULL, NULL, __VA_ARGS__) == 0)
+
+/* Czy `apollonctl status` zawiera wszystkie podane linie (fragmenty). */
+static bool status_has(const char *name, const char *const *needles)
+{
+    char *out = NULL;
+    bool ok = CTL(name, &out, NULL, "status") == 0;
+    for (size_t i = 0; ok && needles[i] != NULL; i++)
+        ok = strstr(out, needles[i]) != NULL;
+    if (!ok)
+        fprintf(stderr, "status:\n%s\n", out != NULL ? out : "(brak)");
+    g_free(out);
+    return ok;
+}
+
+#define STATUS_HAS(name, ...) status_has((name), (const char *const[]){__VA_ARGS__, NULL})
+
+static GSubprocess *spawn_daemon(const char *name)
+{
+    GError *error = NULL;
+    GSubprocess *proc = g_subprocess_new(G_SUBPROCESS_FLAGS_NONE, &error, daemon_exe, "--ipc-name",
+                                         name, "--output", "null", NULL);
+    if (proc == NULL) {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", daemon_exe, error->message);
+        g_error_free(error);
+        return NULL;
+    }
+    /* Czekamy, aż demon zacznie słuchać. */
+    platform_ipc_conn *conn = NULL;
+    if (platform_ipc_connect(name, TEST_CONNECT_TIMEOUT_MS, &conn) != PLATFORM_OK) {
+        g_subprocess_force_exit(proc);
+        g_subprocess_wait(proc, NULL, NULL);
+        g_object_unref(proc);
+        return NULL;
+    }
+    platform_ipc_conn_free(conn);
+    return proc;
+}
+
+static void on_exited(GObject *source, GAsyncResult *result, gpointer data)
+{
+    bool *done = data;
+    g_subprocess_wait_finish(G_SUBPROCESS(source), result, NULL);
+    *done = true;
+}
+
+/* Czeka na koniec procesu najwyżej `timeout_ms`; kod wyjścia w *code. */
+static bool wait_exit(GSubprocess *proc, int timeout_ms, int *code)
+{
+    bool done = false;
+    g_subprocess_wait_async(proc, NULL, on_exited, &done);
+    const gint64 deadline = g_get_monotonic_time() + (gint64)timeout_ms * 1000;
+    while (!done && g_get_monotonic_time() < deadline) {
+        if (!g_main_context_iteration(NULL, FALSE))
+            g_usleep(10 * 1000);
+    }
+    if (!done) {
+        g_subprocess_force_exit(proc);
+        while (!done)
+            g_main_context_iteration(NULL, TRUE);
+        return false;
+    }
+    if (!g_subprocess_get_if_exited(proc))
+        return false;
+    *code = g_subprocess_get_exit_status(proc);
+    return true;
+}
+
+static void kill_process(GSubprocess *proc)
+{
+    if (proc == NULL)
+        return;
+    g_subprocess_force_exit(proc);
+    g_subprocess_wait(proc, NULL, NULL);
+    g_object_unref(proc);
+}
+
+/* Czy demon pod tą nazwą przestał odpowiadać (najwyżej 5 s czekania). */
+static bool daemon_gone(const char *name)
+{
+    const gint64 deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+    while (g_get_monotonic_time() < deadline) {
+        if (CTL(name, NULL, NULL, "status") == 3)
+            return true;
+        g_usleep(100 * 1000);
+    }
+    return false;
+}
+
+/* Następna linia z wyjścia procesu (bez końca linii); NULL po końcu strumienia. */
+static char *read_line(GDataInputStream *in)
+{
+    gsize len = 0;
+    char *line = g_data_input_stream_read_line_utf8(in, &len, NULL, NULL);
+    if (line != NULL)
+        g_strchomp(line);
+    return line;
+}
+
+/* Czyta linie, aż trafi na zawierającą `needle`; najwyżej `limit` linii. */
+static bool read_until(GDataInputStream *in, const char *needle, int limit)
+{
+    for (int i = 0; i < limit; i++) {
+        char *line = read_line(in);
+        if (line == NULL)
+            return false;
+        const bool found = strstr(line, needle) != NULL;
+        g_free(line);
+        if (found)
+            return true;
+    }
+    return false;
+}
+
+static GSubprocess *spawn_watch(const char *name, GDataInputStream **in)
+{
+    GError *error = NULL;
+    GSubprocess *proc =
+        g_subprocess_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE, &error, ctl_exe, "--ipc-name", name,
+                         "--apollond", daemon_exe, "watch", NULL);
+    if (proc == NULL) {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", ctl_exe, error->message);
+        g_error_free(error);
+        return NULL;
+    }
+    *in = g_data_input_stream_new(g_subprocess_get_stdout_pipe(proc));
+    return proc;
+}
+
+/* Bez demona: polecenia go nie uruchamiają, a złe użycie wychodzi przed połączeniem. */
+static int test_without_daemon(void)
+{
+    int failed = 0;
+    char *name = test_unique_name("ctl-brak");
+    char *out = NULL;
+
+    CHECK(FAILS(name, 3, "apollond nie działa", "status"));
+    CHECK(FAILS(name, 3, "apollond nie działa", "pause"));
+    CHECK(FAILS(name, 3, "apollond nie działa", "volume"));
+    CHECK(FAILS(name, 3, "apollond nie działa", "volume", "50"));
+    CHECK(FAILS(name, 3, "apollond nie działa", "seek", "-10"));
+    CHECK(FAILS(name, 3, "apollond nie działa", "quit"));
+
+    CHECK(FAILS(name, 2, "nieznane polecenie", "taniec"));
+    CHECK(FAILS(name, 2, "zły czas", "seek", "abc"));
+    CHECK(FAILS(name, 2, "zła liczba argumentów", "seek"));
+    CHECK(FAILS(name, 2, "zła liczba argumentów", "pause", "teraz"));
+    CHECK(FAILS(name, 2, "od 0 do 100", "volume", "101"));
+    CHECK(FAILS(name, 2, "od 0 do 100", "volume", "abc"));
+    CHECK(FAILS(name, 2, "zła liczba argumentów", "volume", "1", "2"));
+    CHECK(FAILS(name, 2, "zła liczba argumentów", "add"));
+    CHECK(FAILS(name, 2, "nie ma takiego pliku", "play", "nie-ma-takiego-pliku.flac"));
+    CHECK(FAILS(name, 2, "nie ma takiego pliku", "add", "nie-ma-takiego-pliku.flac"));
+    CHECK(FAILS(name, 2, "to katalog", "play", "."));
+    CHECK(FAILS(name, 2, "użycie", "--bez-sensu", "x", "status"));
+
+    /* Zły plik nie uruchomił demona. */
+    CHECK(FAILS(name, 3, "apollond nie działa", "status"));
+
+    /* --version bez demona. */
+    const char *const version[] = {ctl_exe, "--version", NULL};
+    gint status = 1;
+    CHECK(g_spawn_sync(NULL, (gchar **)version, NULL, G_SPAWN_DEFAULT, NULL, NULL, &out, NULL,
+                       &status, NULL));
+    CHECK(g_spawn_check_wait_status(status, NULL));
+    CHECK(g_str_has_prefix(out, "apollonctl "));
+
+out:
+    g_free(out);
+    g_free(name);
+    return failed;
+}
+
+/* Sterowanie działającym demonem. */
+static int test_control(const char *tmp_dir)
+{
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("ctl-sterowanie");
+    char *polish = g_build_filename(tmp_dir, "zażółć gęślą jaźń.flac", NULL);
+    char *data = NULL;
+    char *out = NULL;
+    gsize size = 0;
+    const char **many = NULL;
+    test_client *holder = NULL;
+    GSubprocess *proc = NULL;
+
+    CHECK(g_file_get_contents(audio_long, &data, &size, NULL));
+    CHECK(g_file_set_contents(polish, data, (gssize)size, NULL));
+
+    proc = spawn_daemon(name);
+    CHECK(proc != NULL);
+    holder = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(holder != NULL);
+
+    /* play z plikami: nowa kolejka i granie od pierwszego. */
+    CHECK(OK(name, "play", polish, audio_short));
+    CHECK(STATUS_HAS(name, "stan:      gra", "kolejka:   1/2", "zażółć gęślą jaźń.flac",
+                     "format:    flac, 44100 Hz, 2 kan., 16 bit"));
+
+    CHECK(OK(name, "pause"));
+    CHECK(STATUS_HAS(name, "stan:      pauza"));
+    CHECK(OK(name, "pause")); /* drugi raz nic nie zmienia, ale to nie błąd */
+
+    /* seek bezwzględny i względny; na pauzie pozycja stoi. */
+    CHECK(OK(name, "seek", "2"));
+    CHECK(STATUS_HAS(name, "pozycja:   0:02 / 0:05"));
+    CHECK(OK(name, "seek", "3"));
+    CHECK(OK(name, "seek", "+1"));
+    CHECK(STATUS_HAS(name, "pozycja:   0:04 / 0:05"));
+    CHECK(OK(name, "seek", "-10"));
+    CHECK(STATUS_HAS(name, "pozycja:   0:00 / 0:05"));
+    CHECK(OK(name, "seek", "0:01.5"));
+    CHECK(STATUS_HAS(name, "pozycja:   0:01 / 0:05"));
+
+    CHECK(OK(name, "next"));
+    CHECK(STATUS_HAS(name, "stan:      pauza", "kolejka:   2/2", "sine_16_44.flac"));
+    CHECK(OK(name, "prev")); /* początek utworu: poprzedni */
+    CHECK(STATUS_HAS(name, "kolejka:   1/2"));
+
+    /* Głośność. */
+    CHECK(OK(name, "volume", "40"));
+    CHECK(CTL(name, &out, NULL, "volume") == 0);
+    CHECK(strcmp(g_strstrip(out), "40") == 0);
+    g_clear_pointer(&out, g_free);
+    CHECK(FAILS(name, 2, "od 0 do 100", "volume", "101"));
+    CHECK(STATUS_HAS(name, "głośność:  40"));
+
+    /* add nie zmienia stanu ani bieżącego utworu. */
+    CHECK(OK(name, "add", audio_short));
+    CHECK(STATUS_HAS(name, "stan:      pauza", "kolejka:   1/3"));
+    CHECK(OK(name, "resume"));
+    CHECK(OK(name, "add", audio_tiny));
+    CHECK(STATUS_HAS(name, "stan:      gra", "kolejka:   1/4", "zażółć gęślą jaźń.flac"));
+
+    /* Po stop polecenia wymagające odtwarzania są odrzucane przez demona. */
+    CHECK(OK(name, "stop"));
+    CHECK(STATUS_HAS(name, "stan:      zatrzymany", "kolejka:   1/4"));
+    CHECK(FAILS(name, 1, "pause: nic nie jest odtwarzane", "pause"));
+    CHECK(FAILS(name, 1, "seek: nic nie jest odtwarzane", "seek", "+5"));
+    CHECK(FAILS(name, 1, "seek: nic nie jest odtwarzane", "seek", "5"));
+    CHECK(OK(name, "add", audio_tiny)); /* na zatrzymanym też */
+    CHECK(STATUS_HAS(name, "stan:      zatrzymany", "kolejka:   1/5"));
+
+    /* Zły plik w play: nic nie trafia do demona, kolejka nietknięta. */
+    CHECK(FAILS(name, 2, "nie ma takiego pliku", "play", audio_short, "nie-ma.flac"));
+    CHECK(STATUS_HAS(name, "stan:      zatrzymany", "kolejka:   1/5"));
+
+    /* Dłuższa kolejka z jednego wywołania. */
+    enum { MANY = 150 };
+    many = g_new0(const char *, MANY + 2);
+    many[0] = "play";
+    for (int i = 1; i <= MANY; i++)
+        many[i] = polish;
+    CHECK(ctl_run(name, NULL, NULL, many) == 0);
+    CHECK(STATUS_HAS(name, "stan:      gra", "kolejka:   1/150"));
+
+    /* play bez plików na grającym: nic się nie zmienia. */
+    CHECK(OK(name, "play"));
+    CHECK(OK(name, "stop"));
+    CHECK(OK(name, "play")); /* ze stanu zatrzymanego gra bieżący */
+    CHECK(STATUS_HAS(name, "stan:      gra", "kolejka:   1/150"));
+
+    CHECK(OK(name, "quit"));
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    g_object_unref(proc);
+    proc = NULL;
+
+out:
+    g_free(many);
+    client_close(holder);
+    kill_process(proc);
+    g_remove(polish);
+    g_free(polish);
+    g_free(data);
+    g_free(out);
+    g_free(name);
+    return failed;
+}
+
+/* watch wypisuje zdarzenia na żywo i kończy się razem z demonem. */
+static int test_watch(void)
+{
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("ctl-watch");
+    test_client *holder = NULL;
+    GDataInputStream *in = NULL;
+    GSubprocess *watch = NULL;
+    GSubprocess *proc = spawn_daemon(name);
+    CHECK(proc != NULL);
+    holder = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(holder != NULL);
+
+    watch = spawn_watch(name, &in);
+    CHECK(watch != NULL);
+
+    /* Na starcie stan wyjściowy; jego ostatnia linia to głośność. */
+    CHECK(read_until(in, "stan:      zatrzymany", 10));
+    CHECK(read_until(in, "głośność:  100", 10));
+
+    CHECK(OK(name, "play", audio_tiny, audio_short));
+    CHECK(read_until(in, "sine_mono_48.flac (0:00)", 20));
+    CHECK(read_until(in, "stan: gra", 20));
+    /* Pierwszy utwór trwa 0,25 s, więc pozycja może nie zdążyć przyjść; drugi trwa 1 s. */
+    CHECK(read_until(in, "sine_16_44.flac (0:01)", 50));
+    CHECK(read_until(in, "pozycja: 0:00 / 0:01", 20));
+    CHECK(read_until(in, "utwór: brak", 50));
+    CHECK(read_until(in, "stan: zatrzymany", 10));
+
+    CHECK(OK(name, "volume", "30"));
+    CHECK(read_until(in, "głośność: 30", 10));
+
+    /* quit kończy demona, a watch razem z nim. */
+    CHECK(OK(name, "quit"));
+    CHECK(read_until(in, "apollond zakończył pracę", 10));
+    CHECK(wait_exit(watch, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    g_clear_object(&watch);
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    g_clear_object(&proc);
+
+out:
+    g_clear_object(&in);
+    kill_process(watch);
+    client_close(holder);
+    kill_process(proc);
+    g_free(name);
+    return failed;
+}
+
+/* Gdy demon nie działa, add i watch go uruchamiają. */
+static int test_autostart(void)
+{
+    int failed = 0;
+    int code = -1;
+    char *name = NULL;
+    GDataInputStream *in = NULL;
+    GSubprocess *watch = NULL;
+
+    /* add: demon startuje, dostaje plik, nic nie gra (więc nie dotyka karty dźwiękowej). */
+    if (audio_short != NULL) {
+        name = test_unique_name("ctl-start-add");
+        CHECK(OK(name, "add", audio_short));
+        CHECK(STATUS_HAS(name, "stan:      zatrzymany", "kolejka:   -/1"));
+        CHECK(OK(name, "quit"));
+        CHECK(daemon_gone(name));
+        g_clear_pointer(&name, g_free);
+    }
+
+    /* watch: demon startuje i watch czeka na zdarzenia. */
+    name = test_unique_name("ctl-start-watch");
+    watch = spawn_watch(name, &in);
+    CHECK(watch != NULL);
+    CHECK(read_until(in, "stan:      zatrzymany", 10));
+    CHECK(STATUS_HAS(name, "stan:      zatrzymany", "kolejka:   -/0"));
+    CHECK(OK(name, "quit"));
+    CHECK(read_until(in, "apollond zakończył pracę", 10));
+    CHECK(wait_exit(watch, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    g_clear_object(&watch);
+    CHECK(daemon_gone(name));
+
+out:
+    /* Demon uruchomiony przez apollonctl jest odłączony: zamykamy go poleceniem. */
+    if (failed && name != NULL)
+        CTL(name, NULL, NULL, "quit");
+    g_clear_object(&in);
+    kill_process(watch);
+    g_free(name);
+    return failed;
+}
+
+int main(int argc, char **argv)
+{
+    char **args = NULL;
+    if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
+        return 1;
+    if (argc != 3 && argc != 6) {
+        fprintf(stderr, "użycie: test_apollonctl <apollonctl> <apollond> [<0,25s> <1s> <5s>]\n");
+        g_strfreev(args);
+        return 2;
+    }
+    char *probe = NULL;
+    if (platform_ipc_default_name(&probe) == PLATFORM_ERR_UNSUPPORTED) {
+        fprintf(stderr, "test_apollonctl: pominięty, brak transportu IPC na tym systemie\n");
+        g_strfreev(args);
+        return 77;
+    }
+    g_free(probe);
+
+    ctl_exe = args[1];
+    daemon_exe = args[2];
+    if (argc == 6) {
+        audio_tiny = args[3];
+        audio_short = args[4];
+        audio_long = args[5];
+    }
+
+    int failed = test_without_daemon();
+    if (failed == 0)
+        failed = test_autostart();
+    if (failed == 0 && audio_tiny != NULL) {
+        char *dir = g_dir_make_tmp("apollonctl-XXXXXX", NULL);
+        failed = dir == NULL || test_control(dir) != 0 || test_watch() != 0;
+        if (dir != NULL)
+            g_rmdir(dir);
+        g_free(dir);
+    } else if (audio_tiny == NULL) {
+        fprintf(stderr, "test_apollonctl: odtwarzanie pominięte, brak plików testowych\n");
+    }
+
+    g_strfreev(args);
+    if (failed == 0)
+        printf("test_apollonctl: OK\n");
+    return failed;
+}

@@ -281,3 +281,26 @@ if have_flac_files
 endif
 
 test('apollond-ipc', test_daemon_ipc, args: daemon_ipc_args, is_parallel: false, timeout: 60)
+
+# Czyste funkcje apollonctl: czas, głośność, tekst, paczki queue_add.
+test_ctl_format = executable(
+  'test_ctl_format',
+  'test_ctl_format.c',
+  dependencies: apollonctl_core_dep,
+)
+
+test('apollonctl-format', test_ctl_format)
+
+# apollonctl jako program, sterujący prawdziwym apollond z wyjściem "null".
+test_apollonctl = executable(
+  'test_apollonctl',
+  'test_apollonctl.c',
+  dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
+)
+
+apollonctl_test_args = [apollonctl, apollond]
+if have_flac_files
+  apollonctl_test_args += [sine_mono_48_flac, sine_16_44_flac, sine_long_flac]
+endif
+
+test('apollonctl', test_apollonctl, args: apollonctl_test_args, is_parallel: false, timeout: 90)

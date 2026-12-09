@@ -1,0 +1,61 @@
+/*
+ * ctl_format — czyste funkcje apollonctl: odczyt argumentów (czas, głośność),
+ * tekst wyników i zdarzeń, podział długiej listy URI na paczki. Bez I/O
+ * i bez stanu, więc testowane bez demona (tests/test_ctl_format.c).
+ */
+#ifndef APOLLON_CTL_FORMAT_H
+#define APOLLON_CTL_FORMAT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "protocol.h"
+
+enum {
+    CTL_FORMAT_OK = 0,
+    CTL_FORMAT_ERR_INVAL = -1, /* tekst nie jest poprawną wartością */
+};
+
+/* Najdłuższy czas, jaki przyjmuje ctl_parse_time(): 1000 godzin. */
+#define CTL_TIME_MAX_MS (INT64_C(1000) * 3600 * 1000)
+
+/*
+ * Czas w poleceniu seek:
+ *   bezwzględny: "42", "42.5", "1:23", "1:23.5", "1:02:03"
+ *   względny:    to samo poprzedzone '+' albo '-': "+10", "-10", "+1:00"
+ * Po dwukropku zawsze dwie cyfry poniżej 60. *ms dostaje milisekundy
+ * (ujemne dla "-..."), *relative — czy był znak.
+ */
+int ctl_parse_time(const char *text, bool *relative, int64_t *ms);
+
+/* Cel względnego przewinięcia: pozycja + przesunięcie, nie mniej niż 0. */
+int64_t ctl_seek_target(int64_t position_ms, int64_t offset_ms);
+
+/* Głośność: liczba całkowita 0–100 bez znaku i spacji. */
+int ctl_parse_volume(const char *text, int *volume);
+
+/* "m:ss" albo "h:mm:ss"; ujemny czas (nieznany) to "-:--". g_free(). */
+char *ctl_format_time(int64_t ms);
+
+/* URI do pokazania człowiekowi: "local:..." jako ścieżka, inne bez zmian. g_free(). */
+char *ctl_display_uri(const char *uri);
+
+/* Wynik status w kilku liniach (każda zakończona '\n'). g_free(). */
+char *ctl_format_status(const protocol_response *status);
+
+/*
+ * Jedna linia (bez '\n') dla zdarzenia w apollonctl watch. g_free().
+ * NULL dla nieznanego typu.
+ */
+char *ctl_format_event(const protocol_event *event);
+
+/*
+ * Ile pierwszych URI z `uris[0..count)` zmieści się w jednym poleceniu
+ * queue_add, którego linia ma najwyżej `budget` bajtów (z zapasem na znaki
+ * zapisywane w JSON-ie jako sekwencje \uXXXX). Zawsze co najmniej 1, gdy
+ * count > 0 — pojedynczy URI i tak musi się zmieścić w protokole.
+ */
+size_t ctl_batch_size(char *const *uris, size_t count, size_t budget);
+
+#endif

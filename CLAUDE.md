@@ -48,6 +48,11 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Stan odtwarzania (kolejka, player, głośność) należy do wątku kontrolera
   i nie ma blokady: z innych wątków tylko przez controller_command().
   Callbacki kontrolera (emit, playback) nie mogą wołać controller_*().
+- Testy wołają apollonctl z --ipc-name i --apollond <ścieżka> (programy leżą
+  w różnych katalogach build). Demon uruchomiony przez apollonctl jest
+  odłączony od konsoli i nie ma --output null: w testach startuje go tylko
+  add/watch, które nie grają. Bez klienta persistent demon kończy się po stop
+  (reguła 3), więc testy sterujące trzymają połączenie persistent.
 - Demon w testach dostaje --output null; głośność mnoży próbki w wątku audio
   (daemon/gain.c), więc tam też zero malloc, locków i I/O.
 - Każdy main() zaczyna od platform_console_init() i platform_args_utf8();

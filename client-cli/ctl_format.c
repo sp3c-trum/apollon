@@ -1,0 +1,256 @@
+#include "ctl_format.h"
+
+#include <string.h>
+
+#include <glib.h>
+
+/* Narzut polecenia queue_add poza samymi URI: {"id":..,"cmd":"queue_add","args":{"uris":[]}} */
+#define BATCH_OVERHEAD 96
+
+int ctl_parse_time(const char *text, bool *relative, int64_t *ms)
+{
+    if (text == NULL || relative == NULL || ms == NULL)
+        return CTL_FORMAT_ERR_INVAL;
+
+    const char *p = text;
+    bool rel = false;
+    int64_t sign = 1;
+    if (*p == '+' || *p == '-') {
+        rel = true;
+        sign = *p == '-' ? -1 : 1;
+        p++;
+    }
+
+    /* Do trzech grup cyfr rozdzielonych ':', w ostatniej opcjonalny ułamek. */
+    int64_t groups[3] = {0, 0, 0};
+    int count = 0;
+    int64_t fraction_ms = 0;
+    for (;;) {
+        if (count == 3 || !g_ascii_isdigit(*p))
+            return CTL_FORMAT_ERR_INVAL;
+
+        const char *start = p;
+        int64_t value = 0;
+        while (g_ascii_isdigit(*p)) {
+            if (value > CTL_TIME_MAX_MS / 1000)
+                return CTL_FORMAT_ERR_INVAL;
+            value = value * 10 + (*p - '0');
+            p++;
+        }
+        if (count > 0 && p - start != 2)
+            return CTL_FORMAT_ERR_INVAL; /* po dwukropku zawsze dwie cyfry */
+        groups[count++] = value;
+
+        if (*p == ':') {
+            p++;
+            continue;
+        }
+        if (*p == '.') {
+            p++;
+            if (!g_ascii_isdigit(*p))
+                return CTL_FORMAT_ERR_INVAL;
+            /* Liczą się milisekundy; dalsze cyfry są dozwolone, ale pomijane. */
+            for (int64_t scale = 100; g_ascii_isdigit(*p); p++) {
+                fraction_ms += (*p - '0') * scale;
+                scale /= 10;
+            }
+        }
+        if (*p != '\0')
+            return CTL_FORMAT_ERR_INVAL;
+        break;
+    }
+
+    int64_t seconds = 0;
+    if (count == 1) {
+        seconds = groups[0];
+    } else if (count == 2) {
+        if (groups[1] >= 60)
+            return CTL_FORMAT_ERR_INVAL;
+        seconds = groups[0] * 60 + groups[1];
+    } else {
+        if (groups[1] >= 60 || groups[2] >= 60)
+            return CTL_FORMAT_ERR_INVAL;
+        seconds = groups[0] * 3600 + groups[1] * 60 + groups[2];
+    }
+
+    const int64_t total = seconds * 1000 + fraction_ms;
+    if (total > CTL_TIME_MAX_MS)
+        return CTL_FORMAT_ERR_INVAL;
+
+    *relative = rel;
+    *ms = sign * total;
+    return CTL_FORMAT_OK;
+}
+
+int64_t ctl_seek_target(int64_t position_ms, int64_t offset_ms)
+{
+    if (position_ms < 0)
+        position_ms = 0;
+    if (offset_ms < 0 && position_ms < -offset_ms)
+        return 0;
+    if (offset_ms > 0 && position_ms > INT64_MAX - offset_ms)
+        return INT64_MAX;
+    return position_ms + offset_ms;
+}
+
+int ctl_parse_volume(const char *text, int *volume)
+{
+    if (text == NULL || volume == NULL)
+        return CTL_FORMAT_ERR_INVAL;
+
+    const size_t len = strlen(text);
+    if (len == 0 || len > 3)
+        return CTL_FORMAT_ERR_INVAL;
+    int value = 0;
+    for (size_t i = 0; i < len; i++) {
+        if (!g_ascii_isdigit(text[i]))
+            return CTL_FORMAT_ERR_INVAL;
+        value = value * 10 + (text[i] - '0');
+    }
+    if (value > PROTOCOL_VOLUME_MAX)
+        return CTL_FORMAT_ERR_INVAL;
+
+    *volume = value;
+    return CTL_FORMAT_OK;
+}
+
+char *ctl_format_time(int64_t ms)
+{
+    if (ms < 0)
+        return g_strdup("-:--");
+
+    const int64_t total = ms / 1000;
+    const int64_t hours = total / 3600;
+    const int minutes = (int)(total / 60 % 60);
+    const int seconds = (int)(total % 60);
+    if (hours > 0)
+        return g_strdup_printf("%" G_GINT64_FORMAT ":%02d:%02d", hours, minutes, seconds);
+    return g_strdup_printf("%d:%02d", minutes, seconds);
+}
+
+char *ctl_display_uri(const char *uri)
+{
+    if (uri == NULL)
+        return g_strdup("");
+    char *path = NULL;
+    if (protocol_uri_to_path(uri, &path) == PROTOCOL_OK)
+        return path;
+    return g_strdup(uri);
+}
+
+static const char *state_text(protocol_state state)
+{
+    switch (state) {
+    case PROTOCOL_STATE_PLAYING:
+        return "gra";
+    case PROTOCOL_STATE_PAUSED:
+        return "pauza";
+    default:
+        return "zatrzymany";
+    }
+}
+
+/* "flac, 44100 Hz, 2 kan., 16 bit"; NULL, gdy format nie jest znany. */
+static char *track_format(const protocol_track *t)
+{
+    if (t->codec == NULL || t->codec[0] == '\0')
+        return NULL;
+    GString *s = g_string_new(t->codec);
+    if (t->sample_rate > 0)
+        g_string_append_printf(s, ", %d Hz", t->sample_rate);
+    if (t->channels > 0)
+        g_string_append_printf(s, ", %d kan.", t->channels);
+    if (t->bits_per_sample > 0)
+        g_string_append_printf(s, ", %d bit", t->bits_per_sample);
+    return g_string_free(s, FALSE);
+}
+
+char *ctl_format_status(const protocol_response *r)
+{
+    if (r == NULL)
+        return g_strdup("");
+
+    GString *s = g_string_new(NULL);
+    g_string_append_printf(s, "stan:      %s\n", state_text(r->state));
+    if (r->queue_index >= 0)
+        g_string_append_printf(s, "kolejka:   %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT "\n",
+                               r->queue_index + 1, r->queue_length);
+    else
+        g_string_append_printf(s, "kolejka:   -/%" G_GINT64_FORMAT "\n", r->queue_length);
+
+    if (r->has_track) {
+        char *path = ctl_display_uri(r->track.uri);
+        char *pos = ctl_format_time(r->position_ms);
+        char *dur = ctl_format_time(r->track.duration_ms);
+        g_string_append_printf(s, "utwór:     %s\n", path);
+        g_string_append_printf(s, "pozycja:   %s / %s\n", pos, dur);
+        g_free(path);
+        g_free(pos);
+        g_free(dur);
+    }
+    g_string_append_printf(s, "głośność:  %d\n", r->volume);
+    if (r->has_track) {
+        char *format = track_format(&r->track);
+        if (format != NULL)
+            g_string_append_printf(s, "format:    %s\n", format);
+        g_free(format);
+    }
+    return g_string_free(s, FALSE);
+}
+
+char *ctl_format_event(const protocol_event *e)
+{
+    if (e == NULL)
+        return NULL;
+
+    switch (e->type) {
+    case PROTOCOL_EVENT_STATE_CHANGED:
+        return g_strdup_printf("stan: %s", state_text(e->state));
+    case PROTOCOL_EVENT_TRACK_CHANGED: {
+        if (!e->has_track)
+            return g_strdup("utwór: brak");
+        char *path = ctl_display_uri(e->track.uri);
+        char *line = NULL;
+        if (e->track.duration_ms >= 0) {
+            char *dur = ctl_format_time(e->track.duration_ms);
+            line = g_strdup_printf("utwór %" G_GINT64_FORMAT ": %s (%s)", e->queue_index + 1, path,
+                                   dur);
+            g_free(dur);
+        } else {
+            line = g_strdup_printf("utwór %" G_GINT64_FORMAT ": %s", e->queue_index + 1, path);
+        }
+        g_free(path);
+        return line;
+    }
+    case PROTOCOL_EVENT_POSITION: {
+        char *pos = ctl_format_time(e->position_ms);
+        char *dur = ctl_format_time(e->duration_ms);
+        char *line = g_strdup_printf("pozycja: %s / %s", pos, dur);
+        g_free(pos);
+        g_free(dur);
+        return line;
+    }
+    case PROTOCOL_EVENT_VOLUME_CHANGED:
+        return g_strdup_printf("głośność: %d", e->volume);
+    default:
+        return NULL;
+    }
+}
+
+size_t ctl_batch_size(char *const *uris, size_t count, size_t budget)
+{
+    if (uris == NULL || count == 0)
+        return 0;
+
+    size_t used = BATCH_OVERHEAD;
+    size_t n = 0;
+    while (n < count) {
+        /* Najgorszy przypadek: każdy bajt jako \u00XX, do tego cudzysłowy i przecinek. */
+        const size_t cost = strlen(uris[n]) * 6 + 3;
+        if (n > 0 && used + cost > budget)
+            break;
+        used += cost;
+        n++;
+    }
+    return n;
+}

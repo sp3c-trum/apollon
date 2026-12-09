@@ -34,4 +34,14 @@ int platform_args_utf8(int argc, char **argv, int *out_argc, char ***out);
  */
 void platform_console_init(void);
 
+/*
+ * Ctrl+C (i Ctrl+Break) nie kończy już procesu, tylko woła fn(user).
+ * fn jest wołana z innego wątku (Windows) albo z obsługi sygnału (POSIX), więc
+ * może tylko ustawić flagę albo przerwać blokującą operację, np.
+ * platform_ipc_conn_shutdown(). Zamknięcie okna konsoli działa jak dawniej.
+ * Kolejne wywołanie zastępuje poprzednią funkcję; fn == NULL przywraca
+ * domyślną obsługę.
+ */
+void platform_on_interrupt(void (*fn)(void *user), void *user);
+
 #endif

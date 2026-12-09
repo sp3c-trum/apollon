@@ -1,27 +1,508 @@
+/*
+ * apollonctl — sterowanie demonem apollond z wiersza poleceń.
+ *
+ *   apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] <polecenie> [argumenty]
+ *
+ * Kody wyjścia: 0 — sukces, 1 — demon odrzucił polecenie, 2 — złe użycie,
+ * 3 — apollond nie działa albo nie dał się uruchomić, 4 — błąd komunikacji.
+ */
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <glib.h>
 
+#include "ctl_client.h"
+#include "ctl_format.h"
 #include "platform/startup.h"
 #include "version.h"
 
-static int run(int argc, char **argv)
+enum {
+    EXIT_OK = 0,
+    EXIT_REJECTED = 1,
+    EXIT_USAGE = 2,
+    EXIT_NOT_RUNNING = 3,
+    EXIT_COMM = 4,
+};
+
+/* Linia queue_add z zapasem poniżej limitu protokołu (1 MiB). */
+#define QUEUE_ADD_BUDGET ((size_t)512 * 1024)
+
+typedef struct {
+    const char *ipc_name;
+    const char *apollond;
+} globals;
+
+static const char usage_text[] =
+    "użycie: apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] <polecenie> [argumenty]\n"
+    "\n"
+    "  play [<plik>...]  bez plików: graj albo wznów; z plikami: zastąp kolejkę i graj\n"
+    "  add <plik>...     dopisz pliki na koniec kolejki\n"
+    "  pause | resume | stop | next | prev\n"
+    "  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"
+    "  volume [0-100]    pokaż albo ustaw głośność\n"
+    "  status            stan odtwarzania\n"
+    "  watch             zdarzenia na żywo, do Ctrl+C\n"
+    "  quit              zakończ apollond\n"
+    "  --version\n";
+
+static int usage_error(void)
 {
-    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        printf("apollonctl %s\n", APOLLON_VERSION);
-        return 0;
+    fputs(usage_text, stderr);
+    return EXIT_USAGE;
+}
+
+/* Komunikat dla błędu połączenia i odpowiadający mu kod wyjścia. */
+static int report_client_error(int rc, const char *detail)
+{
+    switch (rc) {
+    case CTL_CLIENT_ERR_NOT_RUNNING:
+        fprintf(stderr, "apollonctl: apollond nie działa\n");
+        return EXIT_NOT_RUNNING;
+    case CTL_CLIENT_ERR_START:
+        fprintf(stderr, "apollonctl: nie udało się uruchomić apollond%s%s\n",
+                detail != NULL ? ": " : "", detail != NULL ? detail : "");
+        return EXIT_NOT_RUNNING;
+    case CTL_CLIENT_ERR_PROTOCOL:
+        fprintf(stderr, "apollonctl: niezrozumiała odpowiedź apollond (inna wersja programu?)\n");
+        return EXIT_COMM;
+    case CTL_CLIENT_ERR_NOMEM:
+        fprintf(stderr, "apollonctl: brak pamięci\n");
+        return EXIT_REJECTED;
+    case CTL_CLIENT_ERR_INVAL:
+        fprintf(stderr, "apollonctl: niepoprawna nazwa kanału IPC\n");
+        return EXIT_USAGE;
+    default:
+        fprintf(stderr, "apollonctl: połączenie z apollond zostało zerwane\n");
+        return EXIT_COMM;
+    }
+}
+
+static int connect_daemon(const globals *g, bool start, bool events, ctl_client **out)
+{
+    const ctl_client_options options = {
+        .ipc_name = g->ipc_name,
+        .apollond = g->apollond,
+        .start_daemon = start,
+        .events = events,
+    };
+    char *detail = NULL;
+    const int rc = ctl_client_connect(&options, out, &detail);
+    const int code = rc == CTL_CLIENT_OK ? EXIT_OK : report_client_error(rc, detail);
+    g_free(detail);
+    return code;
+}
+
+static protocol_command command_of(protocol_cmd cmd)
+{
+    protocol_command c;
+    memset(&c, 0, sizeof(c));
+    c.cmd = cmd;
+    return c;
+}
+
+/*
+ * Wysyła polecenie. Odmowę demona wypisuje jako "apollonctl: <co>: <powód>".
+ * Zwraca kod wyjścia; przy sukcesie odpowiedź trafia do *reply (może być NULL).
+ */
+static int request(ctl_client *c, const char *what, protocol_command cmd, protocol_message **reply)
+{
+    if (reply != NULL)
+        *reply = NULL;
+
+    protocol_message *msg = NULL;
+    const int rc = ctl_client_request(c, &cmd, &msg);
+    if (rc != CTL_CLIENT_OK)
+        return report_client_error(rc, NULL);
+
+    if (!msg->u.response.ok) {
+        const char *text = msg->u.response.error_message;
+        if (text == NULL || text[0] == '\0')
+            text = protocol_error_name(msg->u.response.error);
+        fprintf(stderr, "apollonctl: %s: %s\n", what, text);
+        protocol_message_free(msg);
+        return EXIT_REJECTED;
     }
 
-    fprintf(stderr, "użycie: apollonctl --version\n");
-    return 2;
+    if (reply != NULL)
+        *reply = msg;
+    else
+        protocol_message_free(msg);
+    return EXIT_OK;
+}
+
+/* Polecenie bez argumentów, na działającym demonie. */
+static int run_simple(const globals *g, const char *what, protocol_cmd cmd)
+{
+    ctl_client *c = NULL;
+    int code = connect_daemon(g, false, false, &c);
+    if (code == EXIT_OK)
+        code = request(c, what, command_of(cmd), NULL);
+    ctl_client_free(c);
+    return code;
+}
+
+/*
+ * Zamienia pliki z wiersza poleceń na URI "local:" (ścieżki bezwzględne).
+ * Sprawdza je, zanim cokolwiek trafi do demona. *out zwalnia g_strfreev().
+ */
+static int collect_uris(char **files, int count, char ***out)
+{
+    *out = NULL;
+    char **uris = g_new0(char *, (gsize)count + 1);
+    for (int i = 0; i < count; i++) {
+        const char *file = files[i];
+        int problem = 0;
+        if (!g_file_test(file, G_FILE_TEST_EXISTS))
+            problem = 1;
+        else if (g_file_test(file, G_FILE_TEST_IS_DIR))
+            problem = 2;
+        else if (!g_file_test(file, G_FILE_TEST_IS_REGULAR))
+            problem = 3;
+
+        if (problem == 0) {
+            char *absolute = g_canonicalize_filename(file, NULL);
+            if (protocol_uri_from_path(absolute, &uris[i]) != PROTOCOL_OK)
+                problem = 4;
+            g_free(absolute);
+        }
+
+        if (problem != 0) {
+            static const char *const reasons[] = {
+                "",
+                "nie ma takiego pliku",
+                "to katalog (odtwarzanie katalogów dojdzie razem z biblioteką)",
+                "to nie jest zwykły plik",
+                "niepoprawna ścieżka",
+            };
+            fprintf(stderr, "apollonctl: %s: %s\n", file, reasons[problem]);
+            g_strfreev(uris);
+            return EXIT_USAGE;
+        }
+    }
+    *out = uris;
+    return EXIT_OK;
+}
+
+/* Dopisuje URI do kolejki w paczkach mieszczących się w limicie linii protokołu. */
+static int add_uris(ctl_client *c, const char *what, char **uris, size_t count)
+{
+    size_t done = 0;
+    while (done < count) {
+        const size_t batch = ctl_batch_size(uris + done, count - done, QUEUE_ADD_BUDGET);
+        protocol_command cmd = command_of(PROTOCOL_CMD_QUEUE_ADD);
+        cmd.uris = uris + done;
+        cmd.uri_count = batch;
+        const int code = request(c, what, cmd, NULL);
+        if (code != EXIT_OK)
+            return code;
+        done += batch;
+    }
+    return EXIT_OK;
+}
+
+static int cmd_play(const globals *g, char **args, int n)
+{
+    if (n == 0)
+        return run_simple(g, "play", PROTOCOL_CMD_PLAY);
+
+    char **uris = NULL;
+    int code = collect_uris(args, n, &uris);
+    if (code != EXIT_OK)
+        return code;
+
+    ctl_client *c = NULL;
+    code = connect_daemon(g, true, false, &c);
+    if (code == EXIT_OK)
+        code = request(c, "play", command_of(PROTOCOL_CMD_QUEUE_CLEAR), NULL);
+    if (code == EXIT_OK)
+        code = add_uris(c, "play", uris, (size_t)n);
+    if (code == EXIT_OK) {
+        protocol_command play = command_of(PROTOCOL_CMD_PLAY);
+        play.has_index = true;
+        play.index = 0;
+        code = request(c, "play", play, NULL);
+    }
+    ctl_client_free(c);
+    g_strfreev(uris);
+    return code;
+}
+
+static int cmd_add(const globals *g, char **args, int n)
+{
+    char **uris = NULL;
+    int code = collect_uris(args, n, &uris);
+    if (code != EXIT_OK)
+        return code;
+
+    ctl_client *c = NULL;
+    code = connect_daemon(g, true, false, &c);
+    if (code == EXIT_OK)
+        code = add_uris(c, "add", uris, (size_t)n);
+    ctl_client_free(c);
+    g_strfreev(uris);
+    return code;
+}
+
+static int cmd_seek(const globals *g, char **args, int n)
+{
+    (void)n;
+    bool relative = false;
+    int64_t ms = 0;
+    if (ctl_parse_time(args[0], &relative, &ms) != CTL_FORMAT_OK) {
+        fprintf(stderr, "apollonctl: seek: zły czas \"%s\" (np. 42, 42.5, 1:23, +10, -0:05)\n",
+                args[0]);
+        return EXIT_USAGE;
+    }
+
+    ctl_client *c = NULL;
+    protocol_message *status = NULL;
+    int code = connect_daemon(g, false, false, &c);
+    if (code == EXIT_OK && relative) {
+        /* Względnie: od bieżącej pozycji, którą trzeba najpierw poznać. */
+        code = request(c, "seek", command_of(PROTOCOL_CMD_STATUS), &status);
+        if (code == EXIT_OK && status->u.response.state == PROTOCOL_STATE_STOPPED) {
+            fprintf(stderr, "apollonctl: seek: nic nie jest odtwarzane\n");
+            code = EXIT_REJECTED;
+        }
+        if (code == EXIT_OK)
+            ms = ctl_seek_target(status->u.response.position_ms, ms);
+    }
+    if (code == EXIT_OK) {
+        protocol_command seek = command_of(PROTOCOL_CMD_SEEK);
+        seek.position_ms = ms;
+        code = request(c, "seek", seek, NULL);
+    }
+    protocol_message_free(status);
+    ctl_client_free(c);
+    return code;
+}
+
+static int cmd_volume(const globals *g, char **args, int n)
+{
+    int volume = 0;
+    if (n == 1 && ctl_parse_volume(args[0], &volume) != CTL_FORMAT_OK) {
+        fprintf(stderr,
+                "apollonctl: volume: głośność to liczba całkowita od 0 do 100, nie \"%s\"\n",
+                args[0]);
+        return EXIT_USAGE;
+    }
+
+    ctl_client *c = NULL;
+    int code = connect_daemon(g, false, false, &c);
+    if (code == EXIT_OK && n == 1) {
+        protocol_command cmd = command_of(PROTOCOL_CMD_SET_VOLUME);
+        cmd.volume = volume;
+        code = request(c, "volume", cmd, NULL);
+    } else if (code == EXIT_OK) {
+        protocol_message *status = NULL;
+        code = request(c, "volume", command_of(PROTOCOL_CMD_STATUS), &status);
+        if (code == EXIT_OK)
+            printf("%d\n", status->u.response.volume);
+        protocol_message_free(status);
+    }
+    ctl_client_free(c);
+    return code;
+}
+
+static int cmd_status(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    ctl_client *c = NULL;
+    protocol_message *status = NULL;
+    int code = connect_daemon(g, false, false, &c);
+    if (code == EXIT_OK)
+        code = request(c, "status", command_of(PROTOCOL_CMD_STATUS), &status);
+    if (code == EXIT_OK) {
+        char *text = ctl_format_status(&status->u.response);
+        fputs(text, stdout);
+        g_free(text);
+    }
+    protocol_message_free(status);
+    ctl_client_free(c);
+    return code;
+}
+
+static atomic_bool interrupted;
+
+static void on_interrupt(void *user)
+{
+    atomic_store(&interrupted, true);
+    ctl_client_interrupt(user);
+}
+
+static int cmd_watch(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    ctl_client *c = NULL;
+    protocol_message *msg = NULL;
+    int code = connect_daemon(g, true, true, &c);
+    if (code != EXIT_OK)
+        return code;
+
+    /* Najpierw stan wyjściowy, potem zmiany. */
+    code = request(c, "watch", command_of(PROTOCOL_CMD_STATUS), &msg);
+    if (code == EXIT_OK) {
+        char *text = ctl_format_status(&msg->u.response);
+        fputs(text, stdout);
+        fflush(stdout);
+        g_free(text);
+    }
+    protocol_message_free(msg);
+    msg = NULL;
+
+    atomic_store(&interrupted, false);
+    platform_on_interrupt(on_interrupt, c);
+
+    /* Pozycja przychodzi 4 razy na sekundę; wypisujemy ją raz na pełną sekundę. */
+    int64_t last_second = -1;
+    while (code == EXIT_OK) {
+        const int rc = ctl_client_next_event(c, &msg);
+        if (rc == CTL_CLIENT_ERR_CLOSED) {
+            if (!atomic_load(&interrupted))
+                printf("apollond zakończył pracę\n");
+            break;
+        }
+        if (rc != CTL_CLIENT_OK) {
+            code = report_client_error(rc, NULL);
+            break;
+        }
+
+        const protocol_event *ev = &msg->u.event;
+        bool print = true;
+        if (ev->type == PROTOCOL_EVENT_POSITION) {
+            const int64_t second = ev->position_ms / 1000;
+            print = second != last_second;
+            last_second = second;
+        } else if (ev->type == PROTOCOL_EVENT_TRACK_CHANGED) {
+            last_second = -1;
+        }
+        char *line = print ? ctl_format_event(ev) : NULL;
+        if (line != NULL) {
+            printf("%s\n", line);
+            fflush(stdout);
+        }
+        g_free(line);
+        protocol_message_free(msg);
+        msg = NULL;
+    }
+
+    platform_on_interrupt(NULL, NULL);
+    ctl_client_free(c);
+    return code;
+}
+
+static int cmd_quit(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    return run_simple(g, "quit", PROTOCOL_CMD_QUIT);
+}
+
+static int cmd_pause(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    return run_simple(g, "pause", PROTOCOL_CMD_PAUSE);
+}
+
+static int cmd_resume(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    return run_simple(g, "resume", PROTOCOL_CMD_RESUME);
+}
+
+static int cmd_stop(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    return run_simple(g, "stop", PROTOCOL_CMD_STOP);
+}
+
+static int cmd_next(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    return run_simple(g, "next", PROTOCOL_CMD_NEXT);
+}
+
+static int cmd_prev(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    return run_simple(g, "prev", PROTOCOL_CMD_PREV);
+}
+
+typedef struct {
+    const char *name;
+    int min_args;
+    int max_args; /* -1 = bez limitu */
+    int (*run)(const globals *g, char **args, int n);
+} command;
+
+static const command commands[] = {
+    {"play", 0, -1, cmd_play},    {"add", 1, -1, cmd_add},    {"pause", 0, 0, cmd_pause},
+    {"resume", 0, 0, cmd_resume}, {"stop", 0, 0, cmd_stop},   {"next", 0, 0, cmd_next},
+    {"prev", 0, 0, cmd_prev},     {"seek", 1, 1, cmd_seek},   {"volume", 0, 1, cmd_volume},
+    {"status", 0, 0, cmd_status}, {"watch", 0, 0, cmd_watch}, {"quit", 0, 0, cmd_quit},
+};
+
+static int run(int argc, char **argv)
+{
+    globals g = {NULL, NULL};
+    int i = 1;
+
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        printf("apollonctl %s\n", APOLLON_VERSION);
+        return EXIT_OK;
+    }
+    if (argc == 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
+        fputs(usage_text, stdout);
+        return EXIT_OK;
+    }
+
+    /* Opcje globalne stoją przed poleceniem. */
+    while (i < argc && strncmp(argv[i], "--", 2) == 0) {
+        if (i + 1 >= argc)
+            return usage_error();
+        if (strcmp(argv[i], "--ipc-name") == 0)
+            g.ipc_name = argv[i + 1];
+        else if (strcmp(argv[i], "--apollond") == 0)
+            g.apollond = argv[i + 1];
+        else
+            return usage_error();
+        i += 2;
+    }
+    if (i >= argc)
+        return usage_error();
+
+    const char *name = argv[i];
+    char **args = argv + i + 1;
+    const int n = argc - i - 1;
+    for (size_t k = 0; k < G_N_ELEMENTS(commands); k++) {
+        const command *cmd = &commands[k];
+        if (strcmp(name, cmd->name) != 0)
+            continue;
+        if (n < cmd->min_args || (cmd->max_args >= 0 && n > cmd->max_args)) {
+            fprintf(stderr, "apollonctl: %s: zła liczba argumentów\n", name);
+            return usage_error();
+        }
+        return cmd->run(&g, args, n);
+    }
+
+    fprintf(stderr, "apollonctl: nieznane polecenie: %s\n", name);
+    return usage_error();
 }
 
 int main(int argc, char **argv)
 {
     platform_console_init();
 
-    /* Od tego miejsca wszystkie argumenty są w UTF-8. */
+    /* Od tego miejsca wszystkie argumenty, w tym ścieżki plików, są w UTF-8. */
     int count = 0;
     char **args = NULL;
     const int args_rc = platform_args_utf8(argc, argv, &count, &args);

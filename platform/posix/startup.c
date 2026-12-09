@@ -1,5 +1,8 @@
 #include "platform/startup.h"
 
+#include <signal.h>
+#include <stddef.h>
+
 #include <glib.h>
 
 int platform_args_utf8(int argc, char **argv, int *out_argc, char ***out)
@@ -34,4 +37,21 @@ int platform_args_utf8(int argc, char **argv, int *out_argc, char ***out)
 void platform_console_init(void)
 {
     /* Terminale POSIX przyjmują UTF-8 bez przygotowań. */
+}
+
+static void (*interrupt_fn)(void *user);
+static void *interrupt_user;
+
+static void interrupt_handler(int sig)
+{
+    (void)sig;
+    if (interrupt_fn != NULL)
+        interrupt_fn(interrupt_user);
+}
+
+void platform_on_interrupt(void (*fn)(void *user), void *user)
+{
+    interrupt_fn = fn;
+    interrupt_user = user;
+    signal(SIGINT, fn != NULL ? interrupt_handler : SIG_DFL);
 }
