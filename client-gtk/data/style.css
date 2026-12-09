@@ -3,17 +3,23 @@
  *
  * Jedyne miejsce na kolory, rozmiary czcionek, odstępy i promienie: kod C
  * nadaje tylko klasy. Kolory są zmiennymi CSS (GTK >= 4.16 obsługuje
- * var(--…)); używaj ich wyłącznie przez nazwy. Akcent i drugi kolor poświaty
- * są dynamiczne: od M7 nadpisze je osobny dostawca CSS o wyższym priorytecie
- * (:root { --accent: …; --glow-2: …; }), więc nic poza nimi nie może mieć
- * wpisanego koloru akcentu.
+ * var(--…) i color-mix()); używaj ich wyłącznie przez nazwy. Akcent i drugi
+ * kolor poświaty są dynamiczne: nadpisuje je dostawca z client-gtk/theme.c
+ * (priorytet APPLICATION + 1, :root { --accent: …; --glow-2: …; }), więc nic
+ * poza nimi nie może mieć wpisanego koloru akcentu.
  *
  * Ładuje go AdwApplication sama (zasób <ścieżka aplikacji>/style.css,
  * priorytet APPLICATION).
+ *
+ * Kolejność: paleta (§2), typografia (§3), komponenty (§6), układ okna (§5),
+ * poświata (§8), ekrany pomocnicze.
  */
 
+/* ======================================================================
+ * Paleta — DESIGN.md §2 (nazwy jak w tabeli, _ → -)
+ * ====================================================================== */
+
 :root {
-  /* Paleta — DESIGN.md §2 */
   --window-bg: #0E0F11;
   --sidebar-bg: rgb(11 12 14 / 80%);
   --surface: #141518;
@@ -27,9 +33,9 @@
   --text-strong: #FFFFFF;
   --text-2: #B4B6BD;
   --text-muted: #8B8E96;
-  --accent: #F5A524; /* dynamiczny (M7) */
+  --accent: #F5A524; /* dynamiczny (theme.c) */
   --on-accent: #0E0F11;
-  --glow-2: #6D3FD1; /* dynamiczny (M7) */
+  --glow-2: #6D3FD1; /* dynamiczny (theme.c) */
   --accent-tint: color-mix(in srgb, var(--accent) 10%, transparent);
   --scrim: rgb(14 15 17 / 35%);
 
@@ -41,11 +47,16 @@
   --window-fg-color: var(--text);
   --view-bg-color: var(--window-bg);
   --view-fg-color: var(--text);
-  --headerbar-bg-color: var(--window-bg);
+  --headerbar-bg-color: transparent;
   --headerbar-fg-color: var(--text);
   --headerbar-border-color: var(--border);
+  --headerbar-backdrop-color: transparent;
+  --headerbar-shade-color: transparent;
   --sidebar-bg-color: var(--sidebar-bg);
   --sidebar-fg-color: var(--text-2);
+  --sidebar-backdrop-color: var(--sidebar-bg);
+  --sidebar-border-color: var(--border);
+  --sidebar-shade-color: transparent;
   --card-bg-color: var(--surface);
   --popover-bg-color: var(--raised);
   --dialog-bg-color: var(--surface);
@@ -58,25 +69,120 @@ window {
   font-family: var(--font-ui);
 }
 
-/* ---- Typografia — DESIGN.md §3 ---- */
+/*
+ * Okno bez marginesu na cień. GTK 4.18 na Windowsie z rendererem GPU (gl,
+ * vulkan — domyślny) po maksymalizacji i przywróceniu rysuje przezroczysty
+ * margines cienia na czarno (pasy wokół okna); z cairo nie, ale to rysowanie
+ * programowe. Bez marginesu nie ma czego zaczernić, a krawędzie i rogi dalej
+ * służą do zmiany rozmiaru. Cienką ramkę daje wewnętrzny cień 1 px.
+ */
+window.csd,
+window.csd:backdrop {
+  margin: 0;
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+/* ======================================================================
+ * Typografia — DESIGN.md §3
+ * ====================================================================== */
 
 .display { font-size: 52px; font-weight: 700; letter-spacing: -0.035em; }
 .title-album { font-size: 40px; font-weight: 700; letter-spacing: -0.03em; }
-.title-view { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; }
+.title-view { font-size: 32px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-strong); }
 .heading { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.heading.large { font-size: 28px; }
 .body { font-size: 15px; font-weight: 400; }
-.item-title { font-size: 14px; font-weight: 600; }
-.secondary { font-size: 13px; color: var(--text-2); }
-.caption { font-size: 12px; color: var(--text-muted); font-feature-settings: "tnum"; }
-.label-caps { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-muted); }
+.item-title { font-size: 14px; font-weight: 600; color: var(--text); }
+.secondary { font-size: 13px; font-weight: 400; color: var(--text-2); }
+.secondary.muted { color: var(--text-muted); }
+.caption { font-size: 12px; font-weight: 400; color: var(--text-muted); font-feature-settings: "tnum"; }
+.label-caps { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.label-caps.accent { color: var(--accent); }
+.brand { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: var(--text-strong); }
 
-/* ---- Przyciski — DESIGN.md §6 ---- */
+/* ======================================================================
+ * Komponenty — DESIGN.md §6
+ * ====================================================================== */
+
+/* ---- Element panelu ---- */
+
+list.sidebar-nav,
+list.sidebar-playlists {
+  background: none;
+}
+
+list.sidebar-nav > row.sidebar-item {
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 4px;
+  color: var(--text-2);
+  background: none;
+  font-size: 15px;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+list.sidebar-nav > row.sidebar-item image {
+  color: var(--text-2);
+  -gtk-icon-size: 20px;
+  margin-right: 12px;
+  transition: color 150ms ease-out;
+}
+
+list.sidebar-nav > row.sidebar-item:hover {
+  background-color: var(--field-bg);
+  color: var(--text);
+}
+
+list.sidebar-nav > row.sidebar-item:hover image {
+  color: var(--text);
+}
+
+list.sidebar-nav > row.sidebar-item:selected {
+  background-color: var(--raised);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+list.sidebar-nav > row.sidebar-item:selected image {
+  color: var(--accent);
+}
+
+/* Fokus klawiatury w liście: ten sam podwójny pierścień co na przyciskach. */
+list.sidebar-nav > row.sidebar-item:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--text-strong);
+}
+
+list.sidebar-playlists > row {
+  border-radius: 10px;
+  padding: 8px 12px;
+  color: var(--text-2);
+  font-size: 15px;
+  background: none;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+list.sidebar-playlists > row:hover {
+  background-color: var(--field-bg);
+  color: var(--text);
+}
+
+/* ---- Przyciski ---- */
 
 button.pill {
   border-radius: 999px;
   padding: 8px 20px;
+  font-size: 14px;
   font-weight: 600;
-  transition: background-color 150ms ease-out, color 150ms ease-out;
+  transition: background-color 150ms ease-out, color 150ms ease-out, transform 80ms ease-out;
+}
+
+button.pill:active {
+  transform: scale(0.97);
+}
+
+button.pill:disabled {
+  opacity: 0.4;
 }
 
 button.pill.primary {
@@ -88,27 +194,451 @@ button.pill.primary:hover {
   background-color: color-mix(in srgb, var(--accent) 90%, white);
 }
 
-button.pill.primary:disabled {
-  opacity: 0.4;
-}
-
 button.pill.secondary {
   background-color: var(--raised);
   color: var(--text);
 }
 
+button.pill.secondary:hover {
+  background-color: var(--control);
+}
+
+button.icon-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+button.icon-button image {
+  -gtk-icon-size: 22px;
+}
+
+button.icon-button:hover {
+  background-color: var(--raised);
+  color: var(--text);
+}
+
+button.icon-button.raised {
+  background-color: var(--raised);
+}
+
+button.play-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  background-color: var(--text-strong);
+  color: var(--window-bg);
+  transition: background-color 150ms ease-out, transform 80ms ease-out;
+}
+
+button.play-button image {
+  -gtk-icon-size: 22px;
+}
+
+button.play-button:hover {
+  background-color: var(--text);
+}
+
+button.play-button:active {
+  transform: scale(0.97);
+}
+
+button.play-button.large {
+  min-width: 68px;
+  min-height: 68px;
+}
+
+button.play-button.large image {
+  -gtk-icon-size: 26px;
+}
+
+button.toggle-icon {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-muted);
+  transition: color 150ms ease-out, background-color 150ms ease-out;
+}
+
+button.toggle-icon image {
+  -gtk-icon-size: 20px;
+}
+
+button.toggle-icon:hover {
+  background-color: var(--raised);
+}
+
+button.toggle-icon:checked {
+  background: none;
+  color: var(--accent);
+}
+
+/* Pigułki sortowania: grupa na field_bg, aktywna na control. */
+.segmented {
+  background-color: var(--field-bg);
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.segmented > button {
+  border-radius: 10px;
+  padding: 6px 16px;
+  background: none;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 400;
+  box-shadow: none;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.segmented > button:hover {
+  color: var(--text);
+}
+
+.segmented > button:checked {
+  background-color: var(--control);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
 /* Fokus klawiatury: podwójny pierścień, nigdy nie znika (DESIGN.md §6). */
-button:focus-visible {
+button:focus-visible,
+.segmented > button:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--window-bg), 0 0 0 4px var(--text-strong);
 }
 
-/* ---- Szkielet M4.1: stan połączenia z demonem ---- */
+/* ---- Karta albumu (siatka — M4.3) ---- */
 
-.connection-status {
-  font-size: 15px;
+.album-card .cover {
+  border-radius: 10px;
+  background-color: var(--field-bg);
+}
+
+.album-card .cover-scrim {
+  border-radius: 10px;
+  background-color: transparent;
+  transition: background-color 150ms ease-out;
+}
+
+.album-card:hover .cover-scrim {
+  background-color: var(--scrim);
+}
+
+.album-card .cover-play {
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+
+.album-card:hover .cover-play {
+  opacity: 1;
+}
+
+.album-card .now-playing-badge {
+  border-radius: 999px;
+  padding: 4px 10px;
+  background-color: var(--window-bg);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ---- Wiersz utworu (M4.4) ---- */
+
+.track-row {
+  border-radius: 8px;
+  transition: background-color 150ms ease-out;
+}
+
+.track-row:hover {
+  background-color: var(--field-bg);
+}
+
+.track-row:selected {
+  background-color: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--control);
+}
+
+.track-row.playing {
+  background-color: var(--accent-tint);
+}
+
+.track-row.playing .item-title,
+.track-row.playing .secondary {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---- Suwaki pozycji i głośności ---- */
+
+scale.progress,
+scale.volume {
+  padding: 8px 0;
+}
+
+scale.progress > trough,
+scale.volume > trough {
+  min-height: 4px;
+  border-radius: 999px;
+  background-color: var(--control);
+  transition: min-height 150ms ease-out;
+}
+
+scale.progress > trough > highlight {
+  border-radius: 999px;
+  background-color: var(--accent);
+}
+
+scale.volume > trough > highlight {
+  border-radius: 999px;
+  background-color: var(--text);
+}
+
+scale.progress > trough > slider,
+scale.volume > trough > slider {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  background: none;
+  box-shadow: none;
+  border: none;
+}
+
+scale.progress:hover > trough,
+scale.volume:hover > trough {
+  min-height: 6px;
+}
+
+scale.progress:hover > trough > slider,
+scale.volume:hover > trough > slider,
+scale.progress:active > trough > slider,
+scale.volume:active > trough > slider {
+  min-width: 14px;
+  min-height: 14px;
+  margin: -4px;
+  border-radius: 999px;
+  background-color: var(--text-strong);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+}
+
+/* ---- Plakietka formatu ---- */
+
+.format-badge {
+  border: 1px solid var(--control);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--text-2);
-  padding: 32px 40px;
+}
+
+/* ---- Pole wyszukiwania ---- */
+
+entry.search,
+.search > text {
+  font-size: 15px;
+}
+
+entry.search {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background-color: var(--field-bg);
+  color: var(--text);
+  box-shadow: none;
+  outline: none;
+  transition: box-shadow 150ms ease-out;
+}
+
+entry.search > image {
+  color: var(--text-muted);
+  margin-right: 8px;
+}
+
+entry.search > text > placeholder {
+  color: var(--text-muted);
+}
+
+entry.search:focus-within {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* ---- Pasek postępu skanu ---- */
+
+progressbar.scan-progress > trough {
+  min-height: 6px;
+  border-radius: 999px;
+  background-color: var(--control);
+}
+
+progressbar.scan-progress > trough > progress {
+  min-height: 6px;
+  border-radius: 999px;
+  background-color: var(--accent);
+}
+
+/* ======================================================================
+ * Układ okna — DESIGN.md §4–§5
+ * ====================================================================== */
+
+/* Tło okna maluje ApollonGlow pod spodem; warstwy nad nim są przezroczyste. */
+window.apollon-main {
+  background-color: var(--window-bg);
+}
+
+.content-area,
+.content-area > toolbarview,
+.view-stack {
+  background: none;
+}
+
+/* Nagłówki bez paska tytułu: przezroczyste, bez linii. */
+.sidebar-pane headerbar,
+.content-area headerbar {
+  background: none;
+  box-shadow: none;
+  min-height: 48px;
+}
+
+.sidebar-pane {
+  background-color: var(--sidebar-bg);
+  box-shadow: inset -1px 0 var(--border);
+}
+
+.sidebar-body {
+  padding: 8px 16px 24px 16px;
+}
+
+.sidebar-pane .brand {
+  margin: 0 8px;
+}
+
+.sidebar-pane entry.search {
+  margin: 20px 0 24px 0;
+}
+
+.sidebar-section-title {
+  margin: 28px 12px 8px 12px;
+}
+
+.library-status {
+  margin: 16px 12px 0 12px;
+}
+
+/* Treść widoku: 32 px góra/dół, 40 px lewo/prawo; bloki co 24 px. */
+.view {
+  padding: 16px 40px 32px 40px;
+}
+
+.view > * + * {
+  margin-top: 24px;
+}
+
+.view-placeholder {
+  font-size: 15px;
+  color: var(--text-muted);
+}
+
+/* Pasek odtwarzania: cała szerokość, min. 84 px. */
+.player-bar {
+  min-height: 84px;
+  padding: 0 24px;
+  background-color: var(--surface-bar);
+  box-shadow: inset 0 1px var(--border);
+}
+
+.player-bar .empty-text {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.player-bar .now-zone > * + * {
+  margin-left: 12px;
+}
+
+.player-bar .bar-cover {
+  min-width: 56px;
+  min-height: 56px;
+  border-radius: 8px;
+  background-color: var(--field-bg);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.player-bar .bar-cover image {
+  color: var(--text-muted);
+  -gtk-icon-size: 24px;
+}
+
+.player-bar .controls > * + * {
+  margin-left: 12px;
+}
+
+.player-bar .timeline {
+  margin-top: 2px;
+}
+
+.player-bar .timeline > * + * {
+  margin-left: 12px;
+}
+
+.player-bar .side-zone > * + * {
+  margin-left: 12px;
+}
+
+.player-bar scale.volume {
+  min-width: 96px;
+}
+
+/* ======================================================================
+ * Poświata — DESIGN.md §8 (ApollonGlow, client-gtk/glow.c)
+ * ====================================================================== */
+
+glow {
+  background-color: var(--window-bg);
+}
+
+/* Plamy: miękki gradient do przezroczystości zamiast filtra blur (tani w każdej klatce). */
+glow > .glow-accent,
+glow > .glow-second {
+  opacity: 0;
+  transition: opacity 600ms ease-out;
+}
+
+glow > .glow-accent {
+  min-width: 1100px;
+  min-height: 900px;
+  background-image: radial-gradient(closest-side, var(--accent), color-mix(in srgb, var(--accent) 35%, transparent) 45%, transparent);
+}
+
+glow > .glow-second {
+  min-width: 1200px;
+  min-height: 1000px;
+  background-image: radial-gradient(closest-side, var(--glow-2), color-mix(in srgb, var(--glow-2) 30%, transparent) 50%, transparent);
+}
+
+/* Krycie 20–24% (§8). */
+glow.active > .glow-accent {
+  opacity: 0.22;
+}
+
+glow.active > .glow-second {
+  opacity: 0.2;
+}
+
+/* ======================================================================
+ * Ekrany pomocnicze: stan połączenia z demonem (M4.1)
+ * ====================================================================== */
+
+.connection-failed {
+  background-color: var(--window-bg);
 }
 
 .connection-failed .log-path {

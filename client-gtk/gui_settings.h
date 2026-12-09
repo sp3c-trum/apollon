@@ -1,0 +1,40 @@
+/*
+ * gui_settings — stan okna między uruchomieniami: <paths_config_dir()>/gui.ini
+ * (%APPDATA%\apollon\gui.ini). Bez GTK, żeby dało się to testować bez okna.
+ *
+ *   [window]  width, height (rozmiar niezmaksymalizowany, piksele GTK),
+ *             maximized, x, y (piksele ekranu; tylko gdy has_position)
+ *   [view]    current — nazwa ostatniego widoku ("albums", ...)
+ *
+ * Brak pliku, uszkodzony plik albo brakujący klucz = wartość „brak”
+ * (0/false/NULL): okno zostaje wtedy przy rozmiarze z window.ui.
+ */
+#ifndef APOLLON_GUI_SETTINGS_H
+#define APOLLON_GUI_SETTINGS_H
+
+#include <stdbool.h>
+
+typedef struct {
+    int width, height; /* 0 = brak */
+    bool maximized;
+    bool has_position;
+    int x, y;
+    char *view; /* NULL = brak */
+} gui_settings;
+
+/* Ścieżka pliku: <paths_config_dir()>/gui.ini. g_free(); NULL, gdy brak katalogu. */
+char *gui_settings_path(void);
+
+/* Wczytuje z `path` (NULL = gui_settings_path()). Zawsze wypełnia *out. */
+void gui_settings_load(const char *path, gui_settings *out);
+
+/*
+ * Zapisuje do `path` (NULL = gui_settings_path()), tworząc katalog. Najpierw
+ * do pliku obok, potem podmiana, więc przerwany zapis nie psuje starego.
+ * 0 = OK, < 0 = błąd.
+ */
+int gui_settings_save(const char *path, const gui_settings *s);
+
+void gui_settings_clear(gui_settings *s); /* NULL dozwolony */
+
+#endif

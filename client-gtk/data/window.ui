@@ -1,81 +1,564 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Główne okno (M4.1: na razie tylko stan połączenia z apollond). -->
+<!--
+  Główne okno — docs/DESIGN.md §5: panel boczny 240 px, obszar widoków,
+  pasek odtwarzania na całą szerokość, pod wszystkim poświata (ApollonGlow).
+  Wygląd wyłącznie w style.css; tu tylko struktura, klasy i punkty przełamania.
+-->
 <interface domain="apollon">
   <requires lib="gtk" version="4.0"/>
   <requires lib="libadwaita" version="1.0"/>
   <template class="ApollonWindow" parent="AdwApplicationWindow">
     <property name="title">apollon</property>
-    <property name="default-width">1100</property>
-    <property name="default-height">720</property>
+    <property name="default-width">1280</property>
+    <property name="default-height">800</property>
+    <property name="width-request">400</property>
+    <property name="height-request">320</property>
+    <style>
+      <class name="apollon-main"/>
+    </style>
+
+    <!-- §5: poniżej 900 px panel boczny się chowa (wysuwa go przycisk w nagłówku). -->
+    <child>
+      <object class="AdwBreakpoint">
+        <condition>max-width: 900px</condition>
+        <setter object="split_view" property="collapsed">True</setter>
+      </object>
+    </child>
+    <!-- §5: poniżej 640 px pasek ukrywa losowo/powtarzaj, plakietkę i suwak głośności. -->
+    <child>
+      <object class="AdwBreakpoint">
+        <condition>max-width: 640px</condition>
+        <setter object="split_view" property="collapsed">True</setter>
+        <setter object="shuffle_button" property="visible">False</setter>
+        <setter object="repeat_button" property="visible">False</setter>
+        <setter object="format_badge" property="visible">False</setter>
+        <setter object="volume_scale" property="visible">False</setter>
+      </object>
+    </child>
+
     <property name="content">
-      <object class="AdwToolbarView">
-        <child type="top">
-          <object class="AdwHeaderBar"/>
-        </child>
-        <property name="content">
-          <object class="GtkStack" id="stack">
-            <property name="transition-type">crossfade</property>
+      <object class="GtkOverlay">
+        <!-- Pod spodem poświata; reszta okna jest nad nią i ma przezroczyste tło. -->
+        <property name="child">
+          <object class="ApollonGlow" id="glow"/>
+        </property>
+        <child type="overlay">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <layout>
+              <property name="measure">True</property>
+            </layout>
             <child>
-              <object class="GtkStackPage">
-                <property name="name">status</property>
-                <property name="child">
-                  <object class="GtkLabel" id="status_label">
-                    <property name="valign">center</property>
-                    <property name="halign">center</property>
-                    <property name="wrap">True</property>
-                    <property name="justify">center</property>
-                    <property name="label" translatable="yes">Łączę z apollond…</property>
+              <object class="AdwOverlaySplitView" id="split_view">
+                <property name="vexpand">True</property>
+                <property name="min-sidebar-width">240</property>
+                <property name="max-sidebar-width">240</property>
+                <property name="sidebar">
+                  <object class="AdwToolbarView">
                     <style>
-                      <class name="connection-status"/>
+                      <class name="sidebar-pane"/>
                     </style>
-                  </object>
-                </property>
-              </object>
-            </child>
-            <child>
-              <object class="GtkStackPage">
-                <property name="name">failed</property>
-                <property name="child">
-                  <object class="AdwStatusPage" id="failed_page">
-                    <property name="icon-name">dialog-warning-symbolic</property>
-                    <property name="title" translatable="yes">apollond nie może wystartować</property>
-                    <style>
-                      <class name="connection-failed"/>
-                    </style>
-                    <property name="child">
+                    <child type="top">
+                      <object class="AdwHeaderBar">
+                        <property name="show-start-title-buttons">False</property>
+                        <property name="show-end-title-buttons">False</property>
+                        <property name="title-widget">
+                          <object class="AdwBin"/>
+                        </property>
+                        <child type="start">
+                          <object class="GtkLabel">
+                            <property name="label">apollon</property>
+                            <property name="accessible-role">heading</property>
+                            <style>
+                              <class name="brand"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <property name="content">
                       <object class="GtkBox">
                         <property name="orientation">vertical</property>
-                        <property name="halign">center</property>
                         <style>
-                          <class name="failed-box"/>
+                          <class name="sidebar-body"/>
                         </style>
                         <child>
+                          <object class="GtkSearchEntry" id="search_entry">
+                            <property name="placeholder-text" translatable="yes">Szukaj w bibliotece</property>
+                            <style>
+                              <class name="search"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkListBox" id="nav_list">
+                            <property name="selection-mode">browse</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Widoki</property>
+                            </accessibility>
+                            <style>
+                              <class name="sidebar-nav"/>
+                            </style>
+                            <child>
+                              <object class="GtkListBoxRow" id="row_albums">
+                                <property name="name">albums</property>
+                                <style>
+                                  <class name="sidebar-item"/>
+                                </style>
+                                <property name="child">
+                                  <object class="GtkBox">
+                                    <child>
+                                      <object class="GtkImage">
+                                        <property name="icon-name">view-grid-symbolic</property>
+                                        <property name="accessible-role">presentation</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="yes">Albumy</property>
+                                        <property name="xalign">0</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListBoxRow" id="row_artists">
+                                <property name="name">artists</property>
+                                <style>
+                                  <class name="sidebar-item"/>
+                                </style>
+                                <property name="child">
+                                  <object class="GtkBox">
+                                    <child>
+                                      <object class="GtkImage">
+                                        <property name="icon-name">avatar-default-symbolic</property>
+                                        <property name="accessible-role">presentation</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="yes">Wykonawcy</property>
+                                        <property name="xalign">0</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListBoxRow" id="row_tracks">
+                                <property name="name">tracks</property>
+                                <style>
+                                  <class name="sidebar-item"/>
+                                </style>
+                                <property name="child">
+                                  <object class="GtkBox">
+                                    <child>
+                                      <object class="GtkImage">
+                                        <property name="icon-name">apollon-tracks-symbolic</property>
+                                        <property name="accessible-role">presentation</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="yes">Utwory</property>
+                                        <property name="xalign">0</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListBoxRow" id="row_playlists">
+                                <property name="name">playlists</property>
+                                <style>
+                                  <class name="sidebar-item"/>
+                                </style>
+                                <property name="child">
+                                  <object class="GtkBox">
+                                    <child>
+                                      <object class="GtkImage">
+                                        <property name="icon-name">view-list-symbolic</property>
+                                        <property name="accessible-role">presentation</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="yes">Playlisty</property>
+                                        <property name="xalign">0</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListBoxRow" id="row_stats">
+                                <property name="name">stats</property>
+                                <style>
+                                  <class name="sidebar-item"/>
+                                </style>
+                                <property name="child">
+                                  <object class="GtkBox">
+                                    <child>
+                                      <object class="GtkImage">
+                                        <property name="icon-name">apollon-stats-symbolic</property>
+                                        <property name="accessible-role">presentation</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="yes">Statystyki</property>
+                                        <property name="xalign">0</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
                           <object class="GtkLabel">
-                            <property name="label" translatable="yes">Szczegóły są w dzienniku demona:</property>
+                            <property name="label" translatable="yes">Twoje playlisty</property>
+                            <property name="xalign">0</property>
+                            <property name="accessible-role">heading</property>
                             <style>
-                              <class name="secondary"/>
+                              <class name="label-caps"/>
+                              <class name="sidebar-section-title"/>
                             </style>
                           </object>
                         </child>
                         <child>
-                          <object class="GtkLabel" id="log_label">
-                            <property name="selectable">True</property>
+                          <object class="GtkScrolledWindow">
+                            <property name="vexpand">True</property>
+                            <property name="hscrollbar-policy">never</property>
+                            <property name="child">
+                              <!-- Playlisty dojdą w M6. -->
+                              <object class="GtkListBox" id="playlist_list">
+                                <property name="selection-mode">none</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Twoje playlisty</property>
+                                </accessibility>
+                                <style>
+                                  <class name="sidebar-playlists"/>
+                                </style>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="connection_label">
+                            <property name="xalign">0</property>
                             <property name="wrap">True</property>
-                            <property name="wrap-mode">char</property>
+                            <property name="wrap-mode">word-char</property>
+                            <property name="label" translatable="yes">Łączę z apollond…</property>
                             <style>
-                              <class name="log-path"/>
+                              <class name="caption"/>
+                              <class name="library-status"/>
                             </style>
                           </object>
                         </child>
                         <child>
-                          <object class="GtkButton">
-                            <property name="label" translatable="yes">Spróbuj ponownie</property>
-                            <property name="halign">center</property>
-                            <property name="action-name">app.retry</property>
+                          <object class="GtkLabel" id="library_label">
+                            <property name="xalign">0</property>
+                            <property name="wrap">True</property>
+                            <property name="wrap-mode">word-char</property>
+                            <property name="visible">False</property>
                             <style>
-                              <class name="pill"/>
-                              <class name="primary"/>
+                              <class name="caption"/>
+                              <class name="library-status"/>
                             </style>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+                <property name="content">
+                  <object class="AdwToolbarView">
+                    <style>
+                      <class name="content-area"/>
+                    </style>
+                    <child type="top">
+                      <object class="AdwHeaderBar">
+                        <property name="title-widget">
+                          <object class="AdwBin"/>
+                        </property>
+                        <child type="start">
+                          <object class="GtkToggleButton" id="sidebar_button">
+                            <property name="icon-name">sidebar-show-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Panel boczny</property>
+                            <property name="visible" bind-source="split_view" bind-property="collapsed" bind-flags="sync-create"/>
+                            <property name="active" bind-source="split_view" bind-property="show-sidebar" bind-flags="sync-create|bidirectional"/>
+                            <accessibility>
+                              <property name="label" translatable="yes">Panel boczny</property>
+                            </accessibility>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <property name="content">
+                      <object class="GtkStack" id="content_stack">
+                        <property name="transition-type">crossfade</property>
+                        <child>
+                          <object class="GtkStackPage">
+                            <property name="name">views</property>
+                            <property name="child">
+                          <object class="GtkStack" id="view_stack">
+                            <property name="transition-type">crossfade</property>
+                            <style>
+                              <class name="view-stack"/>
+                            </style>
+                            <child>
+                              <object class="GtkStackPage">
+                                <property name="name">albums</property>
+                                <property name="title" translatable="yes">Albumy</property>
+                                <property name="child">
+                                  <object class="GtkScrolledWindow">
+                                    <property name="hscrollbar-policy">never</property>
+                                    <property name="child">
+                                      <object class="GtkBox">
+                                        <property name="orientation">vertical</property>
+                                        <style>
+                                          <class name="view"/>
+                                        </style>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Albumy</property>
+                                            <property name="xalign">0</property>
+                                            <property name="accessible-role">heading</property>
+                                            <style>
+                                              <class name="title-view"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Ten widok jeszcze powstaje.</property>
+                                            <property name="xalign">0</property>
+                                            <style>
+                                              <class name="view-placeholder"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkStackPage">
+                                <property name="name">artists</property>
+                                <property name="title" translatable="yes">Wykonawcy</property>
+                                <property name="child">
+                                  <object class="GtkScrolledWindow">
+                                    <property name="hscrollbar-policy">never</property>
+                                    <property name="child">
+                                      <object class="GtkBox">
+                                        <property name="orientation">vertical</property>
+                                        <style>
+                                          <class name="view"/>
+                                        </style>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Wykonawcy</property>
+                                            <property name="xalign">0</property>
+                                            <property name="accessible-role">heading</property>
+                                            <style>
+                                              <class name="title-view"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Ten widok jeszcze powstaje.</property>
+                                            <property name="xalign">0</property>
+                                            <style>
+                                              <class name="view-placeholder"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkStackPage">
+                                <property name="name">tracks</property>
+                                <property name="title" translatable="yes">Utwory</property>
+                                <property name="child">
+                                  <object class="GtkScrolledWindow">
+                                    <property name="hscrollbar-policy">never</property>
+                                    <property name="child">
+                                      <object class="GtkBox">
+                                        <property name="orientation">vertical</property>
+                                        <style>
+                                          <class name="view"/>
+                                        </style>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Utwory</property>
+                                            <property name="xalign">0</property>
+                                            <property name="accessible-role">heading</property>
+                                            <style>
+                                              <class name="title-view"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Ten widok jeszcze powstaje.</property>
+                                            <property name="xalign">0</property>
+                                            <style>
+                                              <class name="view-placeholder"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkStackPage">
+                                <property name="name">playlists</property>
+                                <property name="title" translatable="yes">Playlisty</property>
+                                <property name="child">
+                                  <object class="GtkScrolledWindow">
+                                    <property name="hscrollbar-policy">never</property>
+                                    <property name="child">
+                                      <object class="GtkBox">
+                                        <property name="orientation">vertical</property>
+                                        <style>
+                                          <class name="view"/>
+                                        </style>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Playlisty</property>
+                                            <property name="xalign">0</property>
+                                            <property name="accessible-role">heading</property>
+                                            <style>
+                                              <class name="title-view"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Ten widok jeszcze powstaje.</property>
+                                            <property name="xalign">0</property>
+                                            <style>
+                                              <class name="view-placeholder"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkStackPage">
+                                <property name="name">stats</property>
+                                <property name="title" translatable="yes">Statystyki</property>
+                                <property name="child">
+                                  <object class="GtkScrolledWindow">
+                                    <property name="hscrollbar-policy">never</property>
+                                    <property name="child">
+                                      <object class="GtkBox">
+                                        <property name="orientation">vertical</property>
+                                        <style>
+                                          <class name="view"/>
+                                        </style>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Statystyki</property>
+                                            <property name="xalign">0</property>
+                                            <property name="accessible-role">heading</property>
+                                            <style>
+                                              <class name="title-view"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkLabel">
+                                            <property name="label" translatable="yes">Ten widok jeszcze powstaje.</property>
+                                            <property name="xalign">0</property>
+                                            <style>
+                                              <class name="view-placeholder"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </property>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                          </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkStackPage">
+                            <property name="name">failed</property>
+                            <property name="child">
+                              <object class="AdwStatusPage" id="failed_page">
+                                <property name="icon-name">dialog-warning-symbolic</property>
+                                <property name="title" translatable="yes">apollond nie może wystartować</property>
+                                <style>
+                                  <class name="connection-failed"/>
+                                </style>
+                                <property name="child">
+                                  <object class="GtkBox">
+                                    <property name="orientation">vertical</property>
+                                    <property name="halign">center</property>
+                                    <style>
+                                      <class name="failed-box"/>
+                                    </style>
+                                    <child>
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="yes">Szczegóły są w dzienniku demona:</property>
+                                        <style>
+                                          <class name="secondary"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel" id="log_label">
+                                        <property name="selectable">True</property>
+                                        <!-- Bez fokusu: inaczej łapie go na starcie i zaznacza całą ścieżkę. -->
+                                        <property name="focusable">False</property>
+                                        <property name="wrap">True</property>
+                                        <property name="wrap-mode">char</property>
+                                        <style>
+                                          <class name="log-path"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkButton">
+                                        <property name="label" translatable="yes">Spróbuj ponownie</property>
+                                        <property name="halign">center</property>
+                                        <property name="action-name">app.retry</property>
+                                        <style>
+                                          <class name="pill"/>
+                                          <class name="primary"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </property>
+                              </object>
+                            </property>
                           </object>
                         </child>
                       </object>
@@ -84,8 +567,269 @@
                 </property>
               </object>
             </child>
+
+            <!-- Pasek odtwarzania (§5): dane dojdą w M4.5. -->
+            <child>
+              <object class="GtkStack" id="bar_stack">
+                <property name="transition-type">crossfade</property>
+                <style>
+                  <class name="player-bar"/>
+                </style>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">empty</property>
+                    <property name="child">
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Nic nie gra — wybierz album, żeby zacząć</property>
+                        <property name="ellipsize">end</property>
+                        <style>
+                          <class name="empty-text"/>
+                        </style>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">playing</property>
+                    <property name="child">
+                      <object class="GtkCenterBox">
+                        <property name="shrink-center-last">False</property>
+                        <property name="start-widget">
+                          <object class="GtkBox">
+                            <style>
+                              <class name="now-zone"/>
+                            </style>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="valign">center</property>
+                                <property name="overflow">hidden</property>
+                                <style>
+                                  <class name="bar-cover"/>
+                                </style>
+                                <child>
+                                  <object class="GtkImage">
+                                    <property name="icon-name">apollon-tracks-symbolic</property>
+                                    <property name="hexpand">True</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="orientation">vertical</property>
+                                <property name="valign">center</property>
+                                <child>
+                                  <object class="GtkLabel" id="bar_title">
+                                    <property name="xalign">0</property>
+                                    <property name="ellipsize">end</property>
+                                    <property name="max-width-chars">28</property>
+                                    <style>
+                                      <class name="item-title"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="bar_subtitle">
+                                    <property name="xalign">0</property>
+                                    <property name="ellipsize">end</property>
+                                    <property name="max-width-chars">32</property>
+                                    <style>
+                                      <class name="secondary"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                        <property name="center-widget">
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <property name="valign">center</property>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="halign">center</property>
+                                <style>
+                                  <class name="controls"/>
+                                </style>
+                    <child>
+                      <object class="GtkToggleButton" id="shuffle_button">
+                        <property name="icon-name">media-playlist-shuffle-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Losowo</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Losowo</property>
+                        </accessibility>
+                        <style>
+                          <class name="toggle-icon"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="prev_button">
+                        <property name="icon-name">media-skip-backward-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Poprzedni</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Poprzedni</property>
+                        </accessibility>
+                        <style>
+                          <class name="icon-button"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="play_button">
+                        <property name="icon-name">media-playback-start-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Odtwórz</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Odtwórz</property>
+                        </accessibility>
+                        <style>
+                          <class name="play-button"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="next_button">
+                        <property name="icon-name">media-skip-forward-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Następny</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Następny</property>
+                        </accessibility>
+                        <style>
+                          <class name="icon-button"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkToggleButton" id="repeat_button">
+                        <property name="icon-name">media-playlist-repeat-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Powtarzaj</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Powtarzaj</property>
+                        </accessibility>
+                        <style>
+                          <class name="toggle-icon"/>
+                        </style>
+                      </object>
+                    </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox">
+                                <style>
+                                  <class name="timeline"/>
+                                </style>
+                                <child>
+                                  <object class="GtkLabel" id="time_label">
+                                    <property name="label">0:00</property>
+                                    <style>
+                                      <class name="caption"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkScale" id="progress_scale">
+                                    <property name="hexpand">True</property>
+                                    <property name="adjustment">
+                                      <object class="GtkAdjustment">
+                                        <property name="upper">1</property>
+                                      </object>
+                                    </property>
+                                    <accessibility>
+                                      <property name="label" translatable="yes">Pozycja w utworze</property>
+                                    </accessibility>
+                                    <style>
+                                      <class name="progress"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="duration_label">
+                                    <property name="label">0:00</property>
+                                    <style>
+                                      <class name="caption"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                        <property name="end-widget">
+                          <object class="GtkBox">
+                            <property name="valign">center</property>
+                            <style>
+                              <class name="side-zone"/>
+                            </style>
+                            <child>
+                              <object class="GtkLabel" id="format_badge">
+                                <property name="valign">center</property>
+                                <property name="visible">False</property>
+                                <style>
+                                  <class name="format-badge"/>
+                                </style>
+                              </object>
+                            </child>
+                    <child>
+                      <object class="GtkButton" id="mute_button">
+                        <property name="icon-name">audio-volume-high-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Wycisz</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Wycisz</property>
+                        </accessibility>
+                        <style>
+                          <class name="icon-button"/>
+                        </style>
+                      </object>
+                    </child>
+                            <child>
+                              <object class="GtkScale" id="volume_scale">
+                                <property name="valign">center</property>
+                                <property name="adjustment">
+                                  <object class="GtkAdjustment">
+                                    <property name="upper">100</property>
+                                    <property name="value">100</property>
+                                  </object>
+                                </property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Głośność</property>
+                                </accessibility>
+                                <style>
+                                  <class name="volume"/>
+                                </style>
+                              </object>
+                            </child>
+                    <child>
+                      <object class="GtkButton" id="queue_button">
+                        <property name="icon-name">view-list-bullet-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Kolejka</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Kolejka</property>
+                        </accessibility>
+                        <style>
+                          <class name="icon-button"/>
+                        </style>
+                      </object>
+                    </child>
+                          </object>
+                        </property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+              </object>
+            </child>
           </object>
-        </property>
+        </child>
       </object>
     </property>
   </template>

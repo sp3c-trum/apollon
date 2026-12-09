@@ -77,6 +77,18 @@ int search_query(search *s, const char *phrase, int limit, search_order order, s
 /* NULL wolno. */
 void search_hits_free(search_hit *hits, size_t count);
 
+/* Stan biblioteki do paska bocznego GUI (jedna migawka bazy). */
+typedef struct {
+    int64_t folders;    /* liczba folderów biblioteki */
+    char *first_folder; /* ścieżka folderu dodanego najwcześniej; NULL, gdy nie ma */
+    int64_t tracks;     /* liczba utworów */
+    int64_t scanned_at; /* najnowszy koniec pełnego skanu (s, UTC); 0 = żaden */
+} search_summary_info;
+
+/* Wypełnia *out (zwolnić search_summary_clear()). */
+int search_summary(search *s, search_summary_info *out);
+void search_summary_clear(search_summary_info *info); /* NULL wolno */
+
 /* NULL wolno. */
 void search_close(search *s);
 

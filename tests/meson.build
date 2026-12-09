@@ -458,10 +458,30 @@ test('ui-text', test_ui_text, depends: po_targets[0])
 test_gtk_css = executable(
   'test_gtk_css',
   'test_gtk_css.c',
-  dependencies: [gtk_dep, platform_dep, gui_resources_dep],
+  dependencies: [apollon_gui_core_dep, platform_dep],
 )
 
-test('gtk-css', test_gtk_css, env: {'ASAN_OPTIONS': 'halt_on_error=1:abort_on_error=1:malloc_context_size=0'}, timeout: 120)
+gui_test_env = {'ASAN_OPTIONS': 'halt_on_error=1:abort_on_error=1:malloc_context_size=0'}
+test('gtk-css', test_gtk_css, env: gui_test_env, timeout: 120)
+
+# gui.ini: zapis, odczyt, uszkodzony plik, katalog z polskimi znakami.
+test_gui_settings = executable(
+  'test_gui_settings',
+  'test_gui_settings.c',
+  dependencies: [apollon_gui_text_dep],
+)
+
+test('gui-settings', test_gui_settings)
+
+# Główne okno z szablonu: widoki, pasek, poświata, gui.ini, punkt przełamania.
+# Otwiera prawdziwe okno, więc nie równolegle z innymi testami GUI.
+test_gui_window = executable(
+  'test_gui_window',
+  'test_gui_window.c',
+  dependencies: [apollon_gui_core_dep, platform_dep],
+)
+
+test('gui-window', test_gui_window, env: gui_test_env, timeout: 180, is_parallel: false)
 
 # Test integracyjny M2: apollond z wyjściem "null" sterowany przez apollonctl,
 # zdarzenia zbiera osobny klient "persistent". Gra w czasie rzeczywistym.

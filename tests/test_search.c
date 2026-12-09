@@ -497,6 +497,46 @@ out:
     return failed;
 }
 
+static int test_summary(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "podsumowanie.db", NULL);
+    db *d = NULL;
+    search *s = NULL;
+    search_summary_info info = {0};
+    int64_t first = 0, second = 0;
+
+    fprintf(stderr, "stan biblioteki\n");
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(search_open(path, &s) == SEARCH_OK);
+    CHECK(search_summary(s, &info) == SEARCH_OK);
+    CHECK(info.folders == 0 && info.first_folder == NULL && info.tracks == 0 &&
+          info.scanned_at == 0);
+
+    CHECK(db_folder_add(d, "C:/Muzyka/Łąka", &first) == DB_OK);
+    CHECK(db_folder_add(d, "D:/Inne", &second) == DB_OK);
+    const spec a = {"s1", "Jeden", "W", NULL, "A", 0, 1, 1};
+    const spec b = {"s2", "Dwa", "W", NULL, "A", 0, 1, 2};
+    CHECK(put(d, first, &a) == DB_OK && put(d, first, &b) == DB_OK);
+    CHECK(search_summary(s, &info) == SEARCH_OK);
+    CHECK(info.folders == 2 && info.tracks == 2 && info.scanned_at == 0);
+    CHECK(info.first_folder != NULL && strcmp(info.first_folder, "C:/Muzyka/Łąka") == 0);
+    search_summary_clear(&info);
+
+    CHECK(db_folder_set_scanned(d, first, 1000) == DB_OK);
+    CHECK(db_folder_set_scanned(d, second, 2000) == DB_OK);
+    CHECK(search_summary(s, &info) == SEARCH_OK && info.scanned_at == 2000);
+    CHECK(search_summary(NULL, &info) == SEARCH_ERR_INVAL &&
+          search_summary(s, NULL) == SEARCH_ERR_INVAL);
+
+out:
+    search_summary_clear(&info);
+    search_close(s);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     platform_console_init();
@@ -509,7 +549,7 @@ int main(int argc, char **argv)
     if (base == NULL)
         return 1;
     const int failed = test_fold() != 0 || test_queries(base) != 0 || test_updates(base) != 0 ||
-                       test_read_only(base) != 0 || test_perf(base) != 0;
+                       test_read_only(base) != 0 || test_summary(base) != 0 || test_perf(base) != 0;
     remove_tree(base);
     g_free(base);
     if (!failed)

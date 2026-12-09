@@ -11,7 +11,7 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Testy: meson test -C build --print-errorlogs
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
-- GUI z katalogu build: ASAN_OPTIONS=malloc_context_size=0 ./build/client-gtk/apollon.exe
+- GUI z katalogu build: ASAN_OPTIONS=malloc_context_size=0 ./build/client-gtk/apollon.exe --apollond build/daemon/apollond.exe
   (bez tej opcji start trwa minuty: ASan na Windowsie wolno rozwija stos przy
   każdym malloc, a libadwaita parsuje duży arkusz CSS). Zmienne GTK niepotrzebne.
 - Po zmianie napisów w GUI: meson compile -C build apollon-update-po
@@ -166,6 +166,28 @@ bieżącym krokiem i odhacz go po skończeniu.
   (platform/locale.h), bo może mieć polskie znaki. ui_text_init ustawia
   LANGUAGE = języki systemu + "pl", bez nazw z kodowaniem (en_US.UTF-8 —
   libintl na nich przerywa listę). LC_ALL=C wyłącza tłumaczenia (2 formy).
+- Akcent i glow_2 zmienia wyłącznie client-gtk/theme.c (gui_theme_set_dynamic:
+  dostawca APPLICATION+1 z :root { --accent; --glow-2 }). Istniejące widżety
+  dostają nowy styl dopiero w następnej klatce — test gtk-css czeka na nią
+  w prawdziwym oknie. Poświata (client-gtk/glow.c) to radial-gradient w CSS,
+  bez filtra blur w każdej klatce; rozmytą okładkę (M7) liczyć raz na utwór.
+- Okno GUI: układ i punkty przełamania (AdwBreakpoint 900/640 px) w
+  client-gtk/data/window.ui. Stan okna w gui.ini w %APPDATA%\apollon
+  (paths_config_dir: platform_roaming_config_dir, bo g_get_user_config_dir
+  na Windowsie to %LOCALAPPDATA%; testy: APOLLON_CONFIG_DIR). Położenia
+  GTK 4 nie ustawia — platform/window.h przez HWND; ustawiać przy "map"
+  (przy realize GDK nadpisuje je, pokazując okno). platform/window.h używa
+  GTK, więc jego pliki (platform_gui_sources) kompiluje client-gtk, nie
+  biblioteka platform linkowana przez demona. gtk_window_close() na oknie
+  bez powierzchni nie robi nic (nie ma close-request).
+- Okno GUI nie ma marginesu cienia (window.csd w style.css): GTK 4.18 na
+  Windowsie z rendererem gl/vulkan po maksymalizacji i przywróceniu malował
+  margines na czarno (z GSK_RENDERER=cairo nie). Sprawdzone pomiarem
+  pikseli ramki; zmiana rozmiaru za krawędź i róg działa bez marginesu.
+  Na Linuksie do ponownej oceny (tam cień nie psuje się).
+- GUI z build nie znajdzie apollond (inny katalog): --apollond
+  build/daemon/apollond.exe. Stan biblioteki w panelu czyta search_summary()
+  z bazy (GTask, bo busy_timeout) po połączeniu i po library_scan_finished.
 - Katalog dziennika demona: paths_log_dir() w common/paths.c — tę samą
   regułę pokazuje GUI na ekranie „apollond nie może wystartować”.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".

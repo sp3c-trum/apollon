@@ -1,0 +1,118 @@
+/*
+ * gui.ini (client-gtk/gui_settings.h): brak pliku i plik uszkodzony dają
+ * wartości „brak”, zapis i odczyt w katalogu z polskimi znakami, nadpisanie
+ * istniejącego pliku, ścieżka z APOLLON_CONFIG_DIR.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include <glib.h>
+#include <glib/gstdio.h>
+
+#include "gui_settings.h"
+#include "platform/startup.h"
+
+static int failed;
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "%s:%d: nie spełnione: %s\n", __FILE__, __LINE__, #cond);              \
+            failed = 1;                                                                            \
+        }                                                                                          \
+    } while (0)
+
+static bool is_empty(const gui_settings *s)
+{
+    return s->width == 0 && s->height == 0 && !s->maximized && !s->has_position && s->view == NULL;
+}
+
+static void write_file(const char *path, const char *text)
+{
+    FILE *f = g_fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL) {
+        fputs(text, f);
+        fclose(f);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    platform_console_init();
+    char **args = NULL;
+    if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
+        return 1;
+    g_strfreev(args);
+
+    char *base = g_dir_make_tmp("apollon-gui-ini-XXXXXX", NULL);
+    if (base == NULL)
+        return 1;
+    /* Katalog jeszcze nie istnieje: zapis musi go założyć. */
+    char *dir = g_build_filename(base, "Zażółć gęślą", "apollon", NULL);
+    char *path = g_build_filename(dir, "gui.ini", NULL);
+    gui_settings s;
+
+    /* Brak pliku. */
+    gui_settings_load(path, &s);
+    CHECK(is_empty(&s));
+
+    /* Zapis i odczyt. */
+    const gui_settings want = {.width = 1280,
+                               .height = 800,
+                               .maximized = true,
+                               .has_position = true,
+                               .x = -1200,
+                               .y = 40,
+                               .view = "tracks"};
+    CHECK(gui_settings_save(path, &want) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.width == 1280 && s.height == 800 && s.maximized && s.has_position && s.x == -1200 &&
+          s.y == 40 && s.view != NULL && strcmp(s.view, "tracks") == 0);
+    gui_settings_clear(&s);
+    CHECK(is_empty(&s));
+
+    /* Nadpisanie: bez położenia i widoku. */
+    const gui_settings second = {.width = 900, .height = 600};
+    CHECK(gui_settings_save(path, &second) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.width == 900 && s.height == 600 && !s.maximized && !s.has_position && s.view == NULL);
+    gui_settings_clear(&s);
+    char *tmp = g_strconcat(path, ".tmp", NULL);
+    CHECK(!g_file_test(tmp, G_FILE_TEST_EXISTS));
+
+    /* Plik uszkodzony: same wartości „brak”. */
+    write_file(path, "\x01\x02 to nie jest ini [[[\n");
+    gui_settings_load(path, &s);
+    CHECK(is_empty(&s));
+    /* Złe liczby i ujemny rozmiar: rozmiar pominięty, reszta zostaje. */
+    write_file(path, "[window]\nwidth=abc\nheight=-5\nx=10\ny=20\n[view]\ncurrent=albums\n");
+    gui_settings_load(path, &s);
+    CHECK(s.width == 0 && s.height == 0 && s.has_position && s.x == 10 && s.y == 20 &&
+          s.view != NULL && strcmp(s.view, "albums") == 0);
+    gui_settings_clear(&s);
+
+    /* Domyślna ścieżka: APOLLON_CONFIG_DIR. */
+    g_setenv("APOLLON_CONFIG_DIR", dir, TRUE);
+    char *def = gui_settings_path();
+    CHECK(def != NULL && strcmp(def, path) == 0);
+    CHECK(gui_settings_save(NULL, &want) == 0);
+    gui_settings_load(NULL, &s);
+    CHECK(s.width == 1280 && s.view != NULL);
+    gui_settings_clear(&s);
+    g_free(def);
+
+    g_remove(path);
+    g_rmdir(dir);
+    char *parent = g_path_get_dirname(dir);
+    g_rmdir(parent);
+    g_rmdir(base);
+    g_free(parent);
+    g_free(tmp);
+    g_free(path);
+    g_free(dir);
+    g_free(base);
+    if (!failed)
+        printf("test_gui_settings: OK\n");
+    return failed;
+}

@@ -302,3 +302,44 @@ void search_hits_free(search_hit *hits, size_t count)
     }
     g_free(hits);
 }
+
+/* ---- stan biblioteki ------------------------------------------------------ */
+
+int search_summary(search *s, search_summary_info *out)
+{
+    if (out == NULL)
+        return SEARCH_ERR_INVAL;
+    memset(out, 0, sizeof(*out));
+    if (s == NULL)
+        return SEARCH_ERR_INVAL;
+
+    /* Jedno zapytanie = jedna migawka: liczby nie rozjadą się w trakcie skanu. */
+    static const char sql[] = "SELECT (SELECT COUNT(*) FROM folders),"
+                              " (SELECT path FROM folders ORDER BY id LIMIT 1),"
+                              " (SELECT COUNT(*) FROM tracks),"
+                              " (SELECT MAX(scanned_at) FROM folders)";
+    sqlite3_stmt *st = NULL;
+    int rc = map_rc(sqlite3_prepare_v2(s->conn, sql, -1, &st, NULL));
+    if (rc == SEARCH_OK) {
+        const int step = sqlite3_step(st);
+        if (step == SQLITE_ROW) {
+            out->folders = sqlite3_column_int64(st, 0);
+            const unsigned char *path = sqlite3_column_text(st, 1);
+            out->first_folder = path != NULL ? g_strdup((const char *)path) : NULL;
+            out->tracks = sqlite3_column_int64(st, 2);
+            out->scanned_at = sqlite3_column_int64(st, 3); /* NULL -> 0 */
+        } else {
+            rc = map_rc(step);
+        }
+    }
+    sqlite3_finalize(st);
+    return rc;
+}
+
+void search_summary_clear(search_summary_info *info)
+{
+    if (info == NULL)
+        return;
+    g_free(info->first_folder);
+    memset(info, 0, sizeof(*info));
+}

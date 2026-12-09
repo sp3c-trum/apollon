@@ -1,0 +1,123 @@
+#include "gui_settings.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include <glib.h>
+#include <glib/gstdio.h>
+
+#include "paths.h"
+
+#define GROUP_WINDOW "window"
+#define GROUP_VIEW "view"
+
+char *gui_settings_path(void)
+{
+    char *dir = paths_config_dir();
+    if (dir == NULL)
+        return NULL;
+    char *path = g_build_filename(dir, "gui.ini", NULL);
+    g_free(dir);
+    return path;
+}
+
+/* Liczba z pliku; brak albo śmieci = 0 i false. */
+static bool get_int(GKeyFile *kf, const char *group, const char *key, int *out)
+{
+    GError *error = NULL;
+    const int v = g_key_file_get_integer(kf, group, key, &error);
+    if (error != NULL) {
+        g_error_free(error);
+        return false;
+    }
+    *out = v;
+    return true;
+}
+
+void gui_settings_load(const char *path, gui_settings *out)
+{
+    memset(out, 0, sizeof(*out));
+    char *own = path == NULL ? gui_settings_path() : NULL;
+    const char *file = path != NULL ? path : own;
+    GKeyFile *kf = g_key_file_new();
+
+    if (file != NULL && g_key_file_load_from_file(kf, file, G_KEY_FILE_NONE, NULL)) {
+        int w = 0, h = 0;
+        if (get_int(kf, GROUP_WINDOW, "width", &w) && get_int(kf, GROUP_WINDOW, "height", &h) &&
+            w > 0 && h > 0) {
+            out->width = w;
+            out->height = h;
+        }
+        out->maximized = g_key_file_get_boolean(kf, GROUP_WINDOW, "maximized", NULL);
+        int x = 0, y = 0;
+        if (get_int(kf, GROUP_WINDOW, "x", &x) && get_int(kf, GROUP_WINDOW, "y", &y)) {
+            out->has_position = true;
+            out->x = x;
+            out->y = y;
+        }
+        char *view = g_key_file_get_string(kf, GROUP_VIEW, "current", NULL);
+        if (view != NULL && view[0] != '\0')
+            out->view = view;
+        else
+            g_free(view);
+    }
+    g_key_file_free(kf);
+    g_free(own);
+}
+
+int gui_settings_save(const char *path, const gui_settings *s)
+{
+    if (s == NULL)
+        return -1;
+    char *own = path == NULL ? gui_settings_path() : NULL;
+    const char *file = path != NULL ? path : own;
+    if (file == NULL)
+        return -1;
+
+    GKeyFile *kf = g_key_file_new();
+    if (s->width > 0 && s->height > 0) {
+        g_key_file_set_integer(kf, GROUP_WINDOW, "width", s->width);
+        g_key_file_set_integer(kf, GROUP_WINDOW, "height", s->height);
+    }
+    g_key_file_set_boolean(kf, GROUP_WINDOW, "maximized", s->maximized);
+    if (s->has_position) {
+        g_key_file_set_integer(kf, GROUP_WINDOW, "x", s->x);
+        g_key_file_set_integer(kf, GROUP_WINDOW, "y", s->y);
+    }
+    if (s->view != NULL)
+        g_key_file_set_string(kf, GROUP_VIEW, "current", s->view);
+
+    gsize len = 0;
+    char *data = g_key_file_to_data(kf, &len, NULL);
+    g_key_file_free(kf);
+
+    int rc = -1;
+    char *dir = g_path_get_dirname(file);
+    char *tmp = g_strconcat(file, ".tmp", NULL);
+    /* g_fopen, nie g_file_set_contents: to drugie zawodziło w %TEMP% (CLAUDE.md). */
+    if (g_mkdir_with_parents(dir, 0700) == 0) {
+        FILE *f = g_fopen(tmp, "wb");
+        if (f != NULL) {
+            const bool written = fwrite(data, 1, len, f) == len;
+            const bool closed = fclose(f) == 0;
+            /* g_rename na Windowsie zastępuje istniejący plik (MoveFileEx). */
+            if (written && closed && g_rename(tmp, file) == 0)
+                rc = 0;
+            else
+                g_remove(tmp);
+        }
+    }
+    g_free(tmp);
+    g_free(dir);
+    g_free(data);
+    g_free(own);
+    return rc;
+}
+
+void gui_settings_clear(gui_settings *s)
+{
+    if (s == NULL)
+        return;
+    g_free(s->view);
+    memset(s, 0, sizeof(*s));
+}

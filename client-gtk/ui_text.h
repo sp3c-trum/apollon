@@ -27,11 +27,37 @@ int ui_text_init(void);
  */
 char *ui_text_locale_dir(void);
 
-/* "1 utwór", "2 utwory", "5 utworów". g_free(). */
+/*
+ * Liczba z odstępami tysięcy jak w makietach: "3 104", "12 345" (twarda
+ * spacja U+00A0, żeby liczba nie łamała się między wierszami). g_free().
+ */
+char *ui_text_number(int64_t n);
+
+/* "1 utwór", "2 utwory", "5 utworów", "3 104 utwory". g_free(). */
 char *ui_text_tracks(int64_t n);
 
 /* "1 album", "2 albumy", "5 albumów". g_free(). */
 char *ui_text_albums(int64_t n);
+
+/* "1 folder", "2 foldery", "5 folderów". g_free(). */
+char *ui_text_folders(int64_t n);
+
+/*
+ * Kiedy był ostatni pełny skan, względem `now` (sekundy od epoki, UTC; dni
+ * liczone w strefie czasowej użytkownika): "zeskanowano dziś", "zeskanowano
+ * wczoraj", "zeskanowano 3 dni temu"; scanned_at <= 0: "jeszcze nie
+ * zeskanowano". g_free().
+ */
+char *ui_text_scanned(int64_t scanned_at, int64_t now);
+
+/*
+ * Stan biblioteki na dole panelu bocznego (DESIGN.md §5), dwa wiersze:
+ * "C:/Muzyka\n3 104 utwory · zeskanowano dziś"; przy kilku folderach
+ * w pierwszym wierszu "2 foldery"; bez folderów "Biblioteka jest pusta".
+ * g_free().
+ */
+char *ui_text_library(int64_t folders, const char *first_folder, int64_t tracks, int64_t scanned_at,
+                      int64_t now);
 
 /* Czas utworu: "m:ss", od godziny "h:mm:ss". Ujemne jak 0. g_free(). */
 char *ui_text_time(int64_t ms);

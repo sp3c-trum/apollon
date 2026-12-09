@@ -18,14 +18,14 @@ apollon_common = static_library(
   'paths.c',
   'protocol.c',
   'search.c',
-  dependencies: [glib_dep, yyjson_dep, sqlite_dep],
+  dependencies: [glib_dep, yyjson_dep, sqlite_dep, platform_dep],
 )
 
 common_dep = declare_dependency(
   sources: version_h,
   include_directories: include_directories('.'),
   link_with: apollon_common,
-  dependencies: [glib_dep, sqlite_dep],
+  dependencies: [glib_dep, sqlite_dep, platform_dep],
 )
 
 # Klient IPC (apollonctl, GUI): wersja blokująca i dla pętli GLib. Osobna

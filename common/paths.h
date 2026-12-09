@@ -12,4 +12,11 @@
  */
 char *paths_log_dir(void);
 
+/*
+ * Katalog ustawień apollon (np. gui.ini): na Windowsie %APPDATA%\apollon,
+ * gdzie indziej $XDG_CONFIG_HOME/apollon. Zmienna APOLLON_CONFIG_DIR ma
+ * pierwszeństwo (testy). Katalogu nie tworzy. g_free(); NULL przy błędzie.
+ */
+char *paths_config_dir(void);
+
 #endif

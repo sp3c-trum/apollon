@@ -75,24 +75,107 @@ int ui_text_init(void)
     return rc == PLATFORM_OK ? 0 : -1;
 }
 
-/* Liczba do napisu i do ngettext: w msgid tylko %d (xgettext nie rozwija makr). */
+/* Liczba dla ngettext (wybór formy); w napisie idzie ui_text_number. */
+static unsigned long plural_of(int64_t n)
+{
+    return n < 0 ? 0 : (unsigned long)(n % 1000000000);
+}
+
 static int count_of(int64_t n)
 {
     return n < 0 ? 0 : n > G_MAXINT ? G_MAXINT : (int)n;
 }
 
+char *ui_text_number(int64_t n)
+{
+    char *digits = g_strdup_printf("%" G_GINT64_FORMAT, n < 0 ? -n : n);
+    const size_t len = strlen(digits);
+    GString *out = g_string_new(n < 0 ? "-" : "");
+    for (size_t i = 0; i < len; i++) {
+        /* Odstęp przed każdą grupą trzech cyfr licząc od końca (od 1 000 w górę). */
+        if (i > 0 && (len - i) % 3 == 0 && len > 3)
+            g_string_append(out, "\u00A0");
+        g_string_append_c(out, digits[i]);
+    }
+    g_free(digits);
+    return g_string_free(out, FALSE);
+}
+
+/* `fmt` z jednym %s na liczbę. */
+static char *with_number(const char *fmt, int64_t n)
+{
+    char *num = ui_text_number(n);
+    char *text = g_strdup_printf(fmt, num);
+    g_free(num);
+    return text;
+}
+
 char *ui_text_tracks(int64_t n)
 {
-    const int c = count_of(n);
-    /* Translators: liczba utworów, np. "3104 utwory". */
-    return g_strdup_printf(ngettext("%d utwór", "%d utworów", (unsigned long)c), c);
+    /* Translators: liczba utworów, %s to liczba z odstępami, np. "3 104 utwory". */
+    return with_number(ngettext("%s utwór", "%s utworów", plural_of(n)), n);
 }
 
 char *ui_text_albums(int64_t n)
 {
-    const int c = count_of(n);
     /* Translators: liczba albumów, np. "248 albumów". */
-    return g_strdup_printf(ngettext("%d album", "%d albumów", (unsigned long)c), c);
+    return with_number(ngettext("%s album", "%s albumów", plural_of(n)), n);
+}
+
+char *ui_text_folders(int64_t n)
+{
+    /* Translators: liczba folderów biblioteki, np. "2 foldery". */
+    return with_number(ngettext("%s folder", "%s folderów", plural_of(n)), n);
+}
+
+char *ui_text_scanned(int64_t scanned_at, int64_t now)
+{
+    if (scanned_at <= 0)
+        return g_strdup(_("jeszcze nie zeskanowano"));
+
+    /* Różnica dni kalendarzowych w strefie użytkownika, nie 24-godzinnych okresów. */
+    GDateTime *then_dt = g_date_time_new_from_unix_local(scanned_at);
+    GDateTime *now_dt = g_date_time_new_from_unix_local(now);
+    int64_t days = 0;
+    if (then_dt != NULL && now_dt != NULL) {
+        GDate a, b;
+        g_date_set_dmy(&a, (GDateDay)g_date_time_get_day_of_month(then_dt),
+                       (GDateMonth)g_date_time_get_month(then_dt),
+                       (GDateYear)g_date_time_get_year(then_dt));
+        g_date_set_dmy(&b, (GDateDay)g_date_time_get_day_of_month(now_dt),
+                       (GDateMonth)g_date_time_get_month(now_dt),
+                       (GDateYear)g_date_time_get_year(now_dt));
+        days = g_date_days_between(&a, &b);
+    }
+    if (then_dt != NULL)
+        g_date_time_unref(then_dt);
+    if (now_dt != NULL)
+        g_date_time_unref(now_dt);
+
+    if (days <= 0) /* dziś (albo zegar się cofnął) */
+        return g_strdup(_("zeskanowano dziś"));
+    if (days == 1)
+        return g_strdup(_("zeskanowano wczoraj"));
+    /* Translators: %d to liczba dni, np. "zeskanowano 3 dni temu". */
+    return g_strdup_printf(
+        ngettext("zeskanowano %d dzień temu", "zeskanowano %d dni temu", plural_of(days)),
+        count_of(days));
+}
+
+char *ui_text_library(int64_t folders, const char *first_folder, int64_t tracks, int64_t scanned_at,
+                      int64_t now)
+{
+    if (folders <= 0)
+        return g_strdup(_("Biblioteka jest pusta"));
+    char *where =
+        folders == 1 && first_folder != NULL ? g_strdup(first_folder) : ui_text_folders(folders);
+    char *count = ui_text_tracks(tracks);
+    char *when = ui_text_scanned(scanned_at, now);
+    char *text = g_strdup_printf("%s\n%s · %s", where, count, when);
+    g_free(when);
+    g_free(count);
+    g_free(where);
+    return text;
 }
 
 char *ui_text_time(int64_t ms)

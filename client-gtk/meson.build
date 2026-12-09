@@ -25,28 +25,48 @@ gui_resources_dep = declare_dependency(link_whole: gui_resources_lib)
 
 gui_c_args = ['-DGETTEXT_PACKAGE="apollon"']
 
-# Teksty zależne od liczb i gettext — bez GTK, żeby test nie potrzebował okna.
+# Teksty zależne od liczb, gettext i gui.ini — bez GTK, żeby testy nie
+# potrzebowały okna.
 apollon_gui_text = static_library(
   'apollon-gui-text',
+  'gui_settings.c',
   'ui_text.c',
   c_args: gui_c_args,
-  dependencies: [platform_dep, glib_dep],
+  dependencies: [common_dep, platform_dep, glib_dep],
 )
 
 apollon_gui_text_dep = declare_dependency(
   link_with: apollon_gui_text,
   include_directories: include_directories('.'),
-  dependencies: [platform_dep, glib_dep],
+  dependencies: [common_dep, platform_dep, glib_dep],
+)
+
+# Całe GUI poza main(): apollon.exe i test gui-window tworzą z tego okno.
+# platform_gui_sources (platform/window.h) używa GTK, więc nie siedzi
+# w bibliotece apollon-platform, którą linkuje demon.
+apollon_gui_core = static_library(
+  'apollon-gui-core',
+  'app.c',
+  'fonts.c',
+  'glow.c',
+  'theme.c',
+  'window.c',
+  platform_gui_sources,
+  c_args: gui_c_args,
+  dependencies: [gtk_dep, adw_dep, ipc_client_dep, apollon_gui_text_dep],
+)
+
+apollon_gui_core_dep = declare_dependency(
+  link_with: apollon_gui_core,
+  include_directories: include_directories('.'),
+  dependencies: [gtk_dep, adw_dep, ipc_client_dep, apollon_gui_text_dep, gui_resources_dep],
 )
 
 apollon = executable(
   'apollon',
-  'app.c',
-  'fonts.c',
   'main.c',
-  'window.c',
   c_args: gui_c_args,
-  dependencies: [gtk_dep, adw_dep, ipc_client_dep, apollon_gui_text_dep, gui_resources_dep],
+  dependencies: [apollon_gui_core_dep],
   win_subsystem: 'windows',
   install: true,
 )
