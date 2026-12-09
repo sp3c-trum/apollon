@@ -37,7 +37,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Nowe zależności tylko po zapytaniu.
 
 ## Pułapki (nie widać ich w kodzie)
-- Stan projektu, API modułów i znane ograniczenia: docs/M0 cycle.md.
+- Stan projektu, API modułów i znane ograniczenia: docs/M2 cycle.md (M2)
+  i docs/M0 cycle.md (M0–M1: dekodery, ring buffer, wyjście).
 - Protokół IPC: docs/PROTOCOL.md. Jego przykłady są wklejone dosłownie do
   tests/test_protocol.c — zmieniasz jedno, zmień drugie.
 - apollond bez argumentów to demon na \\.\pipe\apollon-<użytkownik>; kod
