@@ -45,6 +45,11 @@ bieżącym krokiem i odhacz go po skończeniu.
   (i --idle-timeout), nigdy pod nazwą domyślną.
 - Handler poleceń w ipc_server jest wołany równolegle z wątków wszystkich
   klientów; ipc_server_broadcast() nie blokuje (kolejka wysyłki na sesję).
+- Stan odtwarzania (kolejka, player, głośność) należy do wątku kontrolera
+  i nie ma blokady: z innych wątków tylko przez controller_command().
+  Callbacki kontrolera (emit, playback) nie mogą wołać controller_*().
+- Demon w testach dostaje --output null; głośność mnoży próbki w wątku audio
+  (daemon/gain.c), więc tam też zero malloc, locków i I/O.
 - Każdy main() zaczyna od platform_console_init() i platform_args_utf8();
   argv i argc z main() nie nadają się do użytku (strona kodowa, inny podział).
 - output_open() i output_close() muszą iść z tego samego wątku (COM).

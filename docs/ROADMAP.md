@@ -22,7 +22,7 @@ Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odha
 
 - [x] 1. Protokół w `common/protocol.h` i opis w `docs/PROTOCOL.md`. Polecenia: hello, play, pause, resume, stop, next, prev, seek, set_volume, queue_add, queue_clear, status, quit. Zdarzenia: state_changed, track_changed, position, volume_changed.
 - [x] 2. Serwer IPC: transport w warstwie platformowej (`platform/ipc.h`; na Windowsie named pipe `\\.\pipe\apollon-<nazwa użytkownika>`, tylko dla bieżącego użytkownika), sesje w `daemon/ipc_server.c` (wątek czytający i piszący na każdego klienta), jedna instancja, reguły zakończenia demona w `daemon/lifecycle.c`.
-- [ ] 3. Kolejka i stan odtwarzania w kontrolerze.
+- [x] 3. Kolejka i stan odtwarzania w kontrolerze (`daemon/controller.c`: jeden wątek-właściciel stanu, polecenia przez kolejkę komunikatów; `daemon/queue.c`; głośność z rampą w `player`; licznik przesłuchanego czasu utworu dla M3.6).
 - [ ] 4. `apollonctl` z poleceniami `play`, `pause`, `next`, `status` oraz `watch` (wypisuje zdarzenia na żywo).
 - [ ] 5. Gapless: następny utwór otwierany i buforowany przed końcem bieżącego.
 - [ ] 6. apollond budowany jako program bez okna konsoli; apollonctl jako zwykły program konsolowy.

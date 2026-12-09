@@ -2,7 +2,9 @@
  * Test apollond jako procesu: uruchamia prawdziwego demona pod własną nazwą
  * kanału IPC i rozmawia z nim przez named pipe.
  *
- * Argumenty: <apollond>
+ * Argumenty: <apollond> [<sine_mono_48.flac> <sine_16_44.flac>]
+ * Demon dostaje wyjście "null". Bez plików audio (brak ffmpeg) przypadek
+ * z odtwarzaniem jest pomijany.
  */
 #include <stdio.h>
 
@@ -28,13 +30,17 @@
 #define EXIT_ALREADY_RUNNING 3
 
 static const char *apollond_exe;
+static const char *audio_tiny;  /* 0,25 s; NULL, gdy plików nie ma */
+static const char *audio_short; /* 1 s */
 
 /* Uruchamia demona; `idle_seconds` NULL = domyślny limit bezczynności. */
 static GSubprocess *spawn_daemon(const char *name, const char *idle_seconds, bool capture_stderr)
 {
-    const char *argv[8];
+    const char *argv[10];
     int n = 0;
     argv[n++] = apollond_exe;
+    argv[n++] = "--output";
+    argv[n++] = "null";
     argv[n++] = "--ipc-name";
     argv[n++] = name;
     if (idle_seconds != NULL) {
@@ -220,8 +226,12 @@ static int test_connection(void)
     protocol_message_free(msg);
     msg = NULL;
 
-    /* Polecenia, których demon jeszcze nie obsługuje (do M2.3), dostają błąd, nie ciszę. */
-    CHECK(client_command_fails(tc, 22, "{\"id\":22,\"cmd\":\"play\"}", PROTOCOL_ERROR_INTERNAL));
+    /* Polecenia trafiają do kontrolera: na pustej kolejce nie ma czego grać. */
+    CHECK(client_command_fails(tc, 22, "{\"id\":22,\"cmd\":\"play\"}", PROTOCOL_ERROR_BAD_STATE));
+    CHECK(client_command_ok(tc, 23, "{\"id\":23,\"cmd\":\"queue_clear\"}"));
+    CHECK(client_command_fails(
+        tc, 24, "{\"id\":24,\"cmd\":\"queue_add\",\"args\":{\"uris\":[\"local:C:/nie/ma.flac\"]}}",
+        PROTOCOL_ERROR_NOT_FOUND));
 
     client_close(tc);
     tc = NULL;
@@ -490,13 +500,154 @@ out:
     return failed;
 }
 
+static char *uri_of(const char *path)
+{
+    char *absolute = g_canonicalize_filename(path, NULL);
+    char *uri = NULL;
+    if (protocol_uri_from_path(absolute, &uri) != PROTOCOL_OK)
+        uri = NULL;
+    g_free(absolute);
+    return uri;
+}
+
+/* Następne zdarzenie inne niż "position"; te są tylko liczone. NULL po rozłączeniu. */
+static protocol_message *next_event(test_client *tc, int *positions)
+{
+    for (;;) {
+        protocol_message *msg = NULL;
+        if (client_recv(tc, &msg) != PROTOCOL_OK)
+            return NULL;
+        if (msg->kind != PROTOCOL_MSG_EVENT) {
+            protocol_message_free(msg);
+            return NULL;
+        }
+        if (msg->u.event.type != PROTOCOL_EVENT_POSITION)
+            return msg;
+        (*positions)++;
+        protocol_message_free(msg);
+    }
+}
+
+static bool expect_track_event(test_client *tc, int *positions, int64_t index, const char *uri,
+                               int64_t duration_ms)
+{
+    protocol_message *msg = next_event(tc, positions);
+    bool ok = msg != NULL && msg->u.event.type == PROTOCOL_EVENT_TRACK_CHANGED &&
+              msg->u.event.queue_index == index && msg->u.event.has_track == (index >= 0);
+    if (ok && index >= 0)
+        ok = strcmp(msg->u.event.track.uri, uri) == 0 &&
+             msg->u.event.track.duration_ms == duration_ms &&
+             strcmp(msg->u.event.track.codec, "flac") == 0;
+    protocol_message_free(msg);
+    return ok;
+}
+
+static bool expect_state_event(test_client *tc, int *positions, protocol_state state)
+{
+    protocol_message *msg = next_event(tc, positions);
+    const bool ok = msg != NULL && msg->u.event.type == PROTOCOL_EVENT_STATE_CHANGED &&
+                    msg->u.event.state == state;
+    protocol_message_free(msg);
+    return ok;
+}
+
+/*
+ * Odtwarzanie przez IPC: jeden klient steruje, drugi słucha zdarzeń. Żaden nie
+ * jest "persistent", więc po końcu kolejki demon sam kończy pracę (reguła 3).
+ */
+static int test_playback(void)
+{
+    if (audio_tiny == NULL) {
+        fprintf(stderr, "test_daemon_ipc: odtwarzanie pominięte, brak plików testowych\n");
+        return 0;
+    }
+
+    int failed = 0;
+    int code = -1;
+    int positions = 0;
+    char *name = test_unique_name("granie");
+    char *uris[2] = {uri_of(audio_tiny), uri_of(audio_short)};
+    char *line = NULL;
+    test_client *ctl = NULL;
+    test_client *listener = NULL;
+    protocol_message *msg = NULL;
+    GSubprocess *proc = spawn_daemon(name, NULL, false);
+    CHECK(proc != NULL);
+    CHECK(uris[0] != NULL && uris[1] != NULL);
+
+    ctl = client_open_hello(name, "transient", "");
+    listener = client_open_hello(name, "transient", ",\"events\":true");
+    CHECK(ctl != NULL && listener != NULL);
+
+    /* queue_add składamy kodekiem: ścieżka może zawierać dowolne znaki. */
+    protocol_message add;
+    memset(&add, 0, sizeof(add));
+    add.kind = PROTOCOL_MSG_COMMAND;
+    add.u.command.id = 2;
+    add.u.command.cmd = PROTOCOL_CMD_QUEUE_ADD;
+    add.u.command.uris = uris;
+    add.u.command.uri_count = 2;
+    CHECK(protocol_serialize(&add, &line, NULL) == PROTOCOL_OK);
+    CHECK(client_send_raw(ctl, line, strlen(line)));
+    msg = client_recv_response(ctl, 2);
+    CHECK(msg != NULL && msg->u.response.ok);
+    CHECK(msg->u.response.result == PROTOCOL_RESULT_QUEUE_ADD && msg->u.response.added == 2);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    /* Zmianę głośności od jednego klienta widzi drugi. */
+    CHECK(client_command_ok(ctl, 3, "{\"id\":3,\"cmd\":\"set_volume\",\"args\":{\"volume\":30}}"));
+    msg = next_event(listener, &positions);
+    CHECK(msg != NULL && msg->u.event.type == PROTOCOL_EVENT_VOLUME_CHANGED);
+    CHECK(msg->u.event.volume == 30);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    CHECK(client_command_ok(ctl, 4, "{\"id\":4,\"cmd\":\"play\"}"));
+    CHECK(expect_track_event(listener, &positions, 0, uris[0], 250));
+    CHECK(expect_state_event(listener, &positions, PROTOCOL_STATE_PLAYING));
+
+    CHECK(client_send(ctl, "{\"id\":5,\"cmd\":\"status\"}"));
+    msg = client_recv_response(ctl, 5);
+    CHECK(msg != NULL && msg->u.response.ok);
+    CHECK(msg->u.response.state == PROTOCOL_STATE_PLAYING && msg->u.response.volume == 30);
+    CHECK(msg->u.response.queue_length == 2 && msg->u.response.has_track);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    /* Drugi utwór, potem koniec kolejki. */
+    CHECK(expect_track_event(listener, &positions, 1, uris[1], 1000));
+    CHECK(expect_track_event(listener, &positions, -1, NULL, 0));
+    CHECK(expect_state_event(listener, &positions, PROTOCOL_STATE_STOPPED));
+    CHECK(positions >= 2); /* 1,25 s grania, pozycja co 250 ms */
+
+    /* Nigdy nie było klienta persistent, odtwarzanie stanęło: demon kończy pracę. */
+    CHECK(client_expect_closed(listener));
+    CHECK(client_expect_closed(ctl));
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    g_object_unref(proc);
+    proc = NULL;
+
+out:
+    protocol_message_free(msg);
+    client_close(ctl);
+    client_close(listener);
+    kill_daemon(proc);
+    g_free(line);
+    g_free(uris[0]);
+    g_free(uris[1]);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
     if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
         return 1;
-    if (argc != 2) {
-        fprintf(stderr, "użycie: test_daemon_ipc <apollond>\n");
+    if (argc != 2 && argc != 4) {
+        fprintf(stderr, "użycie: test_daemon_ipc <apollond> [<0,25s.flac> <1s.flac>]\n");
         g_strfreev(args);
         return 2;
     }
@@ -510,10 +661,14 @@ int main(int argc, char **argv)
     g_free(probe);
 
     apollond_exe = args[1];
+    if (argc == 4) {
+        audio_tiny = args[2];
+        audio_short = args[3];
+    }
 
     static int (*const tests[])(void) = {
-        test_connection,      test_many_clients,       test_abrupt_disconnect,
-        test_second_instance, test_transient_and_quit, test_idle_timeout,
+        test_connection,         test_many_clients, test_abrupt_disconnect, test_second_instance,
+        test_transient_and_quit, test_idle_timeout, test_playback,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

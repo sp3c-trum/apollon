@@ -26,6 +26,23 @@ test_lifecycle = executable(
 
 test('lifecycle', test_lifecycle)
 
+# Kolejka odtwarzania i rampa głośności: czyste funkcje, bez zegara i plików.
+test_queue = executable(
+  'test_queue',
+  'test_queue.c',
+  dependencies: apollond_core_dep,
+)
+
+test('queue', test_queue)
+
+test_gain = executable(
+  'test_gain',
+  'test_gain.c',
+  dependencies: apollond_core_dep,
+)
+
+test('gain', test_gain)
+
 # Transport IPC (platform/ipc.h) bez demona. Testy IPC mają limity czasu,
 # więc nie biegną równolegle z innymi.
 test_ipc = executable(
@@ -55,7 +72,7 @@ test_daemon_ipc = executable(
   dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
 )
 
-test('apollond-ipc', test_daemon_ipc, args: [apollond], is_parallel: false, timeout: 60)
+# Sam test('apollond-ipc') jest niżej, za plikami audio, których używa.
 
 test_ringbuf = executable(
   'test_ringbuf',
@@ -125,6 +142,17 @@ if have_flac_files
     command: ffmpeg_gen + [
       '-i', 'sine=frequency=440:sample_rate=48000:duration=0.25',
       '-ac', '1', '-c:a', 'flac', '-sample_fmt', 's16',
+      '@OUTPUT@',
+    ],
+  )
+
+  # 5 s, 44,1 kHz, stereo, 16 bit — do testów, które potrzebują pozycji ponad 3 s
+  sine_long_flac = custom_target(
+    'sine_long.flac',
+    output: 'sine_long.flac',
+    command: ffmpeg_gen + [
+      '-i', 'sine=frequency=330:sample_rate=44100:duration=5',
+      '-ac', '2', '-c:a', 'flac', '-sample_fmt', 's16',
       '@OUTPUT@',
     ],
   )
@@ -226,3 +254,30 @@ if have_flac_files
 else
   test('apollond-sciezki-utf8', test_cli, args: ['--skip'])
 endif
+
+# Kontroler na wyjściu "null", bez IPC. Gra w czasie rzeczywistym.
+test_controller = executable(
+  'test_controller',
+  'test_controller.c',
+  dependencies: apollond_core_dep,
+)
+
+if have_flac_files
+  test(
+    'controller',
+    test_controller,
+    args: [sine_16_44_flac, sine_mono_48_flac, sine_long_flac],
+    is_parallel: false,
+    timeout: 120,
+  )
+else
+  test('controller', test_controller, args: ['--skip'])
+endif
+
+# Bez plików audio test demona pomija tylko przypadek z odtwarzaniem.
+daemon_ipc_args = [apollond]
+if have_flac_files
+  daemon_ipc_args += [sine_mono_48_flac, sine_16_44_flac]
+endif
+
+test('apollond-ipc', test_daemon_ipc, args: daemon_ipc_args, is_parallel: false, timeout: 60)

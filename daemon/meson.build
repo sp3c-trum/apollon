@@ -23,13 +23,16 @@ miniaudio_dep = dependency('miniaudio', include_type: 'system')
 # Cała logika demona siedzi w bibliotece statycznej, żeby testy mogły ją linkować.
 apollond_core = static_library(
   'apollond-core',
+  'controller.c',
   'decoder.c',
   'decoder_flac.c',
   'decoder_mp3.c',
+  'gain.c',
   'ipc_server.c',
   'lifecycle.c',
   'output.c',
   'player.c',
+  'queue.c',
   'ringbuf.c',
   dependencies: [common_dep, platform_dep, glib_dep, flac_dep, mpg123_dep, miniaudio_dep],
 )

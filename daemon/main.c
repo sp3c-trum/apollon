@@ -1,11 +1,10 @@
 /*
  * apollond — demon odtwarzacza.
  *
- *   apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>]
+ *   apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>] [--output default|null]
  *
- * Słucha poleceń klientów (docs/PROTOCOL.md) i kończy pracę według reguł
- * z lifecycle.h. Kolejka i odtwarzanie przez IPC dojdą w M2.3; na razie demon
- * zna tylko hello, status i quit.
+ * Słucha poleceń klientów (docs/PROTOCOL.md), prowadzi kolejkę i odtwarzanie
+ * (controller.h) i kończy pracę według reguł z lifecycle.h.
  *
  *   apollond --play <plik> [--output default|null]
  *
@@ -24,6 +23,7 @@
 
 #include <glib.h>
 
+#include "controller.h"
 #include "ipc_server.h"
 #include "platform/ipc.h"
 #include "platform/startup.h"
@@ -33,6 +33,7 @@
 static void print_usage(void)
 {
     fprintf(stderr, "użycie: apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>]\n"
+                    "                 [--output default|null]\n"
                     "        apollond --play <plik> [--output default|null]\n"
                     "        apollond --version\n");
 }
@@ -185,32 +186,32 @@ static int run_play(const char *path, const char *backend)
 
 #define EXIT_ALREADY_RUNNING 3
 
-/*
- * Tymczasowa obsługa poleceń do czasu kontrolera (M2.3): status zwraca pusty
- * stan, reszta jest odrzucana. Nie ma stanu, więc jest bezpieczna wątkowo.
- */
-static int handle_ipc_command(void *user, const protocol_command *cmd, protocol_response *resp)
+/* Serwer i kontroler znają się tylko przez te trzy funkcje. */
+typedef struct {
+    ipc_server *server;
+    controller *ctl;
+} daemon_ctx;
+
+/* Wołane równolegle z wątków klientów; kontroler ustawia polecenia w kolejce. */
+static int on_command(void *user, const protocol_command *cmd, protocol_response *resp)
 {
-    (void)user;
-
-    if (cmd->cmd == PROTOCOL_CMD_STATUS) {
-        resp->result = PROTOCOL_RESULT_STATUS;
-        resp->state = PROTOCOL_STATE_STOPPED;
-        resp->position_ms = 0;
-        resp->volume = PROTOCOL_VOLUME_MAX;
-        resp->queue_index = -1;
-        resp->queue_length = 0;
-        resp->has_track = false;
-        return 0;
-    }
-
-    resp->ok = false;
-    resp->error = PROTOCOL_ERROR_INTERNAL;
-    resp->error_message = g_strdup("polecenie jeszcze nieobsługiwane");
-    return 0;
+    daemon_ctx *ctx = user;
+    return controller_command(ctx->ctl, cmd, resp);
 }
 
-static int run_daemon(const char *name_arg, int idle_timeout_ms)
+static void on_event(void *user, const protocol_message *event)
+{
+    daemon_ctx *ctx = user;
+    ipc_server_broadcast(ctx->server, event);
+}
+
+static void on_playback(void *user, bool active)
+{
+    daemon_ctx *ctx = user;
+    ipc_server_playback_changed(ctx->server, active);
+}
+
+static int run_daemon(const char *name_arg, int idle_timeout_ms, const char *backend)
 {
     char *default_name = NULL;
     if (name_arg == NULL && platform_ipc_default_name(&default_name) != PLATFORM_OK) {
@@ -219,13 +220,25 @@ static int run_daemon(const char *name_arg, int idle_timeout_ms)
     }
     const char *name = name_arg != NULL ? name_arg : default_name;
 
+    daemon_ctx ctx = {NULL, NULL};
     const ipc_server_config config = {
         .name = name,
         .idle_timeout_ms = idle_timeout_ms,
-        .handler = handle_ipc_command,
+        .handler = on_command,
+        .user = &ctx,
     };
-    ipc_server *server = NULL;
-    const int rc = ipc_server_new(&config, &server);
+    const int rc = ipc_server_new(&config, &ctx.server);
+
+    /*
+     * Klienci mogą się już łączyć, ale obsłuży ich dopiero ipc_server_run(),
+     * więc kontroler zdąży powstać przed pierwszym poleceniem.
+     */
+    const controller_config ctl_config = {
+        .output_backend = backend,
+        .emit = on_event,
+        .playback = on_playback,
+        .user = &ctx,
+    };
 
     int exit_code = 0;
     if (rc == IPC_SERVER_ERR_BUSY) {
@@ -240,21 +253,28 @@ static int run_daemon(const char *name_arg, int idle_timeout_ms)
     } else if (rc != IPC_SERVER_OK) {
         fprintf(stderr, "apollond: nie da się uruchomić serwera IPC\n");
         exit_code = 1;
-    } else if (ipc_server_run(server) != IPC_SERVER_OK) {
+    } else if (controller_new(&ctl_config, &ctx.ctl) != CONTROLLER_OK) {
+        fprintf(stderr, "apollond: nie da się uruchomić kontrolera\n");
+        exit_code = 1;
+    } else if (ipc_server_run(ctx.server) != IPC_SERVER_OK) {
         fprintf(stderr, "apollond: błąd serwera IPC\n");
         exit_code = 1;
     }
 
-    ipc_server_free(server);
+    /* Najpierw kontroler: jego callbacki piszą do serwera, który musi jeszcze istnieć. */
+    controller_free(ctx.ctl);
+    ipc_server_free(ctx.server);
     g_free(default_name);
     return exit_code;
 }
 
 /* Opcje trybu demona; false = nieznany argument albo zła wartość. */
-static bool parse_daemon_args(int argc, char **argv, const char **name, int *idle_timeout_ms)
+static bool parse_daemon_args(int argc, char **argv, const char **name, int *idle_timeout_ms,
+                              const char **backend)
 {
     *name = NULL;
     *idle_timeout_ms = 0; /* domyślny limit serwera */
+    *backend = NULL;      /* domyślne wyjście audio */
 
     for (int i = 1; i < argc; i++) {
         if (i + 1 >= argc)
@@ -267,6 +287,10 @@ static bool parse_daemon_args(int argc, char **argv, const char **name, int *idl
             if (end == argv[i] || *end != '\0' || seconds < 1 || seconds > 24 * 3600)
                 return false;
             *idle_timeout_ms = (int)(seconds * 1000);
+        } else if (strcmp(argv[i], "--output") == 0) {
+            *backend = argv[++i];
+            if (strcmp(*backend, "default") != 0 && strcmp(*backend, "null") != 0)
+                return false;
         } else {
             return false;
         }
@@ -293,9 +317,10 @@ static int run(int argc, char **argv)
     }
 
     const char *name = NULL;
+    const char *backend = NULL;
     int idle_timeout_ms = 0;
-    if (parse_daemon_args(argc, argv, &name, &idle_timeout_ms))
-        return run_daemon(name, idle_timeout_ms);
+    if (parse_daemon_args(argc, argv, &name, &idle_timeout_ms, &backend))
+        return run_daemon(name, idle_timeout_ms, backend);
 
     print_usage();
     return 2;

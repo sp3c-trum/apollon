@@ -149,15 +149,35 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `status` | — | stan, patrz niżej |
 | `quit` | — | — |
 
-- `play` bez `index` gra bieżący utwór kolejki, a gdy żadnego nie ma — pierwszy.
-  Z `index` przeskakuje do wskazanej pozycji.
-- `pause` wstrzymuje, `resume` wznawia, `stop` zatrzymuje i wraca na początek utworu.
-- `seek` ustawia pozycję w bieżącym utworze.
-- `set_volume`: wartość spoza 0–100 albo ułamkowa to `bad_args`; nic nie jest przycinane.
-- `queue_add` dopisuje utwory na koniec kolejki; `added` mówi, ile ich doszło.
-- `queue_clear` opróżnia kolejkę i zatrzymuje odtwarzanie.
-- `quit` kończy pracę demona, niezależnie od podłączonych klientów. Odpowiedź przychodzi
-  przed zamknięciem połączenia.
+Polecenia wykonują się po kolei, w kolejności, w jakiej dotarły do demona — także gdy
+przychodzą od kilku klientów naraz. Polecenie, które niczego nie zmienia (np. `pause`
+na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
+
+| `cmd` | Zachowanie | Błędy |
+| --- | --- | --- |
+| `play` | Bez `index`: z pauzy wznawia; zatrzymany gra bieżący utwór kolejki od początku, a gdy żadnego nie ma — pierwszy; gdy już gra, nic. Z `index`: gra wskazaną pozycję od początku, w każdym stanie. | pusta kolejka → `bad_state`; `index` poza kolejką → `not_found` |
+| `pause` | Wstrzymuje. | nic nie jest odtwarzane → `bad_state` |
+| `resume` | Wznawia z pauzy. | nic nie jest odtwarzane → `bad_state` |
+| `stop` | Zatrzymuje. Bieżąca pozycja kolejki zostaje, więc następne `play` gra ten sam utwór od początku. | — |
+| `next` | Następny utwór. Stan zostaje: grający gra dalej, wstrzymany czeka na początku nowego utworu, zatrzymany tylko zmienia bieżącą pozycję. Na ostatnim utworze: koniec kolejki. | pusta kolejka → `bad_state` |
+| `prev` | Gdy pozycja w bieżącym utworze przekracza 3000 ms: ten sam utwór od początku (bez `track_changed`, od razu `position`). W pierwszych 3000 ms albo gdy nic nie jest odtwarzane: poprzedni utwór; na pierwszym — ten sam od początku. Stan zostaje jak przy `next`. | pusta kolejka → `bad_state` |
+| `seek` | Ustawia pozycję w bieżącym utworze; pozycja ponad jego długość oznacza koniec utworu. Od razu wysyła `position`. | nic nie jest odtwarzane albo utworu nie da się przewijać → `bad_state` |
+| `set_volume` | Ustawia głośność; obowiązuje także dla następnych utworów. Po starcie demona: 100. | wartość spoza 0–100 albo ułamkowa → `bad_args` (nic nie jest przycinane) |
+| `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
+| `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
+| `status` | Zwraca bieżący stan. | — |
+| `quit` | Kończy pracę demona, niezależnie od podłączonych klientów. Odpowiedź przychodzi przed zamknięciem połączenia. | — |
+
+**Koniec utworu i kolejki.** Gdy utwór dogra do końca, demon gra następny
+(`track_changed`). Za ostatnim utworem — także po `next` na ostatnim — odtwarzanie się
+zatrzymuje i żaden utwór nie jest bieżący: przychodzi `track_changed` z `null` i −1,
+potem `state_changed` ze `stopped`. Następne `play` zaczyna od pierwszego utworu.
+
+**Utwory, których nie da się odtworzyć** (plik uszkodzony, w nieobsługiwanym formacie
+albo usunięty po dodaniu), są pomijane: demon próbuje następnego. Gdy do końca kolejki
+nie otworzy się żaden, kolejka się kończy jak wyżej, a polecenie, które to wywołało
+(`play`, `next`, `prev`), dostaje `not_found`. Niedziałające wyjście audio to błąd
+`internal`, nie pomijanie.
 
 Przykłady:
 
@@ -195,6 +215,11 @@ Przykłady:
 {"id":13,"ok":true,"result":{"state":"stopped","position_ms":0,"volume":100,"queue_index":-1,"queue_length":0,"track":null}}
 ```
 
+Zatrzymany demon podaje `position_ms` równe 0. Utwór, który jest bieżący, ale nie był
+jeszcze otwarty (np. po `next` bez odtwarzania), ma w `track` tylko `uri`: `duration_ms`
+to −1, pola liczbowe 0, a `codec` jest pusty. Po `play` przychodzi `track_changed`
+z pełnymi danymi.
+
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
 `status`, `added` — wynik `queue_add`.
 
@@ -205,8 +230,8 @@ Dostają je klienci z `events` równym `true`.
 | `event` | Pola | Kiedy |
 | --- | --- | --- |
 | `state_changed` | `state` | zmiana stanu odtwarzania |
-| `track_changed` | `queue_index`, `track` (obiekt albo `null`) | zmiana bieżącego utworu; `null` i −1, gdy kolejka się skończyła albo została wyczyszczona |
-| `position` | `position_ms`, `duration_ms` | co 250 ms, tylko w stanie `playing` |
+| `track_changed` | `queue_index`, `track` (obiekt albo `null`) | zmiana bieżącego utworu albo jego danych; `null` i −1, gdy kolejka się skończyła albo została wyczyszczona |
+| `position` | `position_ms`, `duration_ms` | co 250 ms w stanie `playing` oraz od razu po skoku pozycji (`seek`, utwór od początku), także na pauzie |
 | `volume_changed` | `volume` | zmiana głośności |
 
 ```
@@ -220,7 +245,9 @@ Dostają je klienci z `events` równym `true`.
 Klient ignoruje zdarzenia, których nie zna.
 
 Odpowiedzi i zdarzenia przychodzą na jednym połączeniu w kolejności, w jakiej powstały.
-Odpowiedź na `hello` zawsze wyprzedza pierwsze zdarzenie.
+Odpowiedź na `hello` zawsze wyprzedza pierwsze zdarzenie. Zdarzenia wywołane poleceniem
+wyprzedzają odpowiedź na nie; gdy zmienia się i utwór, i stan, najpierw przychodzi
+`track_changed`, potem `state_changed`.
 
 **Klient musi czytać.** Demon nie czeka na wolnego odbiorcę:
 

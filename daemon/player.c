@@ -21,6 +21,7 @@
 #include <glib.h>
 
 #include "decoder.h"
+#include "gain.h"
 #include "output.h"
 #include "ringbuf.h"
 
@@ -78,6 +79,10 @@ struct player {
     atomic_bool ended;          /* bufor opróżniony po source_done: utwór dograł */
     _Atomic uint64_t underruns; /* zabrakło próbek, choć utwór trwa */
     atomic_bool refilling;      /* bufor świeżo pusty (start, przewinięcie): to nie underrun */
+    _Atomic float gain_target;  /* wzmocnienie ustawione przez player_set_volume() */
+
+    /* --- tylko wątek audio --- */
+    float gain_current; /* wzmocnienie ostatniej oddanej ramki; < 0 = jeszcze nic nie oddano */
 };
 
 /*
@@ -116,6 +121,13 @@ static void player_render(void *user, float *out, size_t frames)
         else if (!atomic_load(&p->source_done) && !atomic_load(&p->refilling))
             atomic_fetch_add(&p->underruns, 1);
     }
+
+    /* Zmiana głośności rozłożona na ten bufor; pierwszy bufor od razu z docelową. */
+    const float target = atomic_load(&p->gain_target);
+    const float from = p->gain_current < 0.0f ? target : p->gain_current;
+    gain_apply_ramp(out, got / channels, channels, from, target);
+    p->gain_current = target;
+
     atomic_fetch_add(&p->position, (int64_t)(got / channels));
 }
 
@@ -324,6 +336,8 @@ int player_open(const char *path, const char *output_backend, player **out)
     atomic_init(&p->ended, false);
     atomic_init(&p->underruns, 0);
     atomic_init(&p->refilling, true);
+    atomic_init(&p->gain_target, 1.0f);
+    p->gain_current = -1.0f;
 
     int rc = decoder_open(path, &p->dec);
     if (rc < 0) {
@@ -456,6 +470,15 @@ int player_seek(player *p, int64_t frame)
     const int rc = p->seek_rc;
     g_mutex_unlock(&p->lock);
     return rc;
+}
+
+int player_set_volume(player *p, float gain)
+{
+    /* Zapis w tej postaci odrzuca też NaN. */
+    if (p == NULL || !(gain >= 0.0f && gain <= 1.0f))
+        return PLAYER_ERR_INVAL;
+    atomic_store(&p->gain_target, gain);
+    return PLAYER_OK;
 }
 
 int player_get_status(player *p, player_status *status)

@@ -1,0 +1,1179 @@
+/*
+ * Test kontrolera (daemon/controller.h) na wyjściu "null", bez IPC: polecenia
+ * idą wprost do controller_command(), a zdarzenia zbiera callback.
+ *
+ * Argumenty: <sine_16_44.flac> <sine_mono_48.flac> <sine_long.flac>
+ * (1 s, 0,25 s i 5 s). Wyjście null trzyma tempo prawdziwego odtwarzania.
+ */
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <glib.h>
+#include <glib/gstdio.h>
+
+#include "controller.h"
+#include "platform/startup.h"
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "%s:%d: niespełnione: %s\n", __FILE__, __LINE__, #cond);               \
+            failed = 1;                                                                            \
+            goto out;                                                                              \
+        }                                                                                          \
+    } while (0)
+
+#define EVENT_TIMEOUT_MS 5000
+
+/* URI plików testowych. */
+static char *uri_short;  /* 1 s, 44,1 kHz, stereo, 16 bit */
+static char *uri_tiny;   /* 0,25 s, 48 kHz, mono */
+static char *uri_long;   /* 5 s, 44,1 kHz, stereo */
+static char *uri_polish; /* kopia krótkiego pod nazwą z polskimi znakami */
+static char *uri_broken; /* plik, który nie jest dźwiękiem */
+
+/* Zapis jednego wywołania callbacku. */
+typedef struct {
+    bool is_playback;
+    bool active;
+    protocol_event ev;
+    char *uri;   /* kopie napisów z ev.track */
+    char *codec; /* j.w. */
+    gint64 at;
+} record;
+
+typedef struct {
+    controller *ctl;
+    GAsyncQueue *records;
+} harness;
+
+static void record_free(gpointer data)
+{
+    record *r = data;
+    if (r == NULL)
+        return;
+    g_free(r->uri);
+    g_free(r->codec);
+    g_free(r);
+}
+
+static void on_event(void *user, const protocol_message *msg)
+{
+    harness *h = user;
+    record *r = g_new0(record, 1);
+    r->ev = msg->u.event;
+    r->at = g_get_monotonic_time();
+    if (r->ev.type == PROTOCOL_EVENT_TRACK_CHANGED && r->ev.has_track) {
+        /* Napisy są ważne tylko na czas wywołania. */
+        r->uri = g_strdup(r->ev.track.uri);
+        r->codec = g_strdup(r->ev.track.codec);
+    }
+    r->ev.track.uri = NULL;
+    r->ev.track.codec = NULL;
+    g_async_queue_push(h->records, r);
+}
+
+static void on_playback(void *user, bool active)
+{
+    harness *h = user;
+    record *r = g_new0(record, 1);
+    r->is_playback = true;
+    r->active = active;
+    r->at = g_get_monotonic_time();
+    g_async_queue_push(h->records, r);
+}
+
+static bool harness_init(harness *h)
+{
+    h->ctl = NULL;
+    h->records = g_async_queue_new_full(record_free);
+    const controller_config config = {
+        .output_backend = "null",
+        .emit = on_event,
+        .playback = on_playback,
+        .user = h,
+    };
+    return controller_new(&config, &h->ctl) == CONTROLLER_OK;
+}
+
+static void harness_free(harness *h)
+{
+    controller_free(h->ctl);
+    g_async_queue_unref(h->records);
+}
+
+static void sleep_ms(unsigned ms)
+{
+    g_usleep((gulong)ms * 1000);
+}
+
+/* Następne wywołanie callbacku; zdarzenia "position" pomija, chyba że o nie proszono. */
+static record *next_record(harness *h, bool want_position)
+{
+    const gint64 deadline = g_get_monotonic_time() + (gint64)EVENT_TIMEOUT_MS * 1000;
+    for (;;) {
+        const gint64 left = deadline - g_get_monotonic_time();
+        if (left <= 0)
+            return NULL;
+        record *r = g_async_queue_timeout_pop(h->records, (guint64)left);
+        if (r == NULL)
+            return NULL;
+        if (want_position || r->is_playback || r->ev.type != PROTOCOL_EVENT_POSITION)
+            return r;
+        record_free(r);
+    }
+}
+
+static bool expect_state(harness *h, protocol_state state)
+{
+    record *r = next_record(h, false);
+    const bool ok = r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_STATE_CHANGED &&
+                    r->ev.state == state;
+    record_free(r);
+    return ok;
+}
+
+static bool expect_playback(harness *h, bool active)
+{
+    record *r = next_record(h, false);
+    const bool ok = r != NULL && r->is_playback && r->active == active;
+    record_free(r);
+    return ok;
+}
+
+/* track_changed na pozycję `index` (-1 = brak utworu) z utworem `uri`. */
+static bool expect_track(harness *h, int64_t index, const char *uri, int64_t duration_ms)
+{
+    record *r = next_record(h, false);
+    bool ok = r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_TRACK_CHANGED &&
+              r->ev.queue_index == index && r->ev.has_track == (index >= 0);
+    if (ok && index >= 0)
+        ok = g_strcmp0(r->uri, uri) == 0 && r->ev.track.duration_ms == duration_ms;
+    record_free(r);
+    return ok;
+}
+
+static bool expect_volume(harness *h, int volume)
+{
+    record *r = next_record(h, false);
+    const bool ok = r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_VOLUME_CHANGED &&
+                    r->ev.volume == volume;
+    record_free(r);
+    return ok;
+}
+
+/* Następne wywołanie musi być zdarzeniem "position" z pozycją w podanym zakresie. */
+static bool expect_position(harness *h, int64_t min_ms, int64_t max_ms, int64_t duration_ms)
+{
+    record *r = next_record(h, true);
+    const bool ok = r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_POSITION &&
+                    r->ev.position_ms >= min_ms && r->ev.position_ms <= max_ms &&
+                    r->ev.duration_ms == duration_ms;
+    record_free(r);
+    return ok;
+}
+
+/* Przez `ms` nie przychodzi nic (wolno używać tylko, gdy nic nie gra). */
+static bool expect_silence(harness *h, unsigned ms)
+{
+    record *r = g_async_queue_timeout_pop(h->records, (guint64)ms * 1000);
+    if (r == NULL)
+        return true;
+    fprintf(stderr, "nieoczekiwane wywołanie: %s %d\n", r->is_playback ? "playback" : "zdarzenie",
+            r->is_playback ? (int)r->active : (int)r->ev.type);
+    record_free(r);
+    return false;
+}
+
+static void drain(harness *h)
+{
+    record *r;
+    while ((r = g_async_queue_try_pop(h->records)) != NULL)
+        record_free(r);
+}
+
+static protocol_command cmd_of(protocol_cmd cmd)
+{
+    protocol_command c;
+    memset(&c, 0, sizeof(c));
+    c.id = 1;
+    c.cmd = cmd;
+    return c;
+}
+
+static protocol_command cmd_play_index(int64_t index)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_PLAY);
+    c.has_index = true;
+    c.index = index;
+    return c;
+}
+
+static protocol_command cmd_seek(int64_t ms)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_SEEK);
+    c.position_ms = ms;
+    return c;
+}
+
+static protocol_command cmd_volume(int volume)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_SET_VOLUME);
+    c.volume = volume;
+    return c;
+}
+
+static protocol_command cmd_add(char **uris, size_t count)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_QUEUE_ADD);
+    c.uris = uris;
+    c.uri_count = count;
+    return c;
+}
+
+/* Odpowiedź przygotowana tak, jak robi to serwer IPC. */
+static int run_cmd(controller *ctl, protocol_command cmd, protocol_response *resp)
+{
+    memset(resp, 0, sizeof(*resp));
+    resp->has_id = true;
+    resp->id = cmd.id;
+    resp->ok = true;
+    resp->result = PROTOCOL_RESULT_NONE;
+    return controller_command(ctl, &cmd, resp);
+}
+
+/* Zwalnia napisy, które kontroler wpisał do odpowiedzi. */
+static void resp_clear(protocol_response *resp)
+{
+    g_free((char *)resp->error_message);
+    g_free((char *)resp->track.uri);
+    g_free((char *)resp->track.codec);
+    memset(resp, 0, sizeof(*resp));
+}
+
+static bool ok(controller *ctl, protocol_command cmd)
+{
+    protocol_response resp;
+    const bool good = run_cmd(ctl, cmd, &resp) == CONTROLLER_OK && resp.ok;
+    if (!good && !resp.ok)
+        fprintf(stderr, "błąd %s: %s\n", protocol_error_name(resp.error),
+                resp.error_message != NULL ? resp.error_message : "");
+    resp_clear(&resp);
+    return good;
+}
+
+static bool fails(controller *ctl, protocol_command cmd, protocol_error_code code)
+{
+    protocol_response resp;
+    const bool good = run_cmd(ctl, cmd, &resp) == CONTROLLER_OK && !resp.ok && resp.error == code &&
+                      resp.error_message != NULL && resp.error_message[0] != '\0';
+    resp_clear(&resp);
+    return good;
+}
+
+static bool add(controller *ctl, char **uris, size_t count)
+{
+    protocol_response resp;
+    const bool good = run_cmd(ctl, cmd_add(uris, count), &resp) == CONTROLLER_OK && resp.ok &&
+                      resp.result == PROTOCOL_RESULT_QUEUE_ADD && resp.added == (int64_t)count;
+    resp_clear(&resp);
+    return good;
+}
+
+/* Czy status zgadza się z podanym stanem, pozycją kolejki i jej długością. */
+static bool status_is(controller *ctl, protocol_state state, int64_t index, int64_t length)
+{
+    protocol_response resp;
+    const bool good = run_cmd(ctl, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK &&
+                      resp.ok && resp.result == PROTOCOL_RESULT_STATUS && resp.state == state &&
+                      resp.queue_index == index && resp.queue_length == length &&
+                      resp.has_track == (index >= 0);
+    if (!good)
+        fprintf(stderr, "status: stan %d, pozycja %d z %d\n", (int)resp.state,
+                (int)resp.queue_index, (int)resp.queue_length);
+    resp_clear(&resp);
+    return good;
+}
+
+static int64_t position_of(controller *ctl)
+{
+    protocol_response resp;
+    int64_t pos = -1;
+    if (run_cmd(ctl, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK && resp.ok)
+        pos = resp.position_ms;
+    resp_clear(&resp);
+    return pos;
+}
+
+static int64_t listened_of(controller *ctl)
+{
+    int64_t ms = -1;
+    if (controller_get_listened_ms(ctl, &ms) != CONTROLLER_OK)
+        return -1;
+    return ms;
+}
+
+/* Kolejka: dodawanie, błędne adresy, polecenia na pustej kolejce. */
+static int test_queue(void)
+{
+    int failed = 0;
+    harness h;
+    protocol_response resp;
+    memset(&resp, 0, sizeof(resp));
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    /* Stan początkowy. */
+    CHECK(run_cmd(c, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK && resp.ok);
+    CHECK(resp.result == PROTOCOL_RESULT_STATUS && resp.state == PROTOCOL_STATE_STOPPED);
+    CHECK(resp.position_ms == 0 && resp.volume == 100);
+    CHECK(resp.queue_index == -1 && resp.queue_length == 0 && !resp.has_track);
+    resp_clear(&resp);
+
+    /* Pusta kolejka: nie ma czego grać ani przewijać. */
+    CHECK(fails(c, cmd_of(PROTOCOL_CMD_PLAY), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(fails(c, cmd_play_index(0), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(fails(c, cmd_of(PROTOCOL_CMD_NEXT), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(fails(c, cmd_of(PROTOCOL_CMD_PREV), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(fails(c, cmd_of(PROTOCOL_CMD_PAUSE), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(fails(c, cmd_of(PROTOCOL_CMD_RESUME), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(fails(c, cmd_seek(100), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+
+    /* Polecenia serwera nie należą do kontrolera. */
+    CHECK(fails(c, cmd_of(PROTOCOL_CMD_QUIT), PROTOCOL_ERROR_INTERNAL));
+
+    /* Zły schemat i brak pliku; przy błędzie nic nie zostaje dodane. */
+    char *http[] = {"http://example.com/a.flac"};
+    CHECK(fails(c, cmd_add(http, 1), PROTOCOL_ERROR_BAD_ARGS));
+    char *missing[] = {"local:C:/nie/ma/takiego/pliku.flac"};
+    CHECK(fails(c, cmd_add(missing, 1), PROTOCOL_ERROR_NOT_FOUND));
+    char *mixed[] = {uri_short, "local:C:/nie/ma/takiego/pliku.flac"};
+    CHECK(fails(c, cmd_add(mixed, 2), PROTOCOL_ERROR_NOT_FOUND));
+    char *mixed_scheme[] = {uri_short, "spotify:track:123"};
+    CHECK(fails(c, cmd_add(mixed_scheme, 2), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 0));
+
+    /* Poprawne dodanie nie zaczyna grania i nie wybiera utworu. */
+    char *two[] = {uri_short, uri_polish};
+    CHECK(add(c, two, 2));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 2));
+    char *one[] = {uri_long};
+    CHECK(add(c, one, 1));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 3));
+
+    CHECK(fails(c, cmd_play_index(3), PROTOCOL_ERROR_NOT_FOUND));
+    CHECK(fails(c, cmd_play_index(-1), PROTOCOL_ERROR_NOT_FOUND));
+
+    /* Do tej pory nic się dla klientów nie zmieniło. */
+    CHECK(expect_silence(&h, 100));
+
+    /* Plik z polskimi znakami w nazwie gra jak każdy inny. */
+    CHECK(ok(c, cmd_play_index(1)));
+    CHECK(expect_track(&h, 1, uri_polish, 1000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    CHECK(run_cmd(c, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK && resp.ok);
+    CHECK(resp.state == PROTOCOL_STATE_PLAYING && resp.queue_index == 1 && resp.has_track);
+    CHECK(strcmp(resp.track.uri, uri_polish) == 0 && strcmp(resp.track.codec, "flac") == 0);
+    CHECK(resp.track.duration_ms == 1000 && resp.track.sample_rate == 44100);
+    CHECK(resp.track.channels == 2 && resp.track.bits_per_sample == 16);
+    resp_clear(&resp);
+
+    /* queue_clear w trakcie grania zatrzymuje i opróżnia. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 0));
+    CHECK(expect_silence(&h, 100));
+
+out:
+    resp_clear(&resp);
+    harness_free(&h);
+    return failed;
+}
+
+/* Przejścia stanów i to, że polecenia bez efektu nie wysyłają zdarzeń. */
+static int test_states(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_long, uri_short};
+    CHECK(add(c, uris, 2));
+
+    /* stopped -> playing: najpierw utwór, potem stan. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 2));
+
+    /* play i resume na grającym nic nie zmieniają. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+
+    /* playing -> paused. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 0, 2));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_silence(&h, 400)); /* na pauzie nie ma też zdarzeń position */
+
+    /* Pozycja na pauzie stoi. */
+    const int64_t paused_at = position_of(c);
+    sleep_ms(200);
+    CHECK(position_of(c) == paused_at);
+
+    /* paused -> playing przez resume, potem jeszcze raz przez play. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+
+    /* playing -> stopped: bieżąca pozycja kolejki i dane utworu zostają. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, 0, 2));
+    CHECK(position_of(c) == 0);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(fails(c, cmd_of(PROTOCOL_CMD_PAUSE), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(fails(c, cmd_of(PROTOCOL_CMD_RESUME), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(fails(c, cmd_seek(0), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(expect_silence(&h, 100));
+
+    /* play po stop: ten sam utwór od początku, więc bez track_changed. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(position_of(c) < 1000);
+
+    /* paused -> stopped. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(expect_silence(&h, 100));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Zdarzenia position: rosną i przychodzą mniej więcej co 250 ms. */
+static int test_position_events(void)
+{
+    int failed = 0;
+    harness h;
+    record *r = NULL;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_long};
+    CHECK(add(c, uris, 1));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    int64_t last_ms = -1;
+    gint64 last_at = 0;
+    for (int i = 0; i < 5; i++) {
+        r = next_record(&h, true);
+        CHECK(r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_POSITION);
+        CHECK(r->ev.duration_ms == 5000);
+        CHECK(r->ev.position_ms > last_ms && r->ev.position_ms <= 5000);
+        if (i > 0) {
+            const gint64 gap_ms = (r->at - last_at) / 1000;
+            CHECK(gap_ms >= 150 && gap_ms <= 1000);
+        }
+        last_ms = r->ev.position_ms;
+        last_at = r->at;
+        record_free(r);
+        r = NULL;
+    }
+    /* Pięć zdarzeń to ponad sekunda grania. */
+    CHECK(last_ms >= 800);
+
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+
+out:
+    record_free(r);
+    harness_free(&h);
+    return failed;
+}
+
+/* Koniec utworu przechodzi do następnego, koniec kolejki zatrzymuje. */
+static int test_end_of_queue(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_tiny, uri_short};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_tiny, 250));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    /* Po 0,25 s drugi utwór; stan się nie zmienia, więc nie ma state_changed. */
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 2));
+
+    /* Po kolejnej sekundzie koniec kolejki. */
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 2));
+    CHECK(position_of(c) == 0);
+
+    /* Ostatni utwór został przesłuchany w całości. */
+    const int64_t listened = listened_of(c);
+    CHECK(listened >= 950 && listened <= 1000);
+    CHECK(expect_silence(&h, 200));
+
+    /* play po końcu kolejki zaczyna od pierwszego utworu. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_tiny, 250));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* next, prev i skok w każdym stanie. */
+static int test_next_prev(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_long, uri_short, uri_long};
+    CHECK(add(c, uris, 3));
+
+    /* Zatrzymany: zmienia się tylko pozycja; utwór nie był otwarty, więc bez danych. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 0, uri_long, -1));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 1, uri_short, -1));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(expect_track(&h, 0, uri_long, -1));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV))); /* na pierwszym zostaje */
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, 0, 3));
+    CHECK(expect_silence(&h, 100));
+
+    /* play gra bieżącą pozycję; dane utworu stają się znane. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    /* W trakcie grania: następny gra od razu, stan bez zmian. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 3));
+
+    /* Na pauzie: następny czeka na początku, dalej pauza. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 2, uri_long, 5000));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 2, 3));
+    CHECK(position_of(c) == 0);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 1, 3));
+    CHECK(expect_silence(&h, 100));
+
+    /* Skok do wskazanej pozycji zaczyna granie także z pauzy. */
+    CHECK(ok(c, cmd_play_index(2)));
+    CHECK(expect_track(&h, 2, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(fails(c, cmd_play_index(7), PROTOCOL_ERROR_NOT_FOUND));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 2, 3));
+
+    /* next na ostatnim utworze: koniec kolejki. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 3));
+
+    /* To samo ze stanu zatrzymanego, bez zmiany stanu. */
+    CHECK(ok(c, cmd_play_index(2)));
+    CHECK(expect_track(&h, 2, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_silence(&h, 100));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* prev: po 3 s od początku bieżącego utworu, wcześniej poprzedni utwór. */
+static int test_prev_restart(void)
+{
+    int failed = 0;
+    harness h;
+    record *r = NULL;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_short, uri_long};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_play_index(1)));
+    CHECK(expect_track(&h, 1, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    drain(&h);
+
+    /* Na pauzie, 3,5 s: ten sam utwór od początku, bez track_changed. */
+    CHECK(ok(c, cmd_seek(3500)));
+    CHECK(expect_position(&h, 3500, 3500, 5000));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(expect_position(&h, 0, 0, 5000));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 1, 2));
+    CHECK(position_of(c) == 0);
+    CHECK(expect_silence(&h, 100));
+
+    /* Dokładnie 3 s to jeszcze "pierwsze 3 sekundy": poprzedni utwór. */
+    CHECK(ok(c, cmd_seek(3000)));
+    CHECK(expect_position(&h, 3000, 3000, 5000));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(expect_track(&h, 0, uri_short, 1000));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 0, 2));
+    CHECK(expect_silence(&h, 100));
+
+    /* Pierwszy utwór na początku: zostaje ten sam, od początku. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(expect_position(&h, 0, 0, 1000));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 0, 2));
+    CHECK(expect_silence(&h, 100));
+
+    /* To samo w trakcie grania. */
+    CHECK(ok(c, cmd_play_index(1)));
+    CHECK(expect_track(&h, 1, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(ok(c, cmd_seek(3500)));
+    CHECK(position_of(c) >= 3500);
+    drain(&h);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 2));
+    CHECK(position_of(c) < 1000);
+
+    /* Przyszła pozycja od początku, a track_changed nie. */
+    bool restarted = false;
+    while (!restarted) {
+        r = next_record(&h, true);
+        CHECK(r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_POSITION);
+        restarted = r->ev.position_ms < 1000;
+        record_free(r);
+        r = NULL;
+    }
+
+    /* Zaraz potem (poniżej 3 s): poprzedni utwór, dalej gra. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(expect_track(&h, 0, uri_short, 1000));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 2));
+
+    /* Zatrzymany: pozycji nie ma, więc zawsze poprzedni. */
+    CHECK(ok(c, cmd_play_index(1)));
+    CHECK(expect_track(&h, 1, uri_long, 5000));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(expect_track(&h, 0, uri_short, -1));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, 0, 2));
+
+out:
+    record_free(r);
+    harness_free(&h);
+    return failed;
+}
+
+/* seek: pozycja po przewinięciu, przycięcie do długości, zdarzenie od razu. */
+static int test_seek(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_long};
+    CHECK(add(c, uris, 1));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    drain(&h);
+
+    CHECK(ok(c, cmd_seek(2000)));
+    CHECK(expect_position(&h, 2000, 2000, 5000));
+    CHECK(position_of(c) == 2000);
+
+    /* Ponad długość: do końca utworu. */
+    CHECK(ok(c, cmd_seek(999999)));
+    CHECK(expect_position(&h, 5000, 5000, 5000));
+    CHECK(position_of(c) == 5000);
+    CHECK(ok(c, cmd_seek(INT64_MAX)));
+    CHECK(expect_position(&h, 5000, 5000, 5000));
+
+    /* Wstecz i granie dalej od nowego miejsca. */
+    CHECK(ok(c, cmd_seek(1000)));
+    CHECK(expect_position(&h, 1000, 1000, 5000));
+    CHECK(expect_silence(&h, 100));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    sleep_ms(300);
+    const int64_t pos = position_of(c);
+    CHECK(pos >= 1100 && pos <= 2500);
+
+    /* Przewinięcie w trakcie grania. */
+    drain(&h);
+    CHECK(ok(c, cmd_seek(4000)));
+    const int64_t after = position_of(c);
+    CHECK(after >= 4000 && after <= 4900);
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 1));
+
+    /* Utwór dogrywa do końca od nowego miejsca: koniec kolejki po ok. 1 s. */
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Przesłuchany czas: bez pauz i bez fragmentu pominiętego przewinięciem. */
+static int test_listened(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    CHECK(listened_of(c) == 0);
+
+    char *uris[] = {uri_long, uri_short};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    sleep_ms(400);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+
+    /* Od początku bez przewijania: przesłuchane tyle, ile wynosi pozycja. */
+    const int64_t p1 = position_of(c);
+    const int64_t l1 = listened_of(c);
+    CHECK(p1 >= 200 && p1 <= 2000);
+    CHECK(llabs(l1 - p1) <= 2);
+
+    /* Pauza nie dolicza nic. */
+    sleep_ms(400);
+    CHECK(listened_of(c) == l1);
+
+    /* Przewinięcie do przodu: 4 s minus p1 zostaje pominięte. */
+    CHECK(ok(c, cmd_seek(4000)));
+    CHECK(listened_of(c) == l1);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    sleep_ms(300);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+
+    const int64_t p2 = position_of(c);
+    const int64_t l2 = listened_of(c);
+    CHECK(p2 >= 4100 && p2 <= 5000);
+    CHECK(llabs(l2 - (p1 + (p2 - 4000))) <= 5);
+    CHECK(l2 < p2 - 1500); /* wyraźnie mniej niż pozycja w utworze */
+
+    /* Przewinięcie wstecz: fragment odsłuchany drugi raz liczy się drugi raz. */
+    CHECK(ok(c, cmd_seek(0)));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    sleep_ms(300);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    const int64_t p3 = position_of(c);
+    const int64_t l3 = listened_of(c);
+    CHECK(p3 >= 100 && p3 <= 2000);
+    CHECK(llabs(l3 - (l2 + p3)) <= 5);
+
+    /* Nowy utwór zaczyna licznik od zera. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(listened_of(c) == 0);
+
+    /* Po stop ostatnia wartość zostaje do następnego otwarcia. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    sleep_ms(300);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    const int64_t l4 = listened_of(c);
+    CHECK(l4 >= 100 && l4 <= 1000);
+    sleep_ms(100);
+    CHECK(listened_of(c) == l4);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(listened_of(c) < l4);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Głośność: zdarzenie tylko przy zmianie, wartość zostaje między utworami. */
+static int test_volume(void)
+{
+    int failed = 0;
+    harness h;
+    protocol_response resp;
+    memset(&resp, 0, sizeof(resp));
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    /* Działa także wtedy, gdy nic nie gra. */
+    CHECK(ok(c, cmd_volume(40)));
+    CHECK(expect_volume(&h, 40));
+    CHECK(ok(c, cmd_volume(40)));
+    CHECK(ok(c, cmd_volume(100)));
+    CHECK(expect_volume(&h, 100));
+    CHECK(ok(c, cmd_volume(100)));
+    CHECK(expect_silence(&h, 100));
+
+    CHECK(fails(c, cmd_volume(101), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(fails(c, cmd_volume(-1), PROTOCOL_ERROR_BAD_ARGS));
+
+    char *uris[] = {uri_long, uri_long};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    /* W trakcie grania, także do zera i z powrotem. */
+    CHECK(ok(c, cmd_volume(0)));
+    CHECK(expect_volume(&h, 0));
+    sleep_ms(100);
+    CHECK(ok(c, cmd_volume(70)));
+    CHECK(expect_volume(&h, 70));
+
+    /* Zmiana utworu nie rusza głośności. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 1, uri_long, 5000));
+    CHECK(run_cmd(c, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK && resp.ok);
+    CHECK(resp.volume == 70 && resp.state == PROTOCOL_STATE_PLAYING);
+    resp_clear(&resp);
+
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(run_cmd(c, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK && resp.volume == 70);
+
+out:
+    resp_clear(&resp);
+    harness_free(&h);
+    return failed;
+}
+
+/* Utwór, którego nie da się otworzyć, jest pomijany. */
+static int test_skip_broken(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_broken, uri_tiny, uri_broken, uri_tiny, uri_broken};
+    CHECK(add(c, uris, 5));
+
+    /* play trafia na zepsuty plik i od razu gra następny. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 1, uri_tiny, 250));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    /* Po końcu utworu zepsuty na pozycji 2 jest pomijany bez śladu. */
+    CHECK(expect_track(&h, 3, uri_tiny, 250));
+
+    /* Za ostatnim dobrym jest już tylko zepsuty: koniec kolejki. */
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(expect_silence(&h, 100));
+
+    /* Skok na zepsuty jako ostatni: nie ma czego grać. */
+    CHECK(fails(c, cmd_play_index(4), PROTOCOL_ERROR_NOT_FOUND));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 5));
+    CHECK(expect_silence(&h, 100));
+
+    /* Kolejka z samych zepsutych. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    char *bad[] = {uri_broken, uri_broken};
+    CHECK(add(c, bad, 2));
+    CHECK(fails(c, cmd_of(PROTOCOL_CMD_PLAY), PROTOCOL_ERROR_NOT_FOUND));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 2));
+    CHECK(expect_silence(&h, 100));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+typedef struct {
+    controller *ctl;
+    int seed;
+    bool good;
+} worker;
+
+static gpointer worker_thread(gpointer data)
+{
+    worker *w = data;
+    bool good = true;
+
+    for (int i = 0; good && i < 100; i++) {
+        protocol_command cmd;
+        switch ((i + w->seed) % 10) {
+        case 0:
+            cmd = cmd_of(PROTOCOL_CMD_NEXT);
+            break;
+        case 3:
+            cmd = cmd_of(PROTOCOL_CMD_PAUSE);
+            break;
+        case 4:
+            cmd = cmd_of(PROTOCOL_CMD_RESUME);
+            break;
+        case 5:
+            cmd = cmd_of(PROTOCOL_CMD_PREV);
+            break;
+        case 7:
+            cmd = cmd_of(PROTOCOL_CMD_PLAY);
+            break;
+        case 1:
+        case 6:
+            cmd = cmd_volume((i * 7 + w->seed) % 101);
+            break;
+        default:
+            cmd = cmd_of(PROTOCOL_CMD_STATUS);
+            break;
+        }
+
+        protocol_response resp;
+        good = run_cmd(w->ctl, cmd, &resp) == CONTROLLER_OK;
+        if (good && !resp.ok) {
+            /* Inny wątek mógł właśnie zatrzymać odtwarzanie; nic innego nie jest dozwolone. */
+            good = resp.error == PROTOCOL_ERROR_BAD_STATE;
+        } else if (good && cmd.cmd == PROTOCOL_CMD_STATUS) {
+            good = resp.result == PROTOCOL_RESULT_STATUS && resp.queue_length == 3 &&
+                   resp.queue_index >= -1 && resp.queue_index < 3 &&
+                   resp.has_track == (resp.queue_index >= 0) && resp.volume >= 0 &&
+                   resp.volume <= 100;
+            /* Zatrzymany nie ma pozycji; utwór bez pozycji w kolejce nie może grać. */
+            if (good && resp.state == PROTOCOL_STATE_STOPPED)
+                good = resp.position_ms == 0;
+            if (good && resp.queue_index < 0)
+                good = resp.state == PROTOCOL_STATE_STOPPED;
+        }
+        resp_clear(&resp);
+    }
+
+    w->good = good;
+    return NULL;
+}
+
+/* Polecenia z kilku wątków naraz: każde dostaje spójną odpowiedź. */
+static int test_concurrent(void)
+{
+    enum { WORKERS = 4 };
+    int failed = 0;
+    harness h;
+    GThread *threads[WORKERS] = {NULL};
+    worker workers[WORKERS];
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_long, uri_long, uri_long};
+    CHECK(add(c, uris, 3));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+
+    for (int i = 0; i < WORKERS; i++) {
+        workers[i] = (worker){.ctl = c, .seed = i * 3, .good = false};
+        threads[i] = g_thread_new("polecenia", worker_thread, &workers[i]);
+    }
+    for (int i = 0; i < WORKERS; i++) {
+        g_thread_join(threads[i]);
+        threads[i] = NULL;
+    }
+    for (int i = 0; i < WORKERS; i++)
+        CHECK(workers[i].good);
+
+    /* Kontroler nadal działa. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 0));
+
+out:
+    for (int i = 0; i < WORKERS; i++) {
+        if (threads[i] != NULL)
+            g_thread_join(threads[i]);
+    }
+    harness_free(&h);
+    return failed;
+}
+
+/* Zatrzymanie kontrolera w trakcie grania i polecenia po nim. */
+static int test_stop(void)
+{
+    int failed = 0;
+    harness h;
+    protocol_response resp;
+    memset(&resp, 0, sizeof(resp));
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    controller *none = NULL;
+    CHECK(controller_new(NULL, &none) == CONTROLLER_ERR_INVAL && none == NULL);
+    const controller_config empty = {0};
+    CHECK(controller_new(&empty, NULL) == CONTROLLER_ERR_INVAL);
+    protocol_command status = cmd_of(PROTOCOL_CMD_STATUS);
+    CHECK(controller_command(NULL, &status, &resp) == CONTROLLER_ERR_INVAL);
+    CHECK(controller_command(c, NULL, &resp) == CONTROLLER_ERR_INVAL);
+    CHECK(controller_command(c, &status, NULL) == CONTROLLER_ERR_INVAL);
+    CHECK(controller_get_listened_ms(c, NULL) == CONTROLLER_ERR_INVAL);
+    controller_stop(NULL);
+    controller_free(NULL);
+
+    /* Kontroler bez callbacków też działa. */
+    CHECK(controller_new(&empty, &none) == CONTROLLER_OK);
+    CHECK(ok(none, cmd_volume(5)));
+    controller_free(none);
+    none = NULL;
+
+    char *uris[] = {uri_long};
+    CHECK(add(c, uris, 1));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(100);
+
+    /* Zatrzymanie w trakcie grania: bez zdarzeń, bo nikt już nie słucha. */
+    controller_stop(c);
+    drain(&h);
+    CHECK(expect_silence(&h, 400));
+
+    CHECK(run_cmd(c, status, &resp) == CONTROLLER_ERR_CLOSED);
+    resp_clear(&resp);
+    int64_t ms = 0;
+    CHECK(controller_get_listened_ms(c, &ms) == CONTROLLER_ERR_CLOSED);
+    controller_stop(c); /* drugi raz nic nie robi */
+
+out:
+    resp_clear(&resp);
+    harness_free(&h);
+    return failed;
+}
+
+static char *uri_of(const char *path)
+{
+    char *absolute = g_canonicalize_filename(path, NULL);
+    char *uri = NULL;
+    if (protocol_uri_from_path(absolute, &uri) != PROTOCOL_OK)
+        uri = NULL;
+    g_free(absolute);
+    return uri;
+}
+
+int main(int argc, char **argv)
+{
+    char **args = NULL;
+    if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
+        return 1;
+    if (argc == 2 && strcmp(args[1], "--skip") == 0) {
+        fprintf(stderr, "test_controller: pominięty, brak plików testowych (ffmpeg)\n");
+        g_strfreev(args);
+        return 77;
+    }
+    if (argc != 4) {
+        fprintf(stderr, "użycie: test_controller <1s.flac> <0,25s.flac> <5s.flac>\n");
+        g_strfreev(args);
+        return 2;
+    }
+
+    /* Pliki pomocnicze: kopia pod polską nazwą i plik, który nie jest dźwiękiem. */
+    int failed = 1;
+    char *dir = g_dir_make_tmp("apollon-kontroler-XXXXXX", NULL);
+    char *polish = NULL;
+    char *broken = NULL;
+    char *data = NULL;
+    gsize size = 0;
+    if (dir == NULL)
+        goto out;
+    polish = g_build_filename(dir, "zażółć gęślą jaźń.flac", NULL);
+    broken = g_build_filename(dir, "zepsuty.flac", NULL);
+    if (!g_file_get_contents(args[1], &data, &size, NULL) ||
+        !g_file_set_contents(polish, data, (gssize)size, NULL) ||
+        !g_file_set_contents(broken, "to nie jest plik dźwiękowy", -1, NULL)) {
+        fprintf(stderr, "test_controller: nie da się przygotować plików\n");
+        goto out;
+    }
+
+    uri_short = uri_of(args[1]);
+    uri_tiny = uri_of(args[2]);
+    uri_long = uri_of(args[3]);
+    uri_polish = uri_of(polish);
+    uri_broken = uri_of(broken);
+    if (uri_short == NULL || uri_tiny == NULL || uri_long == NULL || uri_polish == NULL ||
+        uri_broken == NULL)
+        goto out;
+
+    static int (*const tests[])(void) = {
+        test_queue,        test_states, test_position_events, test_end_of_queue, test_next_prev,
+        test_prev_restart, test_seek,   test_listened,        test_volume,       test_skip_broken,
+        test_concurrent,   test_stop,
+    };
+    failed = 0;
+    for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)
+        failed = tests[i]();
+
+out:
+    if (polish != NULL)
+        g_remove(polish);
+    if (broken != NULL)
+        g_remove(broken);
+    if (dir != NULL)
+        g_rmdir(dir);
+    g_free(data);
+    g_free(polish);
+    g_free(broken);
+    g_free(dir);
+    g_free(uri_short);
+    g_free(uri_tiny);
+    g_free(uri_long);
+    g_free(uri_polish);
+    g_free(uri_broken);
+    g_strfreev(args);
+    if (failed == 0)
+        printf("test_controller: OK\n");
+    return failed;
+}

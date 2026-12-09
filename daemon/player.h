@@ -70,6 +70,14 @@ int player_pause(player *p);
  */
 int player_seek(player *p, int64_t frame);
 
+/*
+ * Ustawia wzmocnienie: 0.0 (cisza) do 1.0 (bez zmiany, domyślne). Zmiana w trakcie
+ * grania jest rozkładana liniowo na jeden bufor wyjścia, więc nie daje trzasku.
+ * Ustawione przed pierwszym player_play() obowiązuje od pierwszej próbki.
+ * PLAYER_ERR_INVAL: wartość spoza zakresu albo NaN.
+ */
+int player_set_volume(player *p, float gain);
+
 /* Bieżący stan; wolno wołać dowolnie często. */
 int player_get_status(player *p, player_status *status);
 

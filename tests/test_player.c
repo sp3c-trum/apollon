@@ -6,6 +6,7 @@
  * Wyjście null trzyma tempo prawdziwego odtwarzania, więc testy trwają tyle,
  * ile grany dźwięk.
  */
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -240,6 +241,34 @@ static int test_errors(const char *path)
     return 0;
 }
 
+/* Głośność: błędne wartości i zmiany w trakcie grania. */
+static int test_volume(const char *path)
+{
+    player *p = NULL;
+    CHECK(player_set_volume(NULL, 0.5f) == PLAYER_ERR_INVAL);
+
+    CHECK(player_open(path, "null", &p) == PLAYER_OK);
+    CHECK(player_set_volume(p, -0.1f) == PLAYER_ERR_INVAL);
+    CHECK(player_set_volume(p, 1.1f) == PLAYER_ERR_INVAL);
+    CHECK(player_set_volume(p, NAN) == PLAYER_ERR_INVAL);
+
+    /* Przed startem, potem wiele razy w trakcie grania, także do zera. */
+    CHECK(player_set_volume(p, 0.25f) == PLAYER_OK);
+    CHECK(player_play(p) == PLAYER_OK);
+    for (int i = 0; i < 20; i++) {
+        CHECK(player_set_volume(p, (float)(i % 5) / 4.0f) == PLAYER_OK);
+        sleep_ms(10);
+    }
+
+    /* Głośność nie zmienia tempa ani długości odtwarzania. */
+    CHECK(wait_for_state(p, PLAYER_ENDED, 3000));
+    CHECK(status_of(p).position_frames == TOTAL);
+    CHECK(status_of(p).underruns == 0);
+
+    player_close(p);
+    return 0;
+}
+
 /* Argumenty w UTF-8 (platform_args_utf8); zwalniane przy wyjściu z programu. */
 static char **utf8_args;
 
@@ -272,7 +301,7 @@ int main(int argc, char **argv)
     /* Po pierwszej porażce kończymy od razu. */
     bool failed = test_play_to_end(flac, "flac", 16) != 0 || test_pause_resume(flac) != 0 ||
                   test_seek_paused(flac) != 0 || test_seek_playing(flac) != 0 ||
-                  test_errors(flac) != 0;
+                  test_errors(flac) != 0 || test_volume(flac) != 0;
     if (!failed && mp3 != NULL)
         failed = test_play_to_end(mp3, "mp3", 0) != 0 || test_seek_playing(mp3) != 0;
 
