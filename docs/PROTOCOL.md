@@ -152,12 +152,14 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `set_volume` | `volume` (0–100) | — |
 | `queue_add` | `uris` (niepusta tablica URI) | `added` |
 | `queue_clear` | — | — |
+| `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0) | `added` |
 | `status` | — | stan, patrz niżej |
 | `quit` | — | — |
 | `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
 | `library_remove_folder` | `path` | — |
 | `library_folders` | — | `folders` |
 | `library_scan` | — | `scan_id` |
+| `library_scan_cancel` | — | — |
 
 Polecenia odtwarzania wykonują się po kolei, w kolejności, w jakiej dotarły do demona — także gdy
 przychodzą od kilku klientów naraz. Polecenie, które niczego nie zmienia (np. `pause`
@@ -175,12 +177,14 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `set_volume` | Ustawia głośność; obowiązuje także dla następnych utworów. Po starcie demona: 100. | wartość spoza 0–100 albo ułamkowa → `bad_args` (nic nie jest przycinane) |
 | `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
 | `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
+| `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
 | `status` | Zwraca bieżący stan. | — |
 | `quit` | Kończy pracę demona, niezależnie od podłączonych klientów. Odpowiedź przychodzi przed zamknięciem połączenia. | — |
 | `library_add_folder` | Dodaje folder z muzyką do biblioteki (bez skanowania). Ścieżka jest normalizowana: ukośniki `/`, bez `.` i `..`, bez końcowego `/`, wielka litera dysku; wynik podaje ją w tej postaci. | ścieżka względna → `bad_args`; katalogu nie ma → `not_found`; folder równy już dodanemu, leżący w nim albo go zawierający (na Windowsie bez rozróżniania wielkości liter) → `conflict` z dodanym folderem w `message` |
 | `library_remove_folder` | Usuwa folder z biblioteki razem z jego utworami. Trwający skan jest przerywany (dostaje `library_scan_finished` z `cancelled`). | folderu nie ma w bibliotece → `not_found` |
 | `library_folders` | Lista folderów biblioteki, po ścieżce. | — |
 | `library_scan` | Zleca skan wszystkich folderów i odpowiada od razu numerem skanu; postęp i koniec przychodzą jako zdarzenia. Skan jest przyrostowy: plik o tej samej ścieżce, czasie modyfikacji i rozmiarze nie jest otwierany; nowe i zmienione są czytane, zniknięte usuwane z biblioteki — ale tylko z folderu przejrzanego w całości (odłączony dysk, katalog bez dostępu ani przerwany skan niczego nie usuwają). Trwający skan jest przerywany i nowy zaczyna od początku; skan zlecony, a jeszcze niezaczęty, nie jest dublowany (ten sam `scan_id`). | — |
+| `library_scan_cancel` | Przerywa trwający (i zlecony) skan; odpowiedź przychodzi, gdy `library_scan_finished` z `cancelled: true` jest już wysłane. Przerwany skan nie robi niczego z fazy końcowej: nie usuwa znikniętych plików, nie sprząta miniatur i nie zmienia `scanned_at`; to, co zdążył zapisać, zostaje. Foldery zostają w bibliotece, a następny `library_scan` jest przyrostowy. Bez trwającego skanu: zwykłe `ok`, bez zdarzeń. | — |
 
 Polecenia `library_*` nie czekają w kolejce odtwarzania, a skan biegnie we własnym
 wątku: nie wstrzymuje odtwarzania ani innych poleceń. Gdy demon nie mógł otworzyć bazy
@@ -219,6 +223,8 @@ Przykłady:
 {"id":10,"cmd":"prev"}
 {"id":11,"cmd":"stop"}
 {"id":12,"cmd":"queue_clear"}
+{"id":15,"cmd":"queue_replace","args":{"uris":["local:C:/Muzyka/Łąka/żółw.flac","local:C:/Muzyka/b.mp3"],"play_index":0}}
+{"id":15,"ok":true,"result":{"added":2}}
 {"id":13,"cmd":"status"}
 {"id":14,"cmd":"quit"}
 ```
@@ -264,10 +270,11 @@ Folder (w wyniku `library_add_folder` i w tablicy `folders`):
 {"id":23,"cmd":"library_scan"}
 {"id":23,"ok":true,"result":{"scan_id":7}}
 {"id":24,"cmd":"library_remove_folder","args":{"path":"C:/Muzyka/Łąka"}}
+{"id":25,"cmd":"library_scan_cancel"}
 ```
 
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
-`status`, `added` — wynik `queue_add`, `folder` — `library_add_folder`, `folders` —
+`status`, `added` — wynik `queue_add` i `queue_replace`, `folder` — `library_add_folder`, `folders` —
 `library_folders`, `scan_id` — `library_scan`.
 
 ## 6. Zdarzenia

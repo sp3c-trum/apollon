@@ -46,7 +46,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
 - [x] 1. Szkielet AdwApplication, klient IPC w pętli GLib, automatyczne uruchomienie demona, gdy nie działa.
 - [x] 2. Arkusz `client-gtk/data/style.css` od pierwszego dnia: w C tylko klasy CSS, żeby motywy z M7 działały bez przeróbek. (Razem z układem okna, panelem bocznym, szkieletem paska, poświatą i gui.ini.)
-- [ ] 3. Pasek boczny (Albumy, Wykonawcy, Utwory, Playlisty) i siatka albumów (GtkGridView) z miniaturami.
+- [x] 3. Pasek boczny (Albumy, Wykonawcy, Utwory, Playlisty) i siatka albumów (GtkGridView) z miniaturami. (Pasek boczny był w kroku 2; tu: odczyt biblioteki, modele, siatka z okładkami, stan pusty, dodawanie folderu i skan, polecenia `queue_replace` i `library_scan_cancel`.)
 - [ ] 4. Widok albumu i lista utworów (GtkColumnView) z sortowaniem po kolumnach.
 - [ ] 5. Dolny pasek odtwarzania: okładka, tytuł, przyciski, suwak pozycji, głośność.
 - [ ] 6. Widok „Teraz odtwarzane” z dużą okładką.

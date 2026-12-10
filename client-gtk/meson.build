@@ -25,20 +25,22 @@ gui_resources_dep = declare_dependency(link_whole: gui_resources_lib)
 
 gui_c_args = ['-DGETTEXT_PACKAGE="apollon"']
 
-# Teksty zależne od liczb, gettext i gui.ini — bez GTK, żeby testy nie
-# potrzebowały okna.
+# Teksty zależne od liczb, gettext, gui.ini, model biblioteki i granie
+# albumu — bez GTK (tylko GIO), żeby testy nie potrzebowały okna.
 apollon_gui_text = static_library(
   'apollon-gui-text',
+  'album_player.c',
   'gui_settings.c',
+  'library_model.c',
   'ui_text.c',
   c_args: gui_c_args,
-  dependencies: [common_dep, platform_dep, glib_dep],
+  dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
 )
 
 apollon_gui_text_dep = declare_dependency(
   link_with: apollon_gui_text,
   include_directories: include_directories('.'),
-  dependencies: [common_dep, platform_dep, glib_dep],
+  dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
 )
 
 # Całe GUI poza main(): apollon.exe i test gui-window tworzą z tego okno.
@@ -46,7 +48,10 @@ apollon_gui_text_dep = declare_dependency(
 # w bibliotece apollon-platform, którą linkuje demon.
 apollon_gui_core = static_library(
   'apollon-gui-core',
+  'album_card.c',
+  'albums_view.c',
   'app.c',
+  'cover_cache.c',
   'fonts.c',
   'glow.c',
   'theme.c',

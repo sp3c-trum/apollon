@@ -85,7 +85,7 @@ int main(int argc, char **argv)
     expect(ui_text_scanned(noon - 5 * day, noon), "zeskanowano 5 dni temu", "skan");
     expect(ui_text_scanned(noon - 22 * day, noon), "zeskanowano 22 dni temu", "skan");
 
-    expect(ui_text_library(0, NULL, 0, 0, noon), "Biblioteka jest pusta", "biblioteka");
+    expect(ui_text_library(0, NULL, 0, 0, noon), "Brak folderów z muzyką", "biblioteka");
     expect(ui_text_library(1, "C:/Muzyka", 3104, noon - 60, noon),
            "C:/Muzyka\n3\u00A0104 utwory · zeskanowano dziś", "biblioteka");
     expect(ui_text_library(2, "C:/Muzyka", 1, 0, noon),
@@ -104,6 +104,39 @@ int main(int argc, char **argv)
     expect(ui_text_total(47 * 60000 + 30000), "48 min", "łączny czas");
     expect(ui_text_total(72 * 60000), "1 godz. 12 min", "łączny czas");
     expect(ui_text_total(120 * 60000), "2 godz.", "łączny czas");
+
+    const int64_t h = 3600000, m = 60000;
+    expect(ui_text_music_length(0), "0 minut muzyki", "muzyka");
+    expect(ui_text_music_length(1 * m), "1 minuta muzyki", "muzyka");
+    expect(ui_text_music_length(3 * m), "3 minuty muzyki", "muzyka");
+    expect(ui_text_music_length(45 * m), "45 minut muzyki", "muzyka");
+    expect(ui_text_music_length(59 * m + 40000), "1 godzina muzyki", "muzyka");
+    expect(ui_text_music_length(h), "1 godzina muzyki", "muzyka");
+    expect(ui_text_music_length(h + 29 * m), "1 godzina muzyki", "muzyka");
+    expect(ui_text_music_length(h + 30 * m), "2 godziny muzyki", "muzyka");
+    expect(ui_text_music_length(214 * h + 10 * m), "214 godzin muzyki", "muzyka");
+    expect(ui_text_music_length(1234 * h), "1\u00A0234 godziny muzyki", "muzyka");
+    expect(ui_text_albums_summary(248, 3104, 214 * h),
+           "248 albumów · 3\u00A0104 utwory · 214 godzin muzyki", "nagłówek albumów");
+
+    expect(ui_text_album_subtitle("Pasmo", 2024), "Pasmo · 2024", "podpis karty");
+    expect(ui_text_album_subtitle("Pasmo", 0), "Pasmo", "podpis karty");
+    expect(ui_text_album_subtitle(NULL, 2024), "2024", "podpis karty");
+    expect(ui_text_album_subtitle("", 0), "Nieznany wykonawca", "podpis karty");
+
+    expect(ui_text_scanning(1, "C:/Muzyka"), "Skanuję C:/Muzyka…", "skan");
+    expect(ui_text_scanning(2, "C:/Muzyka"), "Skanuję foldery z muzyką…", "skan");
+    expect(ui_text_scan_progress(4512, 10023, 120),
+           "4\u00A0512 z 10\u00A0023 plików · 120 nowych · albumy pojawiają się na bieżąco",
+           "postęp skanu");
+    expect(ui_text_scan_progress(0, 1, 1), "0 z 1 pliku · 1 nowy · albumy pojawiają się na bieżąco",
+           "postęp skanu");
+    expect(ui_text_scan_progress(2, 2, 2),
+           "2 z 2 plików · 2 nowe · albumy pojawiają się na bieżąco", "postęp skanu");
+    expect(ui_text_scan_progress(21, 21, 0),
+           "21 z 21 plików · 0 nowych · albumy pojawiają się na bieżąco", "postęp skanu");
+    expect(ui_text_scan_progress(0, 0, 5),
+           "Szukam plików… · 5 nowych · albumy pojawiają się na bieżąco", "postęp skanu");
 
     return failed;
 }

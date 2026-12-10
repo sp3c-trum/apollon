@@ -32,6 +32,8 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER] = "library_remove_folder",
     [PROTOCOL_CMD_LIBRARY_FOLDERS] = "library_folders",
     [PROTOCOL_CMD_LIBRARY_SCAN] = "library_scan",
+    [PROTOCOL_CMD_QUEUE_REPLACE] = "queue_replace",
+    [PROTOCOL_CMD_LIBRARY_SCAN_CANCEL] = "library_scan_cancel",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -204,6 +206,17 @@ static bool track_valid(const protocol_track *t)
            t->sample_rate >= 0 && t->channels >= 0 && t->bits_per_sample >= 0 && t->codec != NULL;
 }
 
+static bool uris_valid(const protocol_command *c)
+{
+    if (c->uris == NULL || c->uri_count == 0)
+        return false;
+    for (size_t i = 0; i < c->uri_count; i++) {
+        if (!protocol_uri_is_valid(c->uris[i]))
+            return false;
+    }
+    return true;
+}
+
 static bool command_valid(const protocol_command *c)
 {
     if (!in_range(c->id, 0, PROTOCOL_MAX_ID))
@@ -219,18 +232,15 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_SET_VOLUME:
         return in_range(c->volume, 0, PROTOCOL_VOLUME_MAX);
     case PROTOCOL_CMD_QUEUE_ADD:
-        if (c->uris == NULL || c->uri_count == 0)
-            return false;
-        for (size_t i = 0; i < c->uri_count; i++) {
-            if (!protocol_uri_is_valid(c->uris[i]))
-                return false;
-        }
-        return true;
+        return uris_valid(c);
+    case PROTOCOL_CMD_QUEUE_REPLACE:
+        return uris_valid(c) && in_range(c->play_index, 0, (int64_t)c->uri_count - 1);
     case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
         return c->path != NULL && c->path[0] != '\0';
     case PROTOCOL_CMD_LIBRARY_FOLDERS:
     case PROTOCOL_CMD_LIBRARY_SCAN:
+    case PROTOCOL_CMD_LIBRARY_SCAN_CANCEL:
     case PROTOCOL_CMD_PAUSE:
     case PROTOCOL_CMD_RESUME:
     case PROTOCOL_CMD_STOP:
@@ -580,6 +590,11 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
     case PROTOCOL_CMD_QUEUE_ADD:
         rc = parse_queue_add(args, c);
         break;
+    case PROTOCOL_CMD_QUEUE_REPLACE:
+        rc = parse_queue_add(args, c);
+        if (rc == PROTOCOL_OK && !json_i64(yyjson_obj_get(args, "play_index"), &c->play_index))
+            rc = PROTOCOL_ERR_ARGS;
+        break;
     case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
         rc = json_const_str(yyjson_obj_get(args, "path"), &c->path, PROTOCOL_ERR_ARGS);
@@ -900,11 +915,14 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
     case PROTOCOL_CMD_SET_VOLUME:
         chk(ok, yyjson_mut_obj_add_int(doc, args, "volume", c->volume));
         break;
-    case PROTOCOL_CMD_QUEUE_ADD: {
+    case PROTOCOL_CMD_QUEUE_ADD:
+    case PROTOCOL_CMD_QUEUE_REPLACE: {
         yyjson_mut_val *uris = yyjson_mut_arr(doc);
         for (size_t i = 0; i < c->uri_count; i++)
             chk(ok, yyjson_mut_arr_add_str(doc, uris, c->uris[i]));
         chk(ok, yyjson_mut_obj_add_val(doc, args, "uris", uris));
+        if (c->cmd == PROTOCOL_CMD_QUEUE_REPLACE)
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "play_index", c->play_index));
         break;
     }
     case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:

@@ -10,6 +10,7 @@
 
 #define GROUP_WINDOW "window"
 #define GROUP_VIEW "view"
+#define GROUP_ALBUMS "albums"
 
 char *gui_settings_path(void)
 {
@@ -60,6 +61,11 @@ void gui_settings_load(const char *path, gui_settings *out)
             out->view = view;
         else
             g_free(view);
+        char *sort = g_key_file_get_string(kf, GROUP_ALBUMS, "sort", NULL);
+        if (sort != NULL && sort[0] != '\0')
+            out->albums_sort = sort;
+        else
+            g_free(sort);
     }
     g_key_file_free(kf);
     g_free(own);
@@ -86,6 +92,8 @@ int gui_settings_save(const char *path, const gui_settings *s)
     }
     if (s->view != NULL)
         g_key_file_set_string(kf, GROUP_VIEW, "current", s->view);
+    if (s->albums_sort != NULL)
+        g_key_file_set_string(kf, GROUP_ALBUMS, "sort", s->albums_sort);
 
     gsize len = 0;
     char *data = g_key_file_to_data(kf, &len, NULL);
@@ -119,5 +127,6 @@ void gui_settings_clear(gui_settings *s)
     if (s == NULL)
         return;
     g_free(s->view);
+    g_free(s->albums_sort);
     memset(s, 0, sizeof(*s));
 }

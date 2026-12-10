@@ -526,6 +526,105 @@ out:
     return failed;
 }
 
+/*
+ * library_scan_cancel: biblioteka 100 plików; ponowny skan (wszystkie pliki
+ * „zmienione”, więc czyta tagi) przerwany w połowie. Przerwany skan nie robi
+ * nic z fazy końcowej: w bazie nadal 100 utworów (także gdy połowa plików
+ * zniknęła z dysku) i folders.scanned_at bez zmian.
+ */
+#define CANCEL_FILES 100
+
+static int test_cancel_keeps(const char *base, const inputs *in)
+{
+    int failed = 0;
+    char *db_path = g_strdup_printf("%s/przerwanie.db", base);
+    char *root = g_strdup_printf("%s/Sto plików", base);
+    db *d = NULL;
+    scanner *s = NULL;
+    watcher w;
+    watcher_init(&w);
+    scanner_stats st;
+    int64_t folder = 0;
+    char *data = NULL;
+    gsize len = 0;
+
+    fprintf(stderr, "przerwanie ponownego skanu\n");
+    CHECK(g_file_get_contents(in->pl, &data, &len, NULL));
+    for (int i = 0; i < CANCEL_FILES; i++) {
+        char *path = g_strdup_printf("%s/%03d.flac", root, i);
+        CHECK(write_file(path, data, (size_t)len));
+        g_free(path);
+    }
+    CHECK(db_open(db_path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, root, &folder) == DB_OK);
+    const scanner_config config = {
+        .db_path = db_path,
+        .progress_interval_ms = 1,
+        .batch_size = 5,
+        .report = on_report,
+        .busy = on_busy,
+        .user = &w,
+    };
+    CHECK(scanner_new(&config, &s) == SCANNER_OK);
+    CHECK(scan_once(s, &w, &st) == 0 && st.changed == CANCEL_FILES);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks") == CANCEL_FILES);
+
+    for (int variant = 0; variant < 2; variant++) {
+        if (variant == 1) {
+            /* Połowa plików znika z dysku: pełny skan by je usunął, przerwany nie. */
+            for (int i = 0; i < CANCEL_FILES; i += 2) {
+                char *path = g_strdup_printf("%s/%03d.flac", root, i);
+                CHECK(g_remove(path) == 0);
+                g_free(path);
+            }
+        }
+        /* Kilka prób: skan musi zostać przerwany, zanim sam dojdzie do końca. */
+        bool cancelled = false;
+        for (int attempt = 0; attempt < 5 && !cancelled; attempt++) {
+            CHECK(
+                sqlite3_exec(db_handle(d),
+                             "UPDATE tracks SET mtime_us = 0; UPDATE folders SET scanned_at = 1000",
+                             NULL, NULL, NULL) == SQLITE_OK);
+            int64_t id = 0;
+            CHECK(scanner_start(s, &id) == SCANNER_OK);
+            CHECK(wait_scanning(&w, id));
+            scanner_cancel_and_wait(s);
+            CHECK(wait_finished(&w, id, &st));
+            cancelled = st.cancelled;
+        }
+        CHECK(cancelled);
+        print_stats(variant == 0 ? "przerwany (pliki są)" : "przerwany (połowy brak)", &st);
+        CHECK(st.removed == 0);
+        CHECK(q_int(d, "SELECT count(*) FROM tracks") == CANCEL_FILES);
+        CHECK(q_int(d, "SELECT scanned_at FROM folders") == 1000);
+        CHECK(db_consistent(d));
+    }
+
+    /* Bez trwającego skanu: od razu wraca, bez nowego finished. */
+    CHECK(wait_idle(&w));
+    g_mutex_lock(&w.lock);
+    const guint before = w.finished->len;
+    g_mutex_unlock(&w.lock);
+    scanner_cancel_and_wait(s);
+    g_mutex_lock(&w.lock);
+    CHECK(w.finished->len == before);
+    g_mutex_unlock(&w.lock);
+
+    /* Pełny skan po przerwaniach usuwa to, czego naprawdę nie ma. */
+    CHECK(scan_once(s, &w, &st) == 0 && !st.cancelled);
+    CHECK(st.removed == CANCEL_FILES / 2);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks") == CANCEL_FILES / 2);
+
+out:
+    scanner_free(s);
+    watcher_clear(&w);
+    db_close(d);
+    g_free(data);
+    g_free(root);
+    g_free(db_path);
+    return failed;
+}
+
 /* ---- blokady fasady: usuwanie folderu równolegle ze skanami --------------- */
 
 typedef struct {
@@ -900,7 +999,8 @@ int main(int argc, char **argv)
         char *base = g_dir_make_tmp("apollon-skaner-XXXXXX", NULL);
         failed = base == NULL || test_incremental(base, &in, SCANNER_DEFAULT_BATCH) != 0 ||
                  test_incremental(base, &in, 2) != 0 || test_perf_and_cancel(base, &in) != 0 ||
-                 test_covers(base, &in) != 0 || test_library_locks(base) != 0;
+                 test_cancel_keeps(base, &in) != 0 || test_covers(base, &in) != 0 ||
+                 test_library_locks(base) != 0;
         if (base != NULL)
             remove_tree(base);
         g_free(base);

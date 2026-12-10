@@ -1,0 +1,52 @@
+/*
+ * cover_cache — miniatury okładek dla GUI: pliki
+ * <katalog bazy>/covers/<hash>_<256|512>.jpg (docs/DATABASE.md, Miniatury),
+ * dekodowane w wątku tła (GTask), trzymane w LRU z budżetem bajtów.
+ *
+ * - To samo żądanie (hash, rozmiar) w toku nie jest dublowane.
+ * - cover_cache_cancel() (unbind karty) odwołuje swoje żądanie; gdy nikt już
+ *   nie czeka, dekodowanie jest anulowane.
+ * - Brak pliku nie jest zapamiętywany: następne żądanie czyta dysk od nowa
+ *   (miniatury dochodzą w trakcie skanu).
+ *
+ * Tylko z wątku, który stworzył pamięć (wątek GTK).
+ */
+#ifndef APOLLON_GUI_COVER_CACHE_H
+#define APOLLON_GUI_COVER_CACHE_H
+
+#include <gtk/gtk.h>
+
+#define COVER_CACHE_BUDGET (96u * 1024u * 1024u)
+
+typedef struct cover_cache cover_cache;
+
+/* covers_dir: katalog miniatur (UTF-8). budget: bajty tekstur (RGBA). */
+cover_cache *cover_cache_new(const char *covers_dir, gsize budget);
+/* Anuluje wszystkie żądania (ich callbacki już nie przyjdą). NULL dozwolony. */
+void cover_cache_free(cover_cache *c);
+
+/* Rozmiar miniatury dla współczynnika skali ekranu: 256, a od 2 — 512. */
+int cover_cache_size_for_scale(int scale);
+
+/* Trafienie w pamięci (nowa referencja) albo NULL; trafienie odświeża pozycję w LRU. */
+GdkTexture *cover_cache_lookup(cover_cache *c, const char *hash, int size);
+
+/* texture: NULL, gdy pliku nie ma albo nie da się go odczytać (bez referencji). */
+typedef void (*cover_cache_fn)(GdkTexture *texture, gpointer user);
+
+/*
+ * Wczytuje w tle; fn przyjdzie później z pętli głównej, chyba że żądanie
+ * zostanie odwołane. Zwraca numer żądania (> 0) do cover_cache_cancel().
+ */
+guint cover_cache_request(cover_cache *c, const char *hash, int size, cover_cache_fn fn,
+                          gpointer user);
+/* 0 i numer już zakończonego żądania są ignorowane. */
+void cover_cache_cancel(cover_cache *c, guint id);
+
+/* Do testów: tekstury w pamięci, ich bajty, rozpoczęte dekodowania. */
+guint cover_cache_count(cover_cache *c);
+gsize cover_cache_bytes(cover_cache *c);
+guint cover_cache_decodes(cover_cache *c);
+guint cover_cache_pending(cover_cache *c);
+
+#endif

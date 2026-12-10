@@ -1,0 +1,348 @@
+#include "album_card.h"
+
+#include <glib/gi18n.h>
+
+#include "ui_text.h"
+
+/* ---- kwadrat: wysokość = szerokość --------------------------------------- */
+
+#define APOLLON_TYPE_SQUARE (apollon_square_get_type())
+G_DECLARE_FINAL_TYPE(ApollonSquare, apollon_square, APOLLON, SQUARE, GtkWidget)
+
+struct _ApollonSquare {
+    GtkWidget parent;
+    GtkWidget *child;
+};
+
+G_DEFINE_FINAL_TYPE(ApollonSquare, apollon_square, GTK_TYPE_WIDGET)
+
+static GtkSizeRequestMode square_request_mode(GtkWidget *widget)
+{
+    (void)widget;
+    return GTK_SIZE_REQUEST_HEIGHT_FOR_WIDTH;
+}
+
+/*
+ * Szerokość wyznacza kolumna siatki (karta ma min-width w CSS); tu tylko
+ * „bok = podany wymiar”. Naturalny rozmiar 0, żeby okładka 512 px nie
+ * rozpychała kolumn.
+ */
+static void square_measure(GtkWidget *widget, GtkOrientation o, int for_size, int *min, int *nat,
+                           int *min_base, int *nat_base)
+{
+    ApollonSquare *sq = APOLLON_SQUARE(widget);
+    (void)o;
+    int cmin = 0;
+    if (sq->child != NULL)
+        gtk_widget_measure(sq->child, o, -1, &cmin, NULL, NULL, NULL);
+    const int side = for_size >= 0 ? MAX(for_size, cmin) : cmin;
+    *min = side;
+    *nat = side;
+    *min_base = *nat_base = -1;
+}
+
+static void square_allocate(GtkWidget *widget, int width, int height, int baseline)
+{
+    ApollonSquare *sq = APOLLON_SQUARE(widget);
+    if (sq->child != NULL)
+        gtk_widget_allocate(sq->child, width, height, baseline, NULL);
+}
+
+static void square_dispose(GObject *object)
+{
+    ApollonSquare *sq = APOLLON_SQUARE(object);
+    g_clear_pointer(&sq->child, gtk_widget_unparent);
+    G_OBJECT_CLASS(apollon_square_parent_class)->dispose(object);
+}
+
+static void apollon_square_class_init(ApollonSquareClass *klass)
+{
+    G_OBJECT_CLASS(klass)->dispose = square_dispose;
+    GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
+    wc->get_request_mode = square_request_mode;
+    wc->measure = square_measure;
+    wc->size_allocate = square_allocate;
+}
+
+static void apollon_square_init(ApollonSquare *sq)
+{
+    (void)sq;
+}
+
+static GtkWidget *square_new(GtkWidget *child)
+{
+    ApollonSquare *sq = g_object_new(APOLLON_TYPE_SQUARE, NULL);
+    sq->child = child;
+    gtk_widget_set_parent(child, GTK_WIDGET(sq));
+    return GTK_WIDGET(sq);
+}
+
+/* ---- karta --------------------------------------------------------------- */
+
+struct _ApollonAlbumCard {
+    GtkWidget parent;
+
+    GtkWidget *square;
+    GtkPicture *picture;
+    GtkWidget *placeholder;
+    GtkWidget *play;
+    GtkWidget *badge;
+    GtkLabel *title;
+    GtkLabel *subtitle;
+
+    ApollonAlbumItem *album;
+    gulong notify_id;
+    cover_cache *covers;
+    int cover_size;
+    guint request;
+    char *cover_hash; /* okładka pokazana albo zlecona */
+    gboolean playing;
+};
+
+enum { SIGNAL_PLAY, N_SIGNALS };
+static guint signals[N_SIGNALS];
+
+G_DEFINE_FINAL_TYPE(ApollonAlbumCard, apollon_album_card, GTK_TYPE_WIDGET)
+
+static void set_texture(ApollonAlbumCard *card, GdkTexture *texture)
+{
+    gtk_picture_set_paintable(card->picture, GDK_PAINTABLE(texture));
+    gtk_widget_set_visible(card->placeholder, texture == NULL);
+}
+
+static void on_cover(GdkTexture *texture, gpointer user)
+{
+    ApollonAlbumCard *card = user;
+    card->request = 0;
+    /* NULL: pliku (jeszcze) nie ma — zostaje nuta; następny bind albo notify spróbuje znowu. */
+    set_texture(card, texture);
+}
+
+static void cancel_cover(ApollonAlbumCard *card)
+{
+    if (card->request != 0) {
+        cover_cache_cancel(card->covers, card->request);
+        card->request = 0;
+    }
+}
+
+static void load_cover(ApollonAlbumCard *card, gboolean force)
+{
+    const char *hash = card->album != NULL ? apollon_album_item_get_cover(card->album) : NULL;
+    const gboolean shown = gtk_picture_get_paintable(card->picture) != NULL;
+    if (!force && g_strcmp0(hash, card->cover_hash) == 0 && (shown || card->request != 0))
+        return;
+    cancel_cover(card);
+    g_free(card->cover_hash);
+    card->cover_hash = g_strdup(hash);
+    if (hash == NULL || card->covers == NULL) {
+        set_texture(card, NULL);
+        return;
+    }
+    GdkTexture *texture = cover_cache_lookup(card->covers, hash, card->cover_size);
+    if (texture != NULL) {
+        set_texture(card, texture);
+        g_object_unref(texture);
+        return;
+    }
+    set_texture(card, NULL);
+    card->request = cover_cache_request(card->covers, hash, card->cover_size, on_cover, card);
+}
+
+static void update_texts(ApollonAlbumCard *card)
+{
+    ApollonAlbumItem *a = card->album;
+    const char *title = apollon_album_item_get_title(a);
+    gtk_label_set_text(card->title, title != NULL ? title : "");
+    char *sub =
+        ui_text_album_subtitle(apollon_album_item_get_artist(a), apollon_album_item_get_year(a));
+    gtk_label_set_text(card->subtitle, sub);
+    /* Czytnik ekranu: przycisk mówi, który album zagra. */
+    char *label = g_strdup_printf(_("Odtwórz album %s"), title != NULL ? title : "");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(card->play), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
+                                   -1);
+    g_free(label);
+    g_free(sub);
+}
+
+static void on_album_notify(GObject *object, GParamSpec *pspec, gpointer user)
+{
+    (void)object;
+    ApollonAlbumCard *card = user;
+    if (g_strcmp0(pspec->name, "cover") == 0)
+        load_cover(card, FALSE);
+    else
+        update_texts(card);
+}
+
+void apollon_album_card_bind(ApollonAlbumCard *card, ApollonAlbumItem *album, cover_cache *covers,
+                             int cover_size)
+{
+    g_return_if_fail(APOLLON_IS_ALBUM_CARD(card) && APOLLON_IS_ALBUM_ITEM(album));
+    apollon_album_card_unbind(card);
+    card->album = g_object_ref(album);
+    card->covers = covers;
+    card->cover_size = cover_size;
+    card->notify_id = g_signal_connect(album, "notify", G_CALLBACK(on_album_notify), card);
+    update_texts(card);
+    load_cover(card, TRUE);
+}
+
+void apollon_album_card_unbind(ApollonAlbumCard *card)
+{
+    g_return_if_fail(APOLLON_IS_ALBUM_CARD(card));
+    cancel_cover(card);
+    if (card->album != NULL) {
+        g_signal_handler_disconnect(card->album, card->notify_id);
+        card->notify_id = 0;
+        g_clear_object(&card->album);
+    }
+    g_clear_pointer(&card->cover_hash, g_free);
+    set_texture(card, NULL);
+    card->covers = NULL;
+    apollon_album_card_set_playing(card, FALSE);
+}
+
+ApollonAlbumItem *apollon_album_card_get_album(ApollonAlbumCard *card)
+{
+    g_return_val_if_fail(APOLLON_IS_ALBUM_CARD(card), NULL);
+    return card->album;
+}
+
+void apollon_album_card_set_playing(ApollonAlbumCard *card, gboolean playing)
+{
+    g_return_if_fail(APOLLON_IS_ALBUM_CARD(card));
+    card->playing = playing;
+    gtk_widget_set_visible(card->badge, playing);
+    if (playing)
+        gtk_widget_add_css_class(GTK_WIDGET(card), "playing");
+    else
+        gtk_widget_remove_css_class(GTK_WIDGET(card), "playing");
+}
+
+gboolean apollon_album_card_get_playing(ApollonAlbumCard *card)
+{
+    g_return_val_if_fail(APOLLON_IS_ALBUM_CARD(card), FALSE);
+    return card->playing;
+}
+
+void apollon_album_card_retry_cover(ApollonAlbumCard *card)
+{
+    g_return_if_fail(APOLLON_IS_ALBUM_CARD(card));
+    if (card->album != NULL)
+        load_cover(card, FALSE);
+}
+
+gboolean apollon_album_card_has_cover(ApollonAlbumCard *card)
+{
+    g_return_val_if_fail(APOLLON_IS_ALBUM_CARD(card), FALSE);
+    return gtk_picture_get_paintable(card->picture) != NULL;
+}
+
+static void on_play_clicked(GtkButton *button, gpointer user)
+{
+    (void)button;
+    g_signal_emit(user, signals[SIGNAL_PLAY], 0);
+}
+
+static void card_dispose(GObject *object)
+{
+    ApollonAlbumCard *card = APOLLON_ALBUM_CARD(object);
+    if (card->album != NULL || card->request != 0)
+        apollon_album_card_unbind(card);
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(GTK_WIDGET(card))) != NULL)
+        gtk_widget_unparent(child);
+    G_OBJECT_CLASS(apollon_album_card_parent_class)->dispose(object);
+}
+
+static void card_finalize(GObject *object)
+{
+    g_free(APOLLON_ALBUM_CARD(object)->cover_hash);
+    G_OBJECT_CLASS(apollon_album_card_parent_class)->finalize(object);
+}
+
+static void apollon_album_card_class_init(ApollonAlbumCardClass *klass)
+{
+    G_OBJECT_CLASS(klass)->dispose = card_dispose;
+    G_OBJECT_CLASS(klass)->finalize = card_finalize;
+    GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
+    gtk_widget_class_set_layout_manager_type(wc, GTK_TYPE_BOX_LAYOUT);
+    gtk_widget_class_set_css_name(wc, "albumcard");
+    signals[SIGNAL_PLAY] = g_signal_new("play", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+                                        NULL, NULL, NULL, G_TYPE_NONE, 0);
+}
+
+static void apollon_album_card_init(ApollonAlbumCard *card)
+{
+    GtkWidget *self = GTK_WIDGET(card);
+    gtk_orientable_set_orientation(GTK_ORIENTABLE(gtk_widget_get_layout_manager(self)),
+                                   GTK_ORIENTATION_VERTICAL);
+    gtk_widget_add_css_class(self, "album-card");
+
+    /* Okładka: overlay przycięty do promienia z CSS, tło field_bg pod brakiem okładki. */
+    GtkWidget *overlay = gtk_overlay_new();
+    gtk_widget_add_css_class(overlay, "cover");
+    gtk_widget_set_overflow(overlay, GTK_OVERFLOW_HIDDEN);
+
+    card->picture = GTK_PICTURE(gtk_picture_new());
+    gtk_picture_set_content_fit(card->picture, GTK_CONTENT_FIT_COVER);
+    gtk_picture_set_can_shrink(card->picture, TRUE);
+    gtk_widget_set_hexpand(GTK_WIDGET(card->picture), TRUE);
+    gtk_widget_set_vexpand(GTK_WIDGET(card->picture), TRUE);
+    gtk_overlay_set_child(GTK_OVERLAY(overlay), GTK_WIDGET(card->picture));
+
+    card->placeholder = gtk_image_new_from_icon_name("audio-x-generic-symbolic");
+    gtk_widget_add_css_class(card->placeholder, "cover-placeholder");
+    gtk_widget_set_halign(card->placeholder, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(card->placeholder, GTK_ALIGN_CENTER);
+    gtk_widget_set_can_target(card->placeholder, FALSE);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), card->placeholder);
+
+    GtkWidget *scrim = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(scrim, "cover-scrim");
+    gtk_widget_set_can_target(scrim, FALSE);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), scrim);
+
+    card->badge = gtk_label_new(NULL);
+    char *badge = g_strdup_printf("● %s", _("Teraz gra"));
+    gtk_label_set_text(GTK_LABEL(card->badge), badge);
+    g_free(badge);
+    gtk_widget_add_css_class(card->badge, "now-playing-badge");
+    gtk_widget_set_halign(card->badge, GTK_ALIGN_START);
+    gtk_widget_set_valign(card->badge, GTK_ALIGN_END);
+    gtk_widget_set_can_target(card->badge, FALSE);
+    gtk_widget_set_visible(card->badge, FALSE);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), card->badge);
+
+    card->play = gtk_button_new_from_icon_name("media-playback-start-symbolic");
+    gtk_widget_add_css_class(card->play, "cover-play");
+    gtk_widget_set_halign(card->play, GTK_ALIGN_END);
+    gtk_widget_set_valign(card->play, GTK_ALIGN_END);
+    gtk_widget_set_tooltip_text(card->play, _("Odtwórz album"));
+    g_signal_connect(card->play, "clicked", G_CALLBACK(on_play_clicked), card);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), card->play);
+
+    card->square = square_new(overlay);
+    gtk_widget_set_parent(card->square, self);
+
+    card->title = GTK_LABEL(gtk_label_new(NULL));
+    gtk_label_set_xalign(card->title, 0);
+    gtk_label_set_ellipsize(card->title, PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(card->title, TRUE);
+    gtk_widget_add_css_class(GTK_WIDGET(card->title), "item-title");
+    gtk_widget_add_css_class(GTK_WIDGET(card->title), "album-card-title");
+    gtk_widget_set_parent(GTK_WIDGET(card->title), self);
+
+    card->subtitle = GTK_LABEL(gtk_label_new(NULL));
+    gtk_label_set_xalign(card->subtitle, 0);
+    gtk_label_set_ellipsize(card->subtitle, PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(card->subtitle, TRUE);
+    gtk_widget_add_css_class(GTK_WIDGET(card->subtitle), "secondary");
+    gtk_widget_set_parent(GTK_WIDGET(card->subtitle), self);
+}
+
+GtkWidget *apollon_album_card_new(void)
+{
+    return g_object_new(APOLLON_TYPE_ALBUM_CARD, NULL);
+}

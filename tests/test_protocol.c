@@ -94,6 +94,8 @@ static int test_names(void)
     CHECK(strcmp(protocol_error_name(PROTOCOL_ERROR_INTERNAL), "internal") == 0);
     CHECK(strcmp(protocol_error_name(PROTOCOL_ERROR_CONFLICT), "conflict") == 0);
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_LIBRARY_SCAN), "library_scan") == 0);
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_QUEUE_REPLACE), "queue_replace") == 0);
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_LIBRARY_SCAN_CANCEL), "library_scan_cancel") == 0);
     CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED),
                  "library_scan_finished") == 0);
     CHECK(protocol_error_name(PROTOCOL_ERROR_COUNT) == NULL);
@@ -541,6 +543,9 @@ static const char *const doc_examples[] = {
     "{\"id\":10,\"cmd\":\"prev\"}",
     "{\"id\":11,\"cmd\":\"stop\"}",
     "{\"id\":12,\"cmd\":\"queue_clear\"}",
+    "{\"id\":15,\"cmd\":\"queue_replace\",\"args\":{\"uris\":[\"local:C:/Muzyka/Łąka/"
+    "żółw.flac\",\"local:C:/Muzyka/b.mp3\"],\"play_index\":0}}",
+    "{\"id\":15,\"ok\":true,\"result\":{\"added\":2}}",
     "{\"id\":13,\"cmd\":\"status\"}",
     "{\"id\":14,\"cmd\":\"quit\"}",
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"playing\",\"position_ms\":61500,\"volume\":80,"
@@ -560,6 +565,7 @@ static const char *const doc_examples[] = {
     "{\"id\":23,\"cmd\":\"library_scan\"}",
     "{\"id\":23,\"ok\":true,\"result\":{\"scan_id\":7}}",
     "{\"id\":24,\"cmd\":\"library_remove_folder\",\"args\":{\"path\":\"C:/Muzyka/Łąka\"}}",
+    "{\"id\":25,\"cmd\":\"library_scan_cancel\"}",
     "{\"event\":\"state_changed\",\"state\":\"paused\"}",
     "{\"event\":\"track_changed\",\"queue_index\":1,\"track\":{\"uri\":\"local:C:/Muzyka/"
     "b.mp3\",\"duration_ms\":-1,\"sample_rate\":48000,\"channels\":2,\"bits_per_sample\":0,"
@@ -784,6 +790,16 @@ static const struct {
     {ADD("[\"lo cal:a\"]"), PROTOCOL_ERR_ARGS},
     {ADD("[\"local:a\\u0000b\"]"), PROTOCOL_ERR_ARGS},
     {ADD("[\"\\u0000local:a\"]"), PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_replace\""), PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_replace\",\"args\":{\"uris\":[\"local:a\"]}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_replace\",\"args\":{\"uris\":[],\"play_index\":0}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_replace\",\"args\":{\"uris\":[\"local:a\"],\"play_index\":1}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_replace\",\"args\":{\"uris\":[\"local:a\"],\"play_index\":-1}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_replace\",\"args\":{\"uris\":[\"local:a\"],\"play_index\":\"0\"}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_replace\",\"args\":{\"uris\":[\"a.flac\"],\"play_index\":0}"), PROTOCOL_ERR_ARGS},
 
     /* odpowiedzi */
     {"{\"ok\":true}", PROTOCOL_ERR_MESSAGE},

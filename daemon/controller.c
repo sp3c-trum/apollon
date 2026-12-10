@@ -650,31 +650,70 @@ static void cmd_set_volume(controller *c, const protocol_command *cmd, protocol_
         player_set_volume(c->pl, volume_gain(c->volume));
 }
 
-static void cmd_queue_add(controller *c, const protocol_command *cmd, protocol_response *resp)
+/* Czy wszystkie uri to istniejące pliki local:; przy błędzie wypełnia resp. */
+static bool check_uris(const protocol_command *cmd, protocol_response *resp)
 {
-    /* Kolejka rośnie za bieżącym: może teraz mieć następny do zagrania bez przerwy. */
-    /* Najpierw wszystko sprawdzamy: przy błędzie kolejka ma zostać nietknięta. */
     for (size_t i = 0; i < cmd->uri_count; i++) {
         char *path = NULL;
         if (cmd->uris[i] == NULL || protocol_uri_to_path(cmd->uris[i], &path) != PROTOCOL_OK) {
             fail(resp, PROTOCOL_ERROR_BAD_ARGS, "obsługiwane są tylko adresy local:");
-            return;
+            return false;
         }
         const bool exists = g_file_test(path, G_FILE_TEST_IS_REGULAR);
         g_free(path);
         if (!exists) {
             fail(resp, PROTOCOL_ERROR_NOT_FOUND, "nie ma takiego pliku");
-            return;
+            return false;
         }
     }
+    return true;
+}
 
+static void cmd_queue_add(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    /* Najpierw wszystko sprawdzamy: przy błędzie kolejka ma zostać nietknięta. */
+    if (!check_uris(cmd, resp))
+        return;
     if (queue_add(c->q, cmd->uris, cmd->uri_count) != QUEUE_OK) {
         fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
         return;
     }
     resp->result = PROTOCOL_RESULT_QUEUE_ADD;
     resp->added = (int64_t)cmd->uri_count;
+    /* Kolejka rośnie za bieżącym: może teraz mieć następny do zagrania bez przerwy. */
     prepare_next(c);
+}
+
+/*
+ * Nowa kolejka i start od play_index w jednym poleceniu wątku kontrolera,
+ * więc dwa szybkie queue_replace nie przeplatają utworów: drugie zastępuje
+ * w całości wynik pierwszego. Bieżące odtworzenie kończy się jak przy
+ * queue_clear (wpis historii bez completed i skipped).
+ */
+static void cmd_queue_replace(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    if (cmd->play_index < 0 || cmd->play_index >= (int64_t)cmd->uri_count) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS, "play_index poza listą");
+        return;
+    }
+    if (!check_uris(cmd, resp))
+        return;
+
+    drop_next(c);
+    close_track(c, END_STOPPED);
+    queue_clear(c->q);
+    c->info_valid = false;
+    c->state = PROTOCOL_STATE_STOPPED;
+    if (queue_add(c->q, cmd->uris, cmd->uri_count) != QUEUE_OK) {
+        fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
+        return;
+    }
+    const int rc = start_from(c, cmd->play_index, true, END_STOPPED);
+    report_start(resp, rc);
+    if (rc == 0) {
+        resp->result = PROTOCOL_RESULT_QUEUE_ADD;
+        resp->added = (int64_t)cmd->uri_count;
+    }
 }
 
 static void cmd_queue_clear(controller *c)
@@ -735,6 +774,9 @@ static void execute(controller *c, const protocol_command *cmd, protocol_respons
         break;
     case PROTOCOL_CMD_QUEUE_CLEAR:
         cmd_queue_clear(c);
+        break;
+    case PROTOCOL_CMD_QUEUE_REPLACE:
+        cmd_queue_replace(c, cmd, resp);
         break;
     case PROTOCOL_CMD_STATUS:
         cmd_status(c, resp);

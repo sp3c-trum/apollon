@@ -801,6 +801,229 @@ out:
     return failed;
 }
 
+/* Zapis przez g_fopen (g_file_set_contents zawodził w %TEMP%, CLAUDE.md). */
+static bool write_bytes(const char *path, const char *data, size_t len)
+{
+    FILE *f = g_fopen(path, "wb");
+    if (f == NULL)
+        return false;
+    const bool ok = fwrite(data, 1, len, f) == len;
+    return fclose(f) == 0 && ok;
+}
+
+static void remove_tree(const char *path)
+{
+    GDir *dir = g_dir_open(path, 0, NULL);
+    if (dir != NULL) {
+        const char *entry;
+        while ((entry = g_dir_read_name(dir)) != NULL) {
+            char *child = g_build_filename(path, entry, NULL);
+            if (g_file_test(child, G_FILE_TEST_IS_DIR))
+                remove_tree(child);
+            else
+                g_remove(child);
+            g_free(child);
+        }
+        g_dir_close(dir);
+    }
+    g_rmdir(path);
+}
+
+/* queue_replace złożone kodekiem (ścieżki mogą zawierać dowolne znaki). */
+static bool send_replace(test_client *tc, int64_t id, char **uris, size_t count, int64_t index)
+{
+    protocol_message m;
+    memset(&m, 0, sizeof(m));
+    m.kind = PROTOCOL_MSG_COMMAND;
+    m.u.command.id = id;
+    m.u.command.cmd = PROTOCOL_CMD_QUEUE_REPLACE;
+    m.u.command.uris = uris;
+    m.u.command.uri_count = count;
+    m.u.command.play_index = index;
+    char *line = NULL;
+    const bool ok = protocol_serialize(&m, &line, NULL) == PROTOCOL_OK &&
+                    client_send_raw(tc, line, strlen(line));
+    g_free(line);
+    return ok;
+}
+
+/* status: długość kolejki, pozycja i uri bieżącego utworu. */
+static bool expect_status(test_client *tc, int64_t id, int64_t length, int64_t index,
+                          const char *uri)
+{
+    char *json = g_strdup_printf("{\"id\":%lld,\"cmd\":\"status\"}", (long long)id);
+    const bool sent = client_send(tc, json);
+    g_free(json);
+    protocol_message *msg = sent ? client_recv_response(tc, id) : NULL;
+    bool ok = msg != NULL && msg->u.response.ok && msg->u.response.queue_length == length &&
+              msg->u.response.queue_index == index && msg->u.response.has_track &&
+              strcmp(msg->u.response.track.uri, uri) == 0;
+    if (!ok && msg != NULL)
+        fprintf(stderr, "status: długość %lld, pozycja %lld, utwór %s\n",
+                (long long)msg->u.response.queue_length, (long long)msg->u.response.queue_index,
+                msg->u.response.has_track ? msg->u.response.track.uri : "(brak)");
+    protocol_message_free(msg);
+    return ok;
+}
+
+/*
+ * queue_replace: gra od play_index; dwa wysłane bez czekania nie przeplatają
+ * utworów; błąd zostawia kolejkę. library_scan_cancel: przerywa skan
+ * (finished z cancelled przed odpowiedzią), bez skanu zwykłe ok.
+ */
+static int test_replace_and_cancel(void)
+{
+    if (audio_tiny == NULL) {
+        fprintf(stderr, "test_daemon_ipc: queue_replace pominięte, brak plików testowych\n");
+        return 0;
+    }
+
+    int failed = 0;
+    int positions = 0;
+    char *name = test_unique_name("zastap");
+    char *base = g_dir_make_tmp("apollond-zastap-XXXXXX", NULL);
+    char *db_path = base != NULL ? g_build_filename(base, "library.db", NULL) : NULL;
+    char *music = base != NULL ? g_build_filename(base, "Muzyka ąę", NULL) : NULL;
+    char *tiny = uri_of(audio_tiny), *shrt = uri_of(audio_short);
+    char *missing_path = base != NULL ? g_build_filename(base, "nie ma.flac", NULL) : NULL;
+    char *missing = missing_path != NULL ? uri_of(missing_path) : NULL;
+    test_client *ctl = NULL, *listener = NULL;
+    protocol_message *msg = NULL;
+    GSubprocess *proc = NULL;
+    CHECK(base != NULL && tiny != NULL && shrt != NULL && missing != NULL);
+
+    /* 400 kopii pliku: skan trwa dość długo, żeby dało się go przerwać. */
+    char *data = NULL;
+    gsize len = 0;
+    CHECK(g_file_get_contents(audio_short, &data, &len, NULL));
+    for (int i = 0; i < 400; i++) {
+        char *path = g_strdup_printf("%s/%02d/%03d.flac", music, i % 20, i);
+        char *dir = g_path_get_dirname(path);
+        g_mkdir_with_parents(dir, 0700);
+        const bool ok = write_bytes(path, data, (size_t)len);
+        g_free(dir);
+        g_free(path);
+        CHECK(ok);
+    }
+    g_free(data);
+
+    const char *argv[] = {apollond_exe, "--output", "null",  "--ipc-name",
+                          name,         "--db",     db_path, NULL};
+    GError *error = NULL;
+    proc = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_NONE, &error);
+    if (proc == NULL) {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", apollond_exe, error->message);
+        g_error_free(error);
+    }
+    CHECK(proc != NULL);
+    ctl = client_open_hello(name, "persistent", ",\"events\":false");
+    listener = client_open_hello(name, "transient", ",\"events\":true");
+    CHECK(ctl != NULL && listener != NULL);
+
+    /* Gra od wskazanej pozycji. */
+    char *ab[] = {tiny, shrt};
+    CHECK(send_replace(ctl, 2, ab, 2, 1));
+    msg = client_recv_response(ctl, 2);
+    if (msg != NULL && !msg->u.response.ok)
+        fprintf(stderr, "queue_replace: %s\n", msg->u.response.error_message);
+    CHECK(msg != NULL && msg->u.response.ok && msg->u.response.added == 2);
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(expect_track_event(listener, &positions, 1, shrt, 1000));
+    CHECK(expect_state_event(listener, &positions, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_status(ctl, 3, 2, 1, shrt));
+
+    /* Dwa replace bez czekania: drugie zastępuje pierwsze w całości. */
+    char *first[] = {tiny, tiny, tiny};
+    char *second[] = {shrt, tiny};
+    CHECK(send_replace(ctl, 4, first, 3, 2));
+    CHECK(send_replace(ctl, 5, second, 2, 0));
+    msg = client_recv_response(ctl, 4);
+    CHECK(msg != NULL && msg->u.response.ok);
+    protocol_message_free(msg);
+    msg = client_recv_response(ctl, 5);
+    CHECK(msg != NULL && msg->u.response.ok && msg->u.response.added == 2);
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(expect_status(ctl, 6, 2, 0, shrt));
+
+    /* Błąd: kolejka i odtwarzanie nietknięte. */
+    char *bad[] = {tiny, missing};
+    CHECK(send_replace(ctl, 7, bad, 2, 0));
+    msg = client_recv_response(ctl, 7);
+    CHECK(msg != NULL && !msg->u.response.ok && msg->u.response.error == PROTOCOL_ERROR_NOT_FOUND);
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(expect_status(ctl, 8, 2, 0, shrt));
+    CHECK(client_command_fails(
+        ctl, 9,
+        "{\"id\":9,\"cmd\":\"queue_replace\",\"args\":{\"uris\":[\"local:C:/a.flac\"],"
+        "\"play_index\":3}}",
+        PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(client_command_ok(ctl, 10, "{\"id\":10,\"cmd\":\"queue_clear\"}"));
+
+    /* library_scan_cancel bez skanu: ok. */
+    CHECK(client_command_ok(ctl, 11, "{\"id\":11,\"cmd\":\"library_scan_cancel\"}"));
+
+    /* Przerwanie trwającego skanu: finished z cancelled przychodzi przed odpowiedzią. */
+    char *add = g_strdup_printf("{\"id\":12,\"cmd\":\"library_add_folder\",\"args\":{\"path\":"
+                                "\"%s\"}}",
+                                music);
+    for (char *c = add; *c != '\0'; c++)
+        if (*c == '\\')
+            *c = '/';
+    const bool added = client_command_ok(ctl, 12, add);
+    g_free(add);
+    CHECK(added);
+    CHECK(client_send(ctl, "{\"id\":13,\"cmd\":\"library_scan\"}"));
+    msg = client_recv_response(ctl, 13);
+    CHECK(msg != NULL && msg->u.response.ok && msg->u.response.result == PROTOCOL_RESULT_SCAN);
+    const int64_t scan_id = msg->u.response.scan_id;
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(client_command_ok(ctl, 14, "{\"id\":14,\"cmd\":\"library_scan_cancel\"}"));
+    bool finished = false, cancelled = false;
+    while (!finished && (msg = next_event(listener, &positions)) != NULL) {
+        if (msg->u.event.type == PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED &&
+            msg->u.event.scan.scan_id == scan_id) {
+            finished = true;
+            cancelled = msg->u.event.scan.cancelled;
+        }
+        protocol_message_free(msg);
+        msg = NULL;
+    }
+    CHECK(finished && cancelled);
+    /* Folder zostaje w bibliotece. */
+    CHECK(client_send(ctl, "{\"id\":15,\"cmd\":\"library_folders\"}"));
+    msg = client_recv_response(ctl, 15);
+    CHECK(msg != NULL && msg->u.response.ok && msg->u.response.folder_count == 1 &&
+          msg->u.response.folders[0].scanned_at == 0);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    client_close(listener);
+    listener = NULL;
+    CHECK(quit_daemon(name, proc));
+    g_clear_object(&proc);
+
+out:
+    protocol_message_free(msg);
+    client_close(ctl);
+    client_close(listener);
+    kill_daemon(proc);
+    if (base != NULL)
+        remove_tree(base);
+    g_free(missing);
+    g_free(missing_path);
+    g_free(tiny);
+    g_free(shrt);
+    g_free(music);
+    g_free(db_path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -836,6 +1059,7 @@ int main(int argc, char **argv)
         test_playback,
         test_log,
         test_library,
+        test_replace_and_cancel,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

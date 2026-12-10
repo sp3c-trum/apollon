@@ -24,7 +24,8 @@ static int failed;
 
 static bool is_empty(const gui_settings *s)
 {
-    return s->width == 0 && s->height == 0 && !s->maximized && !s->has_position && s->view == NULL;
+    return s->width == 0 && s->height == 0 && !s->maximized && !s->has_position &&
+           s->view == NULL && s->albums_sort == NULL;
 }
 
 static void write_file(const char *path, const char *text)
@@ -64,11 +65,13 @@ int main(int argc, char **argv)
                                .has_position = true,
                                .x = -1200,
                                .y = 40,
-                               .view = "tracks"};
+                               .view = "tracks",
+                               .albums_sort = "year"};
     CHECK(gui_settings_save(path, &want) == 0);
     gui_settings_load(path, &s);
     CHECK(s.width == 1280 && s.height == 800 && s.maximized && s.has_position && s.x == -1200 &&
           s.y == 40 && s.view != NULL && strcmp(s.view, "tracks") == 0);
+    CHECK(s.albums_sort != NULL && strcmp(s.albums_sort, "year") == 0);
     gui_settings_clear(&s);
     CHECK(is_empty(&s));
 
@@ -76,7 +79,8 @@ int main(int argc, char **argv)
     const gui_settings second = {.width = 900, .height = 600};
     CHECK(gui_settings_save(path, &second) == 0);
     gui_settings_load(path, &s);
-    CHECK(s.width == 900 && s.height == 600 && !s.maximized && !s.has_position && s.view == NULL);
+    CHECK(s.width == 900 && s.height == 600 && !s.maximized && !s.has_position && s.view == NULL &&
+          s.albums_sort == NULL);
     gui_settings_clear(&s);
     char *tmp = g_strconcat(path, ".tmp", NULL);
     CHECK(!g_file_test(tmp, G_FILE_TEST_EXISTS));

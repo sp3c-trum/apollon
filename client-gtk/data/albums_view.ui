@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Widok Albumy — docs/DESIGN.md §7 (albumy.png) i stan pusty (start.png).
+  Strona "grid": nagłówek z liczbami i sortowaniem, karta skanu, siatka.
+  Strona "empty": koło z folderem, teksty z §11, „Dodaj folder z muzyką”,
+  karta skanu. Wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <template class="ApollonAlbumsView" parent="GtkWidget">
+    <property name="layout-manager">
+      <object class="GtkBinLayout"/>
+    </property>
+    <child>
+      <object class="GtkStack" id="state_stack">
+        <property name="transition-type">crossfade</property>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">grid</property>
+            <property name="child">
+              <object class="GtkBox">
+                <property name="orientation">vertical</property>
+                <style>
+                  <class name="albums-view"/>
+                </style>
+                <child>
+                  <object class="GtkBox">
+                    <style>
+                      <class name="albums-header"/>
+                    </style>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="hexpand">True</property>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label" translatable="yes">Albumy</property>
+                            <property name="xalign">0</property>
+                            <property name="accessible-role">heading</property>
+                            <style>
+                              <class name="title-view"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="summary_label">
+                            <property name="xalign">0</property>
+                            <property name="wrap">True</property>
+                            <style>
+                              <class name="secondary"/>
+                              <class name="albums-summary"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="sort_box">
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Sortowanie albumów</property>
+                        </accessibility>
+                        <style>
+                          <class name="segmented"/>
+                        </style>
+                        <child>
+                          <object class="GtkToggleButton" id="sort_artist">
+                            <property name="label" translatable="yes">Wykonawca</property>
+                            <property name="active">True</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkToggleButton" id="sort_title">
+                            <property name="label" translatable="yes">Tytuł</property>
+                            <property name="group">sort_artist</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkToggleButton" id="sort_year">
+                            <property name="label" translatable="yes">Rok</property>
+                            <property name="group">sort_artist</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkToggleButton" id="sort_added">
+                            <property name="label" translatable="yes">Ostatnio dodane</property>
+                            <property name="group">sort_artist</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="ApollonScanCard" id="grid_scan_card">
+                    <property name="visible">False</property>
+                    <style>
+                      <class name="in-grid"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkScrolledWindow" id="grid_scroll">
+                    <property name="vexpand">True</property>
+                    <property name="hscrollbar-policy">never</property>
+                    <property name="child">
+                      <object class="GtkGridView" id="grid">
+                        <property name="max-columns">8</property>
+                        <property name="min-columns">1</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Albumy</property>
+                        </accessibility>
+                        <style>
+                          <class name="album-grid"/>
+                        </style>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">empty</property>
+            <property name="child">
+              <object class="GtkScrolledWindow">
+                <property name="hscrollbar-policy">never</property>
+                <property name="child">
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="halign">center</property>
+                    <property name="valign">center</property>
+                    <style>
+                      <class name="empty-state"/>
+                    </style>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="halign">center</property>
+                        <style>
+                          <class name="empty-icon"/>
+                        </style>
+                        <child>
+                          <object class="GtkImage">
+                            <property name="icon-name">folder-symbolic</property>
+                            <property name="hexpand">True</property>
+                            <property name="halign">center</property>
+                            <property name="valign">center</property>
+                            <property name="accessible-role">presentation</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Twoja biblioteka jest pusta</property>
+                        <property name="justify">center</property>
+                        <property name="wrap">True</property>
+                        <property name="accessible-role">heading</property>
+                        <style>
+                          <class name="heading"/>
+                          <class name="large"/>
+                          <class name="empty-title"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Wskaż folder z muzyką. apollon przeskanuje go i pokaże albumy, wykonawców i okładki. Pliki zostają tam, gdzie są.</property>
+                        <property name="justify">center</property>
+                        <property name="wrap">True</property>
+                        <property name="max-width-chars">56</property>
+                        <style>
+                          <class name="body"/>
+                          <class name="empty-description"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="add_button">
+                        <property name="halign">center</property>
+                        <style>
+                          <class name="pill"/>
+                          <class name="primary"/>
+                          <class name="add-folder"/>
+                        </style>
+                        <property name="child">
+                          <object class="GtkBox">
+                            <style>
+                              <class name="button-content"/>
+                            </style>
+                            <child>
+                              <object class="GtkImage">
+                                <property name="icon-name">folder-symbolic</property>
+                                <property name="accessible-role">presentation</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Dodaj folder z muzyką</property>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Możesz też przeciągnąć folder do tego okna.</property>
+                        <property name="justify">center</property>
+                        <property name="wrap">True</property>
+                        <style>
+                          <class name="secondary"/>
+                          <class name="muted"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="ApollonScanCard" id="empty_scan_card">
+                        <property name="visible">False</property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

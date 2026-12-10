@@ -2,12 +2,14 @@
 
 #include <glib/gi18n.h>
 
+#include "album_player.h"
+#include "albums_view.h"
 #include "fonts.h"
 #include "gui_settings.h"
 #include "ipc_client_async.h"
+#include "library_model.h"
 #include "paths.h"
 #include "platform/single_instance.h"
-#include "search.h"
 #include "theme.h"
 #include "ui_text.h"
 #include "window.h"
@@ -33,11 +35,26 @@ struct _ApollonApp {
 
     /* Stan odtwarzania z demona: gra albo pauza = pasek z utworem i poświata. */
     gboolean playing;
-    /* Stan biblioteki na dole panelu; NULL, dopóki nie przeczytany. */
-    char *library_text;
-    /* Odczyt bazy w toku / zlecony ponownie w trakcie. */
-    gboolean library_busy, library_again;
+    /* uri bieżącego utworu (status, track_changed); NULL = żaden. */
+    char *current_uri;
+
+    /* Biblioteka czytana z bazy (widoki, napis na dole panelu). */
+    ApollonLibrary *library;
+    char *library_text; /* NULL, dopóki nie przeczytana */
+    album_player *player;
+
+    /* Skan: karta skanu i odświeżanie list co SCAN_REFRESH_S, gdy przybyło zmian. */
+    gboolean scanning;
+    int64_t scan_id, scanned, total, changed;
+    int64_t last_finished_scan; /* zdarzenie końca może wyprzedzić odpowiedź na library_scan */
+    int64_t refreshed_changed;
+    guint scan_timer;
+    /* add_batch w toku; po ipc_async_free ich odpowiedzi już nie przyjdą — zwalnia shutdown. */
+    GSList *add_batches;
 };
+
+/* „albumy pojawiają się na bieżąco”: co tyle sekund odczyt bazy w trakcie skanu. */
+#define SCAN_REFRESH_S 3
 
 G_DEFINE_FINAL_TYPE(ApollonApp, apollon_app, ADW_TYPE_APPLICATION)
 
@@ -68,6 +85,12 @@ static void sync_window(ApollonApp *self, ApollonWindow *win)
     apollon_window_show_status(win, &st, self->log_dir);
     apollon_window_set_playing(win, self->state == IPC_ASYNC_CONNECTED && self->playing);
     apollon_window_set_library_text(win, self->library_text);
+
+    ApollonAlbumsView *albums = apollon_window_get_albums_view(win);
+    const gboolean active = self->state == IPC_ASYNC_CONNECTED && self->playing;
+    apollon_albums_view_set_playing_album(
+        albums, active ? apollon_library_album_for_uri(self->library, self->current_uri) : 0);
+    apollon_albums_view_set_scan(albums, self->scanning, self->scanned, self->total, self->changed);
 }
 
 static void sync_windows(ApollonApp *self)
@@ -78,59 +101,188 @@ static void sync_windows(ApollonApp *self)
     }
 }
 
-/* ---- stan biblioteki (odczyt bazy poza wątkiem GTK) ------------------------ */
+/* ---- biblioteka ------------------------------------------------------------ */
 
-static void library_read(GTask *task, gpointer source, gpointer data, GCancellable *cancel)
+static ApollonWindow *active_window(ApollonApp *self)
 {
-    (void)source;
-    (void)data;
-    (void)cancel;
-    /* search_open może czekać na blokadę bazy (busy_timeout) — dlatego wątek roboczy. */
-    char *path = search_default_db_path();
-    search *s = NULL;
-    search_summary_info info = {0};
-    int rc = search_open(path, &s);
-    if (rc == SEARCH_OK)
-        rc = search_summary(s, &info);
-    char *text = NULL;
-    if (rc == SEARCH_OK || rc == SEARCH_ERR_NO_DB)
-        text = ui_text_library(info.folders, info.first_folder, info.tracks, info.scanned_at,
-                               g_get_real_time() / G_USEC_PER_SEC);
-    else
-        text = g_strdup(_("Nie da się odczytać biblioteki"));
-    search_summary_clear(&info);
-    search_close(s);
-    g_free(path);
-    g_task_return_pointer(task, text, g_free);
+    GtkWindow *win = gtk_application_get_active_window(GTK_APPLICATION(self));
+    return win != NULL && APOLLON_IS_WINDOW(win) ? APOLLON_WINDOW(win) : NULL;
 }
 
-static void library_refresh(ApollonApp *self);
-
-static void library_done(GObject *source, GAsyncResult *res, gpointer user)
+static void toast(ApollonApp *self, const char *text)
 {
-    (void)user;
-    ApollonApp *self = APOLLON_APP(source);
-    char *text = g_task_propagate_pointer(G_TASK(res), NULL);
-    self->library_busy = FALSE;
+    ApollonWindow *win = active_window(self);
+    if (win != NULL)
+        apollon_window_toast(win, text);
+}
+
+/* Komunikat błędu z odpowiedzi demona albo o braku połączenia. g_free(). */
+static char *reply_error(int rc, const protocol_message *reply)
+{
+    if (rc != IPC_CLIENT_OK || reply == NULL)
+        return g_strdup(_("Brak połączenia z apollond"));
+    const char *msg = reply->u.response.error_message;
+    return g_strdup(msg != NULL && msg[0] != '\0' ? msg : _("apollond odrzucił polecenie"));
+}
+
+static gboolean reply_ok(int rc, const protocol_message *reply)
+{
+    return rc == IPC_CLIENT_OK && reply != NULL && reply->u.response.ok;
+}
+
+static void on_library_changed(ApollonLibrary *lib, gpointer user)
+{
+    ApollonApp *self = user;
+    const int err = apollon_library_get_error(lib);
     g_free(self->library_text);
-    self->library_text = text;
-    sync_windows(self);
-    if (self->library_again) {
-        self->library_again = FALSE;
-        library_refresh(self);
+    if (err == LIBRARY_QUERY_OK || err == LIBRARY_QUERY_ERR_NO_DB) {
+        const library_query_stats *st = apollon_library_get_stats(lib);
+        self->library_text = ui_text_library(st->folders, st->first_folder, st->tracks,
+                                             st->scanned_at, g_get_real_time() / G_USEC_PER_SEC);
+    } else {
+        self->library_text = g_strdup(_("Nie da się odczytać biblioteki"));
     }
+    sync_windows(self);
 }
 
-static void library_refresh(ApollonApp *self)
+static gboolean scan_tick(gpointer data)
 {
-    if (self->library_busy) {
-        self->library_again = TRUE;
+    ApollonApp *self = data;
+    if (self->changed > self->refreshed_changed) {
+        self->refreshed_changed = self->changed;
+        apollon_library_refresh(self->library);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void set_scanning(ApollonApp *self, gboolean scanning)
+{
+    self->scanning = scanning;
+    if (scanning && self->scan_timer == 0) {
+        self->refreshed_changed = 0;
+        self->scan_timer = g_timeout_add_seconds(SCAN_REFRESH_S, scan_tick, self);
+    } else if (!scanning && self->scan_timer != 0) {
+        g_source_remove(self->scan_timer);
+        self->scan_timer = 0;
+    }
+    sync_windows(self);
+}
+
+static void on_scan_reply(int rc, const protocol_message *reply, void *user)
+{
+    ApollonApp *self = user;
+    if (!reply_ok(rc, reply)) {
+        char *msg = reply_error(rc, reply);
+        toast(self, msg);
+        g_free(msg);
         return;
     }
-    self->library_busy = TRUE;
-    GTask *task = g_task_new(self, NULL, library_done, NULL);
-    g_task_run_in_thread(task, library_read);
-    g_object_unref(task);
+    const int64_t id = reply->u.response.scan_id;
+    /* Koniec tego skanu mógł już przyjść (zdarzenia wyprzedzają odpowiedź). */
+    if (id <= self->last_finished_scan)
+        return;
+    if (!self->scanning || self->scan_id != id) {
+        self->scan_id = id;
+        self->scanned = self->total = self->changed = 0;
+    }
+    set_scanning(self, TRUE);
+}
+
+static void start_scan(ApollonApp *self)
+{
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_LIBRARY_SCAN};
+    ipc_async_request(self->ipc, &cmd, on_scan_reply, self);
+}
+
+/* Kilka folderów naraz (przeciągnięcie): jeden skan po ostatniej odpowiedzi. */
+typedef struct {
+    ApollonApp *self;
+    guint remaining;
+    gboolean any_ok;
+} add_batch;
+
+static void on_add_reply(int rc, const protocol_message *reply, void *user)
+{
+    add_batch *b = user;
+    if (reply_ok(rc, reply)) {
+        b->any_ok = TRUE;
+    } else {
+        char *msg = reply_error(rc, reply);
+        toast(b->self, msg);
+        g_free(msg);
+    }
+    if (--b->remaining > 0)
+        return;
+    if (b->any_ok) {
+        apollon_library_refresh(b->self->library); /* panel: nowy folder */
+        start_scan(b->self);
+    }
+    b->self->add_batches = g_slist_remove(b->self->add_batches, b);
+    g_free(b);
+}
+
+static void on_add_folders(ApollonWindow *win, char **paths, gpointer user)
+{
+    (void)win;
+    ApollonApp *self = user;
+    const guint n = paths != NULL ? g_strv_length(paths) : 0;
+    if (n == 0)
+        return;
+    add_batch *b = g_new0(add_batch, 1);
+    b->self = self; /* aplikacja żyje dłużej niż klient IPC */
+    b->remaining = n;
+    self->add_batches = g_slist_prepend(self->add_batches, b);
+    for (guint i = 0; i < n; i++) {
+        protocol_command cmd = {.cmd = PROTOCOL_CMD_LIBRARY_ADD_FOLDER, .path = paths[i]};
+        ipc_async_request(self->ipc, &cmd, on_add_reply, b);
+    }
+}
+
+static void on_cancel_reply(int rc, const protocol_message *reply, void *user)
+{
+    if (!reply_ok(rc, reply)) {
+        char *msg = reply_error(rc, reply);
+        toast(user, msg);
+        g_free(msg);
+    }
+}
+
+static void on_cancel_scan(ApollonAlbumsView *view, gpointer user)
+{
+    (void)view;
+    ApollonApp *self = user;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_LIBRARY_SCAN_CANCEL};
+    ipc_async_request(self->ipc, &cmd, on_cancel_reply, self);
+}
+
+static void on_replace_reply(int rc, const protocol_message *reply, void *user)
+{
+    if (!reply_ok(rc, reply)) {
+        char *msg = reply_error(rc, reply);
+        toast(user, msg);
+        g_free(msg);
+    }
+}
+
+/* album_player: jedno queue_replace z utworami albumu. */
+static void send_album(void *user, int64_t album_id, char **uris)
+{
+    (void)album_id;
+    ApollonApp *self = user;
+    protocol_command cmd = {
+        .cmd = PROTOCOL_CMD_QUEUE_REPLACE,
+        .uris = uris,
+        .uri_count = g_strv_length(uris),
+        .play_index = 0,
+    };
+    ipc_async_request(self->ipc, &cmd, on_replace_reply, self);
+}
+
+static void on_play_album(ApollonAlbumsView *view, gint64 album_id, gpointer user)
+{
+    (void)view;
+    ApollonApp *self = user;
+    album_player_play(self->player, album_id);
 }
 
 /* ---- połączenie z demonem -------------------------------------------------- */
@@ -145,8 +297,12 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
 {
     ApollonApp *self = user;
     if (rc == IPC_CLIENT_OK && reply->u.response.ok &&
-        reply->u.response.result == PROTOCOL_RESULT_STATUS)
+        reply->u.response.result == PROTOCOL_RESULT_STATUS) {
+        g_free(self->current_uri);
+        self->current_uri =
+            reply->u.response.has_track ? g_strdup(reply->u.response.track.uri) : NULL;
         set_playing(self, reply->u.response.state);
+    }
 }
 
 static void on_ipc_state(const ipc_async_status *st, void *user)
@@ -159,15 +315,18 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     self->server = g_strdup(st->server);
     g_free(self->detail);
     self->detail = g_strdup(st->detail);
-    if (st->state != IPC_ASYNC_CONNECTED)
+    if (st->state != IPC_ASYNC_CONNECTED) {
         self->playing = FALSE;
+        /* Bez połączenia nie przyjdzie koniec skanu: karta znika, wróci z postępem. */
+        set_scanning(self, FALSE);
+    }
     sync_windows(self);
 
     if (st->state == IPC_ASYNC_CONNECTED) {
         /* Zdarzenia mówią tylko o zmianach: stan początkowy trzeba zapytać. */
         protocol_command cmd = {.cmd = PROTOCOL_CMD_STATUS};
         ipc_async_request(self->ipc, &cmd, on_status_reply, self);
-        library_refresh(self);
+        apollon_library_refresh(self->library);
     }
 }
 
@@ -179,8 +338,24 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_STATE_CHANGED:
         set_playing(self, ev->state);
         break;
+    case PROTOCOL_EVENT_TRACK_CHANGED:
+        g_free(self->current_uri);
+        self->current_uri = ev->has_track ? g_strdup(ev->track.uri) : NULL;
+        sync_windows(self);
+        break;
+    case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
+        if (ev->scan.scan_id <= self->last_finished_scan)
+            break;
+        self->scan_id = ev->scan.scan_id;
+        self->scanned = ev->scan.scanned;
+        self->total = ev->scan.total;
+        self->changed = ev->scan.changed;
+        set_scanning(self, TRUE);
+        break;
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
-        library_refresh(self);
+        self->last_finished_scan = MAX(self->last_finished_scan, ev->scan.scan_id);
+        set_scanning(self, FALSE);
+        apollon_library_refresh(self->library);
         break;
     default:
         /* Pozostałe zdarzenia obsłużą pasek i widoki z kolejnych kroków M4. */
@@ -258,6 +433,13 @@ static void apollon_app_startup(GApplication *app)
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.quit",
                                           (const char *const[]){"<Control>q", NULL});
 
+    self->library = apollon_library_new(NULL);
+    g_signal_connect(self->library, "changed", G_CALLBACK(on_library_changed), self);
+    const album_player_ops player_ops = {.send = send_album, .user = self};
+    self->player = album_player_new(apollon_library_get_db_path(self->library), &player_ops);
+    /* Baza nie wymaga demona: biblioteka pokazuje się, zanim połączenie się uda. */
+    apollon_library_refresh(self->library);
+
     self->log_dir = paths_log_dir();
     self->state = IPC_ASYNC_CONNECTING;
     const ipc_client_options o = {
@@ -281,6 +463,11 @@ static void apollon_app_activate(GApplication *app)
         char *settings = gui_settings_path();
         win = GTK_WINDOW(apollon_window_new(GTK_APPLICATION(app), settings));
         g_free(settings);
+        ApollonAlbumsView *albums = apollon_window_get_albums_view(APOLLON_WINDOW(win));
+        apollon_albums_view_set_library(albums, self->library);
+        g_signal_connect(albums, "play-album", G_CALLBACK(on_play_album), self);
+        g_signal_connect(albums, "cancel-scan", G_CALLBACK(on_cancel_scan), self);
+        g_signal_connect(win, "add-folders", G_CALLBACK(on_add_folders), self);
         sync_window(self, APOLLON_WINDOW(win));
     }
     gtk_window_present(win);
@@ -291,6 +478,12 @@ static void apollon_app_shutdown(GApplication *app)
     ApollonApp *self = APOLLON_APP(app);
     /* Rozłączenie ostatniego klienta persistent kończy demona (reguła 2). */
     g_clear_pointer(&self->ipc, ipc_async_free);
+    g_slist_free_full(g_steal_pointer(&self->add_batches), g_free);
+    g_clear_pointer(&self->player, album_player_free);
+    if (self->scan_timer != 0) {
+        g_source_remove(self->scan_timer);
+        self->scan_timer = 0;
+    }
     g_clear_pointer(&self->instance, platform_single_instance_free);
     G_APPLICATION_CLASS(apollon_app_parent_class)->shutdown(app);
 }
@@ -307,6 +500,9 @@ static void apollon_app_finalize(GObject *object)
     g_free(self->server);
     g_free(self->detail);
     g_free(self->library_text);
+    g_free(self->current_uri);
+    album_player_free(self->player);
+    g_clear_object(&self->library);
     G_OBJECT_CLASS(apollon_app_parent_class)->finalize(object);
 }
 

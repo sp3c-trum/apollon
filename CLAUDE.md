@@ -86,7 +86,11 @@ bieżącym krokiem i odhacz go po skończeniu.
   Kolejność blokad: komentarz na początku library.c — callbacki skanera nie
   mogą brać blokad biblioteki. Skan wstrzymuje regułę 4 i odkłada regułę 3
   (lifecycle_busy_changed). Zdarzenia skanu niosą scan_id i mogą wyprzedzić
-  odpowiedź na library_scan.
+  odpowiedź na library_scan. library_scan_cancel przerywa skan bez fazy
+  końcowej (usuwanie zniknięć jest sprawdzane co partię).
+- queue_replace (GUI: „Odtwórz album”) to jedno polecenie kontrolera:
+  zatrzymanie, nowa kolejka, start od play_index; przy błędzie kolejka
+  zostaje nietknięta (uri sprawdzane przed queue_clear).
 - Protokół IPC: docs/PROTOCOL.md. Jego przykłady są wklejone dosłownie do
   tests/test_protocol.c — zmieniasz jedno, zmień drugie.
 - apollond bez argumentów to demon na \\.\pipe\apollon-<użytkownik>; kod
@@ -161,7 +165,9 @@ bieżącym krokiem i odhacz go po skończeniu.
   w build kopia w build/client-gtk/data/fonts, po instalacji share/apollon/fonts.
 - gettext: msgid po polsku, po/pl.po daje 3 formy liczebników (bez katalogu
   ngettext ma 2). W msgid tylko %d itp. — xgettext nie rozwija makr
-  (G_GINT64_FORMAT). Katalog .mo względem .exe: ../share/locale albo ../po
+  (G_GINT64_FORMAT). „z %s pliku/plików” nie idzie przez ngettext (1 →
+  pliku, każda inna liczba → plików). Katalog .mo względem .exe:
+  ../share/locale albo ../po
   (build/po/pl/LC_MESSAGES). Ścieżka przez wbindtextdomain
   (platform/locale.h), bo może mieć polskie znaki. ui_text_init ustawia
   LANGUAGE = języki systemu + "pl", bez nazw z kodowaniem (en_US.UTF-8 —
@@ -186,8 +192,35 @@ bieżącym krokiem i odhacz go po skończeniu.
   pikseli ramki; zmiana rozmiaru za krawędź i róg działa bez marginesu.
   Na Linuksie do ponownej oceny (tam cień nie psuje się).
 - GUI z build nie znajdzie apollond (inny katalog): --apollond
-  build/daemon/apollond.exe. Stan biblioteki w panelu czyta search_summary()
-  z bazy (GTask, bo busy_timeout) po połączeniu i po library_scan_finished.
+  build/daemon/apollond.exe. Stan biblioteki w panelu idzie ze statystyk
+  ApollonLibrary (library_query_stats_get), nie z search_summary().
+- Biblioteka w GUI: common/library_query.c (listy, jedno zapytanie na
+  listę, migawka begin/end) na wspólnym common/db_read.c (reguły „Jak
+  czytać” z DATABASE.md — search.c też z niego korzysta). Model
+  client-gtk/library_model.c (bez GTK) scala odświeżenie po id: obiekty
+  zostają, notify na zmienionych polach; zmiana klucza sortowania albumu
+  = items-changed (pos,1,1) tego jednego obiektu. Nigdy splice całej
+  listy ani gtk_sorter_changed (siatka traci przewinięcie i fokus).
+  Klucze sortowania: search_fold() + kolacja — sama g_utf8_collate_key
+  zależy od locale procesu (w testach „C”: Ą po Z). GUI czyta bazę na
+  starcie, po połączeniu, po library_scan_finished i co 3 s w trakcie
+  skanu, gdy `changed` urosło.
+- Granie albumu: client-gtk/album_player.c — odczyt utworów w GTask
+  z GCancellable i numerem zlecenia, potem jedno queue_replace; wynik
+  starszego zlecenia jest wyrzucany.
+- Okładki w GUI: client-gtk/cover_cache.c — <katalog bazy>/covers/
+  <hash>_<256|512>.jpg (512 przy skali > 1), dekodowanie w GTask, LRU
+  96 MB, brak pliku nie jest zapamiętywany. Karta odwołuje żądanie przy
+  unbind. Kwadrat okładki (ApollonSquare w album_card.c) liczy wysokość
+  z szerokości.
+- CSS: GtkGridView/GtkListView mają same z siebie klasę `view` — nie używaj
+  `.view` jako własnej klasy (strony widoków mają `.view-page`); reguła
+  `.view > * + *` przesuwała wszystkie karty siatki poza pierwszą (test
+  albums-view sprawdza wyrównanie kart z arkuszem aplikacji).
+- Ręczna próba dużej biblioteki: build/tests/gen_library.exe <baza> 2000,
+  potem GUI z APOLLON_DB=<baza>, APOLLON_CONFIG_DIR i --ipc-name innym niż
+  --instance-name (ta sama nazwa = GUI łączy się z własnym kanałem jednej
+  kopii i widzi „połączenie zerwane”).
 - Katalog dziennika demona: paths_log_dir() w common/paths.c — tę samą
   regułę pokazuje GUI na ekranie „apollond nie może wystartować”.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".

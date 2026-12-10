@@ -6,7 +6,13 @@
 #include <glib.h>
 #include <sqlite3.h>
 
-#define BUSY_TIMEOUT_MS 5000
+#include "db_read.h"
+
+_Static_assert(SEARCH_OK == DB_READ_OK && SEARCH_ERR_NO_DB == DB_READ_ERR_NO_DB &&
+                   SEARCH_ERR_VERSION == DB_READ_ERR_VERSION && SEARCH_ERR_SQL == DB_READ_ERR_SQL &&
+                   SEARCH_ERR_NOMEM == DB_READ_ERR_NOMEM && SEARCH_ERR_INVAL == DB_READ_ERR_INVAL,
+               "kody search i db_read się rozjechały");
+_Static_assert(SEARCH_SCHEMA_VERSION == DB_READ_SCHEMA_VERSION, "wersje schematu");
 
 /*
  * Kolejność albumowa. NOCASE składa tylko ASCII, ale tu wystarcza: chodzi
@@ -134,14 +140,7 @@ char *search_default_db_path(void)
 
 static int map_rc(int rc)
 {
-    switch (rc & 0xFF) {
-    case SQLITE_OK:
-        return SEARCH_OK;
-    case SQLITE_NOMEM:
-        return SEARCH_ERR_NOMEM;
-    default:
-        return SEARCH_ERR_SQL;
-    }
+    return db_read_map(rc);
 }
 
 void search_close(search *s)
@@ -154,47 +153,18 @@ void search_close(search *s)
     g_free(s);
 }
 
-static int schema_version(sqlite3 *conn, int *version)
-{
-    sqlite3_stmt *stmt = NULL;
-    /* Brak tabeli to też "inna wersja": to nie baza apollona albo pusta. */
-    if (sqlite3_prepare_v2(conn, "SELECT MAX(version) FROM schema_version", -1, &stmt, NULL) !=
-        SQLITE_OK)
-        return SEARCH_ERR_VERSION;
-    const int rc = sqlite3_step(stmt);
-    *version = rc == SQLITE_ROW ? sqlite3_column_int(stmt, 0) : -1;
-    const int result = rc == SQLITE_ROW ? SEARCH_OK : map_rc(sqlite3_extended_errcode(conn));
-    sqlite3_finalize(stmt);
-    return result;
-}
-
 int search_open(const char *db_path, search **out)
 {
     if (out == NULL)
         return SEARCH_ERR_INVAL;
     *out = NULL;
-    if (db_path == NULL || db_path[0] == '\0')
-        return SEARCH_ERR_INVAL;
-    /* Bez SQLITE_OPEN_CREATE: brak pliku to pusta biblioteka, nie powód, by go tworzyć. */
-    if (!g_file_test(db_path, G_FILE_TEST_EXISTS))
-        return SEARCH_ERR_NO_DB;
+    sqlite3 *conn = NULL;
+    int rc = db_read_open(db_path, &conn);
+    if (rc != DB_READ_OK)
+        return rc;
 
     search *s = g_new0(search, 1);
-    int rc = sqlite3_open_v2(db_path, &s->conn, SQLITE_OPEN_READONLY, NULL);
-    if (rc != SQLITE_OK) {
-        rc = rc == SQLITE_CANTOPEN && !g_file_test(db_path, G_FILE_TEST_EXISTS) ? SEARCH_ERR_NO_DB
-                                                                                : map_rc(rc);
-        search_close(s);
-        return rc;
-    }
-    sqlite3_busy_timeout(s->conn, BUSY_TIMEOUT_MS);
-    rc = map_rc(sqlite3_exec(s->conn, "PRAGMA query_only=1", NULL, NULL, NULL));
-
-    int version = -1;
-    if (rc == SEARCH_OK)
-        rc = schema_version(s->conn, &version);
-    if (rc == SEARCH_OK && version != SEARCH_SCHEMA_VERSION)
-        rc = SEARCH_ERR_VERSION;
+    s->conn = conn;
     if (rc == SEARCH_OK)
         rc = map_rc(sqlite3_prepare_v2(s->conn, QUERY("h.r, " ORDER_ALBUM), -1, &s->by_rank, NULL));
     if (rc == SEARCH_OK)

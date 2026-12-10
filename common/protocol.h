@@ -62,6 +62,8 @@ typedef enum {
     PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER,
     PROTOCOL_CMD_LIBRARY_FOLDERS,
     PROTOCOL_CMD_LIBRARY_SCAN,
+    PROTOCOL_CMD_QUEUE_REPLACE,
+    PROTOCOL_CMD_LIBRARY_SCAN_CANCEL,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -166,9 +168,13 @@ typedef struct {
     /* set_volume */
     int volume;
 
-    /* queue_add: `uri_count` napisów; po protocol_parse() tablica kończy się NULL-em */
+    /* queue_add, queue_replace: `uri_count` napisów; po protocol_parse() tablica
+     * kończy się NULL-em */
     char **uris;
     size_t uri_count;
+
+    /* queue_replace: od którego utworu nowej kolejki zacząć (0 … uri_count - 1) */
+    int64_t play_index;
 
     /* library_add_folder, library_remove_folder */
     const char *path;
@@ -200,7 +206,7 @@ typedef struct {
     bool has_track;
     protocol_track track;
 
-    /* PROTOCOL_RESULT_QUEUE_ADD */
+    /* PROTOCOL_RESULT_QUEUE_ADD (queue_add, queue_replace) */
     int64_t added;
 
     /* PROTOCOL_RESULT_FOLDER */

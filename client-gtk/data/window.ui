@@ -302,6 +302,8 @@
                       </object>
                     </child>
                     <property name="content">
+                      <object class="AdwToastOverlay" id="toast_overlay">
+                        <property name="child">
                       <object class="GtkStack" id="content_stack">
                         <property name="transition-type">crossfade</property>
                         <child>
@@ -318,36 +320,7 @@
                                 <property name="name">albums</property>
                                 <property name="title" translatable="yes">Albumy</property>
                                 <property name="child">
-                                  <object class="GtkScrolledWindow">
-                                    <property name="hscrollbar-policy">never</property>
-                                    <property name="child">
-                                      <object class="GtkBox">
-                                        <property name="orientation">vertical</property>
-                                        <style>
-                                          <class name="view"/>
-                                        </style>
-                                        <child>
-                                          <object class="GtkLabel">
-                                            <property name="label" translatable="yes">Albumy</property>
-                                            <property name="xalign">0</property>
-                                            <property name="accessible-role">heading</property>
-                                            <style>
-                                              <class name="title-view"/>
-                                            </style>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="GtkLabel">
-                                            <property name="label" translatable="yes">Ten widok jeszcze powstaje.</property>
-                                            <property name="xalign">0</property>
-                                            <style>
-                                              <class name="view-placeholder"/>
-                                            </style>
-                                          </object>
-                                        </child>
-                                      </object>
-                                    </property>
-                                  </object>
+                                  <object class="ApollonAlbumsView" id="albums_view"/>
                                 </property>
                               </object>
                             </child>
@@ -362,7 +335,7 @@
                                       <object class="GtkBox">
                                         <property name="orientation">vertical</property>
                                         <style>
-                                          <class name="view"/>
+                                          <class name="view-page"/>
                                         </style>
                                         <child>
                                           <object class="GtkLabel">
@@ -400,7 +373,7 @@
                                       <object class="GtkBox">
                                         <property name="orientation">vertical</property>
                                         <style>
-                                          <class name="view"/>
+                                          <class name="view-page"/>
                                         </style>
                                         <child>
                                           <object class="GtkLabel">
@@ -438,7 +411,7 @@
                                       <object class="GtkBox">
                                         <property name="orientation">vertical</property>
                                         <style>
-                                          <class name="view"/>
+                                          <class name="view-page"/>
                                         </style>
                                         <child>
                                           <object class="GtkLabel">
@@ -476,7 +449,7 @@
                                       <object class="GtkBox">
                                         <property name="orientation">vertical</property>
                                         <style>
-                                          <class name="view"/>
+                                          <class name="view-page"/>
                                         </style>
                                         <child>
                                           <object class="GtkLabel">
@@ -561,6 +534,8 @@
                             </property>
                           </object>
                         </child>
+                      </object>
+                        </property>
                       </object>
                     </property>
                   </object>

@@ -53,7 +53,7 @@ char *ui_text_scanned(int64_t scanned_at, int64_t now);
 /*
  * Stan biblioteki na dole panelu bocznego (DESIGN.md §5), dwa wiersze:
  * "C:/Muzyka\n3 104 utwory · zeskanowano dziś"; przy kilku folderach
- * w pierwszym wierszu "2 foldery"; bez folderów "Biblioteka jest pusta".
+ * w pierwszym wierszu "2 foldery"; bez folderów "Brak folderów z muzyką".
  * g_free().
  */
 char *ui_text_library(int64_t folders, const char *first_folder, int64_t tracks, int64_t scanned_at,
@@ -64,5 +64,28 @@ char *ui_text_time(int64_t ms);
 
 /* Łączny czas albumu: "47 min", "1 godz. 12 min" (zaokrąglone do minuty). g_free(). */
 char *ui_text_total(int64_t ms);
+
+/*
+ * Ile muzyki: od godziny w górę godziny zaokrąglone do całych ("214 godzin
+ * muzyki", "1 godzina muzyki"), poniżej godziny minuty ("45 minut muzyki").
+ * g_free().
+ */
+char *ui_text_music_length(int64_t ms);
+
+/* Nagłówek widoku Albumy: "248 albumów · 3 104 utwory · 214 godzin muzyki". g_free(). */
+char *ui_text_albums_summary(int64_t albums, int64_t tracks, int64_t ms);
+
+/* Podpis karty albumu: "wykonawca · rok"; bez roku sam wykonawca, bez wykonawcy sam rok. */
+char *ui_text_album_subtitle(const char *artist, int year);
+
+/* Tytuł karty skanu: "Skanuję C:/Muzyka…" (jeden folder) albo "Skanuję foldery z muzyką…". */
+char *ui_text_scanning(int64_t folders, const char *first_folder);
+
+/*
+ * Postęp skanu: "4 512 z 10 023 plików · 120 nowych · albumy pojawiają się na
+ * bieżąco". „pliku” tylko przy łącznej liczbie 1. total <= 0 (katalogi są
+ * jeszcze przeglądane): "Szukam plików… · 120 nowych · …". g_free().
+ */
+char *ui_text_scan_progress(int64_t scanned, int64_t total, int64_t changed);
 
 #endif

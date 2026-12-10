@@ -2,7 +2,8 @@
  * Blokady (kolejność zawsze ta sama, nigdy odwrotnie):
  *
  *   1. lib->ops     — operacje, które zmieniają stan skanera: library_scan
- *                     (wokół scanner_start) i library_remove_folder, które
+ *                     (wokół scanner_start), library_scan_cancel (wokół
+ *                     scanner_cancel_and_wait) i library_remove_folder, które
  *                     trzyma ją przez całe "przerwij skan → poczekaj → usuń
  *                     folder", żeby nowy skan nie wcisnął się pomiędzy;
  *   2. lib->db_lock — połączenie poleceń z bazą, brane krótko;
@@ -107,6 +108,7 @@ bool library_handles(protocol_cmd cmd)
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
     case PROTOCOL_CMD_LIBRARY_FOLDERS:
     case PROTOCOL_CMD_LIBRARY_SCAN:
+    case PROTOCOL_CMD_LIBRARY_SCAN_CANCEL:
         return true;
     default:
         return false;
@@ -247,6 +249,19 @@ static void start_scan(library *lib, protocol_response *resp)
     resp->scan_id = id;
 }
 
+/*
+ * Przerywa trwający i zlecony skan; wraca, gdy library_scan_finished z
+ * cancelled już wyszło. Przerwany skan nie robi nic z fazy końcowej (usuwanie
+ * znikniętych plików, sprzątanie miniatur, folders.scanned_at), a to, co
+ * zdążył zapisać, zostaje. Bez skanu: OK bez zdarzenia.
+ */
+static void cancel_scan(library *lib)
+{
+    g_mutex_lock(&lib->ops);
+    scanner_cancel_and_wait(lib->scan);
+    g_mutex_unlock(&lib->ops);
+}
+
 int library_command(library *lib, const protocol_command *cmd, protocol_response *resp)
 {
     if (lib == NULL || cmd == NULL || resp == NULL)
@@ -264,6 +279,9 @@ int library_command(library *lib, const protocol_command *cmd, protocol_response
         break;
     case PROTOCOL_CMD_LIBRARY_SCAN:
         start_scan(lib, resp);
+        break;
+    case PROTOCOL_CMD_LIBRARY_SCAN_CANCEL:
+        cancel_scan(lib);
         break;
     default:
         fail(resp, PROTOCOL_ERROR_UNKNOWN_COMMAND, g_strdup("to nie polecenie biblioteki"));

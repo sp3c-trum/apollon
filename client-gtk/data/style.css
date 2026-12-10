@@ -317,9 +317,19 @@ button:focus-visible,
 
 /* ---- Karta albumu (siatka — M4.3) ---- */
 
+/* Kolumny min. 150 px; odstęp 24 px poziomo (2 × 12) i 28 px pionowo. */
+.album-card {
+  min-width: 150px;
+}
+
 .album-card .cover {
   border-radius: 10px;
   background-color: var(--field-bg);
+}
+
+.album-card .cover-placeholder {
+  -gtk-icon-size: 40px;
+  color: var(--text-muted);
 }
 
 .album-card .cover-scrim {
@@ -328,26 +338,162 @@ button:focus-visible,
   transition: background-color 150ms ease-out;
 }
 
-.album-card:hover .cover-scrim {
+.album-card-title {
+  margin-top: 12px;
+}
+
+.album-card .secondary {
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+/* Przycisk Odtwórz: krąg 44 px w akcencie, prawy dolny róg. */
+.album-card button.cover-play {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin: 12px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity 150ms ease-out, background-color 150ms ease-out;
+}
+
+.album-card button.cover-play:hover {
+  background-color: color-mix(in srgb, var(--accent) 88%, white);
+}
+
+/* Najechanie i fokus klawiatury (karta w siatce albo sam przycisk): przyciemnienie + przycisk. */
+.album-card:hover .cover-scrim,
+.album-card:focus-within .cover-scrim,
+gridview.album-grid > child:focus-visible .cover-scrim {
   background-color: var(--scrim);
 }
 
-.album-card .cover-play {
-  opacity: 0;
-  transition: opacity 150ms ease-out;
-}
-
-.album-card:hover .cover-play {
+.album-card:hover button.cover-play,
+.album-card:focus-within button.cover-play,
+gridview.album-grid > child:focus-visible button.cover-play {
   opacity: 1;
 }
 
 .album-card .now-playing-badge {
+  margin: 12px;
   border-radius: 999px;
   padding: 4px 10px;
   background-color: var(--window-bg);
   color: var(--accent);
   font-size: 12px;
   font-weight: 600;
+}
+
+gridview.album-grid {
+  background: none;
+  padding: 0 28px 32px 28px;
+}
+
+gridview.album-grid > child {
+  padding: 0 12px 28px 12px;
+  background: none;
+  border-radius: 12px;
+}
+
+/* Fokus elementu siatki: pierścień wokół całej karty (§6: fokus nie znika). */
+gridview.album-grid > child:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+gridview.album-grid > child:focus-visible .cover {
+  box-shadow: 0 0 0 2px var(--window-bg), 0 0 0 4px var(--text-strong);
+}
+
+/* ---- Widok Albumy ---- */
+
+.albums-view {
+  background: none;
+}
+
+.albums-header {
+  padding: 16px 40px 24px 40px;
+}
+
+.albums-summary {
+  margin-top: 6px;
+  font-size: 15px;
+}
+
+/* ---- Pusta biblioteka (start.png) ---- */
+
+.empty-state {
+  padding: 40px;
+}
+
+.empty-icon {
+  min-width: 88px;
+  min-height: 88px;
+  border-radius: 999px;
+  background-color: var(--raised);
+  color: var(--accent);
+}
+
+.empty-icon image {
+  -gtk-icon-size: 32px;
+}
+
+.empty-title {
+  margin-top: 28px;
+  color: var(--text-strong);
+}
+
+.empty-description {
+  margin-top: 12px;
+  color: var(--text-2);
+}
+
+button.add-folder {
+  margin-top: 28px;
+  padding: 12px 24px;
+  font-size: 15px;
+}
+
+button.add-folder .button-content > * + * {
+  margin-left: 10px;
+}
+
+.empty-state > .secondary.muted {
+  margin-top: 16px;
+}
+
+/* ---- Karta skanu ---- */
+
+.scan-card {
+  margin-top: 40px;
+  min-width: 520px;
+  padding: 20px 24px;
+  border-radius: 14px;
+  background-color: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+.scan-card.in-grid {
+  margin: 0 40px 24px 40px;
+  min-width: 0;
+}
+
+.scan-card-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.scan-card progressbar {
+  margin-top: 16px;
+}
+
+.scan-card > .secondary {
+  margin-top: 14px;
 }
 
 /* ---- Wiersz utworu (M4.4) ---- */
@@ -534,11 +680,12 @@ window.apollon-main {
 }
 
 /* Treść widoku: 32 px góra/dół, 40 px lewo/prawo; bloki co 24 px. */
-.view {
+/* Nie „.view”: tę klasę GTK daje sam GtkGridView/GtkListView (siatka dostałaby padding). */
+.view-page {
   padding: 16px 40px 32px 40px;
 }
 
-.view > * + * {
+.view-page > * + * {
   margin-top: 24px;
 }
 

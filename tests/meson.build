@@ -473,6 +473,15 @@ test_gui_settings = executable(
 
 test('gui-settings', test_gui_settings)
 
+# Model biblioteki GUI (scalanie po id, sortowanie) i granie albumu
+# (album_player) na bazie z daemon/db.h — pętla GLib, bez okna.
+test_library_model = executable(
+  'test_library_model',
+  'test_library_model.c',
+  dependencies: [apollond_core_dep, apollon_gui_text_dep, gtk_dep, sqlite_dep],
+)
+test('library-model', test_library_model, timeout: 120)
+
 # Główne okno z szablonu: widoki, pasek, poświata, gui.ini, punkt przełamania.
 # Otwiera prawdziwe okno, więc nie równolegle z innymi testami GUI.
 test_gui_window = executable(
@@ -482,6 +491,22 @@ test_gui_window = executable(
 )
 
 test('gui-window', test_gui_window, env: gui_test_env, timeout: 180, is_parallel: false)
+
+# Widok Albumy i pamięć okładek w prawdziwym oknie, na bazie z daemon/db.h.
+test_albums_view = executable(
+  'test_albums_view',
+  'test_albums_view.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('albums-view', test_albums_view, env: gui_test_env, timeout: 180, is_parallel: false)
+
+# Narzędzie (nie test): baza z N albumami i miniaturami do ręcznej próby
+# przewijania — build/tests/gen_library.exe <plik bazy> [albumy] [utwory].
+gen_library = executable(
+  'gen_library',
+  'gen_library.c',
+  dependencies: [apollond_core_dep, gtk_dep, platform_dep],
+)
 
 # Test integracyjny M2: apollond z wyjściem "null" sterowany przez apollonctl,
 # zdarzenia zbiera osobny klient "persistent". Gra w czasie rzeczywistym.
@@ -651,6 +676,16 @@ test_search = executable(
   dependencies: [apollond_core_dep, sqlite_dep],
 )
 test('search', test_search, timeout: 120)
+
+# Listy biblioteki dla GUI (common/library_query.h) na bazie z daemon/db.h.
+# Wypisuje czasy list na 2000 albumów / 20 000 utworów (testlog.txt); próg
+# 300 ms mierzony bez innych testów obok (równolegle ze skanerem przekraczał).
+test_library_query = executable(
+  'test_library_query',
+  'test_library_query.c',
+  dependencies: [apollond_core_dep, sqlite_dep],
+)
+test('library-query', test_library_query, timeout: 180, is_parallel: false)
 
 # Moduł okładek (daemon/covers.h). Test sam dekoduje miniatury (libavcodec).
 test_covers = executable(

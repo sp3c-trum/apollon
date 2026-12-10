@@ -329,8 +329,8 @@ statystyki (M11).
 | `source` | TEXT NOT NULL DEFAULT `'apollon'` | skąd wpis: `'apollon'` (odtwarzanie w demonie); od M11 `'spotify'` (import historii) |
 
 - **Kiedy powstaje wiersz.** Przy końcu pliku, przejściu bez przerwy, `next`, `prev` do
-  innego utworu, `play` z pozycją, `stop`, `queue_clear` i zakończeniu demona. `stop`,
-  `queue_clear`, zakończenie demona i błąd pliku w trakcie dają `completed = 0`
+  innego utworu, `play` z pozycją, `stop`, `queue_clear`, `queue_replace` i zakończeniu
+  demona. `stop`, `queue_clear`, `queue_replace`, zakończenie demona i błąd pliku w trakcie dają `completed = 0`
   i `skipped = 0`. **Odtworzenia krótsze niż 1 s nie są zapisywane wcale.**
 - **`counted`** = `listened_ms ≥ 30 000` i (`listened_ms ≥ duration_ms / 2` albo
   `listened_ms ≥ 240 000`). Przy nieznanej długości zostaje sam warunek 4 minut. To

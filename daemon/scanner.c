@@ -481,7 +481,8 @@ static void maybe_flush(scan_run *r)
 static void remove_missing(scan_run *r, GPtrArray *uris)
 {
     db *d = r->s->d;
-    for (guint start = 0; start < uris->len; start += (guint)r->s->batch_size) {
+    /* Przerwanie między paczkami: dalej nic nie usuwamy (to faza „na koniec skanu”). */
+    for (guint start = 0; start < uris->len && !cancelled(r); start += (guint)r->s->batch_size) {
         const guint end = MIN(uris->len, start + (guint)r->s->batch_size);
         int rc = db_begin(d);
         int64_t removed = 0;

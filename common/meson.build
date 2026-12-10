@@ -15,6 +15,8 @@ yyjson_dep = dependency('yyjson')
 # implementacji: nagłówki z common/ nie pokazują jego typów.
 apollon_common = static_library(
   'apollon-common',
+  'db_read.c',
+  'library_query.c',
   'paths.c',
   'protocol.c',
   'search.c',

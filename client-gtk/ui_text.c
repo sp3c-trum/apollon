@@ -166,7 +166,7 @@ char *ui_text_library(int64_t folders, const char *first_folder, int64_t tracks,
                       int64_t now)
 {
     if (folders <= 0)
-        return g_strdup(_("Biblioteka jest pusta"));
+        return g_strdup(_("Brak folderów z muzyką"));
     char *where =
         folders == 1 && first_folder != NULL ? g_strdup(first_folder) : ui_text_folders(folders);
     char *count = ui_text_tracks(tracks);
@@ -200,4 +200,81 @@ char *ui_text_total(int64_t ms)
         return g_strdup_printf(_("%d godz."), h);
     /* Translators: łączny czas albumu, np. "1 godz. 12 min". */
     return g_strdup_printf(_("%d godz. %d min"), h, m);
+}
+
+char *ui_text_music_length(int64_t ms)
+{
+    if (ms < 0)
+        ms = 0;
+    if (ms >= 3600000) {
+        const int64_t hours = (ms + 1800000) / 3600000;
+        /* Translators: łączny czas biblioteki w godzinach, np. "214 godzin muzyki". */
+        return with_number(ngettext("%s godzina muzyki", "%s godzin muzyki", plural_of(hours)),
+                           hours);
+    }
+    int64_t minutes = (ms + 30000) / 60000;
+    if (minutes >= 60)
+        return with_number(ngettext("%s godzina muzyki", "%s godzin muzyki", 1), 1);
+    /* Translators: łączny czas biblioteki poniżej godziny, np. "45 minut muzyki". */
+    return with_number(ngettext("%s minuta muzyki", "%s minut muzyki", plural_of(minutes)),
+                       minutes);
+}
+
+char *ui_text_albums_summary(int64_t albums, int64_t tracks, int64_t ms)
+{
+    char *a = ui_text_albums(albums);
+    char *t = ui_text_tracks(tracks);
+    char *l = ui_text_music_length(ms);
+    char *text = g_strdup_printf("%s · %s · %s", a, t, l);
+    g_free(l);
+    g_free(t);
+    g_free(a);
+    return text;
+}
+
+char *ui_text_album_subtitle(const char *artist, int year)
+{
+    const gboolean has_artist = artist != NULL && artist[0] != '\0';
+    if (has_artist && year > 0)
+        return g_strdup_printf("%s · %d", artist, year);
+    if (has_artist)
+        return g_strdup(artist);
+    if (year > 0)
+        return g_strdup_printf("%d", year);
+    return g_strdup(_("Nieznany wykonawca"));
+}
+
+char *ui_text_scanning(int64_t folders, const char *first_folder)
+{
+    if (folders == 1 && first_folder != NULL)
+        /* Translators: %s to ścieżka folderu, np. "Skanuję C:/Muzyka…". */
+        return g_strdup_printf(_("Skanuję %s…"), first_folder);
+    return g_strdup(_("Skanuję foldery z muzyką…"));
+}
+
+char *ui_text_scan_progress(int64_t scanned, int64_t total, int64_t changed)
+{
+    char *files = NULL;
+    if (total > 0) {
+        char *done = ui_text_number(scanned < 0 ? 0 : scanned);
+        char *all = ui_text_number(total);
+        /* „z 1 pliku”, ale „z 2 plików”, „z 5 plików”, „z 22 plików”: dopełniacz liczby
+         * mnogiej dla każdej liczby poza 1, więc bez ngettext. */
+        files = total == 1
+                    /* Translators: postęp skanu, np. "1 z 1 pliku". */
+                    ? g_strdup_printf(_("%s z %s pliku"), done, all)
+                    /* Translators: postęp skanu, np. "4 512 z 10 023 plików". */
+                    : g_strdup_printf(_("%s z %s plików"), done, all);
+        g_free(all);
+        g_free(done);
+    } else {
+        files = g_strdup(_("Szukam plików…"));
+    }
+    /* Translators: nowe i zmienione utwory w trwającym skanie, np. "120 nowych". */
+    char *fresh = with_number(ngettext("%s nowy", "%s nowych", plural_of(changed)), changed);
+    char *text =
+        g_strdup_printf("%s · %s · %s", files, fresh, _("albumy pojawiają się na bieżąco"));
+    g_free(fresh);
+    g_free(files);
+    return text;
 }
