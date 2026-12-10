@@ -2,10 +2,14 @@
 
 #include <glib/gi18n.h>
 
+#include "album_view.h"
 #include "albums_view.h"
+#include "artist_page.h"
+#include "artists_view.h"
 #include "glow.h"
 #include "gui_settings.h"
 #include "platform/window.h"
+#include "tracks_view.h"
 
 struct _ApollonWindow {
     AdwApplicationWindow parent;
@@ -22,6 +26,14 @@ struct _ApollonWindow {
     GtkStack *bar_stack;
     AdwToastOverlay *toast_overlay;
     ApollonAlbumsView *albums_view;
+    AdwNavigationView *albums_nav, *artists_nav;
+    ApollonArtistsView *artists_view;
+    ApollonTracksView *tracks_view;
+
+    /* Dla stron tworzonych przy nawigacji (album, wykonawca). */
+    ApollonLibrary *library;
+    cover_cache *covers;
+    ApollonNowPlaying *np;
 
     char *settings_path;
     /* Położenie z gui.ini do ustawienia przy pierwszym map. */
@@ -32,7 +44,14 @@ struct _ApollonWindow {
 enum { PROP_0, PROP_SETTINGS_PATH, N_PROPS };
 static GParamSpec *props[N_PROPS];
 
-enum { SIGNAL_ADD_FOLDERS, N_SIGNALS };
+enum {
+    SIGNAL_ADD_FOLDERS,
+    SIGNAL_PLAY_ALBUM,
+    SIGNAL_SHUFFLE_ALBUM,
+    SIGNAL_ENQUEUE_ALBUM,
+    SIGNAL_PLAY_TRACK,
+    N_SIGNALS
+};
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(ApollonWindow, apollon_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -52,6 +71,11 @@ static void save_settings(ApollonWindow *win)
     s.view = g_strdup(apollon_window_get_view(win));
     s.albums_sort =
         g_strdup(apollon_album_sort_name(apollon_albums_view_get_sort(win->albums_view)));
+    s.artists_sort =
+        g_strdup(apollon_artist_sort_name(apollon_artists_view_get_sort(win->artists_view)));
+    s.tracks_sort =
+        g_strdup(apollon_track_sort_name(apollon_tracks_view_get_sort(win->tracks_view)));
+    s.tracks_descending = apollon_tracks_view_get_descending(win->tracks_view);
     if (gui_settings_save(win->settings_path, &s) != 0)
         g_warning("apollon: nie da się zapisać %s", win->settings_path);
     gui_settings_clear(&s);
@@ -71,6 +95,12 @@ static void load_settings(ApollonWindow *win)
         apollon_window_set_view(win, s.view);
     if (s.albums_sort != NULL)
         apollon_albums_view_set_sort(win->albums_view, apollon_album_sort_from_name(s.albums_sort));
+    if (s.artists_sort != NULL)
+        apollon_artists_view_set_sort(win->artists_view,
+                                      apollon_artist_sort_from_name(s.artists_sort));
+    if (s.tracks_sort != NULL)
+        apollon_tracks_view_set_sort(win->tracks_view, apollon_track_sort_from_name(s.tracks_sort),
+                                     s.tracks_descending);
     win->restore_position = s.has_position;
     win->restore_x = s.x;
     win->restore_y = s.y;
@@ -140,6 +170,137 @@ gboolean apollon_window_set_view(ApollonWindow *win, const char *name)
         return FALSE;
     gtk_list_box_select_row(win->nav_list, row); /* -> on_nav_selected */
     return TRUE;
+}
+
+/* ---- nawigacja: album, wykonawca --------------------------------------------- */
+
+static void on_view_play(GtkWidget *view, gint64 album_id, const char *uri, gpointer user)
+{
+    (void)view;
+    g_signal_emit(user, signals[SIGNAL_PLAY_ALBUM], 0, album_id, uri);
+}
+
+static void on_grid_play(GtkWidget *grid, gint64 album_id, gpointer user)
+{
+    on_view_play(grid, album_id, NULL, user);
+}
+
+static void on_view_shuffle(GtkWidget *view, gint64 album_id, gpointer user)
+{
+    (void)view;
+    g_signal_emit(user, signals[SIGNAL_SHUFFLE_ALBUM], 0, album_id);
+}
+
+static void on_view_enqueue(GtkWidget *view, gint64 album_id, gpointer user)
+{
+    (void)view;
+    g_signal_emit(user, signals[SIGNAL_ENQUEUE_ALBUM], 0, album_id);
+}
+
+static void on_play_track(GtkWidget *view, const char *uri, gpointer user)
+{
+    (void)view;
+    g_signal_emit(user, signals[SIGNAL_PLAY_TRACK], 0, uri);
+}
+
+static void on_show_artist(GtkWidget *view, gint64 artist_id, gpointer user)
+{
+    (void)view;
+    apollon_window_show_artist(user, artist_id);
+}
+
+/* Stos, w którym leży widżet (strona albumu w stosie Albumów albo Wykonawców). */
+static AdwNavigationView *nav_of(ApollonWindow *win, GtkWidget *widget)
+{
+    if (gtk_widget_is_ancestor(widget, GTK_WIDGET(win->artists_nav)))
+        return win->artists_nav;
+    return win->albums_nav;
+}
+
+static void push_album(ApollonWindow *win, AdwNavigationView *nav, int64_t album_id)
+{
+    AdwNavigationPage *from = adw_navigation_view_get_visible_page(nav);
+    GtkWidget *view = apollon_album_view_new(win->library, win->covers, win->np);
+    apollon_album_view_set_back_label(APOLLON_ALBUM_VIEW(view),
+                                      from != NULL ? adw_navigation_page_get_title(from) : "");
+    g_signal_connect(view, "play", G_CALLBACK(on_view_play), win);
+    g_signal_connect(view, "shuffle", G_CALLBACK(on_view_shuffle), win);
+    g_signal_connect(view, "enqueue", G_CALLBACK(on_view_enqueue), win);
+    g_signal_connect(view, "show-artist", G_CALLBACK(on_show_artist), win);
+    apollon_album_view_set_album(APOLLON_ALBUM_VIEW(view), album_id);
+    ApollonAlbumItem *album =
+        win->library != NULL ? apollon_library_find_album(win->library, album_id) : NULL;
+    const char *title = album != NULL ? apollon_album_item_get_title(album) : NULL;
+    AdwNavigationPage *page = adw_navigation_page_new(view, title != NULL ? title : _("Album"));
+    adw_navigation_view_push(nav, page);
+}
+
+static void on_open_album(GtkWidget *source, gint64 album_id, gpointer user)
+{
+    ApollonWindow *win = user;
+    push_album(win, nav_of(win, source), album_id);
+}
+
+void apollon_window_open_album(ApollonWindow *win, int64_t album_id)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    apollon_window_set_view(win, "albums");
+    push_album(win, win->albums_nav, album_id);
+}
+
+void apollon_window_show_artist(ApollonWindow *win, int64_t artist_id)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    if (artist_id <= 0)
+        return;
+    apollon_window_set_view(win, "artists");
+    /* Stos Wykonawców od korzenia, potem strona tego wykonawcy. */
+    adw_navigation_view_pop_to_tag(win->artists_nav, "root");
+    GtkWidget *view = apollon_artist_page_new(win->library, win->covers, win->np, artist_id);
+    g_signal_connect(view, "open-album", G_CALLBACK(on_open_album), win);
+    g_signal_connect(view, "play-album", G_CALLBACK(on_grid_play), win);
+    ApollonArtistItem *a =
+        win->library != NULL ? apollon_library_find_artist(win->library, artist_id) : NULL;
+    const char *name = a != NULL ? apollon_artist_item_get_name(a) : NULL;
+    AdwNavigationPage *page =
+        adw_navigation_page_new(view, name != NULL ? name : _("Nieznany wykonawca"));
+    adw_navigation_view_push(win->artists_nav, page);
+}
+
+void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_cache *covers,
+                                ApollonNowPlaying *np)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    /* Strony utworzone ze starymi obiektami: z powrotem do korzeni. */
+    adw_navigation_view_pop_to_tag(win->albums_nav, "root");
+    adw_navigation_view_pop_to_tag(win->artists_nav, "root");
+    g_set_object(&win->library, lib);
+    g_set_object(&win->np, np);
+    win->covers = covers;
+    apollon_albums_view_set_library(win->albums_view, lib, covers);
+    apollon_albums_view_set_now_playing(win->albums_view, np);
+    apollon_artists_view_set_library(win->artists_view, lib, covers);
+    apollon_artists_view_set_now_playing(win->artists_view, np);
+    apollon_tracks_view_set_library(win->tracks_view, lib, covers);
+    apollon_tracks_view_set_now_playing(win->tracks_view, np);
+}
+
+ApollonArtistsView *apollon_window_get_artists_view(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->artists_view;
+}
+
+ApollonTracksView *apollon_window_get_tracks_view(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->tracks_view;
+}
+
+AdwNavigationView *apollon_window_get_nav(ApollonWindow *win, const char *view)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return g_strcmp0(view, "artists") == 0 ? win->artists_nav : win->albums_nav;
 }
 
 /* ---- dodawanie folderów ------------------------------------------------------ */
@@ -268,6 +429,17 @@ static void apollon_window_constructed(GObject *object)
     load_settings(APOLLON_WINDOW(object));
 }
 
+static void apollon_window_dispose(GObject *object)
+{
+    ApollonWindow *win = APOLLON_WINDOW(object);
+    /* Widoki odpinają się, zanim okno odda bibliotekę i pamięć okładek. */
+    gtk_widget_dispose_template(GTK_WIDGET(win), APOLLON_TYPE_WINDOW);
+    g_clear_object(&win->library);
+    g_clear_object(&win->np);
+    win->covers = NULL;
+    G_OBJECT_CLASS(apollon_window_parent_class)->dispose(object);
+}
+
 static void apollon_window_finalize(GObject *object)
 {
     g_free(APOLLON_WINDOW(object)->settings_path);
@@ -279,6 +451,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     GObjectClass *object_class = G_OBJECT_CLASS(klass);
     object_class->set_property = apollon_window_set_property;
     object_class->constructed = apollon_window_constructed;
+    object_class->dispose = apollon_window_dispose;
     object_class->finalize = apollon_window_finalize;
     GTK_WINDOW_CLASS(klass)->close_request = apollon_window_close_request;
 
@@ -290,9 +463,23 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     signals[SIGNAL_ADD_FOLDERS] =
         g_signal_new("add-folders", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                      NULL, G_TYPE_NONE, 1, G_TYPE_STRV);
+    signals[SIGNAL_PLAY_ALBUM] =
+        g_signal_new("play-album", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                     G_TYPE_NONE, 2, G_TYPE_INT64, G_TYPE_STRING);
+    signals[SIGNAL_SHUFFLE_ALBUM] =
+        g_signal_new("shuffle-album", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                     NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
+    signals[SIGNAL_ENQUEUE_ALBUM] =
+        g_signal_new("enqueue-album", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                     NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
+    signals[SIGNAL_PLAY_TRACK] =
+        g_signal_new("play-track", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                     G_TYPE_NONE, 1, G_TYPE_STRING);
 
     g_type_ensure(APOLLON_TYPE_GLOW);
     g_type_ensure(APOLLON_TYPE_ALBUMS_VIEW);
+    g_type_ensure(APOLLON_TYPE_ARTISTS_VIEW);
+    g_type_ensure(APOLLON_TYPE_TRACKS_VIEW);
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/window.ui");
@@ -308,6 +495,10 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, bar_stack);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, toast_overlay);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, albums_view);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, albums_nav);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, artists_nav);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, artists_view);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, tracks_view);
 }
 
 static void apollon_window_init(ApollonWindow *win)
@@ -317,6 +508,13 @@ static void apollon_window_init(ApollonWindow *win)
     g_signal_connect(win, "map", G_CALLBACK(on_map), NULL);
     g_signal_connect(win->albums_view, "add-folder", G_CALLBACK(on_add_folder), win);
     g_signal_connect(win->albums_view, "notify::sort", G_CALLBACK(on_sort_changed), win);
+    g_signal_connect(win->albums_view, "open-album", G_CALLBACK(on_open_album), win);
+    g_signal_connect(win->albums_view, "play-album", G_CALLBACK(on_grid_play), win);
+    g_signal_connect(win->artists_view, "notify::sort", G_CALLBACK(on_sort_changed), win);
+    g_signal_connect(win->artists_view, "open-artist", G_CALLBACK(on_show_artist), win);
+    g_signal_connect(win->tracks_view, "notify::sort", G_CALLBACK(on_sort_changed), win);
+    g_signal_connect(win->tracks_view, "notify::descending", G_CALLBACK(on_sort_changed), win);
+    g_signal_connect(win->tracks_view, "play-track", G_CALLBACK(on_play_track), win);
 
     /* Folder przeciągnięty na okno = „Dodaj folder z muzyką”. */
     GtkDropTarget *drop = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);

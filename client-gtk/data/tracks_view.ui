@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Utwory — docs/DESIGN.md §7 (utwory.png): nagłówek z liczbami, pole
+  filtrowania po prawej, tabela (kolumny dokłada tracks_view.c).
+  Wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <template class="ApollonTracksView" parent="GtkWidget">
+    <property name="layout-manager">
+      <object class="GtkBoxLayout">
+        <property name="orientation">vertical</property>
+      </object>
+    </property>
+    <child>
+      <object class="GtkBox">
+        <style>
+          <class name="albums-header"/>
+        </style>
+        <child>
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="hexpand">True</property>
+            <child>
+              <object class="GtkLabel">
+                <property name="label" translatable="yes">Utwory</property>
+                <property name="xalign">0</property>
+                <property name="accessible-role">heading</property>
+                <style>
+                  <class name="title-view"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="summary_label">
+                <property name="xalign">0</property>
+                <property name="wrap">True</property>
+                <style>
+                  <class name="secondary"/>
+                  <class name="albums-summary"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkSearchEntry" id="filter_entry">
+            <property name="valign">center</property>
+            <property name="placeholder-text" translatable="yes">Filtruj utwory</property>
+            <property name="search-delay">150</property>
+            <style>
+              <class name="search"/>
+              <class name="tracks-filter"/>
+            </style>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkScrolledWindow" id="scroll">
+        <property name="vexpand">True</property>
+        <property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="GtkColumnView" id="table">
+            <property name="reorderable">False</property>
+            <accessibility>
+              <property name="label" translatable="yes">Utwory</property>
+            </accessibility>
+            <style>
+              <class name="track-table"/>
+            </style>
+          </object>
+        </property>
+      </object>
+    </child>
+  </template>
+</interface>

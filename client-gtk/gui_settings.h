@@ -6,6 +6,8 @@
  *             maximized, x, y (piksele ekranu; tylko gdy has_position)
  *   [view]    current — nazwa ostatniego widoku ("albums", ...)
  *   [albums]  sort — sortowanie siatki albumów ("artist", "title", "year", "added")
+ *   [artists] sort — sortowanie wykonawców ("name", "plays", "albums")
+ *   [tracks]  sort — kolumna tabeli Utwory ("title", "artist", ...), descending
  *
  * Brak pliku, uszkodzony plik albo brakujący klucz = wartość „brak”
  * (0/false/NULL): okno zostaje wtedy przy rozmiarze z window.ui.
@@ -20,8 +22,11 @@ typedef struct {
     bool maximized;
     bool has_position;
     int x, y;
-    char *view;        /* NULL = brak */
-    char *albums_sort; /* NULL = brak */
+    char *view;         /* NULL = brak */
+    char *albums_sort;  /* NULL = brak */
+    char *artists_sort; /* NULL = brak */
+    char *tracks_sort;  /* NULL = brak */
+    bool tracks_descending;
 } gui_settings;
 
 /* Ścieżka pliku: <paths_config_dir()>/gui.ini. g_free(); NULL, gdy brak katalogu. */

@@ -138,5 +138,45 @@ int main(int argc, char **argv)
     expect(ui_text_scan_progress(0, 0, 5),
            "Szukam plików… · 5 nowych · albumy pojawiają się na bieżąco", "postęp skanu");
 
+    /* M4.4: wykonawcy, utwory, album. */
+    expect(ui_text_artists(1), "1 wykonawca", "wykonawcy");
+    expect(ui_text_artists(3), "3 wykonawców", "wykonawcy");
+    expect(ui_text_artists(126), "126 wykonawców", "wykonawcy");
+    expect(ui_text_length(214 * 3600000LL), "214 godzin", "długość");
+    expect(ui_text_length(3600000), "1 godzina", "długość");
+    expect(ui_text_length(2 * 3600000), "2 godziny", "długość");
+    expect(ui_text_length(45 * 60000), "45 minut", "długość");
+    expect(ui_text_length(59 * 60000 + 40000), "1 godzina", "długość");
+    expect(ui_text_tracks_summary(3104, 214 * 3600000LL), "3\u00A0104 utwory · 214 godzin",
+           "nagłówek utworów");
+    expect(ui_text_artists_summary(126), "126 wykonawców · wykonawcy albumów i utworów",
+           "nagłówek wykonawców");
+    expect(ui_text_artist_counts(1, 9), "1 album · 9 utworów", "wykonawca");
+    expect(ui_text_artist_counts(3, 31), "3 albumy · 31 utworów", "wykonawca");
+    expect(ui_text_artist_counts(2, 22), "2 albumy · 22 utwory", "wykonawca");
+    expect(ui_text_artist_counts(0, 1), "1 utwór", "wykonawca");
+    expect(ui_text_album_meta(2024, 8, 2, 30 * 60000), "2024 · 8 utworów na 2 płytach · 30 min",
+           "album");
+    expect(ui_text_album_meta(2024, 5, 1, 72 * 60000), "2024 · 5 utworów · 1 godz. 12 min",
+           "album");
+    expect(ui_text_album_meta(0, 1, 1, 60000), "1 utwór · 1 min", "album");
+    expect(ui_text_album_meta(0, 12, 5, 0), "12 utworów na 5 płytach · 0 min", "album");
+    expect(ui_text_disc(1), "PŁYTA 1", "płyta");
+    expect(ui_text_disc(0), "PŁYTA 1", "płyta");
+    expect(ui_text_disc(2), "PŁYTA 2", "płyta");
+    {
+        /* Daty w strefie lokalnej: liczone z GDateTime, nie ze stałych sekund. */
+        GDateTime *now = g_date_time_new_local(2026, 12, 10, 12, 0, 0);
+        GDateTime *jan = g_date_time_new_local(2026, 1, 12, 9, 0, 0);
+        GDateTime *old = g_date_time_new_local(2023, 10, 3, 9, 0, 0);
+        const int64_t t_now = g_date_time_to_unix(now);
+        expect(ui_text_added(g_date_time_to_unix(jan), t_now), "12 sty", "dodano");
+        expect(ui_text_added(g_date_time_to_unix(old), t_now), "3 paź 2023", "dodano");
+        expect(ui_text_added(0, t_now), "", "dodano");
+        g_date_time_unref(old);
+        g_date_time_unref(jan);
+        g_date_time_unref(now);
+    }
+
     return failed;
 }

@@ -6,6 +6,9 @@ add_test_setup(
     'APOLLON_LOG_DIR': meson.current_build_dir() / 'logs',
     'APOLLON_DB': meson.current_build_dir() / 'data' / 'library.db',
   },
+  # Pomiary czasu tylko na żądanie (meson test --suite perf): domyślny przebieg
+  # ma być deterministyczny, a równolegle ze skanerem czasy skaczą.
+  exclude_suites: ['perf'],
   is_default: true,
 )
 
@@ -482,6 +485,14 @@ test_library_model = executable(
 )
 test('library-model', test_library_model, timeout: 120)
 
+# Logika list utworów bez widżetów: płyty, kolejka, losowo, plakietka, filtr.
+test_track_logic = executable(
+  'test_track_logic',
+  'test_track_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('track-logic', test_track_logic)
+
 # Główne okno z szablonu: widoki, pasek, poświata, gui.ini, punkt przełamania.
 # Otwiera prawdziwe okno, więc nie równolegle z innymi testami GUI.
 test_gui_window = executable(
@@ -499,6 +510,17 @@ test_albums_view = executable(
   dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
 )
 test('albums-view', test_albums_view, env: gui_test_env, timeout: 180, is_parallel: false)
+
+# Widok albumu, Utwory (także 20 000 utworów) i Wykonawcy w prawdziwym oknie.
+test_library_views = executable(
+  'test_library_views',
+  'test_library_views.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('library-views', test_library_views, env: gui_test_env, timeout: 180, is_parallel: false,
+  depends: po_targets[0])
+test('library-views-perf', test_library_views, args: ['--perf'], env: gui_test_env, suite: 'perf',
+  timeout: 300, is_parallel: false, depends: po_targets[0])
 
 # Narzędzie (nie test): baza z N albumami i miniaturami do ręcznej próby
 # przewijania — build/tests/gen_library.exe <plik bazy> [albumy] [utwory].
@@ -678,14 +700,17 @@ test_search = executable(
 test('search', test_search, timeout: 120)
 
 # Listy biblioteki dla GUI (common/library_query.h) na bazie z daemon/db.h.
-# Wypisuje czasy list na 2000 albumów / 20 000 utworów (testlog.txt); próg
-# 300 ms mierzony bez innych testów obok (równolegle ze skanerem przekraczał).
+# library-query-perf (suite „perf”, sam): czasy list na 2000 albumów /
+# 20 000 utworów / 50 000 odsłuchań (testlog.txt), progi 450 ms całość
+# i 150 ms wykonawcy (na rażący błąd, z ASan).
 test_library_query = executable(
   'test_library_query',
   'test_library_query.c',
   dependencies: [apollond_core_dep, sqlite_dep],
 )
-test('library-query', test_library_query, timeout: 180, is_parallel: false)
+test('library-query', test_library_query, timeout: 180)
+test('library-query-perf', test_library_query, args: ['--perf'], suite: 'perf', timeout: 180,
+  is_parallel: false)
 
 # Moduł okładek (daemon/covers.h). Test sam dekoduje miniatury (libavcodec).
 test_covers = executable(

@@ -100,22 +100,7 @@
                   </object>
                 </child>
                 <child>
-                  <object class="GtkScrolledWindow" id="grid_scroll">
-                    <property name="vexpand">True</property>
-                    <property name="hscrollbar-policy">never</property>
-                    <property name="child">
-                      <object class="GtkGridView" id="grid">
-                        <property name="max-columns">8</property>
-                        <property name="min-columns">1</property>
-                        <accessibility>
-                          <property name="label" translatable="yes">Albumy</property>
-                        </accessibility>
-                        <style>
-                          <class name="album-grid"/>
-                        </style>
-                      </object>
-                    </property>
-                  </object>
+                  <object class="ApollonAlbumGrid" id="album_grid"/>
                 </child>
               </object>
             </property>

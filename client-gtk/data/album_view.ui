@@ -1,0 +1,286 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Widok albumu — docs/DESIGN.md §7 (album.png): „‹ Albumy”, okładka 200 px
+  z poświatą, ALBUM, tytuł, wiersz wykonawca · rok · utwory · czas, przyciski
+  Odtwórz / Losowo / „…”, plakietka formatu; lista utworów z nagłówkami płyt.
+  Wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <menu id="more_menu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Dodaj do kolejki</attribute>
+        <attribute name="action">album.enqueue</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Pokaż w folderze</attribute>
+        <attribute name="action">album.folder</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Przejdź do wykonawcy</attribute>
+        <attribute name="action">album.artist</attribute>
+      </item>
+    </section>
+  </menu>
+  <template class="ApollonAlbumView" parent="GtkWidget">
+    <property name="layout-manager">
+      <object class="GtkBinLayout"/>
+    </property>
+    <child>
+      <object class="GtkScrolledWindow" id="scroll">
+        <property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <style>
+              <class name="album-page"/>
+            </style>
+            <child>
+              <object class="GtkButton" id="back_button">
+                <property name="halign">start</property>
+                <property name="action-name">navigation.pop</property>
+                <style>
+                  <class name="back-button"/>
+                </style>
+                <property name="child">
+                  <object class="GtkBox">
+                    <style>
+                      <class name="button-content"/>
+                    </style>
+                    <child>
+                      <object class="GtkImage">
+                        <property name="icon-name">go-previous-symbolic</property>
+                        <property name="accessible-role">presentation</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="back_label">
+                        <property name="label" translatable="yes">Albumy</property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <style>
+                  <class name="album-hero"/>
+                </style>
+                <child>
+                  <object class="GtkOverlay" id="cover">
+                    <property name="valign">start</property>
+                    <property name="overflow">hidden</property>
+                    <style>
+                      <class name="album-hero-cover"/>
+                    </style>
+                    <property name="child">
+                      <object class="GtkPicture" id="picture">
+                        <property name="content-fit">cover</property>
+                        <property name="can-shrink">True</property>
+                        <property name="accessible-role">presentation</property>
+                      </object>
+                    </property>
+                    <child type="overlay">
+                      <object class="GtkImage" id="placeholder">
+                        <property name="icon-name">audio-x-generic-symbolic</property>
+                        <property name="halign">center</property>
+                        <property name="valign">center</property>
+                        <property name="accessible-role">presentation</property>
+                        <style>
+                          <class name="cover-placeholder"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="valign">end</property>
+                    <property name="hexpand">True</property>
+                    <style>
+                      <class name="album-info"/>
+                    </style>
+                    <child>
+                      <object class="GtkLabel" id="kind_label">
+                        <property name="label" translatable="yes">ALBUM</property>
+                        <property name="xalign">0</property>
+                        <style>
+                          <class name="label-caps"/>
+                          <class name="album-kind"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="title_label">
+                        <property name="xalign">0</property>
+                        <property name="wrap">True</property>
+                        <property name="selectable">True</property>
+                        <property name="accessible-role">heading</property>
+                        <style>
+                          <class name="title-album"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <style>
+                          <class name="album-meta"/>
+                        </style>
+                        <child>
+                          <object class="GtkButton" id="artist_button">
+                            <property name="tooltip-text" translatable="yes">Przejdź do wykonawcy</property>
+                            <style>
+                              <class name="artist-link"/>
+                            </style>
+                            <property name="child">
+                              <object class="GtkLabel" id="artist_label">
+                                <property name="ellipsize">end</property>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="meta_label">
+                            <property name="xalign">0</property>
+                            <property name="ellipsize">end</property>
+                            <style>
+                              <class name="album-meta-text"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <style>
+                          <class name="album-actions"/>
+                        </style>
+                        <child>
+                          <object class="GtkButton" id="play_button">
+                            <style>
+                              <class name="pill"/>
+                              <class name="primary"/>
+                            </style>
+                            <property name="child">
+                              <object class="GtkBox">
+                                <style>
+                                  <class name="button-content"/>
+                                </style>
+                                <child>
+                                  <object class="GtkImage">
+                                    <property name="icon-name">media-playback-start-symbolic</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Odtwórz</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="shuffle_button">
+                            <style>
+                              <class name="pill"/>
+                              <class name="secondary"/>
+                            </style>
+                            <property name="child">
+                              <object class="GtkBox">
+                                <style>
+                                  <class name="button-content"/>
+                                </style>
+                                <child>
+                                  <object class="GtkImage">
+                                    <property name="icon-name">media-playlist-shuffle-symbolic</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Losowo</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkMenuButton" id="more_button">
+                            <property name="icon-name">view-more-symbolic</property>
+                            <property name="menu-model">more_menu</property>
+                            <property name="tooltip-text" translatable="yes">Więcej</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Więcej</property>
+                            </accessibility>
+                            <style>
+                              <class name="icon-button"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="format_badge">
+                            <property name="valign">center</property>
+                            <property name="visible">False</property>
+                            <style>
+                              <class name="format-badge"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <style>
+                  <class name="track-columns"/>
+                </style>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label">#</property>
+                    <property name="xalign">0</property>
+                    <style>
+                      <class name="track-columns-number"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">Tytuł</property>
+                    <property name="xalign">0</property>
+                    <property name="hexpand">True</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">Czas</property>
+                    <property name="xalign">1</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkListView" id="list">
+                <property name="vexpand">True</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Utwory albumu</property>
+                </accessibility>
+                <style>
+                  <class name="track-list"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </child>
+  </template>
+</interface>

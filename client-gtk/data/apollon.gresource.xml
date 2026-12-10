@@ -8,6 +8,9 @@
   <gresource prefix="/io/github/sp3c_trum/Apollon">
     <file preprocess="xml-stripblanks">window.ui</file>
     <file preprocess="xml-stripblanks">albums_view.ui</file>
+    <file preprocess="xml-stripblanks">album_view.ui</file>
+    <file preprocess="xml-stripblanks">artists_view.ui</file>
+    <file preprocess="xml-stripblanks">tracks_view.ui</file>
     <file>style.css</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-tracks-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-stats-symbolic.svg</file>

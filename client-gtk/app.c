@@ -4,10 +4,12 @@
 
 #include "album_player.h"
 #include "albums_view.h"
+#include "cover_cache.h"
 #include "fonts.h"
 #include "gui_settings.h"
 #include "ipc_client_async.h"
 #include "library_model.h"
+#include "now_playing.h"
 #include "paths.h"
 #include "platform/single_instance.h"
 #include "theme.h"
@@ -35,6 +37,7 @@ struct _ApollonApp {
 
     /* Stan odtwarzania z demona: gra albo pauza = pasek z utworem i poświata. */
     gboolean playing;
+    gboolean paused;
     /* uri bieżącego utworu (status, track_changed); NULL = żaden. */
     char *current_uri;
 
@@ -42,6 +45,9 @@ struct _ApollonApp {
     ApollonLibrary *library;
     char *library_text; /* NULL, dopóki nie przeczytana */
     album_player *player;
+    /* Okładki wspólne dla wszystkich widoków i bieżący utwór dla nich. */
+    cover_cache *covers;
+    ApollonNowPlaying *np;
 
     /* Skan: karta skanu i odświeżanie list co SCAN_REFRESH_S, gdy przybyło zmian. */
     gboolean scanning;
@@ -87,14 +93,24 @@ static void sync_window(ApollonApp *self, ApollonWindow *win)
     apollon_window_set_library_text(win, self->library_text);
 
     ApollonAlbumsView *albums = apollon_window_get_albums_view(win);
-    const gboolean active = self->state == IPC_ASYNC_CONNECTED && self->playing;
-    apollon_albums_view_set_playing_album(
-        albums, active ? apollon_library_album_for_uri(self->library, self->current_uri) : 0);
     apollon_albums_view_set_scan(albums, self->scanning, self->scanned, self->total, self->changed);
+}
+
+/* Bieżący utwór dla widoków: tylko przy połączeniu i graniu albo pauzie. */
+static void update_now_playing(ApollonApp *self)
+{
+    const gboolean active = self->state == IPC_ASYNC_CONNECTED && self->playing;
+    const char *uri = active ? self->current_uri : NULL;
+    ApollonTrackItem *t = uri != NULL ? apollon_library_find_track(self->library, uri) : NULL;
+    apollon_now_playing_set(self->np, uri, active && self->paused,
+                            t != NULL ? apollon_track_item_get_album_id(t) : 0,
+                            t != NULL ? apollon_track_item_get_artist_id(t) : 0,
+                            t != NULL ? apollon_track_item_get_album_artist_id(t) : 0);
 }
 
 static void sync_windows(ApollonApp *self)
 {
+    update_now_playing(self);
     for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
         if (APOLLON_IS_WINDOW(l->data))
             sync_window(self, l->data);
@@ -264,25 +280,54 @@ static void on_replace_reply(int rc, const protocol_message *reply, void *user)
     }
 }
 
-/* album_player: jedno queue_replace z utworami albumu. */
-static void send_album(void *user, int64_t album_id, char **uris)
+/* album_player: jedno queue_replace (od play_index) albo queue_add. */
+static void send_album(void *user, int64_t album_id, char **uris, int play_index, int action)
 {
     (void)album_id;
     ApollonApp *self = user;
     protocol_command cmd = {
-        .cmd = PROTOCOL_CMD_QUEUE_REPLACE,
+        .cmd = action == ALBUM_PLAYER_ADD ? PROTOCOL_CMD_QUEUE_ADD : PROTOCOL_CMD_QUEUE_REPLACE,
         .uris = uris,
         .uri_count = g_strv_length(uris),
-        .play_index = 0,
+        .play_index = play_index,
     };
     ipc_async_request(self->ipc, &cmd, on_replace_reply, self);
 }
 
-static void on_play_album(ApollonAlbumsView *view, gint64 album_id, gpointer user)
+static void on_play_album(ApollonWindow *win, gint64 album_id, const char *uri, gpointer user)
 {
-    (void)view;
+    (void)win;
     ApollonApp *self = user;
-    album_player_play(self->player, album_id);
+    if (uri != NULL)
+        album_player_play_from(self->player, album_id, uri);
+    else
+        album_player_play(self->player, album_id);
+}
+
+static void on_shuffle_album(ApollonWindow *win, gint64 album_id, gpointer user)
+{
+    (void)win;
+    album_player_shuffle(APOLLON_APP(user)->player, album_id);
+}
+
+static void on_enqueue_album(ApollonWindow *win, gint64 album_id, gpointer user)
+{
+    (void)win;
+    album_player_enqueue(APOLLON_APP(user)->player, album_id);
+}
+
+/* Utwory: album utworu od niego; utwór bez albumu gra sam. */
+static void on_play_track(ApollonWindow *win, const char *uri, gpointer user)
+{
+    (void)win;
+    ApollonApp *self = user;
+    const int64_t album_id = apollon_library_album_for_uri(self->library, uri);
+    if (album_id > 0) {
+        album_player_play_from(self->player, album_id, uri);
+    } else {
+        char *const uris[] = {(char *)uri, NULL};
+        album_player_play_uris(self->player, uris, 0);
+    }
 }
 
 /* ---- połączenie z demonem -------------------------------------------------- */
@@ -290,6 +335,7 @@ static void on_play_album(ApollonAlbumsView *view, gint64 album_id, gpointer use
 static void set_playing(ApollonApp *self, protocol_state state)
 {
     self->playing = state == PROTOCOL_STATE_PLAYING || state == PROTOCOL_STATE_PAUSED;
+    self->paused = state == PROTOCOL_STATE_PAUSED;
     sync_windows(self);
 }
 
@@ -356,6 +402,12 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->last_finished_scan = MAX(self->last_finished_scan, ev->scan.scan_id);
         set_scanning(self, FALSE);
         apollon_library_refresh(self->library);
+        /* „Najczęściej słuchani”: nowa kolejność po skanie, nie w trakcie oglądania. */
+        for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL;
+             l = l->next) {
+            if (APOLLON_IS_WINDOW(l->data))
+                apollon_artists_view_refresh_order(apollon_window_get_artists_view(l->data));
+        }
         break;
     default:
         /* Pozostałe zdarzenia obsłużą pasek i widoki z kolejnych kroków M4. */
@@ -437,6 +489,12 @@ static void apollon_app_startup(GApplication *app)
     g_signal_connect(self->library, "changed", G_CALLBACK(on_library_changed), self);
     const album_player_ops player_ops = {.send = send_album, .user = self};
     self->player = album_player_new(apollon_library_get_db_path(self->library), &player_ops);
+    char *db_dir = g_path_get_dirname(apollon_library_get_db_path(self->library));
+    char *covers_dir = g_build_filename(db_dir, "covers", NULL);
+    self->covers = cover_cache_new(covers_dir, COVER_CACHE_BUDGET);
+    g_free(covers_dir);
+    g_free(db_dir);
+    self->np = apollon_now_playing_new();
     /* Baza nie wymaga demona: biblioteka pokazuje się, zanim połączenie się uda. */
     apollon_library_refresh(self->library);
 
@@ -464,9 +522,12 @@ static void apollon_app_activate(GApplication *app)
         win = GTK_WINDOW(apollon_window_new(GTK_APPLICATION(app), settings));
         g_free(settings);
         ApollonAlbumsView *albums = apollon_window_get_albums_view(APOLLON_WINDOW(win));
-        apollon_albums_view_set_library(albums, self->library);
-        g_signal_connect(albums, "play-album", G_CALLBACK(on_play_album), self);
+        apollon_window_set_library(APOLLON_WINDOW(win), self->library, self->covers, self->np);
         g_signal_connect(albums, "cancel-scan", G_CALLBACK(on_cancel_scan), self);
+        g_signal_connect(win, "play-album", G_CALLBACK(on_play_album), self);
+        g_signal_connect(win, "shuffle-album", G_CALLBACK(on_shuffle_album), self);
+        g_signal_connect(win, "enqueue-album", G_CALLBACK(on_enqueue_album), self);
+        g_signal_connect(win, "play-track", G_CALLBACK(on_play_track), self);
         g_signal_connect(win, "add-folders", G_CALLBACK(on_add_folders), self);
         sync_window(self, APOLLON_WINDOW(win));
     }
@@ -502,6 +563,9 @@ static void apollon_app_finalize(GObject *object)
     g_free(self->library_text);
     g_free(self->current_uri);
     album_player_free(self->player);
+    g_clear_object(&self->np);
+    /* Okna (i karty z żądaniami okładek) zniknęły przed finalize aplikacji. */
+    g_clear_pointer(&self->covers, cover_cache_free);
     g_clear_object(&self->library);
     G_OBJECT_CLASS(apollon_app_parent_class)->finalize(object);
 }

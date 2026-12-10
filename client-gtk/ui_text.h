@@ -88,4 +88,34 @@ char *ui_text_scanning(int64_t folders, const char *first_folder);
  */
 char *ui_text_scan_progress(int64_t scanned, int64_t total, int64_t changed);
 
+/* "1 wykonawca", "2 wykonawców"… (dopełniacz jak w makiecie: "126 wykonawców"). g_free(). */
+char *ui_text_artists(int64_t n);
+
+/* Długość bez „muzyki”: "214 godzin", "1 godzina", "45 minut" (reguły jak music_length). */
+char *ui_text_length(int64_t ms);
+
+/* Nagłówek Utworów: "3 104 utwory · 214 godzin". g_free(). */
+char *ui_text_tracks_summary(int64_t tracks, int64_t ms);
+
+/* Nagłówek Wykonawców: "126 wykonawców · wykonawcy albumów i utworów". g_free(). */
+char *ui_text_artists_summary(int64_t artists);
+
+/* Podpis wykonawcy: "1 album · 9 utworów"; bez albumów same utwory. g_free(). */
+char *ui_text_artist_counts(int64_t albums, int64_t tracks);
+
+/*
+ * Wiersz widoku albumu po wykonawcy: "2024 · 8 utworów na 2 płytach · 30 min";
+ * bez roku bez niego, przy jednej płycie "8 utworów". g_free().
+ */
+char *ui_text_album_meta(int year, int64_t tracks, int discs, int64_t ms);
+
+/* Nagłówek płyty wersalikami: "PŁYTA 2". g_free(). */
+char *ui_text_disc(int disc);
+
+/*
+ * Data dodania w tabeli Utwory: "12 sty" w roku `now`, "12 sty 2023"
+ * w innych (strefa użytkownika); added_at <= 0 → "". g_free().
+ */
+char *ui_text_added(int64_t added_at, int64_t now);
+
 #endif

@@ -496,30 +496,381 @@ button.add-folder .button-content > * + * {
   margin-top: 14px;
 }
 
-/* ---- Wiersz utworu (M4.4) ---- */
+/* ---- Wiersz utworu (M4.4) ----
+ * Stany na wierszu listy (`row`): .playing, .paused — ustawia
+ * apollon_track_row_state(). Lista albumu: listview.track-list; Utwory:
+ * columnview.track-table. */
 
-.track-row {
+listview.track-list,
+columnview.track-table,
+columnview.track-table > listview {
+  background: none;
+}
+
+listview.track-list > row,
+columnview.track-table > listview > row {
   border-radius: 8px;
+  padding: 0;
+  background: none;
   transition: background-color 150ms ease-out;
 }
 
-.track-row:hover {
+listview.track-list > row {
+  min-height: 44px;
+  padding: 0 12px;
+}
+
+columnview.track-table > listview > row {
+  min-height: 48px;
+}
+
+listview.track-list > row:hover,
+columnview.track-table > listview > row:hover {
   background-color: var(--field-bg);
 }
 
-.track-row:selected {
+listview.track-list > row:selected,
+columnview.track-table > listview > row:selected {
   background-color: var(--raised);
   box-shadow: inset 0 0 0 1px var(--control);
 }
 
-.track-row.playing {
+listview.track-list > row.playing,
+columnview.track-table > listview > row.playing {
   background-color: var(--accent-tint);
 }
 
-.track-row.playing .item-title,
-.track-row.playing .secondary {
+listview.track-list > row:focus-visible,
+columnview.track-table > listview > row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--text-strong);
+}
+
+row.playing .track-title,
+row.playing .track-feat,
+row.playing .track-cell {
   color: var(--accent);
   font-weight: 600;
+}
+
+.track-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.track-feat,
+.track-cell {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.track-cell.numeric {
+  font-feature-settings: "tnum";
+}
+
+.track-titles > * + * {
+  margin-left: 8px;
+}
+
+.track-lead {
+  min-width: 32px;
+  margin-right: 12px;
+}
+
+.track-number {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-feature-settings: "tnum";
+}
+
+/* Ikona play w miejscu numeru (albo miniatury): widać przy najechaniu na wiersz. */
+button.track-play {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-strong);
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+
+button.track-play image {
+  -gtk-icon-size: 14px;
+}
+
+row:hover button.track-play {
+  opacity: 1;
+}
+
+row:hover .track-number,
+row.playing .track-number,
+row:hover .eq-bars {
+  opacity: 0;
+}
+
+/* Słupki „gra teraz”: ok. 1 s na cykl, stoją na pauzie (DESIGN.md §10). */
+.eq-bars {
+  opacity: 0;
+  min-height: 14px;
+}
+
+row.playing .eq-bars {
+  opacity: 1;
+}
+
+row.playing:hover .eq-bars {
+  opacity: 0;
+}
+
+.eq-bar {
+  min-width: 3px;
+  min-height: 4px;
+  margin-right: 2px;
+  border-radius: 1px;
+  background-color: var(--accent);
+}
+
+row.playing .eq-bar {
+  animation: eq-bounce 1s ease-in-out infinite alternate;
+}
+
+row.playing .eq-bar-2 {
+  animation-delay: -0.35s;
+}
+
+row.playing .eq-bar-3 {
+  animation-delay: -0.7s;
+}
+
+row.playing.paused .eq-bar {
+  animation-play-state: paused;
+}
+
+@keyframes eq-bounce {
+  from { min-height: 3px; }
+  to { min-height: 14px; }
+}
+
+.track-time {
+  margin-left: 16px;
+}
+
+/* ---- Widok albumu (M4.4) ---- */
+
+.album-page {
+  padding: 16px 40px 32px 40px;
+}
+
+button.back-button {
+  padding: 4px 10px 4px 6px;
+  margin-bottom: 16px;
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+button.back-button:hover {
+  background-color: var(--field-bg);
+  color: var(--text);
+}
+
+.button-content > * + * {
+  margin-left: 6px;
+}
+
+.album-hero {
+  margin-bottom: 32px;
+}
+
+.album-hero-cover {
+  min-width: 200px;
+  min-height: 200px;
+  margin-right: 32px;
+  border-radius: 12px;
+  background-color: var(--field-bg);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%),
+              0 0 48px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.album-hero-cover .cover-placeholder {
+  -gtk-icon-size: 64px;
+  color: var(--text-muted);
+}
+
+.album-kind {
+  color: var(--accent);
+}
+
+.album-info > .title-album {
+  margin-top: 8px;
+  color: var(--text-strong);
+}
+
+.album-meta {
+  margin-top: 10px;
+}
+
+.album-meta-text {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+button.artist-link {
+  padding: 0;
+  min-height: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+button.artist-link:hover {
+  color: var(--accent);
+}
+
+button.artist-link + .album-meta-text {
+  margin-left: 0;
+}
+
+.album-actions {
+  margin-top: 24px;
+}
+
+.album-actions > * + * {
+  margin-left: 12px;
+}
+
+.track-columns {
+  padding: 0 12px 8px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.track-columns-number {
+  min-width: 32px;
+  margin-right: 12px;
+}
+
+.disc-header {
+  padding: 20px 12px 8px 12px;
+}
+
+/* ---- Utwory (M4.4) ---- */
+
+entry.tracks-filter {
+  min-width: 260px;
+}
+
+columnview.track-table {
+  padding: 0 28px 32px 28px;
+}
+
+columnview.track-table > header {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+columnview.track-table > header > button {
+  padding: 8px;
+  background: none;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+columnview.track-table > header > button label {
+  font-size: 12px;
+}
+
+columnview.track-table > header > button:hover {
+  color: var(--text-2);
+}
+
+/* Aktywna kolumna sortowania: text 600 + strzałka (sort-indicator GTK). */
+columnview.track-table > header > button.sorted {
+  font-weight: 600;
+  color: var(--text);
+}
+
+columnview.track-table > listview > row > cell {
+  padding: 0 8px;
+}
+
+.track-thumb {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 6px;
+  background-color: var(--field-bg);
+}
+
+.track-thumb .cover-placeholder {
+  -gtk-icon-size: 16px;
+  color: var(--text-muted);
+}
+
+.track-thumb button.track-play {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 6px;
+}
+
+row:hover .track-thumb button.track-play {
+  background-color: var(--scrim);
+}
+
+/* ---- Wykonawcy (M4.4) ---- */
+
+.artist-card {
+  min-width: 150px;
+}
+
+.artist-avatar {
+  margin: 3px;
+  border-radius: 999px;
+  background-color: var(--field-bg);
+}
+
+.artist-avatar .cover-placeholder {
+  -gtk-icon-size: 48px;
+  color: var(--text-muted);
+}
+
+/* Grający wykonawca: pierścień 3 px w akcencie. */
+.artist-card.playing .artist-avatar {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+gridview.album-grid > child:focus-visible .artist-avatar {
+  box-shadow: 0 0 0 2px var(--window-bg), 0 0 0 4px var(--text-strong);
+}
+
+.artist-card-name {
+  margin-top: 12px;
+}
+
+.artist-card .secondary {
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.artist-page {
+  padding-top: 16px;
+}
+
+.artist-page > button.back-button {
+  margin-left: 40px;
+  margin-bottom: 0;
 }
 
 /* ---- Suwaki pozycji i głośności ---- */

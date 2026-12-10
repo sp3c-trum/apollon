@@ -2,7 +2,8 @@
  * ApollonWindow z szablonu window.ui (client-gtk): powstaje bez ostrzeżeń
  * GTK (ostrzeżenia i critical są fatalne), wybór widoku działa, pasek
  * odtwarzania i poświata idą za set_playing, gui.ini zapamiętuje rozmiar
- * i widok, a poniżej 900 px panel boczny się zwija (AdwBreakpoint).
+ * i widok, a poniżej 900 px panel boczny się zwija (AdwBreakpoint);
+ * stosy nawigacji Albumów i Wykonawców („Przejdź do wykonawcy”).
  * Bez ekranu: SKIP.
  */
 #include <stdio.h>
@@ -139,6 +140,32 @@ static void test_breakpoint(void)
     gtk_window_destroy(GTK_WINDOW(win));
 }
 
+static guint stack_depth(ApollonWindow *win, const char *view)
+{
+    GListModel *stack = adw_navigation_view_get_navigation_stack(apollon_window_get_nav(win, view));
+    const guint n = g_list_model_get_n_items(stack);
+    g_object_unref(stack);
+    return n;
+}
+
+/* „Przejdź do wykonawcy”: stos Wykonawców wraca do korzenia, potem jedna strona wykonawcy. */
+static void test_navigation(void)
+{
+    ApollonWindow *win = apollon_window_new(NULL, NULL);
+    gtk_window_present(GTK_WINDOW(win));
+    apollon_window_open_album(win, 7);
+    CHECK(g_strcmp0(apollon_window_get_view(win), "albums") == 0);
+    CHECK(stack_depth(win, "albums") == 2);
+    apollon_window_show_artist(win, 3);
+    CHECK(g_strcmp0(apollon_window_get_view(win), "artists") == 0);
+    CHECK(stack_depth(win, "artists") == 2);
+    apollon_window_show_artist(win, 4);
+    CHECK(stack_depth(win, "artists") == 2);
+    /* Stos Albumów nietknięty przez przejście do Wykonawców. */
+    CHECK(stack_depth(win, "albums") == 2);
+    gtk_window_destroy(GTK_WINDOW(win));
+}
+
 int main(int argc, char **argv)
 {
     platform_console_init();
@@ -161,6 +188,7 @@ int main(int argc, char **argv)
     test_views_and_bar();
     test_settings(base);
     test_breakpoint();
+    test_navigation();
     g_rmdir(base);
     g_free(base);
 

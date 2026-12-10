@@ -1,6 +1,6 @@
 # apollon — baza biblioteki
 
-Wersja schematu: **4**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
+Wersja schematu: **5**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
 jako SQL). Testy: `tests/test_db.c`.
 
 Ten dokument to kontrakt, tak jak `PROTOCOL.md`. GUI czyta bazę bezpośrednio z SQLite,
@@ -350,7 +350,10 @@ statystyki (M11).
   dostaje wpis.
 
 Indeksy: `plays(started_at)`, `plays(uri)`, `plays(track_id)` (bez niego `ON DELETE SET
-NULL` przeglądałby całą tabelę przy każdym usunięciu utworu).
+NULL` przeglądałby całą tabelę przy każdym usunięciu utworu) i `plays(counted, track_id)`
+(migracja 5): liczba odsłuchań na utwór (`WHERE counted = 1 GROUP BY track_id`) idzie
+po samym indeksie — GUI liczy z niej kolejność „Najczęściej słuchani” przy każdym
+odczycie biblioteki.
 
 ## 4. Niezmienniki
 
@@ -395,3 +398,4 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | 2 | triggery okładki albumu (`tracks_album_cover_*`, `albums_cover_cleanup`); okładki istniejących albumów przeliczone według nowej reguły |
 | 3 | `tracks.search_title`, `search_artist`, `search_album` (uzupełnione przez `apollon_fold()`), tabela FTS5 `tracks_fts` i jej triggery |
 | 4 | tabela `plays` (historia odsłuchań) i jej indeksy |
+| 5 | indeks `plays_counted_track` na `plays(counted, track_id)` |

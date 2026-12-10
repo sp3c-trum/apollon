@@ -69,7 +69,7 @@ static void apollon_square_init(ApollonSquare *sq)
     (void)sq;
 }
 
-static GtkWidget *square_new(GtkWidget *child)
+GtkWidget *apollon_square_new(GtkWidget *child)
 {
     ApollonSquare *sq = g_object_new(APOLLON_TYPE_SQUARE, NULL);
     sq->child = child;
@@ -323,7 +323,7 @@ static void apollon_album_card_init(ApollonAlbumCard *card)
     g_signal_connect(card->play, "clicked", G_CALLBACK(on_play_clicked), card);
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), card->play);
 
-    card->square = square_new(overlay);
+    card->square = apollon_square_new(overlay);
     gtk_widget_set_parent(card->square, self);
 
     card->title = GTK_LABEL(gtk_label_new(NULL));

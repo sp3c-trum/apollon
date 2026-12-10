@@ -244,11 +244,15 @@ static const char migration_4[] = "CREATE TABLE plays ("
                                   "CREATE INDEX plays_uri ON plays(uri);"
                                   "CREATE INDEX plays_track ON plays(track_id);";
 
+/*
+ * Liczba odsłuchań na utwór (sortowanie wykonawców „Najczęściej słuchani”):
+ * indeks pokrywający, więc GROUP BY track_id idzie po indeksie bez sięgania
+ * do wierszy i bez tymczasowego B-drzewa (50 000 wpisów: ~350 ms → ~30 ms).
+ */
+static const char migration_5[] = "CREATE INDEX plays_counted_track ON plays(counted, track_id);";
+
 const db_migration db_migrations[] = {
-    {1, migration_1},
-    {2, migration_2},
-    {3, migration_3},
-    {4, migration_4},
+    {1, migration_1}, {2, migration_2}, {3, migration_3}, {4, migration_4}, {5, migration_5},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 

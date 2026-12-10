@@ -21,28 +21,69 @@ struct library_query {
 
 static const char SQL_ALBUMS[] =
     "SELECT a.id, a.title, ar.name, a.year, c.hash, COUNT(t.id), COALESCE(SUM(t.duration_ms), 0),"
-    " a.added_at"
+    " a.added_at, a.artist_id, COUNT(DISTINCT COALESCE(t.disc_no, 1))"
     " FROM albums a JOIN tracks t ON t.album_id = a.id"
     " LEFT JOIN artists ar ON ar.id = a.artist_id LEFT JOIN covers c ON c.id = a.cover_id"
     " GROUP BY a.id ORDER BY a.id";
 
 static const char SQL_ALBUM_TRACKS[] =
-    "SELECT t.id, t.uri, t.title, t.artist, t.disc_no, t.track_no, t.duration_ms"
+    "SELECT t.id, t.uri, t.title, t.artist, t.disc_no, t.track_no, t.duration_ms, t.artist_id,"
+    " t.path, t.codec, t.sample_rate, t.bits_per_sample, t.bitrate_kbps"
     " FROM tracks t WHERE t.album_id = ?1"
-    " ORDER BY t.disc_no IS NULL, t.disc_no, t.track_no IS NULL, t.track_no, t.path";
+    " ORDER BY COALESCE(t.disc_no, 1), t.track_no IS NULL, t.track_no, t.path";
 
-/* Wykonawcy, którzy mają utwór albo album z utworami. */
+/*
+ * Wykonawcy, którzy mają utwór albo album z utworami. Odsłuchania: jeden wiersz
+ * na wykonawcę utworu i drugi na wykonawcę albumu, gdy jest inny — każde
+ * odtworzenie liczy się wykonawcy raz.
+ */
+/*
+ * Wykonawcy z liczbami w jednym przejściu (CTE zamiast podzapytań na każdy
+ * wiersz). Odsłuchania: najpierw na utwór po indeksie plays_counted_track,
+ * potem do wykonawcy utworu i — gdy inny — wykonawcy albumu. Okładka:
+ * pierwszego albumu z okładką, którego jest wykonawcą, a bez takiego —
+ * pierwszego jego utworu z okładką.
+ */
 static const char SQL_ARTISTS[] =
-    "SELECT ar.id, ar.name,"
-    " (SELECT COUNT(*) FROM albums a WHERE a.artist_id = ar.id"
-    "   AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = a.id)) AS na,"
-    " (SELECT COUNT(*) FROM tracks t WHERE t.artist_id = ar.id) AS nt"
-    " FROM artists ar WHERE na > 0 OR nt > 0 ORDER BY ar.id";
+    "WITH"
+    " tp(track_id, n) AS (SELECT track_id, COUNT(*) FROM plays"
+    "  WHERE counted = 1 AND track_id IS NOT NULL GROUP BY track_id),"
+    " pa(aid, n) AS ("
+    "  SELECT t.artist_id, tp.n FROM tp JOIN tracks t ON t.id = tp.track_id"
+    "   WHERE t.artist_id IS NOT NULL"
+    "  UNION ALL"
+    "  SELECT a.artist_id, tp.n FROM tp JOIN tracks t ON t.id = tp.track_id"
+    "   JOIN albums a ON a.id = t.album_id"
+    "   WHERE a.artist_id IS NOT NULL AND a.artist_id IS NOT t.artist_id),"
+    " pc(aid, n) AS (SELECT aid, SUM(n) FROM pa GROUP BY aid),"
+    " nt(aid, n, first_track) AS (SELECT artist_id, COUNT(*),"
+    "  MIN(CASE WHEN cover_id IS NOT NULL THEN id END) FROM tracks"
+    "  WHERE artist_id IS NOT NULL GROUP BY artist_id),"
+    " na(aid, n, first_album) AS (SELECT a.artist_id, COUNT(*),"
+    "  MIN(CASE WHEN a.cover_id IS NOT NULL THEN a.id END) FROM albums a"
+    "  WHERE a.artist_id IS NOT NULL AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = a.id)"
+    "  GROUP BY a.artist_id)"
+    " SELECT ar.id, ar.name, COALESCE(na.n, 0), COALESCE(nt.n, 0), COALESCE(pc.n, 0),"
+    " COALESCE(ca.hash, ct.hash)"
+    " FROM artists ar"
+    " LEFT JOIN na ON na.aid = ar.id"
+    " LEFT JOIN nt ON nt.aid = ar.id"
+    " LEFT JOIN pc ON pc.aid = ar.id"
+    " LEFT JOIN albums fa ON fa.id = na.first_album LEFT JOIN covers ca ON ca.id = fa.cover_id"
+    " LEFT JOIN tracks ft ON ft.id = nt.first_track LEFT JOIN covers ct ON ct.id = ft.cover_id"
+    " WHERE na.n > 0 OR nt.n > 0 ORDER BY ar.id";
+
+static const char SQL_ARTIST_ALBUMS[] =
+    "SELECT a.id FROM albums a WHERE EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = a.id)"
+    " AND (a.artist_id = ?1 OR EXISTS"
+    "  (SELECT 1 FROM tracks t WHERE t.album_id = a.id AND t.artist_id = ?1))"
+    " ORDER BY a.id";
 
 static const char SQL_TRACKS[] =
     "SELECT t.id, t.uri, t.title, t.artist, t.album, t.album_id, t.year, t.disc_no, t.track_no,"
-    " t.duration_ms, t.added_at, c.hash"
-    " FROM tracks t LEFT JOIN covers c ON c.id = t.cover_id ORDER BY t.id";
+    " t.duration_ms, t.added_at, c.hash, t.artist_id, a.artist_id"
+    " FROM tracks t LEFT JOIN covers c ON c.id = t.cover_id"
+    " LEFT JOIN albums a ON a.id = t.album_id ORDER BY t.id";
 
 static const char SQL_STATS[] =
     "SELECT (SELECT COUNT(*) FROM albums a WHERE EXISTS"
@@ -142,6 +183,8 @@ static void album_row(sqlite3_stmt *st, void *item)
     a->tracks = sqlite3_column_int64(st, 5);
     a->duration_ms = sqlite3_column_int64(st, 6);
     a->added_at = sqlite3_column_int64(st, 7);
+    a->artist_id = sqlite3_column_int64(st, 8);
+    a->discs = sqlite3_column_int(st, 9);
 }
 
 int library_query_albums(library_query *q, library_query_album **out, size_t *count)
@@ -182,6 +225,12 @@ static void album_track_row(sqlite3_stmt *st, void *item)
     t->disc_no = sqlite3_column_int(st, 4);
     t->track_no = sqlite3_column_int(st, 5);
     t->duration_ms = sqlite3_column_int64(st, 6);
+    t->artist_id = sqlite3_column_int64(st, 7);
+    t->path = col_text(st, 8);
+    t->codec = col_text(st, 9);
+    t->sample_rate = sqlite3_column_int(st, 10);
+    t->bits_per_sample = sqlite3_column_int(st, 11);
+    t->bitrate_kbps = sqlite3_column_int(st, 12);
 }
 
 int library_query_album_tracks(library_query *q, int64_t album_id, library_query_album_track **out,
@@ -209,6 +258,8 @@ void library_query_album_tracks_free(library_query_album_track *t, size_t count)
         g_free(t[i].uri);
         g_free(t[i].title);
         g_free(t[i].artist);
+        g_free(t[i].path);
+        g_free(t[i].codec);
     }
     g_free(t);
 }
@@ -220,6 +271,8 @@ static void artist_row(sqlite3_stmt *st, void *item)
     a->name = col_text(st, 1);
     a->albums = sqlite3_column_int64(st, 2);
     a->tracks = sqlite3_column_int64(st, 3);
+    a->plays = sqlite3_column_int64(st, 4);
+    a->cover = col_text(st, 5);
 }
 
 int library_query_artists(library_query *q, library_query_artist **out, size_t *count)
@@ -242,9 +295,32 @@ void library_query_artists_free(library_query_artist *a, size_t count)
 {
     if (a == NULL)
         return;
-    for (size_t i = 0; i < count; i++)
+    for (size_t i = 0; i < count; i++) {
         g_free(a[i].name);
+        g_free(a[i].cover);
+    }
     g_free(a);
+}
+
+static void artist_album_row(sqlite3_stmt *st, void *item)
+{
+    *(int64_t *)item = sqlite3_column_int64(st, 0);
+}
+
+int library_query_artist_albums(library_query *q, int64_t artist_id, int64_t **out, size_t *count)
+{
+    if (out == NULL || count == NULL)
+        return LIBRARY_QUERY_ERR_INVAL;
+    void *list = NULL;
+    const int rc =
+        run_list(q, SQL_ARTIST_ALBUMS, &artist_id, sizeof(int64_t), artist_album_row, &list, count);
+    *out = list;
+    if (rc != LIBRARY_QUERY_OK) {
+        g_free(*out);
+        *out = NULL;
+        *count = 0;
+    }
+    return rc;
 }
 
 static void track_row(sqlite3_stmt *st, void *item)
@@ -262,6 +338,8 @@ static void track_row(sqlite3_stmt *st, void *item)
     t->duration_ms = sqlite3_column_int64(st, 9);
     t->added_at = sqlite3_column_int64(st, 10);
     t->cover = col_text(st, 11);
+    t->artist_id = sqlite3_column_int64(st, 12);
+    t->album_artist_id = sqlite3_column_int64(st, 13);
 }
 
 int library_query_tracks(library_query *q, library_query_track **out, size_t *count)

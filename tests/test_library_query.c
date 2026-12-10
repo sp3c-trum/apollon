@@ -2,8 +2,10 @@
  * Testy list biblioteki (common/library_query.h) na bazie pisanej przez
  * daemon/db.h: brak pliku i zła wersja, agregaty albumów (liczby, czas,
  * okładka, rok), składanka, utwór bez albumu, polskie znaki, kolejność
- * utworów albumu, wykonawcy, statystyki, migawka, czas na 2000 albumów /
- * 20 000 utworów (wypisywany; próg tylko na rażący błąd).
+ * utworów albumu, wykonawcy (odsłuchania, okładka, albumy wykonawcy),
+ * statystyki, migawka. Z --perf (suite „perf”) tylko czas list na 2000
+ * albumów / 20 000 utworów / 50 000 odsłuchań (wypisywany; progi tylko na
+ * rażący błąd).
  */
 #include <math.h>
 #include <stdbool.h>
@@ -29,8 +31,16 @@
     } while (0)
 
 enum { PERF_ALBUMS = 2000, PERF_PER_ALBUM = 10 };
-/* Na ASan; łapie zapytanie kwadratowe, nie drobne spowolnienia. */
-#define PERF_MAX_MS 300.0
+/*
+ * Progi na rażący błąd (build z ASan, maszyna z innymi programami: czasy
+ * skaczą 2×), nie na drobne spowolnienia. Całość z 50 000 odsłuchań; sama
+ * lista wykonawców osobno — wersja z podzapytaniami na wiersz i bez indeksu
+ * plays_counted_track trwała ok. 570 ms nawet bez ASan.
+ */
+#define PERF_MAX_MS 450.0
+/* Odsłuchania w bazie wydajności: wykonawcy liczą je przy każdym odczycie. */
+enum { PERF_PLAYS = 50000 };
+#define PERF_ARTISTS_MAX_MS 150.0
 
 static void remove_tree(const char *path)
 {
@@ -76,11 +86,49 @@ static int put(db *d, int64_t folder, const spec *t)
     r.track_no = t->track;
     r.duration_ms = t->duration_ms;
     r.cover_id = t->cover_id;
+    r.codec = "flac";
+    r.sample_rate = 44100;
+    r.bits_per_sample = 16;
+    r.channels = 2;
+    r.bitrate_kbps = 900;
     r.rg_track_gain = r.rg_track_peak = r.rg_album_gain = r.rg_album_peak = NAN;
     const int rc = db_track_put(d, &r, NULL);
     g_free(uri);
     g_free(path);
     return rc;
+}
+
+static int play(db *d, const char *name, bool counted)
+{
+    char *uri = g_strdup_printf("local:C:/M/%s.flac", name);
+    db_track_info info;
+    memset(&info, 0, sizeof(info));
+    int rc = db_track_by_uri(d, uri, &info);
+    if (rc == DB_OK) {
+        db_play p;
+        memset(&p, 0, sizeof(p));
+        p.uri = uri;
+        p.track_id = info.id;
+        p.started_at = 1765300000;
+        p.listened_ms = 60000;
+        p.duration_ms = -1;
+        p.completed = counted;
+        p.counted = counted;
+        rc = db_play_add(d, &p, NULL);
+    }
+    db_track_info_clear(&info);
+    g_free(uri);
+    return rc;
+}
+
+static bool ids_equal(const int64_t *ids, size_t n, const int64_t *want, size_t nwant)
+{
+    if (n != nwant)
+        return false;
+    for (size_t i = 0; i < n; i++)
+        if (ids[i] != want[i])
+            return false;
+    return true;
 }
 
 static const library_query_album *album_named(const library_query_album *a, size_t n,
@@ -144,7 +192,8 @@ static int test_lists(const char *base)
     library_query_artist *artists = NULL;
     library_query_track *all = NULL;
     library_query_stats st = {0};
-    size_t na = 0, nt = 0, nr = 0, nall = 0;
+    int64_t *ids = NULL;
+    size_t na = 0, nt = 0, nr = 0, nall = 0, nids = 0;
     int64_t folder = 0, cover_a = 0, cover_b = 0;
 
     fprintf(stderr, "listy\n");
@@ -176,6 +225,10 @@ static int test_lists(const char *base)
     for (size_t i = 0; i < G_N_ELEMENTS(lib); i++)
         CHECK(put(d, folder, &lib[i]) == DB_OK);
     CHECK(db_folder_set_scanned(d, folder, 1765300000) == DB_OK);
+    /* Odsłuchania: z2 dwa razy, s1 raz liczone i raz nie, n1 raz. */
+    CHECK(play(d, "z2", true) == DB_OK && play(d, "z2", true) == DB_OK);
+    CHECK(play(d, "s1", true) == DB_OK && play(d, "s1", false) == DB_OK);
+    CHECK(play(d, "n1", true) == DB_OK);
 
     CHECK(library_query_begin(q) == LIBRARY_QUERY_OK);
     CHECK(library_query_begin(q) == LIBRARY_QUERY_ERR_INVAL); /* migawki się nie zagnieżdżają */
@@ -196,6 +249,9 @@ static int test_lists(const char *base)
     /* Okładka pierwszego utworu w kolejności płyta/ścieżka, który ją ma: z2 (1/2). */
     CHECK(zolta->cover != NULL && strcmp(zolta->cover, "aaaa") == 0);
     CHECK(zolta->added_at > 0);
+    CHECK(zolta->discs == 2); /* płyty 1 i 2; utwór bez numeru to płyta 1 */
+    CHECK(zolta->artist_id > 0 && skl->artist_id > 0 && zolta->artist_id != skl->artist_id);
+    CHECK(skl->discs == 1);
     CHECK(strcmp(skl->artist, "Różni wykonawcy") == 0 && skl->tracks == 2);
     CHECK(skl->year == 1999 && skl->cover == NULL && skl->duration_ms == 300000);
 
@@ -210,7 +266,14 @@ static int test_lists(const char *base)
         }
         if (strcmp(all[i].title, "Trzeci") == 0)
             CHECK(all[i].cover != NULL && strcmp(all[i].cover, "bbbb") == 0 &&
-                  all[i].disc_no == 2 && all[i].album_id == zolta->id);
+                  all[i].disc_no == 2 && all[i].album_id == zolta->id &&
+                  all[i].artist_id == zolta->artist_id &&
+                  all[i].album_artist_id == zolta->artist_id);
+        if (strcmp(all[i].title, "Raz") == 0)
+            CHECK(all[i].album_artist_id == skl->artist_id && all[i].artist_id != skl->artist_id &&
+                  all[i].artist_id > 0);
+        if (all[i].album_id == 0)
+            CHECK(all[i].album_artist_id == 0);
     }
     CHECK(no_album == 1);
 
@@ -219,22 +282,50 @@ static int test_lists(const char *base)
     CHECK(nr == 4);
     const library_query_artist *ar = artist_named(artists, nr, "Zespół Łąka");
     CHECK(ar != NULL && ar->albums == 1 && ar->tracks == 4);
+    /* Wykonawca utworu i albumu naraz: odtworzenie liczone raz. Okładka: album. */
+    CHECK(ar->plays == 2 && ar->cover != NULL && strcmp(ar->cover, "aaaa") == 0);
     ar = artist_named(artists, nr, "Różni wykonawcy");
     CHECK(ar != NULL && ar->albums == 1 && ar->tracks == 0);
+    CHECK(ar->plays == 1 && ar->cover == NULL); /* s1 jako wykonawca albumu; nieliczone nie */
     ar = artist_named(artists, nr, "Ania");
     CHECK(ar != NULL && ar->albums == 0 && ar->tracks == 2);
+    CHECK(ar->plays == 2); /* s1 (liczone) i n1 */
+    ar = artist_named(artists, nr, "Bartek");
+    CHECK(ar != NULL && ar->plays == 0 && ar->cover == NULL);
+
+    /* Albumy wykonawcy: album jako wykonawca albumu albo udział w utworze. */
+    const library_query_artist *ania = artist_named(artists, nr, "Ania");
+    const library_query_artist *laka = artist_named(artists, nr, "Zespół Łąka");
+    const library_query_artist *rozni = artist_named(artists, nr, "Różni wykonawcy");
+    CHECK(library_query_artist_albums(q, ania->id, &ids, &nids) == LIBRARY_QUERY_OK);
+    CHECK(ids_equal(ids, nids, (int64_t[]){skl->id}, 1));
+    g_free(ids);
+    ids = NULL;
+    CHECK(library_query_artist_albums(q, laka->id, &ids, &nids) == LIBRARY_QUERY_OK);
+    CHECK(ids_equal(ids, nids, (int64_t[]){zolta->id}, 1));
+    g_free(ids);
+    ids = NULL;
+    CHECK(library_query_artist_albums(q, rozni->id, &ids, &nids) == LIBRARY_QUERY_OK);
+    CHECK(ids_equal(ids, nids, (int64_t[]){skl->id}, 1));
+    g_free(ids);
+    ids = NULL;
+    CHECK(library_query_artist_albums(q, 999999, &ids, &nids) == LIBRARY_QUERY_OK && nids == 0);
 
     CHECK(st.albums == 2 && st.tracks == 7 && st.folders == 1);
     CHECK(st.duration_ms == 6000 + 300000 + 5000);
     CHECK(st.first_folder != NULL && strcmp(st.first_folder, "C:/Muzyka/Łąka") == 0);
     CHECK(st.scanned_at == 1765300000);
 
-    /* Utwory albumu: płyta, ścieżka; bez numerów na końcu. */
+    /* Utwory albumu: płyta, ścieżka; bez numeru płyty = płyta 1, bez ścieżki na końcu płyty. */
     CHECK(library_query_album_tracks(q, zolta->id, &tracks, &nt) == LIBRARY_QUERY_OK && nt == 4);
     CHECK(strcmp(tracks[0].title, "Pierwszy") == 0 && strcmp(tracks[1].title, "Drugi") == 0 &&
-          strcmp(tracks[2].title, "Trzeci") == 0 && strcmp(tracks[3].title, "Bez numeru") == 0);
+          strcmp(tracks[2].title, "Bez numeru") == 0 && strcmp(tracks[3].title, "Trzeci") == 0);
     CHECK(strcmp(tracks[0].uri, "local:C:/M/z1.flac") == 0);
-    CHECK(tracks[2].disc_no == 2 && tracks[2].track_no == 1 && tracks[2].duration_ms == 3000);
+    CHECK(tracks[3].disc_no == 2 && tracks[3].track_no == 1 && tracks[3].duration_ms == 3000);
+    CHECK(strcmp(tracks[0].path, "C:/M/z1.flac") == 0 && tracks[0].artist_id == zolta->artist_id);
+    CHECK(tracks[0].codec != NULL && strcmp(tracks[0].codec, "flac") == 0);
+    CHECK(tracks[0].sample_rate == 44100 && tracks[0].bits_per_sample == 16 &&
+          tracks[0].bitrate_kbps == 900);
     library_query_album_tracks_free(tracks, nt);
     tracks = NULL;
     CHECK(library_query_album_tracks(q, 999999, &tracks, &nt) == LIBRARY_QUERY_OK && nt == 0);
@@ -255,6 +346,7 @@ static int test_lists(const char *base)
     CHECK(library_query_stats_get(NULL, &none_st) == LIBRARY_QUERY_ERR_INVAL);
 
 out:
+    g_free(ids);
     library_query_stats_clear(&st);
     library_query_albums_free(albums, na);
     library_query_album_tracks_free(tracks, nt);
@@ -345,6 +437,17 @@ static int test_perf(const char *base)
         }
     }
     CHECK(!failed);
+    /* Historia: co 7. odsłuchanie nie liczy się (counted = 0). */
+    char *plays = g_strdup_printf(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < %d)"
+        " INSERT INTO plays(uri, track_id, started_at, utc_offset_s, listened_ms, duration_ms,"
+        "  completed, skipped, counted)"
+        " SELECT t.uri, t.id, 1765300000 + n.i, 3600, 60000, 180000, 1, 0, (n.i %% 7) <> 0"
+        " FROM n JOIN tracks t ON t.id = 1 + (n.i * 7919) %% %d",
+        PERF_PLAYS, PERF_ALBUMS * PERF_PER_ALBUM);
+    const int seeded = sqlite3_exec(db_handle(d), plays, NULL, NULL, NULL);
+    g_free(plays);
+    CHECK(seeded == SQLITE_OK);
     CHECK(db_commit(d) == DB_OK);
     CHECK(library_query_open(path, &q) == LIBRARY_QUERY_OK);
 
@@ -371,7 +474,13 @@ static int test_perf(const char *base)
     CHECK(na == PERF_ALBUMS && nall == PERF_ALBUMS * PERF_PER_ALBUM && nr == 400);
     CHECK(nt == PERF_PER_ALBUM && albums[0].cover != NULL);
     CHECK(st.albums == PERF_ALBUMS);
+    CHECK(artists_ms < PERF_ARTISTS_MAX_MS);
     CHECK(total_ms < PERF_MAX_MS);
+    int64_t plays_sum = 0;
+    for (size_t i = 0; i < nr; i++)
+        plays_sum += artists[i].plays;
+    /* Każdy wykonawca jest tu i wykonawcą utworu, i albumu: każde liczone raz. */
+    CHECK(plays_sum == PERF_PLAYS - PERF_PLAYS / 7);
 
 out:
     library_query_stats_clear(&st);
@@ -391,13 +500,16 @@ int main(int argc, char **argv)
     char **args = NULL;
     if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
         return 1;
+    /* --perf: tylko pomiar (suite „perf”, nie biegnie równolegle z innymi). */
+    const bool perf = argc > 1 && g_strcmp0(args[1], "--perf") == 0;
     g_strfreev(args);
 
     char *base = g_dir_make_tmp("apollon-listy-XXXXXX", NULL);
     if (base == NULL)
         return 1;
-    const int failed = test_open_errors(base) != 0 || test_lists(base) != 0 ||
-                       test_snapshot(base) != 0 || test_perf(base) != 0;
+    const int failed =
+        perf ? test_perf(base) != 0
+             : test_open_errors(base) != 0 || test_lists(base) != 0 || test_snapshot(base) != 0;
     remove_tree(base);
     g_free(base);
     if (!failed)

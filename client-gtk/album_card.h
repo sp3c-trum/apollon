@@ -15,6 +15,9 @@
 
 G_BEGIN_DECLS
 
+/* Kwadrat: wysokość = szerokość nadana przez rodzica (okładki, awatary). */
+GtkWidget *apollon_square_new(GtkWidget *child);
+
 #define APOLLON_TYPE_ALBUM_CARD (apollon_album_card_get_type())
 G_DECLARE_FINAL_TYPE(ApollonAlbumCard, apollon_album_card, APOLLON, ALBUM_CARD, GtkWidget)
 

@@ -67,6 +67,22 @@ static char *q_text(db *d, const char *fmt, ...)
     return value;
 }
 
+/* Opis planu zapytania (kolumna detail EXPLAIN QUERY PLAN, wiersze po " | "). g_free(). */
+static char *query_plan(db *d, const char *sql)
+{
+    char *eqp = g_strconcat("EXPLAIN QUERY PLAN ", sql, NULL);
+    GString *out = g_string_new(NULL);
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db_handle(d), eqp, -1, &stmt, NULL) == SQLITE_OK) {
+        while (sqlite3_step(stmt) == SQLITE_ROW)
+            g_string_append_printf(out, "%s%s", out->len > 0 ? " | " : "",
+                                   (const char *)sqlite3_column_text(stmt, 3));
+    }
+    sqlite3_finalize(stmt);
+    g_free(eqp);
+    return g_string_free(out, FALSE);
+}
+
 /* Cały schemat (tabele, indeksy, triggery) w stałej kolejności. g_free(). */
 static char *schema_dump(db *d)
 {
@@ -172,6 +188,14 @@ static int test_fresh(const char *base)
     CHECK(q_int(d, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN"
                    " ('schema_version', 'folders', 'tracks', 'albums', 'artists', 'covers',"
                    " 'plays')") == 7);
+    /* Migracja 5: odsłuchania na utwór po samym indeksie (bez tabeli i sortowania). */
+    CHECK(q_int(d, "SELECT count(*) FROM sqlite_master WHERE type = 'index'"
+                   " AND name = 'plays_counted_track'") == 1);
+    text = query_plan(d, "SELECT track_id, count(*) FROM plays"
+                         " WHERE counted = 1 AND track_id IS NOT NULL GROUP BY track_id");
+    CHECK(text != NULL && strstr(text, "COVERING INDEX plays_counted_track") != NULL);
+    CHECK(strstr(text, "TEMP B-TREE") == NULL);
+    g_clear_pointer(&text, g_free);
     db_close(d);
     d = NULL;
 
@@ -743,6 +767,9 @@ static int test_album_cover(const char *base)
                        " skipped, counted) VALUES('local:C:/O/01.flac', 1, 0, 1000, 0, 0, 0)",
                        NULL, NULL, NULL) == SQLITE_OK);
     CHECK(q_int(d, "SELECT count(*) FROM plays WHERE source = 'apollon'") == 1);
+    /* Migracja 5 dokłada tylko indeks: historia zostaje. */
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 5) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM plays") == 1);
     db_close(d);
     d = NULL;
 

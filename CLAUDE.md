@@ -9,6 +9,7 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Konfiguracja: meson setup build -Db_sanitize=address,undefined
 - Build: meson compile -C build
 - Testy: meson test -C build --print-errorlogs
+- Pomiary czasu: meson test -C build --suite perf (domyślny przebieg je pomija)
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
 - GUI z katalogu build: ASAN_OPTIONS=malloc_context_size=0 ./build/client-gtk/apollon.exe --apollond build/daemon/apollond.exe
@@ -128,6 +129,11 @@ bieżącym krokiem i odhacz go po skończeniu.
 - output_open() i output_close() muszą iść z tego samego wątku (COM).
 - Pliki testowe generuje ffmpeg przy budowaniu (build/tests); bez ffmpeg
   testy są SKIP, nie FAIL. Testy grające dźwięk mają is_parallel: false.
+- Testy z progami czasu idą do suite „perf” (osobny test z argumentem --perf,
+  is_parallel: false); domyślne ustawienie add_test_setup ma
+  exclude_suites: ['perf'], więc zwykłe `meson test` jest deterministyczne.
+  Równolegle ze skanerem czasy skakały 2× (fałszywe FAIL). Baza wydajności
+  library-query ma 50 000 odsłuchań — bez nich nie widać kosztu wykonawców.
 - Windows nie ma LeakSanitizera: wycieki sprawdza się czytaniem kodu.
 - Wersja posix warstwy platform/ nie była jeszcze kompilowana.
 - Zależności yyjson i miniaudio to wrapy Mesona (statycznie), nie pacman.
@@ -221,6 +227,39 @@ bieżącym krokiem i odhacz go po skończeniu.
   potem GUI z APOLLON_DB=<baza>, APOLLON_CONFIG_DIR i --ipc-name innym niż
   --instance-name (ta sama nazwa = GUI łączy się z własnym kanałem jednej
   kopii i widzi „połączenie zerwane”).
+- Nawigacja GUI (M4.4): Albumy i Wykonawcy mają własne AdwNavigationView
+  w window.ui (strona korzenia z tag "root"); strony albumu
+  (album_view.c) i wykonawcy (artist_page.c) tworzy window.c przy push,
+  przycisk powrotu woła akcję navigation.pop. „Przejdź do wykonawcy” =
+  pop_to_tag("root") i push. Siatkę albumów (album_grid.c) dzielą Albumy
+  i strona wykonawcy; jedna cover_cache i jeden ApollonNowPlaying
+  (now_playing.c) tworzy app.c i podaje oknu (apollon_window_set_library).
+  Granie: widoki → sygnały okna (play-album z uri, shuffle-album,
+  enqueue-album, play-track) → album_player w app.c.
+- Stan „gra teraz” wiersza (.playing/.paused) to klasa na węźle `row`
+  GtkListView/GtkColumnView, ustawiana przez apollon_track_row_state()
+  (track_row.c). W Utworach robi to wyłącznie miniatura (pierwsza kolumna)
+  w bind/unbind/notify — inne komórki nie mogą jej ruszać (recykling).
+  Słupki to @keyframes w style.css; GTK nie daje klasy aktywnemu nagłówkowi
+  kolumny, więc tracks_view.c ustawia .sorted na dzieciach węzła `header`.
+- Utwory: GtkFilterListModel(GtkSortListModel(utwory biblioteki)),
+  gtk_filter_changed z rodzajem z track_logic_filter_change. Sam filtr 20 000
+  utworów to kilkadziesiąt ms; zmianę „inne zapytanie” przy widocznej tabeli
+  dominuje przebudowa wierszy GtkColumnView (release ok. 120 ms, ASan
+  2–4×) — test library-views-perf mierzy osobno model i całość.
+  incremental=TRUE i odpinanie modelu na czas filtra były wolniejsze.
+- Szablony widoków z GtkBoxLayout: dzieci bez id nie znikają w
+  gtk_widget_dispose_template — dispose musi je odpiąć (inaczej
+  „Finalizing … still has children left” i test wisi na fatalnym ostrzeżeniu).
+- Lista wykonawców liczy odsłuchania przy każdym odczycie biblioteki:
+  agregacja w CTE (bez podzapytań na wiersz) po indeksie pokrywającym
+  plays(counted, track_id) z migracji 5. Domyślna pamięć SQLite (2 MB)
+  nie mieści agregacji po 50 000 wpisach — bez indeksu ~350 ms
+  (podzapytania: ~570 ms), z nim ~30 ms. Programy sqlite3 z MSYS2 nie
+  otwierają ścieżek z „ł” — w scratchpadzie używaj ścieżek względnych.
+- Wykonawcy „Najczęściej słuchani”: kolejność to klucz z
+  apollon_library_commit_plays(), przyjmowany przy wejściu do widoku (map)
+  i po library_scan_finished (refresh_order), nigdy po track_changed.
 - Katalog dziennika demona: paths_log_dir() w common/paths.c — tę samą
   regułę pokazuje GUI na ekranie „apollond nie może wystartować”.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".

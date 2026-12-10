@@ -1,8 +1,18 @@
 # Pliki z napisami do tłumaczenia (_(), ngettext, translatable="yes").
 client-gtk/album_card.c
+client-gtk/album_grid.c
+client-gtk/album_view.c
 client-gtk/albums_view.c
 client-gtk/app.c
+client-gtk/artist_card.c
+client-gtk/artist_page.c
+client-gtk/artists_view.c
+client-gtk/track_row.c
+client-gtk/tracks_view.c
 client-gtk/ui_text.c
 client-gtk/window.c
+client-gtk/data/album_view.ui
 client-gtk/data/albums_view.ui
+client-gtk/data/artists_view.ui
+client-gtk/data/tracks_view.ui
 client-gtk/data/window.ui

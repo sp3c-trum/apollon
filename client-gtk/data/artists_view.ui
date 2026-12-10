@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Wykonawcy — docs/DESIGN.md §7 (wykonawcy.png): nagłówek z liczbami,
+  sortowanie A–Z / Najczęściej słuchani / Liczba albumów, siatka okrągłych
+  awatarów. Wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <template class="ApollonArtistsView" parent="GtkWidget">
+    <property name="layout-manager">
+      <object class="GtkBoxLayout">
+        <property name="orientation">vertical</property>
+      </object>
+    </property>
+    <child>
+      <object class="GtkBox">
+        <style>
+          <class name="albums-header"/>
+        </style>
+        <child>
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="hexpand">True</property>
+            <child>
+              <object class="GtkLabel">
+                <property name="label" translatable="yes">Wykonawcy</property>
+                <property name="xalign">0</property>
+                <property name="accessible-role">heading</property>
+                <style>
+                  <class name="title-view"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="summary_label">
+                <property name="xalign">0</property>
+                <property name="wrap">True</property>
+                <style>
+                  <class name="secondary"/>
+                  <class name="albums-summary"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox">
+            <property name="valign">center</property>
+            <accessibility>
+              <property name="label" translatable="yes">Sortowanie wykonawców</property>
+            </accessibility>
+            <style>
+              <class name="segmented"/>
+            </style>
+            <child>
+              <object class="GtkToggleButton" id="sort_name">
+                <property name="label" translatable="yes">A–Z</property>
+                <property name="active">True</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="sort_plays">
+                <property name="label" translatable="yes">Najczęściej słuchani</property>
+                <property name="group">sort_name</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="sort_albums">
+                <property name="label" translatable="yes">Liczba albumów</property>
+                <property name="group">sort_name</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkScrolledWindow">
+        <property name="vexpand">True</property>
+        <property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="GtkGridView" id="grid">
+            <property name="max-columns">8</property>
+            <property name="single-click-activate">True</property>
+            <accessibility>
+              <property name="label" translatable="yes">Wykonawcy</property>
+            </accessibility>
+            <style>
+              <class name="album-grid"/>
+              <class name="artist-grid"/>
+            </style>
+          </object>
+        </property>
+      </object>
+    </child>
+  </template>
+</interface>

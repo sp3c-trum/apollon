@@ -278,3 +278,110 @@ char *ui_text_scan_progress(int64_t scanned, int64_t total, int64_t changed)
     g_free(files);
     return text;
 }
+
+char *ui_text_artists(int64_t n)
+{
+    /* Translators: liczba wykonawców, np. "126 wykonawców". */
+    return with_number(ngettext("%s wykonawca", "%s wykonawców", plural_of(n)), n);
+}
+
+char *ui_text_length(int64_t ms)
+{
+    if (ms < 0)
+        ms = 0;
+    int64_t hours = 0;
+    if (ms >= 3600000)
+        hours = (ms + 1800000) / 3600000;
+    else if ((ms + 30000) / 60000 >= 60)
+        hours = 1;
+    if (hours > 0)
+        /* Translators: czas w godzinach, np. "214 godzin". */
+        return with_number(ngettext("%s godzina", "%s godzin", plural_of(hours)), hours);
+    const int64_t minutes = (ms + 30000) / 60000;
+    /* Translators: czas poniżej godziny, np. "45 minut". */
+    return with_number(ngettext("%s minuta", "%s minut", plural_of(minutes)), minutes);
+}
+
+char *ui_text_tracks_summary(int64_t tracks, int64_t ms)
+{
+    char *t = ui_text_tracks(tracks);
+    char *l = ui_text_length(ms);
+    char *text = g_strdup_printf("%s · %s", t, l);
+    g_free(l);
+    g_free(t);
+    return text;
+}
+
+char *ui_text_artists_summary(int64_t artists)
+{
+    char *a = ui_text_artists(artists);
+    char *text = g_strdup_printf("%s · %s", a, _("wykonawcy albumów i utworów"));
+    g_free(a);
+    return text;
+}
+
+char *ui_text_artist_counts(int64_t albums, int64_t tracks)
+{
+    char *t = ui_text_tracks(tracks);
+    if (albums <= 0)
+        return t;
+    char *a = ui_text_albums(albums);
+    char *text = g_strdup_printf("%s · %s", a, t);
+    g_free(a);
+    g_free(t);
+    return text;
+}
+
+char *ui_text_album_meta(int year, int64_t tracks, int discs, int64_t ms)
+{
+    char *count = ui_text_tracks(tracks);
+    if (discs > 1) {
+        /* Translators: liczba utworów na płytach, np. "8 utworów na 2 płytach"
+         * (miejscownik ma jedną formę dla każdej liczby od 2). */
+        char *on = g_strdup_printf(_("%s na %d płytach"), count, discs);
+        g_free(count);
+        count = on;
+    }
+    char *total = ui_text_total(ms);
+    char *text = year > 0 ? g_strdup_printf("%d · %s · %s", year, count, total)
+                          : g_strdup_printf("%s · %s", count, total);
+    g_free(total);
+    g_free(count);
+    return text;
+}
+
+char *ui_text_disc(int disc)
+{
+    /* Translators: nagłówek płyty w albumie wielopłytowym; wyświetlany wersalikami. */
+    char *text = g_strdup_printf(_("Płyta %d"), disc > 0 ? disc : 1);
+    char *upper = g_utf8_strup(text, -1);
+    g_free(text);
+    return upper;
+}
+
+char *ui_text_added(int64_t added_at, int64_t now)
+{
+    if (added_at <= 0)
+        return g_strdup("");
+    /* Translators: skróty miesięcy w kolumnie „Dodano” (12 sty, 3 lut…). */
+    const char *const months[] = {N_("sty"), N_("lut"), N_("mar"), N_("kwi"), N_("maj"), N_("cze"),
+                                  N_("lip"), N_("sie"), N_("wrz"), N_("paź"), N_("lis"), N_("gru")};
+    GDateTime *then = g_date_time_new_from_unix_local(added_at);
+    GDateTime *today = g_date_time_new_from_unix_local(now);
+    if (then == NULL || today == NULL) {
+        if (then != NULL)
+            g_date_time_unref(then);
+        if (today != NULL)
+            g_date_time_unref(today);
+        return g_strdup("");
+    }
+    const int day = g_date_time_get_day_of_month(then);
+    const char *month = _(months[g_date_time_get_month(then) - 1]);
+    const int year = g_date_time_get_year(then);
+    char *text = year == g_date_time_get_year(today)
+                     ? g_strdup_printf("%d %s", day, month)
+                     : g_strdup_printf("%d %s %d", day, month, year);
+    g_date_time_unref(then);
+    g_date_time_unref(today);
+    return text;
+}

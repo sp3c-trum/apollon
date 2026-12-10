@@ -7,16 +7,19 @@
  * albumów biblioteki; scalanie po id w modelu sprawia, że odświeżenie nie
  * przewija siatki ani nie zabiera fokusu.
  *
- * Sygnały: "play-album" (gint64 id) — Odtwórz na karcie albo Enter na
- * karcie; "add-folder" — przycisk „Dodaj folder z muzyką”; "cancel-scan" —
- * „Przerwij”. Właściwość "sort" (nazwa jak apollon_album_sort_name).
+ * Sygnały: "play-album" (gint64 id) — Odtwórz na karcie; "open-album"
+ * (gint64 id) — klik albo Enter na karcie (widok albumu); "add-folder" — przycisk „Dodaj folder z
+ * muzyką”; "cancel-scan" — „Przerwij”. Właściwość "sort" (nazwa jak apollon_album_sort_name).
  */
 #ifndef APOLLON_GUI_ALBUMS_VIEW_H
 #define APOLLON_GUI_ALBUMS_VIEW_H
 
 #include <gtk/gtk.h>
 
+#include "album_grid.h"
+#include "cover_cache.h"
 #include "library_model.h"
+#include "now_playing.h"
 
 G_BEGIN_DECLS
 
@@ -26,14 +29,14 @@ G_DECLARE_FINAL_TYPE(ApollonScanCard, apollon_scan_card, APOLLON, SCAN_CARD, Gtk
 #define APOLLON_TYPE_ALBUMS_VIEW (apollon_albums_view_get_type())
 G_DECLARE_FINAL_TYPE(ApollonAlbumsView, apollon_albums_view, APOLLON, ALBUMS_VIEW, GtkWidget)
 
-/* Podpina bibliotekę (referencja); NULL odpina. */
-void apollon_albums_view_set_library(ApollonAlbumsView *view, ApollonLibrary *lib);
+/* Podpina bibliotekę (referencja) i pamięć okładek (bez własności); NULL odpina. */
+void apollon_albums_view_set_library(ApollonAlbumsView *view, ApollonLibrary *lib,
+                                     cover_cache *covers);
+
+void apollon_albums_view_set_now_playing(ApollonAlbumsView *view, ApollonNowPlaying *np);
 
 ApollonAlbumSort apollon_albums_view_get_sort(ApollonAlbumsView *view);
 void apollon_albums_view_set_sort(ApollonAlbumsView *view, ApollonAlbumSort sort);
-
-/* Album, który teraz gra (plakietka); 0 = żaden. */
-void apollon_albums_view_set_playing_album(ApollonAlbumsView *view, int64_t album_id);
 
 /*
  * Stan skanu: active = karta skanu widoczna (nad siatką albo w stanie
@@ -50,6 +53,7 @@ GListModel *apollon_albums_view_get_model(ApollonAlbumsView *view);
 const char *apollon_albums_view_get_state(ApollonAlbumsView *view);
 /* Karty podpięte teraz pod albumy (widoczne i zapas siatki). */
 GPtrArray *apollon_albums_view_bound_cards(ApollonAlbumsView *view); /* g_ptr_array_unref */
+ApollonAlbumGrid *apollon_albums_view_get_grid(ApollonAlbumsView *view);
 /* Tekst nagłówka z liczbami. */
 const char *apollon_albums_view_get_summary(ApollonAlbumsView *view);
 /* Czy widoczna karta skanu i jej teksty. */

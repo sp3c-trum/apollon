@@ -1,6 +1,7 @@
 #include "album_player.h"
 
 #include "library_query.h"
+#include "track_logic.h"
 
 struct album_player {
     gatomicrefcount refs; /* zlecenia w toku trzymają odbiorcę przy życiu */
@@ -9,13 +10,18 @@ struct album_player {
     album_player_ops ops;
     guint64 serial;
     GCancellable *current;
+    GRand *rand;
 };
+
+typedef enum { REQ_PLAY, REQ_SHUFFLE, REQ_ENQUEUE } request_kind;
 
 typedef struct {
     album_player *p;
     guint64 serial;
     int64_t album_id;
     GCancellable *cancel;
+    request_kind kind;
+    char *start_uri;
 } request;
 
 static void player_unref(album_player *p)
@@ -23,6 +29,7 @@ static void player_unref(album_player *p)
     if (!g_atomic_ref_count_dec(&p->refs))
         return;
     g_clear_object(&p->current);
+    g_rand_free(p->rand);
     g_free(p->db_path);
     g_free(p);
 }
@@ -93,12 +100,28 @@ static void on_read(char **uris, void *token)
 {
     request *r = token;
     album_player *p = r->p;
-    const gboolean latest =
-        !p->freed && r->serial == p->serial && !g_cancellable_is_cancelled(r->cancel);
-    if (latest && uris != NULL && uris[0] != NULL)
-        p->ops.send(p->ops.user, r->album_id, uris);
+    const gboolean wanted =
+        !p->freed && (r->kind == REQ_ENQUEUE ||
+                      (r->serial == p->serial && !g_cancellable_is_cancelled(r->cancel)));
+    if (wanted && uris != NULL && uris[0] != NULL) {
+        switch (r->kind) {
+        case REQ_ENQUEUE:
+            p->ops.send(p->ops.user, r->album_id, uris, 0, ALBUM_PLAYER_ADD);
+            break;
+        case REQ_SHUFFLE:
+            track_logic_shuffle(uris, p->rand);
+            p->ops.send(p->ops.user, r->album_id, uris, 0, ALBUM_PLAYER_REPLACE);
+            break;
+        case REQ_PLAY:
+        default:
+            p->ops.send(p->ops.user, r->album_id, uris, track_logic_play_index(uris, r->start_uri),
+                        ALBUM_PLAYER_REPLACE);
+            break;
+        }
+    }
     g_strfreev(uris);
     g_object_unref(r->cancel);
+    g_free(r->start_uri);
     g_free(r);
     player_unref(p);
 }
@@ -112,6 +135,7 @@ album_player *album_player_new(const char *db_path, const album_player_ops *ops)
     p->ops = *ops;
     if (p->ops.read == NULL)
         p->ops.read = read_default;
+    p->rand = p->ops.shuffle_seed != 0 ? g_rand_new_with_seed(p->ops.shuffle_seed) : g_rand_new();
     return p;
 }
 
@@ -125,20 +149,65 @@ void album_player_free(album_player *p)
     player_unref(p);
 }
 
-guint64 album_player_play(album_player *p, int64_t album_id)
+/* Nowe zlecenie grania: anuluje poprzednie i bierze kolejny numer. */
+static GCancellable *next_play(album_player *p)
 {
-    g_return_val_if_fail(p != NULL, 0);
     if (p->current != NULL) {
         g_cancellable_cancel(p->current);
         g_object_unref(p->current);
     }
     p->current = g_cancellable_new();
+    p->serial++;
+    return p->current;
+}
+
+static void start(album_player *p, int64_t album_id, request_kind kind, const char *start_uri,
+                  GCancellable *cancel, guint64 serial)
+{
     request *r = g_new0(request, 1);
     r->p = p;
     g_atomic_ref_count_inc(&p->refs);
-    r->serial = ++p->serial;
+    r->serial = serial;
     r->album_id = album_id;
-    r->cancel = g_object_ref(p->current);
+    r->kind = kind;
+    r->start_uri = g_strdup(start_uri);
+    r->cancel = g_object_ref(cancel);
     p->ops.read(p->ops.user, p->db_path, album_id, r->cancel, on_read, r);
-    return r->serial;
+}
+
+guint64 album_player_play_from(album_player *p, int64_t album_id, const char *uri)
+{
+    g_return_val_if_fail(p != NULL, 0);
+    GCancellable *cancel = next_play(p);
+    start(p, album_id, REQ_PLAY, uri, cancel, p->serial);
+    return p->serial;
+}
+
+guint64 album_player_play(album_player *p, int64_t album_id)
+{
+    return album_player_play_from(p, album_id, NULL);
+}
+
+guint64 album_player_shuffle(album_player *p, int64_t album_id)
+{
+    g_return_val_if_fail(p != NULL, 0);
+    GCancellable *cancel = next_play(p);
+    start(p, album_id, REQ_SHUFFLE, NULL, cancel, p->serial);
+    return p->serial;
+}
+
+guint64 album_player_play_uris(album_player *p, char *const *uris, int index)
+{
+    g_return_val_if_fail(p != NULL && uris != NULL && uris[0] != NULL, 0);
+    next_play(p);
+    p->ops.send(p->ops.user, 0, (char **)uris, index, ALBUM_PLAYER_REPLACE);
+    return p->serial;
+}
+
+void album_player_enqueue(album_player *p, int64_t album_id)
+{
+    g_return_if_fail(p != NULL);
+    GCancellable *cancel = g_cancellable_new(); /* nie przerywa go żadne granie */
+    start(p, album_id, REQ_ENQUEUE, NULL, cancel, 0);
+    g_object_unref(cancel);
 }

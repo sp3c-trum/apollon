@@ -11,6 +11,8 @@
 #define GROUP_WINDOW "window"
 #define GROUP_VIEW "view"
 #define GROUP_ALBUMS "albums"
+#define GROUP_ARTISTS "artists"
+#define GROUP_TRACKS "tracks"
 
 char *gui_settings_path(void)
 {
@@ -23,6 +25,17 @@ char *gui_settings_path(void)
 }
 
 /* Liczba z pliku; brak albo śmieci = 0 i false. */
+/* Niepusty napis albo NULL. g_free(). */
+static char *get_name(GKeyFile *kf, const char *group, const char *key)
+{
+    char *v = g_key_file_get_string(kf, group, key, NULL);
+    if (v != NULL && v[0] == '\0') {
+        g_free(v);
+        v = NULL;
+    }
+    return v;
+}
+
 static bool get_int(GKeyFile *kf, const char *group, const char *key, int *out)
 {
     GError *error = NULL;
@@ -61,11 +74,10 @@ void gui_settings_load(const char *path, gui_settings *out)
             out->view = view;
         else
             g_free(view);
-        char *sort = g_key_file_get_string(kf, GROUP_ALBUMS, "sort", NULL);
-        if (sort != NULL && sort[0] != '\0')
-            out->albums_sort = sort;
-        else
-            g_free(sort);
+        out->albums_sort = get_name(kf, GROUP_ALBUMS, "sort");
+        out->artists_sort = get_name(kf, GROUP_ARTISTS, "sort");
+        out->tracks_sort = get_name(kf, GROUP_TRACKS, "sort");
+        out->tracks_descending = g_key_file_get_boolean(kf, GROUP_TRACKS, "descending", NULL);
     }
     g_key_file_free(kf);
     g_free(own);
@@ -94,6 +106,12 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_string(kf, GROUP_VIEW, "current", s->view);
     if (s->albums_sort != NULL)
         g_key_file_set_string(kf, GROUP_ALBUMS, "sort", s->albums_sort);
+    if (s->artists_sort != NULL)
+        g_key_file_set_string(kf, GROUP_ARTISTS, "sort", s->artists_sort);
+    if (s->tracks_sort != NULL) {
+        g_key_file_set_string(kf, GROUP_TRACKS, "sort", s->tracks_sort);
+        g_key_file_set_boolean(kf, GROUP_TRACKS, "descending", s->tracks_descending);
+    }
 
     gsize len = 0;
     char *data = g_key_file_to_data(kf, &len, NULL);
@@ -128,5 +146,7 @@ void gui_settings_clear(gui_settings *s)
         return;
     g_free(s->view);
     g_free(s->albums_sort);
+    g_free(s->artists_sort);
+    g_free(s->tracks_sort);
     memset(s, 0, sizeof(*s));
 }

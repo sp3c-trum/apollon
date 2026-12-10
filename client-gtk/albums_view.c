@@ -2,8 +2,7 @@
 
 #include <glib/gi18n.h>
 
-#include "album_card.h"
-#include "cover_cache.h"
+#include "album_grid.h"
 #include "ui_text.h"
 
 /* ===== karta skanu ======================================================== */
@@ -128,7 +127,7 @@ struct _ApollonAlbumsView {
     GtkLabel *summary_label;
     GtkToggleButton *sort_artist, *sort_title, *sort_year, *sort_added;
     ApollonScanCard *grid_scan_card, *empty_scan_card;
-    GtkGridView *grid;
+    ApollonAlbumGrid *album_grid;
     GtkButton *add_button;
 
     ApollonLibrary *library;
@@ -137,9 +136,6 @@ struct _ApollonAlbumsView {
     GtkCustomSorter *sorter;
     GtkSortListModel *sorted;
     ApollonAlbumSort sort;
-    cover_cache *covers;
-    GHashTable *bound; /* ApollonAlbumCard* podpięte pod album */
-    int64_t playing_album;
 
     gboolean scanning;
     int64_t scanned, total, changed;
@@ -148,7 +144,7 @@ struct _ApollonAlbumsView {
 enum { PROP_0, PROP_SORT, N_PROPS };
 static GParamSpec *props[N_PROPS];
 
-enum { SIGNAL_PLAY_ALBUM, SIGNAL_ADD_FOLDER, SIGNAL_CANCEL_SCAN, N_SIGNALS };
+enum { SIGNAL_PLAY_ALBUM, SIGNAL_OPEN_ALBUM, SIGNAL_ADD_FOLDER, SIGNAL_CANCEL_SCAN, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(ApollonAlbumsView, apollon_albums_view, GTK_TYPE_WIDGET)
@@ -209,11 +205,7 @@ static void on_library_changed(ApollonLibrary *lib, gpointer user)
     update_state(view);
     update_scan(view);
     /* Okładki, których nie było przy bind, mogły już dojść. */
-    GHashTableIter it;
-    gpointer card;
-    g_hash_table_iter_init(&it, view->bound);
-    while (g_hash_table_iter_next(&it, &card, NULL))
-        apollon_album_card_retry_cover(card);
+    apollon_album_grid_retry_covers(view->album_grid);
 }
 
 static void on_items_changed(GListModel *model, guint pos, guint removed, guint added,
@@ -226,65 +218,18 @@ static void on_items_changed(GListModel *model, guint pos, guint removed, guint 
     update_state(user);
 }
 
-/* ---- fabryka kart --------------------------------------------------------- */
+/* ---- siatka ----------------------------------------------------------------- */
 
-static void on_card_play(ApollonAlbumCard *card, gpointer user)
-{
-    ApollonAlbumItem *album = apollon_album_card_get_album(card);
-    if (album != NULL)
-        g_signal_emit(user, signals[SIGNAL_PLAY_ALBUM], 0, apollon_album_item_get_id(album));
-}
-
-static void factory_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
-{
-    (void)f;
-    GtkWidget *card = apollon_album_card_new();
-    g_signal_connect(card, "play", G_CALLBACK(on_card_play), user);
-    gtk_list_item_set_child(GTK_LIST_ITEM(object), card);
-}
-
-static void factory_bind(GtkSignalListItemFactory *f, GObject *object, gpointer user)
-{
-    (void)f;
-    ApollonAlbumsView *view = user;
-    GtkListItem *li = GTK_LIST_ITEM(object);
-    ApollonAlbumCard *card = APOLLON_ALBUM_CARD(gtk_list_item_get_child(li));
-    ApollonAlbumItem *album = gtk_list_item_get_item(li);
-    const int size = cover_cache_size_for_scale(gtk_widget_get_scale_factor(GTK_WIDGET(view)));
-    apollon_album_card_bind(card, album, view->covers, size);
-    apollon_album_card_set_playing(
-        card, view->playing_album != 0 && apollon_album_item_get_id(album) == view->playing_album);
-    g_hash_table_add(view->bound, card);
-}
-
-static void factory_unbind(GtkSignalListItemFactory *f, GObject *object, gpointer user)
-{
-    (void)f;
-    ApollonAlbumsView *view = user;
-    ApollonAlbumCard *card = APOLLON_ALBUM_CARD(gtk_list_item_get_child(GTK_LIST_ITEM(object)));
-    apollon_album_card_unbind(card);
-    g_hash_table_remove(view->bound, card);
-}
-
-static void factory_teardown(GtkSignalListItemFactory *f, GObject *object, gpointer user)
-{
-    (void)f;
-    ApollonAlbumsView *view = user;
-    GtkWidget *card = gtk_list_item_get_child(GTK_LIST_ITEM(object));
-    if (card != NULL)
-        g_hash_table_remove(view->bound, card);
-}
-
-/* Enter (albo dwuklik) na karcie: gra album — klawiatura ma ten sam skrót co przycisk. */
-static void on_grid_activate(GtkGridView *grid, guint position, gpointer user)
+static void on_grid_play(ApollonAlbumGrid *grid, gint64 id, gpointer user)
 {
     (void)grid;
-    ApollonAlbumsView *view = user;
-    ApollonAlbumItem *album = g_list_model_get_item(G_LIST_MODEL(view->sorted), position);
-    if (album == NULL)
-        return;
-    g_signal_emit(view, signals[SIGNAL_PLAY_ALBUM], 0, apollon_album_item_get_id(album));
-    g_object_unref(album);
+    g_signal_emit(user, signals[SIGNAL_PLAY_ALBUM], 0, id);
+}
+
+static void on_grid_open(ApollonAlbumGrid *grid, gint64 id, gpointer user)
+{
+    (void)grid;
+    g_signal_emit(user, signals[SIGNAL_OPEN_ALBUM], 0, id);
 }
 
 /* ---- sortowanie ------------------------------------------------------------ */
@@ -351,22 +296,16 @@ static void detach_library(ApollonAlbumsView *view)
     g_clear_object(&view->library);
 }
 
-void apollon_albums_view_set_library(ApollonAlbumsView *view, ApollonLibrary *lib)
+void apollon_albums_view_set_library(ApollonAlbumsView *view, ApollonLibrary *lib,
+                                     cover_cache *covers)
 {
     g_return_if_fail(APOLLON_IS_ALBUMS_VIEW(view));
-    if (lib == view->library)
-        return;
     /* Najpierw model siatki (unbind kart), potem pamięć okładek, do której karty sięgają. */
     gtk_sort_list_model_set_model(view->sorted, NULL);
     detach_library(view);
-    g_clear_pointer(&view->covers, cover_cache_free);
+    apollon_album_grid_set_covers(view->album_grid, covers);
     if (lib != NULL) {
         view->library = g_object_ref(lib);
-        char *dir = g_path_get_dirname(apollon_library_get_db_path(lib));
-        char *covers = g_build_filename(dir, "covers", NULL);
-        view->covers = cover_cache_new(covers, COVER_CACHE_BUDGET);
-        g_free(covers);
-        g_free(dir);
         GListModel *albums = apollon_library_get_albums(lib);
         view->changed_id = g_signal_connect(lib, "changed", G_CALLBACK(on_library_changed), view);
         view->items_id =
@@ -378,19 +317,10 @@ void apollon_albums_view_set_library(ApollonAlbumsView *view, ApollonLibrary *li
     update_scan(view);
 }
 
-void apollon_albums_view_set_playing_album(ApollonAlbumsView *view, int64_t album_id)
+void apollon_albums_view_set_now_playing(ApollonAlbumsView *view, ApollonNowPlaying *np)
 {
     g_return_if_fail(APOLLON_IS_ALBUMS_VIEW(view));
-    view->playing_album = album_id;
-    GHashTableIter it;
-    gpointer key;
-    g_hash_table_iter_init(&it, view->bound);
-    while (g_hash_table_iter_next(&it, &key, NULL)) {
-        ApollonAlbumCard *card = key;
-        ApollonAlbumItem *album = apollon_album_card_get_album(card);
-        apollon_album_card_set_playing(card, album != NULL && album_id != 0 &&
-                                                 apollon_album_item_get_id(album) == album_id);
-    }
+    apollon_album_grid_set_now_playing(view->album_grid, np);
 }
 
 void apollon_albums_view_set_scan(ApollonAlbumsView *view, gboolean active, int64_t scanned,
@@ -424,13 +354,13 @@ const char *apollon_albums_view_get_state(ApollonAlbumsView *view)
 GPtrArray *apollon_albums_view_bound_cards(ApollonAlbumsView *view)
 {
     g_return_val_if_fail(APOLLON_IS_ALBUMS_VIEW(view), NULL);
-    GPtrArray *cards = g_ptr_array_new();
-    GHashTableIter it;
-    gpointer key;
-    g_hash_table_iter_init(&it, view->bound);
-    while (g_hash_table_iter_next(&it, &key, NULL))
-        g_ptr_array_add(cards, key);
-    return cards;
+    return apollon_album_grid_bound_cards(view->album_grid);
+}
+
+ApollonAlbumGrid *apollon_albums_view_get_grid(ApollonAlbumsView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_ALBUMS_VIEW(view), NULL);
+    return view->album_grid;
 }
 
 const char *apollon_albums_view_get_summary(ApollonAlbumsView *view)
@@ -515,14 +445,7 @@ static void view_dispose(GObject *object)
     detach_library(view);
     gtk_widget_dispose_template(GTK_WIDGET(view), APOLLON_TYPE_ALBUMS_VIEW);
     g_clear_object(&view->sorted);
-    g_clear_pointer(&view->covers, cover_cache_free);
     G_OBJECT_CLASS(apollon_albums_view_parent_class)->dispose(object);
-}
-
-static void view_finalize(GObject *object)
-{
-    g_hash_table_unref(APOLLON_ALBUMS_VIEW(object)->bound);
-    G_OBJECT_CLASS(apollon_albums_view_parent_class)->finalize(object);
 }
 
 static void apollon_albums_view_class_init(ApollonAlbumsViewClass *klass)
@@ -531,7 +454,6 @@ static void apollon_albums_view_class_init(ApollonAlbumsViewClass *klass)
     oc->get_property = view_get_property;
     oc->set_property = view_set_property;
     oc->dispose = view_dispose;
-    oc->finalize = view_finalize;
 
     props[PROP_SORT] =
         g_param_spec_string("sort", NULL, NULL, "artist",
@@ -541,6 +463,9 @@ static void apollon_albums_view_class_init(ApollonAlbumsViewClass *klass)
     signals[SIGNAL_PLAY_ALBUM] =
         g_signal_new("play-album", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 1, G_TYPE_INT64);
+    signals[SIGNAL_OPEN_ALBUM] =
+        g_signal_new("open-album", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                     G_TYPE_NONE, 1, G_TYPE_INT64);
     signals[SIGNAL_ADD_FOLDER] =
         g_signal_new("add-folder", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 0);
@@ -549,6 +474,7 @@ static void apollon_albums_view_class_init(ApollonAlbumsViewClass *klass)
                      NULL, G_TYPE_NONE, 0);
 
     g_type_ensure(APOLLON_TYPE_SCAN_CARD);
+    g_type_ensure(APOLLON_TYPE_ALBUM_GRID);
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_set_template_from_resource(wc, "/io/github/sp3c_trum/Apollon/albums_view.ui");
     gtk_widget_class_bind_template_child(wc, ApollonAlbumsView, state_stack);
@@ -559,32 +485,21 @@ static void apollon_albums_view_class_init(ApollonAlbumsViewClass *klass)
     gtk_widget_class_bind_template_child(wc, ApollonAlbumsView, sort_added);
     gtk_widget_class_bind_template_child(wc, ApollonAlbumsView, grid_scan_card);
     gtk_widget_class_bind_template_child(wc, ApollonAlbumsView, empty_scan_card);
-    gtk_widget_class_bind_template_child(wc, ApollonAlbumsView, grid);
+    gtk_widget_class_bind_template_child(wc, ApollonAlbumsView, album_grid);
     gtk_widget_class_bind_template_child(wc, ApollonAlbumsView, add_button);
 }
 
 static void apollon_albums_view_init(ApollonAlbumsView *view)
 {
-    view->bound = g_hash_table_new(NULL, NULL);
     gtk_widget_init_template(GTK_WIDGET(view));
 
     view->sort = APOLLON_ALBUM_SORT_ARTIST;
     view->sorter = gtk_custom_sorter_new(apollon_album_compare,
                                          GINT_TO_POINTER(APOLLON_ALBUM_SORT_ARTIST), NULL);
     view->sorted = gtk_sort_list_model_new(NULL, GTK_SORTER(view->sorter));
-    /* GtkNoSelection przejmuje model, który dostaje: siatka ma własną referencję. */
-    GtkNoSelection *selection = gtk_no_selection_new(G_LIST_MODEL(g_object_ref(view->sorted)));
-    gtk_grid_view_set_model(view->grid, GTK_SELECTION_MODEL(selection));
-    g_object_unref(selection);
-
-    GtkListItemFactory *factory = gtk_signal_list_item_factory_new();
-    g_signal_connect(factory, "setup", G_CALLBACK(factory_setup), view);
-    g_signal_connect(factory, "bind", G_CALLBACK(factory_bind), view);
-    g_signal_connect(factory, "unbind", G_CALLBACK(factory_unbind), view);
-    g_signal_connect(factory, "teardown", G_CALLBACK(factory_teardown), view);
-    gtk_grid_view_set_factory(view->grid, factory);
-    g_object_unref(factory);
-    g_signal_connect(view->grid, "activate", G_CALLBACK(on_grid_activate), view);
+    apollon_album_grid_set_model(view->album_grid, G_LIST_MODEL(view->sorted));
+    g_signal_connect(view->album_grid, "play-album", G_CALLBACK(on_grid_play), view);
+    g_signal_connect(view->album_grid, "open-album", G_CALLBACK(on_grid_open), view);
 
     GtkToggleButton *buttons[] = {view->sort_artist, view->sort_title, view->sort_year,
                                   view->sort_added};

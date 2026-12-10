@@ -23,6 +23,7 @@
 #include "cover_cache.h"
 #include "db.h"
 #include "library_model.h"
+#include "now_playing.h"
 #include "platform/startup.h"
 
 static int failed;
@@ -241,8 +242,7 @@ static bool covers_shown(void *data)
 /* Wszystkie karty tej samej wysokości, każda na wysokości całego rzędu. */
 static bool cards_aligned(ApollonAlbumsView *view)
 {
-    GtkWidget *grid = GTK_WIDGET(
-        gtk_widget_get_template_child(GTK_WIDGET(view), APOLLON_TYPE_ALBUMS_VIEW, "grid"));
+    GtkWidget *grid = GTK_WIDGET(apollon_album_grid_get_view(apollon_albums_view_get_grid(view)));
     float height = -1, pitch = 0;
     GArray *ys = g_array_new(FALSE, FALSE, sizeof(float));
     bool ok = true;
@@ -320,9 +320,11 @@ static void test_view(const char *base)
     ApollonLibrary *lib = NULL, *empty = NULL;
     GtkWindow *win = NULL;
     ApollonAlbumsView *view = NULL;
+    cover_cache *cache = cover_cache_new(covers, COVER_CACHE_BUDGET);
+    ApollonNowPlaying *np = apollon_now_playing_new();
     int64_t folder = 0;
     int adds = 0, cancels = 0;
-    gint64 played = 0;
+    gint64 played = 0, opened = 0;
 
     fprintf(stderr, "widok\n");
     CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
@@ -367,7 +369,9 @@ static void test_view(const char *base)
     g_signal_connect(view, "add-folder", G_CALLBACK(on_signal), &adds);
     g_signal_connect(view, "cancel-scan", G_CALLBACK(on_signal), &cancels);
     g_signal_connect(view, "play-album", G_CALLBACK(on_play_album), &played);
-    apollon_albums_view_set_library(view, lib);
+    g_signal_connect(view, "open-album", G_CALLBACK(on_play_album), &opened);
+    apollon_albums_view_set_library(view, lib, cache);
+    apollon_albums_view_set_now_playing(view, np);
     /* Przed pierwszym odczytem: siatka (bez mignięcia ekranu pustego). */
     CHECK(g_strcmp0(apollon_albums_view_get_state(view), "grid") == 0);
     gtk_window_present(win);
@@ -397,17 +401,16 @@ static void test_view(const char *base)
     ApollonAlbumItem *first = g_list_model_get_item(apollon_albums_view_get_model(view), 0);
     const int64_t first_id = apollon_album_item_get_id(first);
     g_object_unref(first);
-    apollon_albums_view_set_playing_album(view, first_id);
+    apollon_now_playing_set(np, "local:C:/Muzyka/x.flac", FALSE, first_id, 0, 0);
     int64_t which = 0;
     CHECK(count_playing(view, &which) == 1 && which == first_id);
-    apollon_albums_view_set_playing_album(view, 0);
+    apollon_now_playing_set(np, NULL, FALSE, 0, 0, 0);
     CHECK(count_playing(view, &which) == 0);
 
-    /* Enter na karcie = play-album. */
-    g_signal_emit_by_name(
-        gtk_widget_get_template_child(GTK_WIDGET(view), APOLLON_TYPE_ALBUMS_VIEW, "grid"),
-        "activate", 0u);
-    CHECK(played == first_id);
+    /* Klik albo Enter na karcie = open-album (widok albumu), nie granie. */
+    g_signal_emit_by_name(apollon_album_grid_get_view(apollon_albums_view_get_grid(view)),
+                          "activate", 0u);
+    CHECK(opened == first_id && played == 0);
 
     /* Karta skanu nad siatką; Przerwij = cancel-scan. */
     CHECK(!apollon_albums_view_scan_visible(view));
@@ -423,7 +426,7 @@ static void test_view(const char *base)
 
     /* Pusta biblioteka (brak bazy): ekran z start.png, karta skanu w nim. */
     empty = apollon_library_new(empty_path);
-    apollon_albums_view_set_library(view, empty);
+    apollon_albums_view_set_library(view, empty, cache);
     apollon_library_refresh(empty);
     CHECK(spin_until(library_idle, empty, 10000));
     CHECK(g_strcmp0(apollon_albums_view_get_state(view), "empty") == 0);
@@ -437,7 +440,7 @@ static void test_view(const char *base)
     apollon_albums_view_set_scan(view, FALSE, 0, 0, 0);
 
     /* Z powrotem pełna biblioteka: siatka. */
-    apollon_albums_view_set_library(view, lib);
+    apollon_albums_view_set_library(view, lib, cache);
     CHECK(g_strcmp0(apollon_albums_view_get_state(view), "grid") == 0);
     CHECK(spin_until(cards_bound, view, 10000));
 
@@ -447,6 +450,8 @@ out:
     spin_for(50);
     g_clear_object(&lib);
     g_clear_object(&empty);
+    g_clear_object(&np);
+    cover_cache_free(cache);
     db_close(d);
     g_free(empty_path);
     g_free(covers);

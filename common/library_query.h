@@ -29,22 +29,31 @@ enum {
 typedef struct {
     int64_t id;
     char *title;
-    char *artist; /* wykonawca albumu (albums.artist_id) */
+    char *artist;      /* wykonawca albumu (albums.artist_id) */
+    int64_t artist_id; /* 0 = brak */
     int year;
     char *cover; /* covers.hash okładki albumu */
     int64_t tracks;
     int64_t duration_ms; /* suma znanych długości */
     int64_t added_at;
+    int discs; /* różne numery płyt; utwory bez numeru liczą się jako płyta 1 */
 } library_query_album;
 
-/* Utwór albumu, w kolejności płyta, ścieżka, ścieżka pliku (braki na końcu). */
+/*
+ * Utwór albumu, w kolejności płyta (brak numeru = płyta 1), ścieżka (brak na
+ * końcu płyty), ścieżka pliku.
+ */
 typedef struct {
     int64_t id;
     char *uri;
     char *title;
     char *artist;
+    int64_t artist_id; /* wykonawca utworu; 0 = brak */
     int disc_no, track_no;
     int64_t duration_ms;
+    char *path; /* ścieżka pliku (tracks.path) */
+    char *codec;
+    int sample_rate, bits_per_sample, bitrate_kbps; /* 0 = brak */
 } library_query_album_track;
 
 /* Wykonawca utworu albo albumu, który ma w bibliotece co najmniej jedno z nich. */
@@ -53,6 +62,12 @@ typedef struct {
     char *name;
     int64_t albums; /* albumy z utworami, których jest wykonawcą albumu */
     int64_t tracks; /* utwory, których jest wykonawcą */
+    /* Liczone odsłuchania (plays.counted) utworów, których jest wykonawcą utworu
+     * albo albumu; jedno odtworzenie liczy się raz. */
+    int64_t plays;
+    /* Okładka: pierwszy (najmniejsze id) album z okładką, którego jest wykonawcą
+     * albumu, a gdy takiego nie ma — pierwszy jego utwór z okładką. */
+    char *cover;
 } library_query_artist;
 
 typedef struct {
@@ -60,8 +75,10 @@ typedef struct {
     char *uri;
     char *title;
     char *artist;
+    int64_t artist_id; /* 0 = brak */
     char *album;
-    int64_t album_id; /* 0 = bez albumu */
+    int64_t album_id;        /* 0 = bez albumu */
+    int64_t album_artist_id; /* wykonawca albumu; 0 = brak */
     int year;
     int disc_no, track_no;
     int64_t duration_ms;
@@ -100,6 +117,9 @@ void library_query_artists_free(library_query_artist *a, size_t count);
 /* Wszystkie utwory w kolejności id. */
 int library_query_tracks(library_query *q, library_query_track **out, size_t *count);
 void library_query_tracks_free(library_query_track *t, size_t count);
+
+/* Id albumów (rosnąco), których wykonawca jest wykonawcą albumu albo któregoś utworu. */
+int library_query_artist_albums(library_query *q, int64_t artist_id, int64_t **out, size_t *count);
 
 int library_query_stats_get(library_query *q, library_query_stats *out);
 void library_query_stats_clear(library_query_stats *s); /* NULL dozwolony */

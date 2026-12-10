@@ -39,8 +39,8 @@ struct _ApollonAlbumItem {
     GObject parent;
     int64_t id;
     char *title, *artist, *cover;
-    int year;
-    int64_t tracks, duration_ms, added_at;
+    int year, discs;
+    int64_t tracks, duration_ms, added_at, artist_id;
     char *title_key, *artist_key;
 };
 
@@ -54,6 +54,8 @@ enum {
     ALBUM_PROP_TRACKS,
     ALBUM_PROP_DURATION,
     ALBUM_PROP_ADDED,
+    ALBUM_PROP_ARTIST_ID,
+    ALBUM_PROP_DISCS,
     ALBUM_N_PROPS
 };
 static GParamSpec *album_props[ALBUM_N_PROPS];
@@ -88,6 +90,12 @@ static void album_get_property(GObject *object, guint id, GValue *value, GParamS
     case ALBUM_PROP_ADDED:
         g_value_set_int64(value, a->added_at);
         break;
+    case ALBUM_PROP_ARTIST_ID:
+        g_value_set_int64(value, a->artist_id);
+        break;
+    case ALBUM_PROP_DISCS:
+        g_value_set_int(value, a->discs);
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID(object, id, pspec);
     }
@@ -120,6 +128,9 @@ static void apollon_album_item_class_init(ApollonAlbumItemClass *klass)
         g_param_spec_int64("duration-ms", NULL, NULL, 0, G_MAXINT64, 0, f);
     album_props[ALBUM_PROP_ADDED] =
         g_param_spec_int64("added-at", NULL, NULL, G_MININT64, G_MAXINT64, 0, f);
+    album_props[ALBUM_PROP_ARTIST_ID] =
+        g_param_spec_int64("artist-id", NULL, NULL, 0, G_MAXINT64, 0, f);
+    album_props[ALBUM_PROP_DISCS] = g_param_spec_int("discs", NULL, NULL, 0, G_MAXINT, 0, f);
     g_object_class_install_properties(oc, ALBUM_N_PROPS, album_props);
 }
 
@@ -160,6 +171,14 @@ int64_t apollon_album_item_get_added_at(ApollonAlbumItem *a)
 {
     return a->added_at;
 }
+int64_t apollon_album_item_get_artist_id(ApollonAlbumItem *a)
+{
+    return a->artist_id;
+}
+int apollon_album_item_get_discs(ApollonAlbumItem *a)
+{
+    return a->discs;
+}
 
 /* Bity wyniku update_*: coś się zmieniło / zmienił się klucz sortowania. */
 enum { CHANGED = 1, SORT_CHANGED = 2 };
@@ -189,6 +208,8 @@ static guint album_update(gpointer item, const void *row)
     SET_NUM(tracks, r->tracks, ALBUM_PROP_TRACKS)
     SET_NUM(duration_ms, r->duration_ms, ALBUM_PROP_DURATION)
     SET_NUM(added_at, r->added_at, ALBUM_PROP_ADDED)
+    SET_NUM(artist_id, r->artist_id, ALBUM_PROP_ARTIST_ID)
+    SET_NUM(discs, r->discs, ALBUM_PROP_DISCS)
 #undef SET_NUM
 
     guint flags = 0;
@@ -296,11 +317,20 @@ int apollon_album_compare(gconstpointer pa, gconstpointer pb, gpointer sort)
 struct _ApollonArtistItem {
     GObject parent;
     int64_t id;
-    char *name;
-    int64_t albums, tracks;
+    char *name, *cover, *name_key;
+    int64_t albums, tracks, plays;
+    int64_t sort_plays; /* plays z ostatniego commit_plays (klucz sortowania) */
 };
 
-enum { ARTIST_PROP_0, ARTIST_PROP_NAME, ARTIST_PROP_ALBUMS, ARTIST_PROP_TRACKS, ARTIST_N_PROPS };
+enum {
+    ARTIST_PROP_0,
+    ARTIST_PROP_NAME,
+    ARTIST_PROP_ALBUMS,
+    ARTIST_PROP_TRACKS,
+    ARTIST_PROP_PLAYS,
+    ARTIST_PROP_COVER,
+    ARTIST_N_PROPS
+};
 static GParamSpec *artist_props[ARTIST_N_PROPS];
 
 G_DEFINE_FINAL_TYPE(ApollonArtistItem, apollon_artist_item, G_TYPE_OBJECT)
@@ -318,6 +348,12 @@ static void artist_get_property(GObject *object, guint id, GValue *value, GParam
     case ARTIST_PROP_TRACKS:
         g_value_set_int64(value, a->tracks);
         break;
+    case ARTIST_PROP_PLAYS:
+        g_value_set_int64(value, a->plays);
+        break;
+    case ARTIST_PROP_COVER:
+        g_value_set_string(value, a->cover);
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID(object, id, pspec);
     }
@@ -325,7 +361,10 @@ static void artist_get_property(GObject *object, guint id, GValue *value, GParam
 
 static void artist_finalize(GObject *object)
 {
-    g_free(APOLLON_ARTIST_ITEM(object)->name);
+    ApollonArtistItem *a = APOLLON_ARTIST_ITEM(object);
+    g_free(a->name);
+    g_free(a->cover);
+    g_free(a->name_key);
     G_OBJECT_CLASS(apollon_artist_item_parent_class)->finalize(object);
 }
 
@@ -340,6 +379,8 @@ static void apollon_artist_item_class_init(ApollonArtistItemClass *klass)
         g_param_spec_int64("albums", NULL, NULL, 0, G_MAXINT64, 0, f);
     artist_props[ARTIST_PROP_TRACKS] =
         g_param_spec_int64("tracks", NULL, NULL, 0, G_MAXINT64, 0, f);
+    artist_props[ARTIST_PROP_PLAYS] = g_param_spec_int64("plays", NULL, NULL, 0, G_MAXINT64, 0, f);
+    artist_props[ARTIST_PROP_COVER] = g_param_spec_string("cover", NULL, NULL, NULL, f);
     g_object_class_install_properties(oc, ARTIST_N_PROPS, artist_props);
 }
 
@@ -364,6 +405,14 @@ int64_t apollon_artist_item_get_tracks(ApollonArtistItem *a)
 {
     return a->tracks;
 }
+int64_t apollon_artist_item_get_plays(ApollonArtistItem *a)
+{
+    return a->plays;
+}
+const char *apollon_artist_item_get_cover(ApollonArtistItem *a)
+{
+    return a->cover;
+}
 
 static guint artist_update(gpointer item, const void *row)
 {
@@ -372,17 +421,29 @@ static guint artist_update(gpointer item, const void *row)
     guint flags = 0;
     g_object_freeze_notify(G_OBJECT(a));
     if (set_str(&a->name, r->name)) {
+        g_free(a->name_key);
+        a->name_key = sort_key(a->name);
         g_object_notify_by_pspec(G_OBJECT(a), artist_props[ARTIST_PROP_NAME]);
         flags |= CHANGED | SORT_CHANGED;
+    }
+    if (set_str(&a->cover, r->cover)) {
+        g_object_notify_by_pspec(G_OBJECT(a), artist_props[ARTIST_PROP_COVER]);
+        flags |= CHANGED;
     }
     if (a->albums != r->albums) {
         a->albums = r->albums;
         g_object_notify_by_pspec(G_OBJECT(a), artist_props[ARTIST_PROP_ALBUMS]);
-        flags |= CHANGED;
+        flags |= CHANGED | SORT_CHANGED;
     }
     if (a->tracks != r->tracks) {
         a->tracks = r->tracks;
         g_object_notify_by_pspec(G_OBJECT(a), artist_props[ARTIST_PROP_TRACKS]);
+        flags |= CHANGED;
+    }
+    /* Bez SORT_CHANGED: kolejność PLAYS zmienia dopiero commit_plays. */
+    if (a->plays != r->plays) {
+        a->plays = r->plays;
+        g_object_notify_by_pspec(G_OBJECT(a), artist_props[ARTIST_PROP_PLAYS]);
         flags |= CHANGED;
     }
     g_object_thaw_notify(G_OBJECT(a));
@@ -394,7 +455,50 @@ static GObject *artist_create(const void *row)
     ApollonArtistItem *a = g_object_new(APOLLON_TYPE_ARTIST_ITEM, NULL);
     a->id = ((const library_query_artist *)row)->id;
     artist_update(a, row);
+    a->sort_plays = a->plays; /* nowy wykonawca od razu na swoim miejscu */
     return G_OBJECT(a);
+}
+
+const char *apollon_artist_sort_name(ApollonArtistSort sort)
+{
+    switch (sort) {
+    case APOLLON_ARTIST_SORT_PLAYS:
+        return "plays";
+    case APOLLON_ARTIST_SORT_ALBUMS:
+        return "albums";
+    case APOLLON_ARTIST_SORT_NAME:
+    default:
+        return "name";
+    }
+}
+
+ApollonArtistSort apollon_artist_sort_from_name(const char *name)
+{
+    if (g_strcmp0(name, "plays") == 0)
+        return APOLLON_ARTIST_SORT_PLAYS;
+    if (g_strcmp0(name, "albums") == 0)
+        return APOLLON_ARTIST_SORT_ALBUMS;
+    return APOLLON_ARTIST_SORT_NAME;
+}
+
+int apollon_artist_compare(gconstpointer pa, gconstpointer pb, gpointer sort)
+{
+    const ApollonArtistItem *a = pa, *b = pb;
+    int c = 0;
+    switch ((ApollonArtistSort)GPOINTER_TO_INT(sort)) {
+    case APOLLON_ARTIST_SORT_PLAYS:
+        c = cmp_i64(b->sort_plays, a->sort_plays);
+        break;
+    case APOLLON_ARTIST_SORT_ALBUMS:
+        c = cmp_i64(b->albums, a->albums);
+        break;
+    case APOLLON_ARTIST_SORT_NAME:
+    default:
+        break;
+    }
+    if (c == 0)
+        c = cmp_key(a->name_key, b->name_key);
+    return c != 0 ? c : cmp_i64(a->id, b->id);
 }
 
 /* ===== utwór ============================================================== */
@@ -403,11 +507,13 @@ struct _ApollonTrackItem {
     GObject parent;
     int64_t id;
     char *uri, *title, *artist, *album, *cover;
-    int64_t album_id, duration_ms, added_at;
+    int64_t album_id, duration_ms, added_at, artist_id, album_artist_id;
     int year, disc_no, track_no;
+    char *title_key, *artist_key, *album_key;
+    char *folded; /* tytuł\nwykonawca\nalbum po search_fold() */
 };
 
-/* Jedna właściwość "revision" zamiast osobnych: widok utworów (M4.5) odświeża cały wiersz. */
+/* Jedna właściwość "revision" zamiast osobnych: wiersz tabeli odświeża się w całości. */
 enum { TRACK_PROP_0, TRACK_PROP_REVISION, TRACK_N_PROPS };
 static GParamSpec *track_props[TRACK_N_PROPS];
 
@@ -432,6 +538,10 @@ static void track_finalize(GObject *object)
     g_free(t->artist);
     g_free(t->album);
     g_free(t->cover);
+    g_free(t->title_key);
+    g_free(t->artist_key);
+    g_free(t->album_key);
+    g_free(t->folded);
     G_OBJECT_CLASS(apollon_track_item_parent_class)->finalize(object);
 }
 
@@ -479,34 +589,94 @@ int64_t apollon_track_item_get_duration_ms(ApollonTrackItem *t)
 {
     return t->duration_ms;
 }
+int64_t apollon_track_item_get_artist_id(ApollonTrackItem *t)
+{
+    return t->artist_id;
+}
+int64_t apollon_track_item_get_album_artist_id(ApollonTrackItem *t)
+{
+    return t->album_artist_id;
+}
+int apollon_track_item_get_year(ApollonTrackItem *t)
+{
+    return t->year;
+}
+int64_t apollon_track_item_get_added_at(ApollonTrackItem *t)
+{
+    return t->added_at;
+}
+const char *apollon_track_item_get_cover(ApollonTrackItem *t)
+{
+    return t->cover;
+}
+int apollon_track_item_get_disc_no(ApollonTrackItem *t)
+{
+    return t->disc_no;
+}
+int apollon_track_item_get_track_no(ApollonTrackItem *t)
+{
+    return t->track_no;
+}
+const char *apollon_track_item_get_folded(ApollonTrackItem *t)
+{
+    return t->folded;
+}
+
+static char *fold_or_empty(const char *s)
+{
+    return s != NULL ? search_fold(s) : g_strdup("");
+}
 
 static guint track_update(gpointer item, const void *row)
 {
     ApollonTrackItem *t = item;
     const library_query_track *r = row;
-    gboolean ch = FALSE;
+    gboolean ch = FALSE, sort = FALSE, text = FALSE;
     ch |= set_str(&t->uri, r->uri);
-    ch |= set_str(&t->title, r->title);
-    ch |= set_str(&t->artist, r->artist);
-    ch |= set_str(&t->album, r->album);
+    if (set_str(&t->title, r->title)) {
+        g_free(t->title_key);
+        t->title_key = sort_key(t->title);
+        sort = text = TRUE;
+    }
+    if (set_str(&t->artist, r->artist)) {
+        g_free(t->artist_key);
+        t->artist_key = sort_key(t->artist);
+        sort = text = TRUE;
+    }
+    if (set_str(&t->album, r->album)) {
+        g_free(t->album_key);
+        t->album_key = sort_key(t->album);
+        sort = text = TRUE;
+    }
     ch |= set_str(&t->cover, r->cover);
-#define SET_NUM(field, value)                                                                      \
+#define SET_NUM(field, value, is_sort)                                                             \
     if (t->field != (value)) {                                                                     \
         t->field = (value);                                                                        \
         ch = TRUE;                                                                                 \
+        sort |= (is_sort);                                                                         \
     }
-    SET_NUM(album_id, r->album_id)
-    SET_NUM(duration_ms, r->duration_ms)
-    SET_NUM(added_at, r->added_at)
-    SET_NUM(year, r->year)
-    SET_NUM(disc_no, r->disc_no)
-    SET_NUM(track_no, r->track_no)
+    SET_NUM(album_id, r->album_id, FALSE)
+    SET_NUM(artist_id, r->artist_id, FALSE)
+    SET_NUM(album_artist_id, r->album_artist_id, FALSE)
+    SET_NUM(duration_ms, r->duration_ms, TRUE)
+    SET_NUM(added_at, r->added_at, TRUE)
+    SET_NUM(year, r->year, TRUE)
+    SET_NUM(disc_no, r->disc_no, TRUE)
+    SET_NUM(track_no, r->track_no, TRUE)
 #undef SET_NUM
-    if (!ch)
+    if (text) {
+        char *ft = fold_or_empty(t->title), *fa = fold_or_empty(t->artist),
+             *fl = fold_or_empty(t->album);
+        g_free(t->folded);
+        t->folded = g_strjoin("\n", ft, fa, fl, NULL);
+        g_free(ft);
+        g_free(fa);
+        g_free(fl);
+    }
+    if (!ch && !sort)
         return 0;
     g_object_notify_by_pspec(G_OBJECT(t), track_props[TRACK_PROP_REVISION]);
-    /* Utwory nie mają jeszcze sortowanego widoku: kolejność id. */
-    return CHANGED;
+    return CHANGED | (sort ? SORT_CHANGED : 0);
 }
 
 static GObject *track_create(const void *row)
@@ -514,7 +684,76 @@ static GObject *track_create(const void *row)
     ApollonTrackItem *t = g_object_new(APOLLON_TYPE_TRACK_ITEM, NULL);
     t->id = ((const library_query_track *)row)->id;
     track_update(t, row);
+    if (t->folded == NULL)
+        t->folded = g_strdup("\n\n");
     return G_OBJECT(t);
+}
+
+const char *apollon_track_sort_name(ApollonTrackSort sort)
+{
+    static const char *const names[] = {"title", "artist", "album", "year", "duration", "added"};
+    return (guint)sort < G_N_ELEMENTS(names) ? names[sort] : "artist";
+}
+
+ApollonTrackSort apollon_track_sort_from_name(const char *name)
+{
+    for (int s = APOLLON_TRACK_SORT_TITLE; s <= APOLLON_TRACK_SORT_ADDED; s++)
+        if (g_strcmp0(name, apollon_track_sort_name((ApollonTrackSort)s)) == 0)
+            return (ApollonTrackSort)s;
+    return APOLLON_TRACK_SORT_ARTIST;
+}
+
+/* Liczba z brakiem (0) na końcu, rosnąco. */
+static int cmp_present(int64_t a, int64_t b)
+{
+    if (a <= 0 || b <= 0)
+        return (a <= 0) - (b <= 0);
+    return cmp_i64(a, b);
+}
+
+/* Album, płyta, ścieżka — kolejność utworów w albumie. */
+static int cmp_album_order(const ApollonTrackItem *a, const ApollonTrackItem *b)
+{
+    int c = cmp_key(a->album_key, b->album_key);
+    if (c == 0)
+        c = cmp_i64(a->album_id, b->album_id);
+    if (c == 0)
+        c = cmp_i64(a->disc_no > 0 ? a->disc_no : 1, b->disc_no > 0 ? b->disc_no : 1);
+    if (c == 0)
+        c = cmp_present(a->track_no, b->track_no);
+    return c;
+}
+
+int apollon_track_compare(gconstpointer pa, gconstpointer pb, gpointer sort)
+{
+    const ApollonTrackItem *a = pa, *b = pb;
+    int c = 0;
+    switch ((ApollonTrackSort)GPOINTER_TO_INT(sort)) {
+    case APOLLON_TRACK_SORT_TITLE:
+        if ((c = cmp_key(a->title_key, b->title_key)) == 0)
+            c = cmp_key(a->artist_key, b->artist_key);
+        break;
+    case APOLLON_TRACK_SORT_ALBUM:
+        c = cmp_album_order(a, b);
+        break;
+    case APOLLON_TRACK_SORT_YEAR:
+        if ((c = cmp_present(a->year, b->year)) == 0 &&
+            (c = cmp_key(a->artist_key, b->artist_key)) == 0)
+            c = cmp_album_order(a, b);
+        break;
+    case APOLLON_TRACK_SORT_DURATION:
+        c = cmp_present(a->duration_ms, b->duration_ms);
+        break;
+    case APOLLON_TRACK_SORT_ADDED:
+        c = cmp_i64(a->added_at, b->added_at);
+        break;
+    case APOLLON_TRACK_SORT_ARTIST:
+    default:
+        if ((c = cmp_key(a->artist_key, b->artist_key)) == 0)
+            c = cmp_album_order(a, b);
+        break;
+    }
+    return c != 0 ? c : cmp_i64(a->id, b->id);
 }
 
 /* ===== scalanie =========================================================== */
@@ -598,6 +837,7 @@ struct _ApollonLibrary {
     GListStore *albums, *artists, *tracks;
     library_query_stats stats;
     GHashTable *album_of_uri; /* uri (własny) → album_id */
+    GHashTable *track_of_uri; /* uri (napis obiektu) → ApollonTrackItem (bez referencji) */
     int error;
     gboolean busy, again;
     guint reads;
@@ -664,6 +904,16 @@ static void apply(ApollonLibrary *lib, read_result *r)
     lib->stats = r->stats;
     memset(&r->stats, 0, sizeof(r->stats));
 
+    g_hash_table_remove_all(lib->track_of_uri);
+    GListModel *tracks = G_LIST_MODEL(lib->tracks);
+    const guint n_tracks = g_list_model_get_n_items(tracks);
+    for (guint i = 0; i < n_tracks; i++) {
+        ApollonTrackItem *t = g_list_model_get_item(tracks, i);
+        if (t->uri != NULL)
+            g_hash_table_insert(lib->track_of_uri, t->uri, t);
+        g_object_unref(t); /* lista trzyma referencję */
+    }
+
     g_hash_table_remove_all(lib->album_of_uri);
     for (size_t i = 0; i < r->n_tracks; i++) {
         if (r->tracks[i].album_id > 0 && r->tracks[i].uri != NULL)
@@ -720,6 +970,7 @@ static void library_finalize(GObject *object)
     g_clear_object(&lib->tracks);
     library_query_stats_clear(&lib->stats);
     g_hash_table_unref(lib->album_of_uri);
+    g_hash_table_unref(lib->track_of_uri);
     G_OBJECT_CLASS(apollon_library_parent_class)->finalize(object);
 }
 
@@ -736,6 +987,7 @@ static void apollon_library_init(ApollonLibrary *lib)
     lib->artists = g_list_store_new(APOLLON_TYPE_ARTIST_ITEM);
     lib->tracks = g_list_store_new(APOLLON_TYPE_TRACK_ITEM);
     lib->album_of_uri = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    lib->track_of_uri = g_hash_table_new(g_str_hash, g_str_equal);
     lib->error = -1;
 }
 
@@ -822,4 +1074,45 @@ ApollonAlbumItem *apollon_library_find_album(ApollonLibrary *lib, int64_t id)
             hi = mid;
     }
     return NULL;
+}
+
+ApollonArtistItem *apollon_library_find_artist(ApollonLibrary *lib, int64_t id)
+{
+    g_return_val_if_fail(APOLLON_IS_LIBRARY(lib), NULL);
+    GListModel *model = G_LIST_MODEL(lib->artists);
+    guint lo = 0, hi = g_list_model_get_n_items(model);
+    while (lo < hi) {
+        const guint mid = lo + (hi - lo) / 2;
+        ApollonArtistItem *a = g_list_model_get_item(model, mid);
+        const int64_t mid_id = a->id;
+        g_object_unref(a);
+        if (mid_id == id)
+            return a; /* lista trzyma referencję */
+        if (mid_id < id)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return NULL;
+}
+
+ApollonTrackItem *apollon_library_find_track(ApollonLibrary *lib, const char *uri)
+{
+    g_return_val_if_fail(APOLLON_IS_LIBRARY(lib), NULL);
+    return uri != NULL ? g_hash_table_lookup(lib->track_of_uri, uri) : NULL;
+}
+
+void apollon_library_commit_plays(ApollonLibrary *lib)
+{
+    g_return_if_fail(APOLLON_IS_LIBRARY(lib));
+    GListModel *model = G_LIST_MODEL(lib->artists);
+    const guint n = g_list_model_get_n_items(model);
+    for (guint i = 0; i < n; i++) {
+        ApollonArtistItem *a = g_list_model_get_item(model, i);
+        if (a->sort_plays != a->plays) {
+            a->sort_plays = a->plays;
+            g_list_store_splice(lib->artists, i, 1, (gpointer *)&a, 1);
+        }
+        g_object_unref(a);
+    }
 }

@@ -9,6 +9,12 @@
  *
  * Sygnał "add-folders" (GStrv ścieżek katalogów): użytkownik wybrał folder
  * w oknie dialogowym albo przeciągnął foldery na okno.
+ *
+ * Albumy i Wykonawcy mają własne stosy AdwNavigationView (strona albumu,
+ * strona wykonawcy); zmiana widoku w panelu ich nie zeruje. Granie idzie do
+ * aplikacji sygnałami: "play-album" (gint64 album, gchararray uri albo NULL
+ * = od początku), "shuffle-album" (gint64), "enqueue-album" (gint64),
+ * "play-track" (gchararray uri; Utwory).
  */
 #ifndef APOLLON_GUI_WINDOW_H
 #define APOLLON_GUI_WINDOW_H
@@ -16,7 +22,12 @@
 #include <adwaita.h>
 
 #include "albums_view.h"
+#include "artists_view.h"
+#include "cover_cache.h"
 #include "ipc_client_async.h"
+#include "library_model.h"
+#include "now_playing.h"
+#include "tracks_view.h"
 
 G_BEGIN_DECLS
 
@@ -44,8 +55,24 @@ const char *apollon_window_get_view(ApollonWindow *win);
 /* Nieznana nazwa = bez zmiany, FALSE. */
 gboolean apollon_window_set_view(ApollonWindow *win, const char *name);
 
-/* Widok Albumy (własność okna). */
+/* Widoki (własność okna). */
 ApollonAlbumsView *apollon_window_get_albums_view(ApollonWindow *win);
+ApollonArtistsView *apollon_window_get_artists_view(ApollonWindow *win);
+ApollonTracksView *apollon_window_get_tracks_view(ApollonWindow *win);
+/* Stos nawigacji widoku "albums" albo "artists". */
+AdwNavigationView *apollon_window_get_nav(ApollonWindow *win, const char *view);
+
+/*
+ * Biblioteka, pamięć okładek (bez własności; żyje dłużej niż okno) i bieżący
+ * utwór dla wszystkich widoków i stron. Stosy wracają do korzeni.
+ */
+void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_cache *covers,
+                                ApollonNowPlaying *np);
+
+/* Widok Albumy i strona albumu. */
+void apollon_window_open_album(ApollonWindow *win, int64_t album_id);
+/* Widok Wykonawcy: stos do korzenia, potem strona wykonawcy. */
+void apollon_window_show_artist(ApollonWindow *win, int64_t artist_id);
 
 /* Krótki komunikat na dole treści (AdwToast, zwykły tekst). */
 void apollon_window_toast(ApollonWindow *win, const char *text);

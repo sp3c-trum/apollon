@@ -10,8 +10,12 @@
  *  - zmiana roku przy sortowaniu „Rok” (GtkSortListModel + GtkCustomSorter):
  *    album na nowej pozycji, pozostałe obiekty te same;
  *  - zbijanie zleceń odświeżenia, funkcje sortowania;
+ *  - wykonawcy: sortowania; „Najczęściej słuchani” zmienia kolejność dopiero
+ *    po apollon_library_commit_plays (splice 1→1 tylko zmienionych);
+ *  - utwory: sortowania kolumn, tekst do filtra, uri → utwór;
  *  - album_player: dwa kliknięcia, pierwszy odczyt wolniejszy → gra drugi;
- *    domyślny odczyt daje uri w kolejności albumu.
+ *    domyślny odczyt daje uri w kolejności albumu; start od utworu, losowo
+ *    (permutacja), dodaj do kolejki (nie przerywa grania), lista uri.
  */
 #include <math.h>
 #include <stdbool.h>
@@ -380,11 +384,204 @@ out:
     g_free(path);
 }
 
+/* ---- wykonawcy -------------------------------------------------------------- */
+
+static int play_n(db *d, const char *name, int times)
+{
+    char *uri = g_strdup_printf("local:C:/M/%s.flac", name);
+    db_track_info info;
+    memset(&info, 0, sizeof(info));
+    int rc = db_track_by_uri(d, uri, &info);
+    for (int i = 0; rc == DB_OK && i < times; i++) {
+        db_play p;
+        memset(&p, 0, sizeof(p));
+        p.uri = uri;
+        p.track_id = info.id;
+        p.started_at = 1765300000 + i;
+        p.listened_ms = 60000;
+        p.duration_ms = 60000;
+        p.completed = p.counted = true;
+        rc = db_play_add(d, &p, NULL);
+    }
+    db_track_info_clear(&info);
+    g_free(uri);
+    return rc;
+}
+
+static char *names_of(GListModel *m)
+{
+    GString *s = g_string_new(NULL);
+    for (guint i = 0; i < g_list_model_get_n_items(m); i++)
+        g_string_append_printf(s, "%s%s", i > 0 ? "|" : "",
+                               apollon_artist_item_get_name(item_at(m, i)));
+    return g_string_free(s, FALSE);
+}
+
+static bool order_is(GListModel *m, const char *want)
+{
+    char *got = names_of(m);
+    const bool ok = strcmp(got, want) == 0;
+    if (!ok)
+        fprintf(stderr, "kolejność: %s (oczekiwano %s)\n", got, want);
+    g_free(got);
+    return ok;
+}
+
+static void test_artists(const char *base)
+{
+    char *path = g_build_filename(base, "wykonawcy.db", NULL);
+    db *d = NULL;
+    ApollonLibrary *lib = NULL;
+    GtkSortListModel *by_plays = NULL, *by_albums = NULL, *by_name = NULL;
+    GArray *changes = g_array_new(FALSE, FALSE, sizeof(change));
+    gulong handler = 0;
+    int64_t folder = 0;
+    GListModel *artists = NULL;
+
+    fprintf(stderr, "wykonawcy\n");
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/M", &folder) == DB_OK);
+    CHECK(put(d, folder, "w1", "Wilga", "Pierwsza", 2001, 1) == DB_OK);
+    CHECK(put(d, folder, "w2", "Wilga", "Druga", 2002, 1) == DB_OK);
+    CHECK(put(d, folder, "p1", "Pasmo", "Pola", 2024, 1) == DB_OK);
+    CHECK(put(d, folder, "a1", "ania", "Szron", 2023, 1) == DB_OK);
+    CHECK(play_n(d, "p1", 3) == DB_OK && play_n(d, "w1", 1) == DB_OK);
+
+    lib = apollon_library_new(path);
+    artists = apollon_library_get_artists(lib);
+    CHECK(refresh_wait(lib));
+    GtkCustomSorter *s1 = gtk_custom_sorter_new(apollon_artist_compare,
+                                                GINT_TO_POINTER(APOLLON_ARTIST_SORT_NAME), NULL);
+    by_name = gtk_sort_list_model_new(g_object_ref(artists), GTK_SORTER(s1));
+    GtkCustomSorter *s2 = gtk_custom_sorter_new(apollon_artist_compare,
+                                                GINT_TO_POINTER(APOLLON_ARTIST_SORT_PLAYS), NULL);
+    by_plays = gtk_sort_list_model_new(g_object_ref(artists), GTK_SORTER(s2));
+    GtkCustomSorter *s3 = gtk_custom_sorter_new(apollon_artist_compare,
+                                                GINT_TO_POINTER(APOLLON_ARTIST_SORT_ALBUMS), NULL);
+    by_albums = gtk_sort_list_model_new(g_object_ref(artists), GTK_SORTER(s3));
+
+    CHECK(order_is(G_LIST_MODEL(by_name), "ania|Pasmo|Wilga"));
+    CHECK(order_is(G_LIST_MODEL(by_plays), "Pasmo|Wilga|ania"));
+    CHECK(order_is(G_LIST_MODEL(by_albums), "Wilga|ania|Pasmo"));
+    ApollonArtistItem *ania = item_at(G_LIST_MODEL(by_name), 0);
+    CHECK(apollon_artist_item_get_plays(ania) == 0);
+    CHECK(apollon_artist_sort_from_name("plays") == APOLLON_ARTIST_SORT_PLAYS);
+    CHECK(apollon_artist_sort_from_name("x") == APOLLON_ARTIST_SORT_NAME);
+    CHECK(strcmp(apollon_artist_sort_name(APOLLON_ARTIST_SORT_ALBUMS), "albums") == 0);
+
+    /* Nowe odsłuchania: liczba widoczna od razu, kolejność dopiero po commit_plays. */
+    handler = g_signal_connect(artists, "items-changed", G_CALLBACK(on_items_changed), changes);
+    CHECK(play_n(d, "a1", 5) == DB_OK);
+    CHECK(refresh_wait(lib));
+    CHECK(apollon_artist_item_get_plays(ania) == 5);
+    CHECK(changes->len == 0);
+    CHECK(order_is(G_LIST_MODEL(by_plays), "Pasmo|Wilga|ania"));
+    apollon_library_commit_plays(lib);
+    CHECK(changes->len == 1); /* tylko ania */
+    change c = g_array_index(changes, change, 0);
+    CHECK(item_at(artists, c.pos) == ania && c.removed == 1 && c.added == 1);
+    CHECK(order_is(G_LIST_MODEL(by_plays), "ania|Pasmo|Wilga"));
+    g_array_set_size(changes, 0);
+    apollon_library_commit_plays(lib); /* nic się nie zmieniło */
+    CHECK(changes->len == 0);
+    CHECK(apollon_library_find_artist(lib, apollon_artist_item_get_id(ania)) == ania);
+    CHECK(apollon_library_find_artist(lib, 999999) == NULL);
+
+out:
+    if (handler != 0)
+        g_signal_handler_disconnect(artists, handler);
+    g_clear_object(&by_name);
+    g_clear_object(&by_plays);
+    g_clear_object(&by_albums);
+    g_clear_object(&lib);
+    db_close(d);
+    g_array_unref(changes);
+    g_free(path);
+}
+
+/* ---- utwory ------------------------------------------------------------------ */
+
+static char *titles_of(GListModel *m)
+{
+    GString *s = g_string_new(NULL);
+    for (guint i = 0; i < g_list_model_get_n_items(m); i++)
+        g_string_append_printf(s, "%s%s", i > 0 ? "|" : "",
+                               apollon_track_item_get_title(item_at(m, i)));
+    return g_string_free(s, FALSE);
+}
+
+static void test_tracks(const char *base)
+{
+    char *path = g_build_filename(base, "utwory.db", NULL);
+    db *d = NULL;
+    ApollonLibrary *lib = NULL;
+    GtkSortListModel *sorted = NULL;
+    int64_t folder = 0;
+
+    fprintf(stderr, "utwory\n");
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/M", &folder) == DB_OK);
+    /* put: tytuł = nazwa pliku, czas 60 s. */
+    CHECK(put(d, folder, "Żuraw", "Pasmo", "Pola", 2024, 2) == DB_OK);
+    CHECK(put(d, folder, "Iskra", "Pasmo", "Pola", 2024, 1) == DB_OK);
+    CHECK(put(d, folder, "ballada", "Ania", "Szron", 2019, 1) == DB_OK);
+    CHECK(put(d, folder, "Cisza", NULL, NULL, 0, 0) == DB_OK);
+    CHECK(sql(d, "UPDATE tracks SET duration_ms = id * 1000, added_at = 1000 - id"));
+    lib = apollon_library_new(path);
+    CHECK(refresh_wait(lib));
+    GListModel *tracks = apollon_library_get_tracks(lib);
+
+    static const struct {
+        ApollonTrackSort sort;
+        const char *order;
+    } cases[] = {
+        {APOLLON_TRACK_SORT_TITLE, "ballada|Cisza|Iskra|Żuraw"},
+        /* Wykonawca, w nim album i ścieżka; bez wykonawcy na końcu. */
+        {APOLLON_TRACK_SORT_ARTIST, "ballada|Iskra|Żuraw|Cisza"},
+        {APOLLON_TRACK_SORT_ALBUM, "Iskra|Żuraw|ballada|Cisza"},
+        {APOLLON_TRACK_SORT_YEAR, "ballada|Iskra|Żuraw|Cisza"},
+        {APOLLON_TRACK_SORT_DURATION, "Żuraw|Iskra|ballada|Cisza"},
+        {APOLLON_TRACK_SORT_ADDED, "Cisza|ballada|Iskra|Żuraw"},
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        GtkCustomSorter *sorter =
+            gtk_custom_sorter_new(apollon_track_compare, GINT_TO_POINTER(cases[i].sort), NULL);
+        g_clear_object(&sorted);
+        sorted = gtk_sort_list_model_new(g_object_ref(tracks), GTK_SORTER(sorter));
+        char *order = titles_of(G_LIST_MODEL(sorted));
+        const bool ok = strcmp(order, cases[i].order) == 0;
+        if (!ok)
+            fprintf(stderr, "utwory %s: %s\n", apollon_track_sort_name(cases[i].sort), order);
+        g_free(order);
+        CHECK(ok);
+        CHECK(apollon_track_sort_from_name(apollon_track_sort_name(cases[i].sort)) ==
+              cases[i].sort);
+    }
+    CHECK(apollon_track_sort_from_name(NULL) == APOLLON_TRACK_SORT_ARTIST);
+
+    ApollonTrackItem *t = apollon_library_find_track(lib, "local:C:/M/Żuraw.flac");
+    CHECK(t != NULL && strcmp(apollon_track_item_get_title(t), "Żuraw") == 0);
+    CHECK(strcmp(apollon_track_item_get_folded(t), "zuraw\npasmo\npola") == 0);
+    CHECK(apollon_track_item_get_year(t) == 2024 && apollon_track_item_get_track_no(t) == 2);
+    CHECK(apollon_track_item_get_artist_id(t) > 0 &&
+          apollon_track_item_get_artist_id(t) == apollon_track_item_get_album_artist_id(t));
+    CHECK(apollon_library_find_track(lib, "local:C:/M/nie ma.flac") == NULL);
+    ApollonTrackItem *cisza = apollon_library_find_track(lib, "local:C:/M/Cisza.flac");
+    CHECK(cisza != NULL && strcmp(apollon_track_item_get_folded(cisza), "cisza\n\n") == 0);
+
+out:
+    g_clear_object(&sorted);
+    g_clear_object(&lib);
+    db_close(d);
+    g_free(path);
+}
+
 /* ---- album_player ---------------------------------------------------------- */
 
 typedef struct {
     GArray *sent; /* int64_t album_id */
     char **last_uris;
+    int last_index, last_action;
     int reads;
 } fake;
 
@@ -397,14 +594,17 @@ typedef struct {
 static gboolean finish_read(gpointer data)
 {
     pending_read *r = data;
-    char **uris = g_new0(char *, 2);
-    uris[0] = g_strdup_printf("local:C:/M/album%lld.flac", (long long)r->album_id);
+    const int n = r->album_id == 7 ? 5 : 1;
+    char **uris = g_new0(char *, n + 1);
+    for (int i = 0; i < n; i++)
+        uris[i] = n == 1 ? g_strdup_printf("local:C:/M/album%lld.flac", (long long)r->album_id)
+                         : g_strdup_printf("local:C:/M/t%d.flac", i);
     r->done(uris, r->token);
     g_free(r);
     return G_SOURCE_REMOVE;
 }
 
-/* Album 1 czyta się 300 ms, każdy inny 20 ms. */
+/* Album 1 czyta się 300 ms, każdy inny 20 ms; album 7 ma pięć utworów. */
 static void fake_read(void *user, const char *db_path, int64_t album_id, GCancellable *cancel,
                       album_player_read_done done, void *token)
 {
@@ -419,9 +619,11 @@ static void fake_read(void *user, const char *db_path, int64_t album_id, GCancel
     g_timeout_add(album_id == 1 ? 300 : 20, finish_read, r);
 }
 
-static void fake_send(void *user, int64_t album_id, char **uris)
+static void fake_send(void *user, int64_t album_id, char **uris, int play_index, int action)
 {
     fake *f = user;
+    f->last_index = play_index;
+    f->last_action = action;
     g_array_append_val(f->sent, album_id);
     g_strfreev(f->last_uris);
     f->last_uris = g_strdupv(uris);
@@ -442,7 +644,8 @@ static void test_player(const char *base)
     int64_t folder = 0;
 
     fprintf(stderr, "granie albumu\n");
-    const album_player_ops ops = {.read = fake_read, .send = fake_send, .user = &f};
+    const album_player_ops ops = {
+        .read = fake_read, .send = fake_send, .user = &f, .shuffle_seed = 42};
     p = album_player_new(NULL, &ops);
     CHECK(album_player_play(p, 1) == 1);
     CHECK(album_player_play(p, 2) == 2);
@@ -450,6 +653,57 @@ static void test_player(const char *base)
     CHECK(f.reads == 2);
     CHECK(f.sent->len == 1 && g_array_index(f.sent, int64_t, 0) == 2);
     CHECK(f.last_uris != NULL && strcmp(f.last_uris[0], "local:C:/M/album2.flac") == 0);
+
+    CHECK(f.last_index == 0 && f.last_action == ALBUM_PLAYER_REPLACE);
+
+    /* Start od utworu: indeks na liście albumu; nieznany utwór → 0. */
+    g_array_set_size(f.sent, 0);
+    album_player_play_from(p, 7, "local:C:/M/t3.flac");
+    CHECK(spin_until(sent_one, &f, 2000));
+    CHECK(f.last_index == 3 && f.last_action == ALBUM_PLAYER_REPLACE);
+    g_array_set_size(f.sent, 0);
+    album_player_play_from(p, 7, "local:C:/M/obcy.flac");
+    CHECK(spin_until(sent_one, &f, 2000) && f.last_index == 0);
+
+    /* Losowo: permutacja tych samych pięciu uri, od pozycji 0. */
+    g_array_set_size(f.sent, 0);
+    album_player_shuffle(p, 7);
+    CHECK(spin_until(sent_one, &f, 2000));
+    CHECK(f.last_index == 0 && g_strv_length(f.last_uris) == 5);
+    {
+        bool seen[5] = {false}, moved = false;
+        for (int i = 0; i < 5; i++) {
+            int k = -1;
+            CHECK(sscanf(f.last_uris[i], "local:C:/M/t%d.flac", &k) == 1 && k >= 0 && k < 5);
+            CHECK(!seen[k]);
+            seen[k] = true;
+            moved |= k != i;
+        }
+        CHECK(moved); /* ziarno testowe daje inną kolejność */
+    }
+
+    /* Dodaj do kolejki nie przerywa grania i samo nie jest przerywane. */
+    g_array_set_size(f.sent, 0);
+    album_player_play(p, 1); /* wolny odczyt */
+    album_player_enqueue(p, 2);
+    spin_for(500);
+    CHECK(f.sent->len == 2);
+    CHECK(g_array_index(f.sent, int64_t, 0) == 2 && g_array_index(f.sent, int64_t, 1) == 1);
+    CHECK(f.last_action == ALBUM_PLAYER_REPLACE);
+    g_array_set_size(f.sent, 0);
+    album_player_enqueue(p, 2);
+    album_player_play(p, 3); /* granie po dodaniu nie anuluje dodania */
+    spin_for(200);
+    CHECK(f.sent->len == 2);
+
+    /* Lista uri: od razu, z indeksem; anuluje trwający odczyt albumu. */
+    g_array_set_size(f.sent, 0);
+    album_player_play(p, 1);
+    char *single[] = {"local:C:/M/sam.flac", NULL};
+    album_player_play_uris(p, single, 0);
+    CHECK(f.sent->len == 1 && g_array_index(f.sent, int64_t, 0) == 0);
+    spin_for(400);
+    CHECK(f.sent->len == 1);
 
     /* Zwolnienie w trakcie odczytu: nic nie zostanie wysłane, bez wycieku. */
     album_player_play(p, 1);
@@ -504,6 +758,8 @@ int main(int argc, char **argv)
         return 1;
     test_model(base);
     test_sorts(base);
+    test_artists(base);
+    test_tracks(base);
     test_player(base);
     remove_tree(base);
     g_free(base);
