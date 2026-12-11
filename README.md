@@ -29,6 +29,11 @@ prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
   historia odsłuchań, wyszukiwanie pełnotekstowe bez polskich znaków.
 - **GUI** w GTK 4 + libadwaita: Albumy, Wykonawcy, Utwory, widok albumu,
   „Teraz odtwarzane” z kolejką, pasek odtwarzania i skróty klawiszowe.
+- **Integracja z Windowsem**: tytuł i okładka w nakładce multimediów (Win+A,
+  klawisz głośności), klawisze multimedialne bez hooków, powiadomienie przy
+  zmianie utworu, gdy apollon jest w tle.
+- **Miniodtwarzacz** (`apollon --mini`, Ctrl+M): małe okno z okładką
+  i przyciskami, z opcją „zawsze na wierzchu”; startuje szybciej niż pełne okno.
 - **Płynność**: przewijanie siatki 2000 albumów i tabeli 20 000 utworów
   z klatką p95 ok. 21–31 ms (cel: ≥ 45 fps), start okna z biblioteką
   w ok. 2,5 s.
@@ -37,24 +42,29 @@ prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
 ## Jak to działa
 
 Muzykę gra **demon `apollond`**, a programy z oknem i terminal są tylko jego
-klientami. Zamknięcie okna nie przerywa muzyki, dopóki działa inny klient,
-a miniodtwarzacz (M5) będzie po prostu kolejnym klientem.
+klientami. Zamknięcie okna nie przerywa muzyki, dopóki działa inny klient.
+Miniodtwarzacz to drugie okno tego samego procesu `apollon`, z tym samym
+połączeniem z demonem.
 
 ```
- apollon (GTK)      apollonctl      miniodtwarzacz (M5)
-      │  \               │                │
-      │   └── odczyt SQLite (tylko do odczytu)
-      │                  │                │
-      └───────── named pipe, JSON lines ──┘
-                         │
-                     apollond
+ apollon (GTK: okno + miniodtwarzacz)      apollonctl
+      │   \  powiadomienia (toast)              │
+      │    └── odczyt SQLite (tylko do odczytu)  │
+      │                                          │
+      └──────────── named pipe, JSON lines ──────┘
+                            │
+                        apollond ── nakładka multimediów Windows (SMTC),
+                            │       klawisze multimedialne
    kolejka · kontroler · skaner · historia · baza SQLite
-                         │
+                            │
    dekoder (FLAC / MP3) → ring buffer → miniaudio (WASAPI)
 ```
 
 - GUI uruchamia demona samo, równolegle ze startem okna, i łączy się, gdy ten
-  zgłosi gotowość. Demon nie ma okna ani konsoli.
+  zgłosi gotowość. Demon nie ma okna ani konsoli, a mimo to prowadzi nakładkę
+  multimediów — działa ona także przy zamkniętym oknie.
+- Nakładka i powiadomienia to surowe WinRT w C (nagłówki mingw-w64), bez C++
+  i bez dodatkowych bibliotek.
 - Wątek audio nie alokuje pamięci, nie bierze blokad i nie robi I/O — dane
   płyną przez lock-free ring buffer.
 - Kod zależny od systemu siedzi wyłącznie w `platform/` (`win32/`, `posix/`),
@@ -78,7 +88,7 @@ Potem (Git Bash albo MSYS2, z `C:\msys64\clang64\bin` w `PATH`):
 # build do używania
 meson setup build-rel --buildtype=release -Db_ndebug=if-release
 meson compile -C build-rel
-./build-rel/client-gtk/apollon.exe --apollond build-rel/daemon/apollond.exe
+./build-rel/client-gtk/apollon.exe          # albo --mini: sam miniodtwarzacz
 
 # build deweloperski z ASan/UBSan i testy
 meson setup build -Db_sanitize=address,undefined
@@ -89,6 +99,11 @@ meson test -C build --print-errorlogs
 Testy generują pliki audio ffmpegiem przy budowaniu; bez ffmpeg są pomijane,
 a nie oblane. Pomiary czasu (`--suite perf`: płynność klatek, start GUI,
 zapytania biblioteki) są poza domyślnym przebiegiem.
+
+**Powiadomienia.** Przy pierwszym powiadomieniu apollon rejestruje swój
+identyfikator aplikacji w `HKCU\Software\Classes\AppUserModelId` (tego
+wymaga Windows dla programów spoza Microsoft Store). Wyłączenie:
+`[notifications] enabled=false` w `%APPDATA%\apollon\gui.ini`.
 
 **Font.** Interfejs używa kroju [Inter](https://rsms.me/inter/) zainstalowanego
 w systemie (pliki w `third_party/inter`; zainstaluje go instalator w M10).
@@ -116,21 +131,23 @@ Pełna lista: `apollonctl` bez argumentów.
 | `client-gtk/` | apollon — GUI (GTK 4 + libadwaita), style w `data/style.css` |
 | `client-cli/` | apollonctl |
 | `common/` | protokół IPC, klient IPC, odczyt biblioteki, wyszukiwanie |
-| `platform/` | jedyne miejsce na kod zależny od systemu |
+| `platform/` | jedyne miejsce na kod zależny od systemu (IPC, okna, nakładka multimediów, powiadomienia) |
+| `tools/` | ikona aplikacji, próby ręczne nakładki i powiadomień |
 | `po/` | tłumaczenia (gettext, polski z trzema formami liczebników) |
 | `tests/` | testy jednostkowe, integracyjne i pomiary wydajności |
 | `docs/` | specyfikacja, plan, protokół, baza, projekt wyglądu, raporty z cykli |
 
 ## Stan i plan
 
-Gotowe: **M0–M4** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
+Gotowe: **M0–M5** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
 z albumami, wykonawcami, utworami, „Teraz odtwarzane”, płynnością i szybkim
-startem. Dalej: integracja z Windowsem i miniodtwarzacz (M5), playlisty (M6),
-motywy z kolorów okładki (M7), teksty i ReplayGain (M8), serwer Subsonic (M9),
+startem, nakładka multimediów Windows, klawisze multimedialne, miniodtwarzacz
+i powiadomienia. Dalej: playlisty, przestawialna kolejka i globalne
+wyszukiwanie (M6), motywy z kolorów okładki (M7), teksty i ReplayGain (M8), serwer Subsonic (M9),
 instalator (M10), statystyki i podsumowanie roku (M11).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
-raport ostatniego cyklu: [docs/M4 cycle.md](docs/M4%20cycle.md).
+raport ostatniego cyklu: [docs/M5 cycle.md](docs/M5%20cycle.md).
 
 <table>
 <tr>
@@ -140,6 +157,12 @@ raport ostatniego cyklu: [docs/M4 cycle.md](docs/M4%20cycle.md).
 <tr>
 <td align="center"><sub>Widok albumu (makieta)</sub></td>
 <td align="center"><sub>„Teraz odtwarzane” (makieta)</sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/mockups/mini.png" alt="Makieta miniodtwarzacza" width="420"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub>Miniodtwarzacz (makieta)</sub></td>
 </tr>
 </table>
 
