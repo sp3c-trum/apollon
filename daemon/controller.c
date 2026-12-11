@@ -100,6 +100,8 @@ struct controller {
     uint64_t track_serial;
 
     bool position_dirty; /* pozycja skoczyła (seek, od początku): wyślij "position" */
+    /* Bieżący utwór zmienił się przy tym samym indeksie (queue_replace): wyślij "track_changed". */
+    bool track_dirty;
     gint64 next_position_at;
 };
 
@@ -188,7 +190,7 @@ static void publish(controller *c, const snapshot *before)
         ev.queue_length = (int64_t)queue_length(c->q);
         emit(c, &ev);
     }
-    if (index != before->index || c->info_valid != before->info_valid) {
+    if (index != before->index || c->info_valid != before->info_valid || c->track_dirty) {
         memset(&ev, 0, sizeof(ev));
         ev.type = PROTOCOL_EVENT_TRACK_CHANGED;
         ev.queue_index = index;
@@ -212,6 +214,7 @@ static void publish(controller *c, const snapshot *before)
     if (c->position_dirty && c->state != PROTOCOL_STATE_STOPPED)
         emit_position(c);
     c->position_dirty = false;
+    c->track_dirty = false;
 
     /* Na końcu: po tym zgłoszeniu demon może zacząć się zamykać. */
     const bool was_active = before->state != PROTOCOL_STATE_STOPPED;
@@ -714,6 +717,9 @@ static void cmd_queue_replace(controller *c, const protocol_command *cmd, protoc
     }
     const int rc = start_from(c, cmd->play_index, true, END_STOPPED);
     report_start(resp, rc);
+    /* Nowa kolejka na tym samym indeksie co stara (album B od utworu 1 po albumie A
+     * od utworu 1): indeks i info_valid te same, a utwór inny. */
+    c->track_dirty = queue_index(c->q) >= 0;
     if (rc == 0) {
         resp->result = PROTOCOL_RESULT_QUEUE_ADD;
         resp->added = (int64_t)cmd->uri_count;

@@ -21,6 +21,7 @@
 
 #include <glib.h>
 
+#include "covers.h"
 #include "db.h"
 #include "logfile.h"
 #include "scanner.h"
@@ -308,6 +309,52 @@ void library_fill_queue(library *lib, protocol_response *resp)
         db_track_info_clear(&info);
     }
     g_mutex_unlock(&lib->db_lock);
+}
+
+int library_track_meta(library *lib, const char *uri, library_track_meta_info *out)
+{
+    if (out != NULL)
+        memset(out, 0, sizeof(*out));
+    if (lib == NULL || uri == NULL || out == NULL)
+        return LIBRARY_ERR_INVAL;
+    db_track_info info;
+    g_mutex_lock(&lib->db_lock);
+    const int rc = db_track_by_uri(lib->d, uri, &info);
+    g_mutex_unlock(&lib->db_lock);
+    if (rc != DB_OK)
+        return LIBRARY_ERR_DB;
+    if (info.id != 0) {
+        out->found = true;
+        out->title = info.title;
+        out->artist = info.artist;
+        out->album = info.album;
+        out->duration_ms = info.duration_ms;
+        info.title = info.artist = info.album = NULL;
+        if (info.cover_hash != NULL) {
+            /* Miniatura z wierszem w covers jest już na dysku (DATABASE.md), ale
+             * katalog mógł zniknąć — sprawdzamy, żeby nie dać systemowi złej ścieżki. */
+            char *dir = covers_dir_for_db(lib->db_path);
+            char *path = covers_thumb_path(dir, info.cover_hash, LIBRARY_META_COVER_SIZE);
+            if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
+                out->cover_path = path;
+            else
+                g_free(path);
+            g_free(dir);
+        }
+    }
+    db_track_info_clear(&info);
+    return LIBRARY_OK;
+}
+
+void library_track_meta_clear(library_track_meta_info *info)
+{
+    if (info == NULL)
+        return;
+    g_free(info->title);
+    g_free(info->artist);
+    g_free(info->album);
+    g_free(info->cover_path);
+    memset(info, 0, sizeof(*info));
 }
 
 void library_free(library *lib)

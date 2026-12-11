@@ -334,8 +334,13 @@ static const char *const stmt_sql[STMT_COUNT] = {
         " duration_ms, completed, skipped, counted, title, artist, album,"
         " album_artist)"
         " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) RETURNING id",
-    [STMT_TRACK_BY_URI] = "SELECT id, title, artist, album, album_artist, duration_ms FROM tracks"
-                          " WHERE uri = ?1",
+    /* Okładka: utworu, a gdy jej nie ma — albumu (jak w GUI). */
+    [STMT_TRACK_BY_URI] = "SELECT t.id, t.title, t.artist, t.album, t.album_artist, t.duration_ms,"
+                          " COALESCE(tc.hash, ac.hash) FROM tracks t"
+                          " LEFT JOIN covers tc ON tc.id = t.cover_id"
+                          " LEFT JOIN albums a ON a.id = t.album_id"
+                          " LEFT JOIN covers ac ON ac.id = a.cover_id"
+                          " WHERE t.uri = ?1",
 };
 
 struct db {
@@ -1273,6 +1278,7 @@ int db_track_by_uri(db *d, const char *uri, db_track_info *out)
         out->album_artist = column_dup(stmt, 4);
         out->duration_ms =
             sqlite3_column_type(stmt, 5) == SQLITE_NULL ? -1 : sqlite3_column_int64(stmt, 5);
+        out->cover_hash = column_dup(stmt, 6);
         rc = SQLITE_DONE;
     }
     const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
@@ -1289,6 +1295,7 @@ void db_track_info_clear(db_track_info *info)
     g_free(info->artist);
     g_free(info->album);
     g_free(info->album_artist);
+    g_free(info->cover_hash);
     memset(info, 0, sizeof(*info));
 }
 

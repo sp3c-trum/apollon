@@ -535,9 +535,18 @@ static int test_queue_list(void)
     CHECK(expect_track(&h, 0, uri_long, 5000));
     CHECK(list_is(c, 0, 500, 3, 0, 1, one, 1));
 
+    /* queue_replace na tym samym indeksie (inny album od pierwszego utworu): utwór
+     * zmienił się, choć indeks nie — track_changed musi wyjść (pasek, nakładka). */
+    char *other[] = {uri_short};
+    replace.uris = other;
+    CHECK(ok(c, replace));
+    CHECK(expect_queue(&h, 5, 1));
+    CHECK(expect_track(&h, 0, uri_short, 1000));
+    CHECK(expect_silence(&h, 100));
+
     /* queue_clear w trakcie grania: kolejka, utwór, stan, koniec grania. */
     CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
-    CHECK(expect_queue(&h, 4, 0));
+    CHECK(expect_queue(&h, 6, 0));
     CHECK(expect_track(&h, -1, NULL, 0));
     CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
     CHECK(expect_playback(&h, false));

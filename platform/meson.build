@@ -5,13 +5,14 @@ if host_machine.system() == 'windows'
     'win32/file.c',
     'win32/ipc.c',
     'win32/locale.c',
+    'win32/media_session.c',
     'win32/process.c',
     'win32/single_instance.c',
     'win32/startup.c',
   )
   # CommandLineToArgvW (argumenty programu w UTF-16) mieszka w shell32;
   # nazwa użytkownika i deskryptor bezpieczeństwa pipe — w advapi32;
-  # AddFontResourceExW w gdi32, AllowSetForegroundWindow w user32.
+  # AddFontResourceExW w gdi32, AllowSetForegroundWindow i okno SMTC w user32.
   # Moduły z GTK (platform/window.h) — kompiluje je client-gtk.
   platform_gui_sources = files('win32/window.c')
   platform_gui_deps = []
@@ -22,6 +23,10 @@ if host_machine.system() == 'windows'
     meson.get_compiler('c').find_library('advapi32'),
     meson.get_compiler('c').find_library('gdi32'),
     meson.get_compiler('c').find_library('user32'),
+    # SMTC (win32/media_session.c): RoInitialize, HSTRING — runtimeobject;
+    # CreateRandomAccessStreamOverStream — shcore. Obie z toolchainu mingw-w64.
+    meson.get_compiler('c').find_library('runtimeobject'),
+    meson.get_compiler('c').find_library('shcore'),
   ]
 else
   platform_sources = files(
@@ -29,6 +34,7 @@ else
     'posix/file.c',
     'posix/ipc.c',
     'posix/locale.c',
+    'posix/media_session.c',
     'posix/process.c',
     'posix/single_instance.c',
     'posix/startup.c',
@@ -56,3 +62,47 @@ platform_dep = declare_dependency(
   include_directories: platform_inc,
   dependencies: [glib_dep, intl_dep] + platform_system_deps,
 )
+
+# Ikona i VERSIONINFO (platform/win32/apollon.rc.in) dla każdego exe; na innych
+# systemach puste. apollond i apollon mają opis „apollon” — tak nazywa je
+# nakładka multimediów i Menedżer zadań; apollonctl — „apollon (wiersz poleceń)”.
+platform_win_resources_app = []
+platform_win_resources_daemon = []
+platform_win_resources_cli = []
+if host_machine.system() == 'windows'
+  win_mod = import('windows')
+  version_parts = meson.project_version().split('.')
+  win_icon = files('win32/apollon.ico')
+  foreach r : [
+    ['apollon', 'apollon', 'app'],
+    ['apollond', 'apollon', 'daemon'],
+    ['apollonctl', 'apollon (wiersz poleceń)', 'cli'],
+  ]
+    rc_conf = configuration_data()
+    rc_conf.set('EXE', r[0])
+    rc_conf.set('DESCRIPTION', r[1])
+    rc_conf.set('VERSION', meson.project_version())
+    rc_conf.set('VERSION_MAJOR', version_parts[0])
+    rc_conf.set('VERSION_MINOR', version_parts[1])
+    rc_conf.set('VERSION_PATCH', version_parts[2])
+    rc_conf.set('ICON', (meson.current_source_dir() / 'win32' / 'apollon.ico').replace('\\', '/'))
+    rc_file = configure_file(
+      input: 'win32/apollon.rc.in',
+      output: r[0] + '.rc',
+      configuration: rc_conf,
+    )
+    # llvm-windres pomija #pragma code_page z pliku: UTF-8 trzeba podać jawnie.
+    res = win_mod.compile_resources(
+      rc_file,
+      args: ['--codepage=65001'],
+      depend_files: win_icon,
+    )
+    if r[2] == 'app'
+      platform_win_resources_app = res
+    elif r[2] == 'daemon'
+      platform_win_resources_daemon = res
+    else
+      platform_win_resources_cli = res
+    endif
+  endforeach
+endif

@@ -55,8 +55,8 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
 ## M5 — Integracja z Windowsem i miniodtwarzacz
 
-- [ ] 1. Globalne klawisze multimedialne: odtwórz/pauza, następny, poprzedni.
-- [ ] 2. SMTC: apollon w windowsowej nakładce multimediów, z tytułem i okładką. API WinRT jest niewygodne z poziomu C, więc plan ma rozstrzygnąć: surowe COM w C albo jeden mały plik C++ schowany za interfejsem C.
+- [x] 1. Globalne klawisze multimedialne: odtwórz/pauza, następny, poprzedni. Zrobione razem z krokiem 2: klawisze kieruje do apollona sam Windows przez sesję SMTC, bez hooków i RegisterHotKey.
+- [x] 2. SMTC: apollon w windowsowej nakładce multimediów, z tytułem i okładką. Rozstrzygnięcie: surowe COM/WinRT w C (nagłówki mingw-w64 mają interfejsy C), w demonie (ukryte okno + GetForWindow), więc działa bez okna GUI. Przy okazji z M10: VERSIONINFO i ikona w apollond, apollon i apollonctl.
 - [ ] 3. Miniodtwarzacz jako tryb klienta: `apollon --mini`, małe okno z okładką i przyciskami.
 - [ ] 4. Powiadomienie systemowe przy zmianie utworu (do wyłączenia w ustawieniach).
 

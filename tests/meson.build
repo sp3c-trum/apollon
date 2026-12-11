@@ -66,6 +66,24 @@ test_lifecycle = executable(
 
 test('lifecycle', test_lifecycle)
 
+# Nakładka multimediów (SMTC): mapowanie stanu i przycisków, czas podawany ręcznie.
+test_media_logic = executable(
+  'test_media_logic',
+  'test_media_logic.c',
+  dependencies: apollond_core_dep,
+)
+
+test('media-logic', test_media_logic)
+
+# Wątek nakładki z wstrzykniętym odbiorcą (bez prawdziwego SMTC) i biblioteką w bazie testowej.
+test_media_link = executable(
+  'test_media_link',
+  'test_media_link.c',
+  dependencies: apollond_core_dep,
+)
+
+test('media-link', test_media_link)
+
 # Kolejka odtwarzania i rampa głośności: czyste funkcje, bez zegara i plików.
 test_queue = executable(
   'test_queue',

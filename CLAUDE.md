@@ -22,6 +22,12 @@ bieżącym krokiem i odhacz go po skończeniu.
   (bez tej opcji start trwa minuty: ASan na Windowsie wolno rozwija stos przy
   każdym malloc, a libadwaita parsuje duży arkusz CSS). Zmienne GTK niepotrzebne.
 - Po zmianie napisów w GUI: meson compile -C build apollon-update-po
+- Nakładka multimediów bez demona (próba ręczna, nie meson test):
+  ./build-rel/tools/smtc_smoke.exe [okładka.jpg] [--seconds N] — utwór „Test”
+  w nakładce (Win+A albo klawisz głośności), każdy przycisk i klawisz
+  multimedialny wypisany w konsoli
+- Ikona po zmianie data/icons/apollon.svg: python tools/make_icon.py
+  (rsvg-convert z clang64 w PATH; .ico jest w repozytorium)
 
 ## Struktura
 - daemon/ — apollond (bez okna konsoli), nie linkuje GTK
@@ -369,6 +375,24 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Halo grającego albumu (halo.c): animacja box-shadow w CSS kosztowała 36 %
   wątku GTK (i biegnie na ukrytych widżetach) — cienie są stałe, ruch to
   transformacja alokacji w ticku.
+- Nakładka multimediów (M5.1, SMTC) należy do DEMONA, nie GUI:
+  platform/media_session.h (win32: surowe COM/WinRT w C, ukryte okno
+  najwyższego poziomu + ISystemMediaTransportControlsInterop::GetForWindow,
+  RoInitialize MTA, własny wątek; HWND_MESSAGE nie działa). daemon/media_logic.c
+  (czysta: zdarzenia → stan/utwór/pozycja, przyciski → polecenia; pozycja
+  rzadko, nie co 250 ms) i daemon/media_link.c (wątek: tagi i okładka 512
+  przez library_track_meta, polecenia do controller_command). Callback SMTC
+  przychodzi z puli wątków i tylko dopisuje do kolejki linku — nigdy nie woła
+  kontrolera. Kolejność końca w main: media_link_stop → controller_free →
+  media_link_free → … library_free. Przy --output null (wszystkie testy)
+  nakładki nie ma. Klawisze multimedialne Windows kieruje do sesji SMTC — bez
+  hooków. GDK 4.18 nie przepuszcza WM_KEYDOWN do DefWindowProc (brak
+  WM_APPCOMMAND przy fokusie w oknie apollon) — czy klawisze wtedy działają,
+  sprawdzać ręcznie. Nazwę i ikonę w nakładce Windows bierze z VERSIONINFO exe
+  (platform/win32/apollon.rc.in; llvm-windres potrzebuje --codepage=65001,
+  #pragma code_page pomija) — proces nie ustawia AppUserModelID. Sesje SMTC
+  systemu da się odczytać i sterować nimi z PowerShella
+  (Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager).
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

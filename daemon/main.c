@@ -13,6 +13,10 @@
  * %LOCALAPPDATA%\apollon\library.db (albo APOLLON_DB); --db go zastępuje.
  * Bez bazy demon nadal gra — biblioteka nie jest potrzebna do odtwarzania.
  *
+ * Demon pokazuje się w nakładce multimediów systemu (SMTC) i odbiera klawisze
+ * multimedialne (media_link.h) — także bez otwartego okna apollon. Z
+ * `--output null` (testy) nakładka jest wyłączona.
+ *
  * Na Windowsie to program bez okna konsoli. Komunikaty idą do dziennika
  * (logfile.h) w %LOCALAPPDATA%\apollon\logs, a z --console także na konsolę:
  * tę, z której go uruchomiono, albo nowe okno. Przekierowane stdout/stderr
@@ -42,6 +46,7 @@
 #include "ipc_server.h"
 #include "library.h"
 #include "logfile.h"
+#include "media_link.h"
 #include "platform/ipc.h"
 #include "platform/startup.h"
 #include "player.h"
@@ -187,8 +192,9 @@ static int run_play(const char *path, const char *backend)
 typedef struct {
     ipc_server *server;
     controller *ctl;
-    library *lib;     /* NULL: biblioteka niedostępna */
-    history *history; /* NULL: bez biblioteki nie ma też historii */
+    library *lib;      /* NULL: biblioteka niedostępna */
+    history *history;  /* NULL: bez biblioteki nie ma też historii */
+    media_link *media; /* NULL: bez nakładki systemu (wyjście null albo błąd) */
 } daemon_ctx;
 
 /*
@@ -223,10 +229,36 @@ static void on_busy(void *user, bool active)
     ipc_server_busy_changed(ctx->server, active);
 }
 
+/* Zdarzenia skanu: tylko do klientów. */
+static void on_library_event(void *user, const protocol_message *event)
+{
+    daemon_ctx *ctx = user;
+    ipc_server_broadcast(ctx->server, event);
+}
+
+/*
+ * Zdarzenia kontrolera: do klientów i do nakładki. ctx->media jest ustawiane
+ * przed ipc_server_run(), a kontroler emituje dopiero po pierwszym poleceniu.
+ */
 static void on_event(void *user, const protocol_message *event)
 {
     daemon_ctx *ctx = user;
     ipc_server_broadcast(ctx->server, event);
+    media_link_event(ctx->media, event);
+}
+
+/* Przycisk nakładki albo klawisz multimedialny; z wątku media_link. */
+static int on_media_command(void *user, const protocol_command *cmd)
+{
+    daemon_ctx *ctx = user;
+    protocol_response resp = {0};
+    const int rc = controller_command(ctx->ctl, cmd, &resp);
+    if (rc == 0 && !resp.ok)
+        logfile_write(LOGFILE_DEBUG, "nakładka: %s odrzucone (%s%s%s)", protocol_cmd_name(cmd->cmd),
+                      protocol_error_name(resp.error), resp.error_message != NULL ? ": " : "",
+                      resp.error_message != NULL ? resp.error_message : "");
+    protocol_response_clear(&resp);
+    return rc;
 }
 
 static void on_playback(void *user, bool active)
@@ -319,7 +351,7 @@ static void open_library(const daemon_options *o, daemon_ctx *ctx)
     char *path = o->db_path != NULL ? g_strdup(o->db_path) : db_default_path();
     const library_config config = {
         .db_path = path,
-        .emit = on_event,
+        .emit = on_library_event,
         .busy = on_busy,
         .user = ctx,
     };
@@ -335,6 +367,25 @@ static void open_library(const daemon_options *o, daemon_ctx *ctx)
                path);
     }
     g_free(path);
+}
+
+/*
+ * Nakładka multimediów i klawisze multimedialne. Wyjście null (testy) jej nie
+ * ma: test nie może pojawiać się w nakładce ani łapać klawiszy użytkownika.
+ */
+static void open_media(const daemon_options *o, daemon_ctx *ctx)
+{
+    if (o->backend != NULL && strcmp(o->backend, "null") == 0) {
+        logfile_write(LOGFILE_INFO, "nakładka multimediów: wyłączona (wyjście null)");
+        return;
+    }
+    const media_link_config config = {
+        .command = on_media_command,
+        .user = ctx,
+        .lib = ctx->lib,
+    };
+    if (media_link_new(&config, &ctx->media) != MEDIA_LINK_OK)
+        report(o, LOGFILE_WARNING, "nakładka multimediów niedostępna");
 }
 
 static int run_daemon(const daemon_options *o)
@@ -392,6 +443,7 @@ static int run_daemon(const daemon_options *o)
         logfile_write(LOGFILE_INFO, "start: apollond %s, kanał %s, wyjście %s", APOLLON_VERSION,
                       address != NULL ? address : name,
                       o->backend != NULL ? o->backend : "default");
+        open_media(o, &ctx);
         if (ipc_server_run(ctx.server) != IPC_SERVER_OK) {
             report(o, LOGFILE_ERROR, "błąd serwera IPC");
             exit_code = 1;
@@ -404,7 +456,9 @@ static int run_daemon(const daemon_options *o)
      * do serwera, który musi jeszcze istnieć. Kontroler przy zatrzymaniu oddaje
      * historii ostatni wpis, więc historia (dopisanie kolejki) idzie po nim.
      */
+    media_link_stop(ctx.media); /* koniec poleceń z nakładki przed końcem kontrolera */
     controller_free(ctx.ctl);
+    media_link_free(ctx.media); /* czyta bibliotekę: przed library_free */
     history_free(ctx.history);
     library_free(ctx.lib);
     ipc_server_free(ctx.server);

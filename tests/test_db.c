@@ -844,6 +844,28 @@ static int test_plays(const char *base)
           info.title == NULL);
     CHECK(db_track_by_uri(d, NULL, &info) == DB_ERR_INVAL);
 
+    /* Okładka: utworu, bez niej albumu, bez obu NULL (a.flac nie ma żadnej). */
+    {
+        int64_t own = 0, other = 0;
+        CHECK(db_cover_put(d, "c0ffee", "image/jpeg", 10, 10, &own) == DB_OK);
+        CHECK(db_cover_put(d, "beef01", "image/png", 10, 10, &other) == DB_OK);
+        CHECK(put(d, "local:C:/H/o1.flac", folder, "Okł", NULL, "Okładki", own) == DB_OK);
+        CHECK(put(d, "local:C:/H/o2.flac", folder, "Okł", NULL, "Okładki", 0) == DB_OK);
+        CHECK(put(d, "local:C:/H/o3.flac", folder, "Okł", NULL, "Okładki", other) == DB_OK);
+        CHECK(db_track_by_uri(d, "local:C:/H/o1.flac", &info) == DB_OK && info.cover_hash != NULL &&
+              strcmp(info.cover_hash, "c0ffee") == 0);
+        db_track_info_clear(&info);
+        CHECK(db_track_by_uri(d, "local:C:/H/o2.flac", &info) == DB_OK && info.cover_hash != NULL &&
+              strcmp(info.cover_hash, "c0ffee") == 0);
+        db_track_info_clear(&info);
+        CHECK(db_track_by_uri(d, "local:C:/H/o3.flac", &info) == DB_OK && info.cover_hash != NULL &&
+              strcmp(info.cover_hash, "beef01") == 0);
+        db_track_info_clear(&info);
+        CHECK(db_track_by_uri(d, "local:C:/H/a.flac", &info) == DB_OK && info.id == track &&
+              info.cover_hash == NULL);
+        db_track_info_clear(&info);
+    }
+
     const db_play p1 = {
         .uri = "local:C:/H/a.flac",
         .track_id = track,

@@ -40,6 +40,8 @@ apollond_core = static_library(
   'ipc_server.c',
   'lifecycle.c',
   'logfile.c',
+  'media_link.c',
+  'media_logic.c',
   'output.c',
   'player.c',
   'library.c',
@@ -74,6 +76,7 @@ apollond_core_dep = declare_dependency(
 apollond = executable(
   'apollond',
   'main.c',
+  platform_win_resources_daemon,
   dependencies: apollond_core_dep,
   win_subsystem: 'windows',
   install: true,

@@ -11,6 +11,7 @@
 #define APOLLON_LIBRARY_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "protocol.h"
 
@@ -60,6 +61,27 @@ int library_command(library *lib, const protocol_command *cmd, protocol_response
  * zostawiają null / -1. Bezpieczna wątkowo (bierze db_lock).
  */
 void library_fill_queue(library *lib, protocol_response *resp);
+
+/* Rozmiar miniatury okładki w library_track_meta() (covers.h: 256, 512, 1024). */
+#define LIBRARY_META_COVER_SIZE 512
+
+/* Opis utworu dla nakładki systemu (media_link.h). Napisy g_free, NULL = brak. */
+typedef struct {
+    bool found; /* false: utworu nie ma w bibliotece (reszta pusta) */
+    char *title;
+    char *artist;
+    char *album;
+    int64_t duration_ms; /* -1 = nieznany */
+    char *cover_path;    /* miniatura LIBRARY_META_COVER_SIZE, tylko gdy plik istnieje */
+} library_track_meta_info;
+
+/*
+ * Tagi i okładka utworu o danym uri. Utwór spoza biblioteki to LIBRARY_OK
+ * z found == false. Bezpieczna wątkowo (bierze db_lock). Zwolnić przez
+ * library_track_meta_clear() (także po błędzie).
+ */
+int library_track_meta(library *lib, const char *uri, library_track_meta_info *out);
+void library_track_meta_clear(library_track_meta_info *info);
 
 /* Przerywa skan, zamyka bazę i zwalnia. NULL dozwolony. */
 void library_free(library *lib);

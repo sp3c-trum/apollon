@@ -195,6 +195,7 @@ typedef struct {
     char *album;
     char *album_artist;
     int64_t duration_ms; /* -1 = nieznany (NULL w bazie) */
+    char *cover_hash;    /* okładka utworu, a bez niej albumu (covers.hash); NULL = brak */
 } db_track_info;
 
 /* Szuka utworu po uri. Brak utworu to DB_OK z out->id == 0. */

@@ -92,6 +92,7 @@ apollon_gui_core_dep = declare_dependency(
 apollon = executable(
   'apollon',
   'main.c',
+  platform_win_resources_app,
   c_args: gui_c_args,
   dependencies: [apollon_gui_core_dep],
   win_subsystem: 'windows',

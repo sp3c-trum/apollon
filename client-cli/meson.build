@@ -14,6 +14,7 @@ apollonctl_core_dep = declare_dependency(
 apollonctl = executable(
   'apollonctl',
   'main.c',
+  platform_win_resources_cli,
   dependencies: apollonctl_core_dep,
   install: true,
 )

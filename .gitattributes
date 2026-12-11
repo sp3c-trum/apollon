@@ -1,2 +1,5 @@
 # Pliki z sumami SHA-256 w README: bez konwersji końców linii.
 third_party/inter/** -text
+
+# Ikona generowana przez tools/make_icon.py: plik binarny.
+*.ico binary
