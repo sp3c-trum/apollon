@@ -16,7 +16,7 @@
 #include <stdint.h>
 
 /* Wersja schematu bazy, którą rozumie ten moduł (= DB_SCHEMA_VERSION demona). */
-#define SEARCH_SCHEMA_VERSION 5
+#define SEARCH_SCHEMA_VERSION 6
 
 enum {
     SEARCH_OK = 0,

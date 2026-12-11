@@ -62,12 +62,13 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
 ## M6 — Playlisty, kolejka i wyszukiwanie
 
-- [ ] 1. Playlisty w bazie i polecenia IPC do ich edycji.
-- [ ] 2. Widok playlisty jak w Spotify: nagłówek z mozaiką okładek, lista utworów, zmiana kolejności przeciąganiem.
-- [ ] 3. Menu kontekstowe utworu i albumu: dodaj do playlisty, odtwórz następne, dodaj do kolejki.
-- [ ] 4. Panel kolejki z możliwością przestawiania.
-- [ ] 5. Globalne wyszukiwanie ze skrótem klawiszowym i wynikami na żywo.
-- [ ] 6. Import i eksport playlist M3U.
+- [x] 1. Playlisty w demonie: tabele w bazie (migracja 6), polecenia IPC do ich edycji, zdarzenie `playlists_changed`, `apollonctl playlist`. Playlisty trzymają URI (pozycja bez pliku w bibliotece jest niedostępna i wraca sama po skanie); demon sprowadza URI `local:` do postaci kanonicznej skanera (`common/uri.c`), także w `queue_add`/`queue_replace`.
+- [ ] 2. Kolejka w demonie: wstawianie w dowolne miejsce, „odtwórz następne”, usuwanie i przestawianie pozycji oraz zapamiętanie kolejki po restarcie.
+- [ ] 3. Playlisty w GUI, widok jak w Spotify: nagłówek z mozaiką okładek, lista utworów, zmiana kolejności przeciąganiem.
+- [ ] 4. Menu kontekstowe utworu i albumu: dodaj do playlisty, odtwórz następne, dodaj do kolejki.
+- [ ] 5. Panel kolejki z możliwością przestawiania.
+- [ ] 6. Globalne wyszukiwanie ze skrótem klawiszowym i wynikami na żywo.
+- [ ] 7. Import i eksport playlist M3U.
 
 ## M7 — Motywy i dopracowany wygląd
 

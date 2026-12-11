@@ -439,6 +439,19 @@ bieżącym krokiem i odhacz go po skończeniu.
   dzienniku z G_MESSAGES_DEBUG=all. Kliknięcie toastu: delegat Activated
   z puli wątków → g_idle_add → ostatnio aktywne okno; przy zamkniętym
   apollonie kliknięcie nic nie robi (bez COM activatora).
+- Playlisty (M6.1): tabele playlists / playlist_items (migracja 6) trzymają URI,
+  bez klucza obcego do tracks — skaner ich nie rusza, pozycja bez utworu
+  w bibliotece jest „niedostępna” (LEFT JOIN tracks po uri) i wraca sama po
+  skanie. Pozycję wskazuje playlist_items.id (ten sam uri może być kilka razy);
+  position 0…n−1 pilnuje db.c (indeks celowo nie-UNIQUE). Pisze tylko demon:
+  db_playlist_* (daemon/db.c) przez polecenia playlist_* w daemon/library.c,
+  które pod db_lock wysyłają playlists_changed PRZED odpowiedzią (version to
+  licznik procesu). Klienci czytają common/playlist_read.h na db_read_open.
+- Kanoniczne URI: common/uri.c (uri_path_normalize — ta sama reguła co
+  db_folder_normalize, który ją woła; uri_normalize dla local:) plus
+  library_canonical_uris (pisownia wielkości liter z tracks.uri na Windowsie).
+  Używa go playlist_add i — w main.c przed kontrolerem — queue_add/queue_replace,
+  więc kolejka i plays dostają uri skanera. Import M3U (M6.7) ma iść tą samą drogą.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

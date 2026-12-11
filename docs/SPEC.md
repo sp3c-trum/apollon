@@ -260,12 +260,13 @@ Po zbudowaniu uruchom aplikację i wypisz, co mam sprawdzić w oknie.
 
 **Kroki:**
 
-1. Playlisty w bazie i polecenia IPC do ich edycji.
-2. Widok playlisty jak w Spotify: nagłówek z mozaiką okładek, lista utworów, zmiana kolejności przeciąganiem.
-3. Menu kontekstowe utworu i albumu: dodaj do playlisty, odtwórz następne, dodaj do kolejki.
-4. Panel kolejki z możliwością przestawiania.
-5. Globalne wyszukiwanie ze skrótem klawiszowym i wynikami na żywo.
-6. Import i eksport playlist M3U.
+1. Playlisty w demonie: tabele w bazie (migracja 6), polecenia IPC do ich edycji, zdarzenie `playlists_changed`, `apollonctl playlist`.
+2. Kolejka w demonie: wstawianie w dowolne miejsce, „odtwórz następne”, usuwanie i przestawianie pozycji oraz zapamiętanie kolejki po restarcie.
+3. Playlisty w GUI, widok jak w Spotify: nagłówek z mozaiką okładek, lista utworów, zmiana kolejności przeciąganiem.
+4. Menu kontekstowe utworu i albumu: dodaj do playlisty, odtwórz następne, dodaj do kolejki.
+5. Panel kolejki z możliwością przestawiania.
+6. Globalne wyszukiwanie ze skrótem klawiszowym i wynikami na żywo.
+7. Import i eksport playlist M3U.
 
 **Gotowe, gdy:** playlisty i kolejka przetrwają restart, a zmiana kolejności przeciąganiem od razu się zapisuje.
 

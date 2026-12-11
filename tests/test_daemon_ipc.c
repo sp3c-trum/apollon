@@ -14,8 +14,11 @@
 #include <glib/gstdio.h>
 
 #include "db.h"
+#include "db_read.h"
 #include "ipc_test_client.h"
 #include "platform/startup.h"
+#include "playlist_read.h"
+#include "uri.h"
 
 #define CHECK(cond)                                                                                \
     do {                                                                                           \
@@ -1272,6 +1275,278 @@ out:
     return failed;
 }
 
+/* ---- playlisty -------------------------------------------------------- */
+
+/* Następna wiadomość to playlists_changed o tych polach (playlist_id 0 = null). */
+static bool expect_playlists_event(test_client *tc, int64_t playlist_id, int64_t version)
+{
+    protocol_message *msg = NULL;
+    if (client_recv(tc, &msg) != PROTOCOL_OK)
+        return false;
+    const bool ok =
+        msg->kind == PROTOCOL_MSG_EVENT && msg->u.event.type == PROTOCOL_EVENT_PLAYLISTS_CHANGED &&
+        msg->u.event.playlist_id == playlist_id && msg->u.event.playlists_version == version;
+    if (!ok)
+        fprintf(stderr, "oczekiwane playlists_changed(%lld, %lld)\n", (long long)playlist_id,
+                (long long)version);
+    protocol_message_free(msg);
+    return ok;
+}
+
+/*
+ * Polecenie, które zmienia playlisty: najpierw zdarzenie (przed odpowiedzią),
+ * potem odpowiedź ok. *reply (może być NULL) dostaje odpowiedź.
+ */
+static bool playlist_cmd(test_client *tc, int64_t id, const char *json, int64_t playlist_id,
+                         int64_t version, protocol_message **reply)
+{
+    if (reply != NULL)
+        *reply = NULL;
+    if (!client_send(tc, json) || !expect_playlists_event(tc, playlist_id, version))
+        return false;
+    protocol_message *msg = client_recv_response(tc, id);
+    const bool ok = msg != NULL && msg->u.response.ok;
+    if (ok && reply != NULL)
+        *reply = msg;
+    else
+        protocol_message_free(msg);
+    return ok;
+}
+
+/* Pozycje playlisty z bazy demona (czytelnik jak GUI). */
+static bool read_items(const char *db_path, int64_t id, playlist_read_item **items, size_t *count)
+{
+    sqlite3 *conn = NULL;
+    bool found = false;
+    const bool ok = db_read_open(db_path, &conn) == DB_READ_OK &&
+                    playlist_read_get(conn, id, &found, NULL, items, count) == DB_READ_OK && found;
+    sqlite3_close(conn);
+    return ok;
+}
+
+static int test_playlists(void)
+{
+    int failed = 0;
+    char *name = test_unique_name("playlisty");
+    char *base = g_dir_make_tmp("apollond-playlisty-XXXXXX", NULL);
+    char *db_path = base != NULL ? g_build_filename(base, "library.db", NULL) : NULL;
+    char *json = NULL;
+    char *tiny_uri = NULL, *tiny_canonical = NULL, *tiny_dotted = NULL;
+    test_client *tc = NULL, *watcher = NULL;
+    protocol_message *msg = NULL;
+    playlist_read_item *items = NULL;
+    size_t count = 0;
+    GSubprocess *proc = NULL;
+    CHECK(base != NULL);
+
+    const char *argv[] = {apollond_exe, "--output", "null",  "--ipc-name",
+                          name,         "--db",     db_path, NULL};
+    GError *error = NULL;
+    proc = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_NONE, &error);
+    if (proc == NULL) {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", apollond_exe, error->message);
+        g_error_free(error);
+    }
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":true");
+    CHECK(tc != NULL);
+    watcher = client_open_hello(name, "transient", ",\"events\":true");
+    CHECK(watcher != NULL);
+
+    /* create: lista playlist (null); nazwa z obciętymi brzegami, duplikat dozwolony. */
+    CHECK(playlist_cmd(tc, 2,
+                       "{\"id\":2,\"cmd\":\"playlist_create\",\"args\":{\"name\":\"  Lato \"}}", 0,
+                       1, &msg));
+    CHECK(msg->u.response.result == PROTOCOL_RESULT_PLAYLIST);
+    const int64_t p = msg->u.response.playlist_id;
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(playlist_cmd(tc, 3, "{\"id\":3,\"cmd\":\"playlist_create\",\"args\":{\"name\":\"Lato\"}}",
+                       0, 2, &msg));
+    const int64_t p2 = msg->u.response.playlist_id;
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(p > 0 && p2 > 0 && p != p2);
+    /* Błędy nie dają zdarzeń: następna wiadomość to od razu odpowiedź. */
+    CHECK(client_command_fails(
+        tc, 4, "{\"id\":4,\"cmd\":\"playlist_create\",\"args\":{\"name\":\" \\t \"}}",
+        PROTOCOL_ERROR_BAD_ARGS));
+
+    /* add: na koniec (uri sprowadzone do postaci kanonicznej), potem na początek. */
+    json = g_strdup_printf("{\"id\":5,\"cmd\":\"playlist_add\",\"args\":{\"id\":%lld,\"uris\":"
+                           "[\"local:C:/Muzyka/a.flac\",\"local:c:/Muzyka/./b.flac\"]}}",
+                           (long long)p);
+    CHECK(playlist_cmd(tc, 5, json, p, 3, &msg));
+    CHECK(msg->u.response.result == PROTOCOL_RESULT_QUEUE_ADD && msg->u.response.added == 2);
+    protocol_message_free(msg);
+    msg = NULL;
+    g_free(json);
+    json = g_strdup_printf("{\"id\":6,\"cmd\":\"playlist_add\",\"args\":{\"id\":%lld,\"uris\":"
+                           "[\"local:C:/Muzyka/c.flac\"],\"position\":0}}",
+                           (long long)p);
+    CHECK(playlist_cmd(tc, 6, json, p, 4, NULL));
+    CHECK(read_items(db_path, p, &items, &count) && count == 3);
+    CHECK(strcmp(items[0].uri, "local:C:/Muzyka/c.flac") == 0 &&
+          strcmp(items[1].uri, "local:C:/Muzyka/a.flac") == 0 &&
+          strcmp(items[2].uri, "local:C:/Muzyka/b.flac") == 0 && !items[0].available);
+    const int64_t c_id = items[0].id, a_id = items[1].id, b_id = items[2].id;
+    playlist_read_items_free(items, count);
+    items = NULL;
+
+    /* move: blok {b, a} w górę na 0 — kolejność z playlisty (a, b), nie z tablicy. */
+    g_free(json);
+    json = g_strdup_printf("{\"id\":7,\"cmd\":\"playlist_move\",\"args\":{\"id\":%lld,"
+                           "\"item_ids\":[%lld,%lld],\"position\":0}}",
+                           (long long)p, (long long)b_id, (long long)a_id);
+    CHECK(playlist_cmd(tc, 7, json, p, 5, NULL));
+    CHECK(read_items(db_path, p, &items, &count) && count == 3);
+    CHECK(items[0].id == a_id && items[1].id == b_id && items[2].id == c_id);
+    playlist_read_items_free(items, count);
+    items = NULL;
+    /* To samo jeszcze raz: bez zmiany, bez zdarzenia. */
+    g_free(json);
+    json = g_strdup_printf("{\"id\":8,\"cmd\":\"playlist_move\",\"args\":{\"id\":%lld,"
+                           "\"item_ids\":[%lld,%lld],\"position\":0}}",
+                           (long long)p, (long long)b_id, (long long)a_id);
+    CHECK(client_command_ok(tc, 8, json));
+    /* Blok {a} w dół na koniec. */
+    g_free(json);
+    json = g_strdup_printf("{\"id\":9,\"cmd\":\"playlist_move\",\"args\":{\"id\":%lld,"
+                           "\"item_ids\":[%lld],\"position\":2}}",
+                           (long long)p, (long long)a_id);
+    CHECK(playlist_cmd(tc, 9, json, p, 6, NULL));
+    /* Poza zakresem, obca pozycja, nieznana playlista, ścieżka względna. */
+    g_free(json);
+    json = g_strdup_printf("{\"id\":10,\"cmd\":\"playlist_move\",\"args\":{\"id\":%lld,"
+                           "\"item_ids\":[%lld],\"position\":3}}",
+                           (long long)p, (long long)a_id);
+    CHECK(client_command_fails(tc, 10, json, PROTOCOL_ERROR_BAD_ARGS));
+    g_free(json);
+    json = g_strdup_printf("{\"id\":11,\"cmd\":\"playlist_remove\",\"args\":{\"id\":%lld,"
+                           "\"item_ids\":[%lld]}}",
+                           (long long)p2, (long long)a_id);
+    CHECK(client_command_fails(tc, 11, json, PROTOCOL_ERROR_NOT_FOUND));
+    CHECK(client_command_fails(
+        tc, 12, "{\"id\":12,\"cmd\":\"playlist_rename\",\"args\":{\"id\":9999,\"name\":\"X\"}}",
+        PROTOCOL_ERROR_NOT_FOUND));
+    g_free(json);
+    json = g_strdup_printf("{\"id\":13,\"cmd\":\"playlist_add\",\"args\":{\"id\":%lld,\"uris\":"
+                           "[\"local:Muzyka/x.flac\"]}}",
+                           (long long)p);
+    CHECK(client_command_fails(tc, 13, json, PROTOCOL_ERROR_BAD_ARGS));
+
+    /* remove, rename, set_description. */
+    g_free(json);
+    json = g_strdup_printf("{\"id\":14,\"cmd\":\"playlist_remove\",\"args\":{\"id\":%lld,"
+                           "\"item_ids\":[%lld]}}",
+                           (long long)p, (long long)c_id);
+    CHECK(playlist_cmd(tc, 14, json, p, 7, NULL));
+    CHECK(read_items(db_path, p, &items, &count) && count == 2);
+    CHECK(items[0].id == b_id && items[1].id == a_id && items[1].position == 1);
+    playlist_read_items_free(items, count);
+    items = NULL;
+    g_free(json);
+    json = g_strdup_printf("{\"id\":15,\"cmd\":\"playlist_rename\",\"args\":{\"id\":%lld,"
+                           "\"name\":\"Zima\"}}",
+                           (long long)p);
+    CHECK(playlist_cmd(tc, 15, json, 0, 8, NULL));
+    g_free(json);
+    json = g_strdup_printf("{\"id\":16,\"cmd\":\"playlist_set_description\",\"args\":{\"id\":%lld,"
+                           "\"description\":\"Śnieg\"}}",
+                           (long long)p);
+    CHECK(playlist_cmd(tc, 16, json, 0, 9, NULL));
+
+    /* delete z pozycjami: nic nie zostaje. */
+    g_free(json);
+    json = g_strdup_printf("{\"id\":17,\"cmd\":\"playlist_delete\",\"args\":{\"id\":%lld}}",
+                           (long long)p);
+    CHECK(playlist_cmd(tc, 17, json, 0, 10, NULL));
+    g_free(json);
+    json = g_strdup_printf("{\"id\":18,\"cmd\":\"playlist_delete\",\"args\":{\"id\":%lld}}",
+                           (long long)p);
+    CHECK(client_command_fails(tc, 18, json, PROTOCOL_ERROR_NOT_FOUND));
+    {
+        sqlite3 *conn = NULL;
+        bool found = true;
+        CHECK(db_read_open(db_path, &conn) == DB_READ_OK);
+        const int rc = playlist_read_get(conn, p, &found, NULL, NULL, NULL);
+        sqlite3_stmt *stmt = NULL;
+        int64_t orphans = -1;
+        if (sqlite3_prepare_v2(conn, "SELECT count(*) FROM playlist_items", -1, &stmt, NULL) ==
+                SQLITE_OK &&
+            sqlite3_step(stmt) == SQLITE_ROW)
+            orphans = sqlite3_column_int64(stmt, 0);
+        sqlite3_finalize(stmt);
+        sqlite3_close(conn);
+        CHECK(rc == DB_READ_OK && !found && orphans == 0);
+    }
+
+    /* Inny klient z events dostał te same zdarzenia, w tej samej kolejności. */
+    const int64_t expected_ids[] = {0, 0, p, p, p, p, p, 0, 0, 0};
+    for (size_t i = 0; i < G_N_ELEMENTS(expected_ids); i++)
+        CHECK(expect_playlists_event(watcher, expected_ids[i], (int64_t)i + 1));
+
+    /* queue_add: uri z "/./" (i "\\" na Windowsie) trafia do kolejki w postaci kanonicznej. */
+    if (audio_tiny != NULL) {
+        tiny_uri = uri_of(audio_tiny);
+        CHECK(tiny_uri != NULL && uri_normalize(tiny_uri, &tiny_canonical) == URI_OK);
+        const char *slash = strrchr(tiny_canonical, '/');
+        CHECK(slash != NULL);
+        GString *dotted = g_string_new_len(tiny_canonical, slash - tiny_canonical);
+        g_string_append(dotted, "/./");
+        g_string_append(dotted, slash + 1);
+        tiny_dotted = g_string_free(dotted, FALSE);
+        if (G_DIR_SEPARATOR == '\\')
+            g_strdelimit(tiny_dotted + strlen("local:"), "/", '\\');
+        char *uris[] = {tiny_dotted, NULL};
+        protocol_message add = {.kind = PROTOCOL_MSG_COMMAND};
+        add.u.command.id = 20;
+        add.u.command.cmd = PROTOCOL_CMD_QUEUE_ADD;
+        add.u.command.uris = uris;
+        add.u.command.uri_count = 1;
+        g_free(json);
+        json = NULL;
+        CHECK(protocol_serialize(&add, &json, NULL) == PROTOCOL_OK);
+        CHECK(client_send_raw(tc, json, strlen(json)));
+        /* queue_changed przed odpowiedzią. */
+        CHECK(client_recv(tc, &msg) == PROTOCOL_OK && msg->kind == PROTOCOL_MSG_EVENT &&
+              msg->u.event.type == PROTOCOL_EVENT_QUEUE_CHANGED);
+        protocol_message_free(msg);
+        msg = client_recv_response(tc, 20);
+        CHECK(msg != NULL && msg->u.response.ok);
+        protocol_message_free(msg);
+        msg = NULL;
+        CHECK(client_send(tc, "{\"id\":21,\"cmd\":\"queue_list\"}"));
+        msg = client_recv_response(tc, 21);
+        CHECK(msg != NULL && msg->u.response.ok && msg->u.response.item_count == 1);
+        CHECK(strcmp(msg->u.response.items[0].uri, tiny_canonical) == 0);
+        protocol_message_free(msg);
+        msg = NULL;
+    }
+
+    client_close(watcher);
+    watcher = NULL;
+    CHECK(quit_daemon(name, proc));
+    g_clear_object(&proc);
+
+out:
+    protocol_message_free(msg);
+    playlist_read_items_free(items, count);
+    client_close(watcher);
+    client_close(tc);
+    kill_daemon(proc);
+    if (base != NULL)
+        remove_tree(base);
+    g_free(tiny_dotted);
+    g_free(tiny_canonical);
+    g_free(tiny_uri);
+    g_free(json);
+    g_free(db_path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -1309,6 +1584,7 @@ int main(int argc, char **argv)
         test_library,
         test_replace_and_cancel,
         test_queue_list,
+        test_playlists,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

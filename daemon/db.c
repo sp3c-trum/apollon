@@ -10,6 +10,7 @@
 #include "db_internal.h"
 #include "platform/file.h"
 #include "search.h"
+#include "uri.h"
 
 _Static_assert(DB_SCHEMA_VERSION == SEARCH_SCHEMA_VERSION,
                "common/search.h musi znać bieżącą wersję schematu");
@@ -251,8 +252,34 @@ static const char migration_4[] = "CREATE TABLE plays ("
  */
 static const char migration_5[] = "CREATE INDEX plays_counted_track ON plays(counted, track_id);";
 
+/*
+ * Playlisty (M6). Pozycja wskazuje utwór przez uri, bez klucza obcego do
+ * tracks: skaner, który usuwa utwór, nie rusza pozycji — ta jest
+ * „niedostępna”, dopóki utwór o tym uri nie wróci do biblioteki. Ten sam uri
+ * może być na playliście wiele razy (każda pozycja ma własne id). position
+ * to 0 … n-1 bez dziur; pilnuje tego db.c, nie indeks (nie-UNIQUE, żeby
+ * przenumerowanie w miejscu nie trafiało na chwilowe duplikaty).
+ */
+static const char migration_6[] =
+    "CREATE TABLE playlists ("
+    "  id INTEGER PRIMARY KEY,"
+    "  name TEXT NOT NULL,"
+    "  description TEXT,"
+    "  created_at INTEGER NOT NULL,"
+    "  updated_at INTEGER NOT NULL"
+    ");"
+    "CREATE TABLE playlist_items ("
+    "  id INTEGER PRIMARY KEY,"
+    "  playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,"
+    "  position INTEGER NOT NULL,"
+    "  uri TEXT NOT NULL,"
+    "  added_at INTEGER NOT NULL"
+    ");"
+    "CREATE INDEX playlist_items_order ON playlist_items(playlist_id, position);";
+
 const db_migration db_migrations[] = {
-    {1, migration_1}, {2, migration_2}, {3, migration_3}, {4, migration_4}, {5, migration_5},
+    {1, migration_1}, {2, migration_2}, {3, migration_3},
+    {4, migration_4}, {5, migration_5}, {6, migration_6},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 
@@ -275,6 +302,18 @@ typedef enum {
     STMT_COVER_HASHES,
     STMT_PLAY_ADD,
     STMT_TRACK_BY_URI,
+    STMT_TRACK_URIS,
+    STMT_PLAYLIST_CREATE,
+    STMT_PLAYLIST_RENAME,
+    STMT_PLAYLIST_DESCRIBE,
+    STMT_PLAYLIST_DELETE,
+    STMT_PLAYLIST_EXISTS,
+    STMT_PLAYLIST_TOUCH,
+    STMT_PLAYLIST_ITEM_IDS,
+    STMT_PLAYLIST_ITEM_ADD,
+    STMT_PLAYLIST_ITEM_REMOVE,
+    STMT_PLAYLIST_ITEM_POSITION,
+    STMT_PLAYLIST_SHIFT,
     STMT_COUNT,
 } stmt_id;
 
@@ -341,6 +380,23 @@ static const char *const stmt_sql[STMT_COUNT] = {
                           " LEFT JOIN albums a ON a.id = t.album_id"
                           " LEFT JOIN covers ac ON ac.id = a.cover_id"
                           " WHERE t.uri = ?1",
+    [STMT_TRACK_URIS] = "SELECT uri FROM tracks",
+    [STMT_PLAYLIST_CREATE] = "INSERT INTO playlists(name, description, created_at, updated_at)"
+                             " VALUES(?1, ?2, ?3, ?3) RETURNING id",
+    [STMT_PLAYLIST_RENAME] = "UPDATE playlists SET name = ?2, updated_at = ?3 WHERE id = ?1",
+    [STMT_PLAYLIST_DESCRIBE] =
+        "UPDATE playlists SET description = ?2, updated_at = ?3 WHERE id = ?1",
+    [STMT_PLAYLIST_DELETE] = "DELETE FROM playlists WHERE id = ?1",
+    [STMT_PLAYLIST_EXISTS] = "SELECT id FROM playlists WHERE id = ?1",
+    [STMT_PLAYLIST_TOUCH] = "UPDATE playlists SET updated_at = ?2 WHERE id = ?1",
+    [STMT_PLAYLIST_ITEM_IDS] =
+        "SELECT id FROM playlist_items WHERE playlist_id = ?1 ORDER BY position, id",
+    [STMT_PLAYLIST_ITEM_ADD] = "INSERT INTO playlist_items(playlist_id, position, uri, added_at)"
+                               " VALUES(?1, ?2, ?3, ?4)",
+    [STMT_PLAYLIST_ITEM_REMOVE] = "DELETE FROM playlist_items WHERE id = ?1",
+    [STMT_PLAYLIST_ITEM_POSITION] = "UPDATE playlist_items SET position = ?2 WHERE id = ?1",
+    [STMT_PLAYLIST_SHIFT] = "UPDATE playlist_items SET position = position + ?3"
+                            " WHERE playlist_id = ?1 AND position >= ?2",
 };
 
 struct db {
@@ -396,6 +452,8 @@ const char *db_error_text(int rc)
         return "baza zablokowana przez inny proces";
     case DB_ERR_CONFLICT:
         return "folder pokrywa się z folderem już dodanym";
+    case DB_ERR_NOT_FOUND:
+        return "nie ma takiej playlisty albo pozycji";
     default:
         return "błąd SQLite";
     }
@@ -825,30 +883,7 @@ static int write_stmt(db *d, stmt_id id, int64_t a, int64_t b)
 
 char *db_folder_normalize(const char *path)
 {
-    if (path == NULL || path[0] == '\0' || !g_utf8_validate(path, -1, NULL) ||
-        !g_path_is_absolute(path))
-        return NULL;
-
-    /* Rozwiązuje "." i "..", skleja separatory, zdejmuje końcowy (poza korzeniem). */
-    char *canon = g_canonicalize_filename(path, NULL);
-    g_strdelimit(canon, "\\", '/');
-
-    GString *out = g_string_sized_new(strlen(canon));
-    for (const char *p = canon; *p != '\0'; p++) {
-        if (*p == '/' && out->len > 0 && out->str[out->len - 1] == '/')
-            continue;
-        g_string_append_c(out, *p);
-    }
-    g_free(canon);
-
-    /* Korzeń to "/" albo "X:/"; tylko on kończy się ukośnikiem. */
-    const bool drive = out->len >= 2 && g_ascii_isalpha(out->str[0]) && out->str[1] == ':';
-    const size_t root_len = drive ? 3 : 1;
-    while (out->len > root_len && out->str[out->len - 1] == '/')
-        g_string_truncate(out, out->len - 1);
-    if (drive)
-        out->str[0] = g_ascii_toupper(out->str[0]);
-    return g_string_free(out, FALSE);
+    return uri_path_normalize(path);
 }
 
 /* Postać do porównań: na systemach bez rozróżniania wielkości liter casefold. g_free(). */
@@ -1328,4 +1363,400 @@ int db_play_add(db *d, const db_play *p, int64_t *id)
     bind_text(stmt, 12, p->album);
     bind_text(stmt, 13, p->album_artist);
     return write_end(d, own, stmt_run(d, stmt, id));
+}
+
+int db_track_uris(db *d, void (*fn)(void *user, const char *uri), void *user)
+{
+    if (d == NULL || fn == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_TRACK_URIS);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW)
+        fn(user, (const char *)sqlite3_column_text(stmt, 0));
+    const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    return result;
+}
+
+/* ---- playlisty --------------------------------------------------------- */
+
+/* Nazwa bez białych znaków (Unicode) z brzegów; NULL, gdy nic nie zostaje. g_free(). */
+static char *playlist_name_clean(const char *name)
+{
+    if (name == NULL || !g_utf8_validate(name, -1, NULL))
+        return NULL;
+    const char *start = name;
+    while (*start != '\0' && g_unichar_isspace(g_utf8_get_char(start)))
+        start = g_utf8_next_char(start);
+    const char *end = start;
+    for (const char *p = start; *p != '\0'; p = g_utf8_next_char(p)) {
+        if (!g_unichar_isspace(g_utf8_get_char(p)))
+            end = g_utf8_next_char(p);
+    }
+    return end > start ? g_strndup(start, (gsize)(end - start)) : NULL;
+}
+
+/* Instrukcja z ?1 = id playlisty; DB_ERR_NOT_FOUND, gdy nic nie zmieniła. Pod write_begin. */
+static int run_changes(db *d, sqlite3_stmt *stmt)
+{
+    int rc = stmt_run(d, stmt, NULL);
+    if (rc == DB_OK && sqlite3_changes(d->conn) == 0)
+        rc = DB_ERR_NOT_FOUND;
+    return rc;
+}
+
+static int playlist_exists(db *d, int64_t id)
+{
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAYLIST_EXISTS);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(stmt, 1, id);
+    int64_t found = 0;
+    const int rc = stmt_run(d, stmt, &found);
+    return rc != DB_OK ? rc : found == id ? DB_OK : DB_ERR_NOT_FOUND;
+}
+
+static int playlist_touch(db *d, int64_t id)
+{
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAYLIST_TOUCH);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(stmt, 1, id);
+    sqlite3_bind_int64(stmt, 2, now_seconds());
+    return stmt_run(d, stmt, NULL);
+}
+
+/* Id pozycji playlisty w kolejności (indeks = position). g_array_unref(). */
+static int playlist_item_ids(db *d, int64_t id, GArray **out)
+{
+    *out = NULL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAYLIST_ITEM_IDS);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(stmt, 1, id);
+    GArray *ids = g_array_new(FALSE, FALSE, sizeof(int64_t));
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        const int64_t item = sqlite3_column_int64(stmt, 0);
+        g_array_append_val(ids, item);
+    }
+    const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    sqlite3_clear_bindings(stmt);
+    if (result != DB_OK) {
+        g_array_unref(ids);
+        return result;
+    }
+    *out = ids;
+    return DB_OK;
+}
+
+/* Zapisuje position = indeks dla elementów `order`, które go zmieniły względem `old`. */
+static int playlist_renumber(db *d, const GArray *old, const GArray *order, bool *changed)
+{
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAYLIST_ITEM_POSITION);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    for (guint i = 0; i < order->len; i++) {
+        const int64_t item = g_array_index(order, int64_t, i);
+        if (i < old->len && g_array_index(old, int64_t, i) == item)
+            continue;
+        sqlite3_bind_int64(stmt, 1, item);
+        sqlite3_bind_int64(stmt, 2, (int64_t)i);
+        const int rc = stmt_run(d, stmt, NULL);
+        if (rc != DB_OK)
+            return rc;
+        if (changed != NULL)
+            *changed = true;
+    }
+    return DB_OK;
+}
+
+/*
+ * Zbiór id z `item_ids` sprawdzony względem pozycji playlisty `ids`:
+ * powtórzenie → DB_ERR_INVAL, id spoza playlisty → DB_ERR_NOT_FOUND.
+ * g_hash_table_unref().
+ */
+static int playlist_item_set(const GArray *ids, const int64_t *item_ids, size_t count,
+                             GHashTable **out)
+{
+    *out = NULL;
+    GHashTable *present = g_hash_table_new(g_int64_hash, g_int64_equal);
+    for (guint i = 0; i < ids->len; i++)
+        g_hash_table_add(present, &g_array_index(ids, int64_t, i));
+    GHashTable *set = g_hash_table_new(g_int64_hash, g_int64_equal);
+    int rc = DB_OK;
+    for (size_t i = 0; i < count && rc == DB_OK; i++) {
+        if (g_hash_table_contains(set, &item_ids[i]))
+            rc = DB_ERR_INVAL;
+        else if (!g_hash_table_contains(present, &item_ids[i]))
+            rc = DB_ERR_NOT_FOUND;
+        else
+            g_hash_table_add(set, (gpointer)&item_ids[i]);
+    }
+    g_hash_table_unref(present);
+    if (rc != DB_OK) {
+        g_hash_table_unref(set);
+        return rc;
+    }
+    *out = set;
+    return DB_OK;
+}
+
+int db_playlist_create(db *d, const char *name, const char *description, int64_t *id)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    char *clean = playlist_name_clean(name);
+    if (clean == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAYLIST_CREATE);
+    if (stmt == NULL) {
+        g_free(clean);
+        return DB_ERR_SQL;
+    }
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc == DB_OK) {
+        sqlite3_bind_text(stmt, 1, clean, -1, SQLITE_STATIC);
+        bind_text(stmt, 2, description);
+        sqlite3_bind_int64(stmt, 3, now_seconds());
+        rc = write_end(d, own, stmt_run(d, stmt, id));
+    }
+    g_free(clean);
+    return rc;
+}
+
+int db_playlist_rename(db *d, int64_t id, const char *name)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    char *clean = playlist_name_clean(name);
+    if (clean == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAYLIST_RENAME);
+    if (stmt == NULL) {
+        g_free(clean);
+        return DB_ERR_SQL;
+    }
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc == DB_OK) {
+        sqlite3_bind_int64(stmt, 1, id);
+        sqlite3_bind_text(stmt, 2, clean, -1, SQLITE_STATIC);
+        sqlite3_bind_int64(stmt, 3, now_seconds());
+        rc = write_end(d, own, run_changes(d, stmt));
+    }
+    g_free(clean);
+    return rc;
+}
+
+int db_playlist_set_description(db *d, int64_t id, const char *description)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (description != NULL && !g_utf8_validate(description, -1, NULL))
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAYLIST_DESCRIBE);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_bind_int64(stmt, 1, id);
+    bind_text(stmt, 2, description);
+    sqlite3_bind_int64(stmt, 3, now_seconds());
+    return write_end(d, own, run_changes(d, stmt));
+}
+
+int db_playlist_delete(db *d, int64_t id)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAYLIST_DELETE);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_bind_int64(stmt, 1, id);
+    return write_end(d, own, run_changes(d, stmt));
+}
+
+static int playlist_add(db *d, int64_t id, char *const *uris, size_t count, int64_t position)
+{
+    int rc = playlist_exists(d, id);
+    GArray *ids = NULL;
+    if (rc == DB_OK)
+        rc = playlist_item_ids(d, id, &ids);
+    if (rc != DB_OK)
+        return rc;
+    const int64_t n = (int64_t)ids->len;
+    g_array_unref(ids);
+    if (position < 0)
+        position = n;
+    if (position > n)
+        return DB_ERR_INVAL;
+
+    if (position < n) {
+        sqlite3_stmt *shift = stmt_get(d, STMT_PLAYLIST_SHIFT);
+        if (shift == NULL)
+            return DB_ERR_SQL;
+        sqlite3_bind_int64(shift, 1, id);
+        sqlite3_bind_int64(shift, 2, position);
+        sqlite3_bind_int64(shift, 3, (int64_t)count);
+        rc = stmt_run(d, shift, NULL);
+        if (rc != DB_OK)
+            return rc;
+    }
+    sqlite3_stmt *add = stmt_get(d, STMT_PLAYLIST_ITEM_ADD);
+    if (add == NULL)
+        return DB_ERR_SQL;
+    const int64_t now = now_seconds();
+    for (size_t i = 0; i < count && rc == DB_OK; i++) {
+        sqlite3_bind_int64(add, 1, id);
+        sqlite3_bind_int64(add, 2, position + (int64_t)i);
+        sqlite3_bind_text(add, 3, uris[i], -1, SQLITE_STATIC);
+        sqlite3_bind_int64(add, 4, now);
+        rc = stmt_run(d, add, NULL);
+    }
+    return rc == DB_OK ? playlist_touch(d, id) : rc;
+}
+
+int db_playlist_add(db *d, int64_t id, char *const *uris, size_t count, int64_t position)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (uris == NULL || count == 0)
+        return DB_ERR_INVAL;
+    for (size_t i = 0; i < count; i++) {
+        if (uris[i] == NULL || uris[i][0] == '\0')
+            return DB_ERR_INVAL;
+    }
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    return write_end(d, own, playlist_add(d, id, uris, count, position));
+}
+
+static int playlist_remove(db *d, int64_t id, const int64_t *item_ids, size_t count)
+{
+    int rc = playlist_exists(d, id);
+    GArray *ids = NULL;
+    GHashTable *gone = NULL;
+    GArray *rest = NULL;
+    if (rc == DB_OK)
+        rc = playlist_item_ids(d, id, &ids);
+    if (rc == DB_OK)
+        rc = playlist_item_set(ids, item_ids, count, &gone);
+    sqlite3_stmt *remove = rc == DB_OK ? stmt_get(d, STMT_PLAYLIST_ITEM_REMOVE) : NULL;
+    if (rc == DB_OK && remove == NULL)
+        rc = DB_ERR_SQL;
+    for (size_t i = 0; i < count && rc == DB_OK; i++) {
+        sqlite3_bind_int64(remove, 1, item_ids[i]);
+        rc = stmt_run(d, remove, NULL);
+    }
+    if (rc == DB_OK) {
+        rest = g_array_sized_new(FALSE, FALSE, sizeof(int64_t), ids->len);
+        for (guint i = 0; i < ids->len; i++) {
+            if (!g_hash_table_contains(gone, &g_array_index(ids, int64_t, i)))
+                g_array_append_val(rest, g_array_index(ids, int64_t, i));
+        }
+        rc = playlist_renumber(d, ids, rest, NULL);
+    }
+    if (rc == DB_OK)
+        rc = playlist_touch(d, id);
+    if (rest != NULL)
+        g_array_unref(rest);
+    if (gone != NULL)
+        g_hash_table_unref(gone);
+    if (ids != NULL)
+        g_array_unref(ids);
+    return rc;
+}
+
+int db_playlist_remove(db *d, int64_t id, const int64_t *item_ids, size_t count)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (item_ids == NULL || count == 0)
+        return DB_ERR_INVAL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    return write_end(d, own, playlist_remove(d, id, item_ids, count));
+}
+
+static int playlist_move(db *d, int64_t id, const int64_t *item_ids, size_t count, int64_t position,
+                         bool *changed)
+{
+    int rc = playlist_exists(d, id);
+    GArray *ids = NULL;
+    GHashTable *moved = NULL;
+    GArray *order = NULL;
+    if (rc == DB_OK)
+        rc = playlist_item_ids(d, id, &ids);
+    if (rc == DB_OK)
+        rc = playlist_item_set(ids, item_ids, count, &moved);
+    if (rc == DB_OK && position > (int64_t)(ids->len - count))
+        rc = DB_ERR_INVAL;
+    if (rc == DB_OK) {
+        /* Reszta w kolejności, a blok (w kolejności playlisty) wstawiony na `position`. */
+        GArray *block = g_array_sized_new(FALSE, FALSE, sizeof(int64_t), (guint)count);
+        order = g_array_sized_new(FALSE, FALSE, sizeof(int64_t), ids->len);
+        for (guint i = 0; i < ids->len; i++) {
+            const int64_t item = g_array_index(ids, int64_t, i);
+            if (g_hash_table_contains(moved, &item))
+                g_array_append_val(block, item);
+            else
+                g_array_append_val(order, item);
+        }
+        g_array_insert_vals(order, (guint)position, block->data, block->len);
+        g_array_unref(block);
+        bool any = false;
+        rc = playlist_renumber(d, ids, order, &any);
+        if (rc == DB_OK && any)
+            rc = playlist_touch(d, id);
+        if (changed != NULL)
+            *changed = any;
+    }
+    if (order != NULL)
+        g_array_unref(order);
+    if (moved != NULL)
+        g_hash_table_unref(moved);
+    if (ids != NULL)
+        g_array_unref(ids);
+    return rc;
+}
+
+int db_playlist_move(db *d, int64_t id, const int64_t *item_ids, size_t count, int64_t position,
+                     bool *changed)
+{
+    if (changed != NULL)
+        *changed = false;
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (item_ids == NULL || count == 0 || position < 0)
+        return DB_ERR_INVAL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    rc = write_end(d, own, playlist_move(d, id, item_ids, count, position, changed));
+    if (rc != DB_OK && changed != NULL)
+        *changed = false;
+    return rc;
 }

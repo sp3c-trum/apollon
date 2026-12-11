@@ -74,6 +74,21 @@ subsonic:serwer/id            (w przyszłości)
 `protocol_uri_from_path()` zamienia ścieżkę na URI `local:`, `protocol_uri_to_path()`
 wyciąga ścieżkę z powrotem.
 
+**Postać kanoniczna.** Demon sprowadza każdy URI `local:` z `queue_add`, `queue_replace`
+i `playlist_add` do tej samej postaci, w jakiej skaner zapisuje utwory biblioteki
+(`uri_normalize()` z `common/uri.h`, tak samo jak ścieżki folderów w `DATABASE.md`):
+
+- ścieżka bezwzględna (względna → `bad_args`), separator `/`, bez `.`, `..`
+  i podwójnych `/`, bez końcowego `/` poza korzeniem, wielka litera dysku;
+- na systemie bez rozróżniania wielkości liter (Windows): jeśli w bibliotece jest utwór,
+  którego URI różni się tylko wielkością liter, demon bierze jego pisownię. Bez takiego
+  utworu zostaje pisownia podana przez klienta.
+
+`local:c:\Muzyka\.\a.flac` i `local:C:/muzyka/a.flac` trafiają więc do kolejki, historii
+i playlisty jako `local:C:/Muzyka/a.flac`, gdy tak zapisał go skaner. Inne schematy idą
+bez zmian. Odpowiedzi i zdarzenia (`queue_list`, `track_changed`) niosą postać
+kanoniczną, nie tę z polecenia.
+
 Obiekt `track` opisuje utwór w odpowiedziach i zdarzeniach:
 
 | Pole | Typ | Znaczenie |
@@ -172,6 +187,13 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `library_folders` | — | `folders` |
 | `library_scan` | — | `scan_id` |
 | `library_scan_cancel` | — | — |
+| `playlist_create` | `name`, opcjonalnie `description` (napis albo `null`) | `playlist_id` |
+| `playlist_rename` | `id` (playlista), `name` | — |
+| `playlist_set_description` | `id`, `description` (napis albo `null`; pole wymagane) | — |
+| `playlist_delete` | `id` | — |
+| `playlist_add` | `id`, `uris` (niepusta tablica URI), opcjonalnie `position` (≥ 0) | `added` |
+| `playlist_remove` | `id`, `item_ids` (niepusta tablica id pozycji) | — |
+| `playlist_move` | `id`, `item_ids` (niepusta tablica id pozycji), `position` (≥ 0) | — |
 
 Polecenia odtwarzania wykonują się po kolei, w kolejności, w jakiej dotarły do demona — także gdy
 przychodzą od kilku klientów naraz. Polecenie, które niczego nie zmienia (np. `pause`
@@ -187,7 +209,7 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `prev` | Gdy pozycja w bieżącym utworze przekracza 3000 ms: ten sam utwór od początku (bez `track_changed`, od razu `position`). W pierwszych 3000 ms albo gdy nic nie jest odtwarzane: poprzedni utwór; na pierwszym — ten sam od początku. Stan zostaje jak przy `next`. | pusta kolejka → `bad_state` |
 | `seek` | Ustawia pozycję w bieżącym utworze; pozycja ponad jego długość oznacza koniec utworu. Od razu wysyła `position`. | nic nie jest odtwarzane albo utworu nie da się przewijać → `bad_state` |
 | `set_volume` | Ustawia głośność; obowiązuje także dla następnych utworów. Po starcie demona: 100. `volume` jest percepcyjne: wzmocnienie próbek = (volume/100)³ (50 ≈ −18 dB, 0 = cisza), więc klient wysyła wartość suwaka bez przeliczania. | wartość spoza 0–100 albo ułamkowa → `bad_args` (nic nie jest przycinane) |
-| `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
+| `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` albo ścieżka względna → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
 | `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
 | `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`; `track_changed` przychodzi zawsze, także gdy `play_index` równa się poprzedniej pozycji. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
 | `queue_list` | Zwraca najwyżej `limit` elementów kolejki od pozycji `offset`. Strona może być krótsza niż `limit` także w środku kolejki: demon kończy ją, zanim odpowiedź zbliży się do limitu linii (np. przy bardzo długich tytułach), ale zawsze daje co najmniej jeden element, gdy `offset` jest w kolejce. Następną stronę klient zaczyna od `offset` + liczba otrzymanych `items`. `offset` poza kolejką daje pustą tablicę. | `limit` spoza 1–500, `offset` < 0 → `bad_args` |
@@ -199,9 +221,9 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `library_scan` | Zleca skan wszystkich folderów i odpowiada od razu numerem skanu; postęp i koniec przychodzą jako zdarzenia. Skan jest przyrostowy: plik o tej samej ścieżce, czasie modyfikacji i rozmiarze nie jest otwierany; nowe i zmienione są czytane, zniknięte usuwane z biblioteki — ale tylko z folderu przejrzanego w całości (odłączony dysk, katalog bez dostępu ani przerwany skan niczego nie usuwają). Trwający skan jest przerywany i nowy zaczyna od początku; skan zlecony, a jeszcze niezaczęty, nie jest dublowany (ten sam `scan_id`). | — |
 | `library_scan_cancel` | Przerywa trwający (i zlecony) skan; odpowiedź przychodzi, gdy `library_scan_finished` z `cancelled: true` jest już wysłane. Przerwany skan nie robi niczego z fazy końcowej: nie usuwa znikniętych plików, nie sprząta miniatur i nie zmienia `scanned_at`; to, co zdążył zapisać, zostaje. Foldery zostają w bibliotece, a następny `library_scan` jest przyrostowy. Bez trwającego skanu: zwykłe `ok`, bez zdarzeń. | — |
 
-Polecenia `library_*` nie czekają w kolejce odtwarzania, a skan biegnie we własnym
-wątku: nie wstrzymuje odtwarzania ani innych poleceń. Gdy demon nie mógł otworzyć bazy
-biblioteki, dostają `bad_state`.
+Polecenia `library_*` i `playlist_*` nie czekają w kolejce odtwarzania, a skan biegnie
+we własnym wątku: nie wstrzymuje odtwarzania ani innych poleceń. Gdy demon nie mógł
+otworzyć bazy biblioteki, dostają `bad_state`.
 
 **Koniec utworu i kolejki.** Gdy utwór dogra do końca, demon gra następny
 (`track_changed`). Za ostatnim utworem — także po `next` na ostatnim — odtwarzanie się
@@ -313,9 +335,48 @@ Folder (w wyniku `library_add_folder` i w tablicy `folders`):
 {"id":25,"cmd":"library_scan_cancel"}
 ```
 
+### Playlisty
+
+Playlisty żyją w bazie biblioteki (`DATABASE.md`, `playlists` i `playlist_items`). Pisze
+je wyłącznie demon tymi poleceniami; klienci **czytają bazę sami** (`common/playlist_read.h`)
+— po zdarzeniu `playlists_changed`, po `library_scan_finished` (zmienia się dostępność
+pozycji) i po każdym (ponownym) połączeniu. Pozycję wskazuje jej `id`
+(`playlist_items.id`), nie numer: ten sam utwór może być na playliście wiele razy,
+a `id` nie zmienia się przy przenoszeniu.
+
+| `cmd` | Zachowanie | Błędy |
+| --- | --- | --- |
+| `playlist_create` | Tworzy pustą playlistę. Białe znaki z brzegów nazwy są obcinane; nazwy mogą się powtarzać. Opis `""` albo `null` = brak. | nazwa pusta albo z samych białych znaków → `bad_args` |
+| `playlist_rename` | Zmienia nazwę (reguły jak przy `playlist_create`). | jak wyżej; nie ma playlisty → `not_found` |
+| `playlist_set_description` | Ustawia opis; `null` albo `""` usuwa go. | nie ma playlisty → `not_found` |
+| `playlist_delete` | Usuwa playlistę razem z jej pozycjami. | nie ma playlisty → `not_found` |
+| `playlist_add` | Wstawia utwory przed pozycją `position` (0 = na początek, liczba pozycji = na koniec), bez `position` na koniec. URI w postaci kanonicznej (§3); plik nie musi istnieć ani być w bibliotece — taka pozycja jest od razu niedostępna. `added` to liczba nowych pozycji. Duże listy klient dzieli jak `queue_add`. | `position` za końcem, URI `local:` ze ścieżką względną → `bad_args`; nie ma playlisty → `not_found` |
+| `playlist_remove` | Usuwa wskazane pozycje; pozostałe zachowują kolejność i dostają numery bez dziur. | powtórzone id → `bad_args`; nie ma playlisty albo któraś pozycja do niej nie należy → `not_found` |
+| `playlist_move` | Przenosi blok pozycji tak, że pierwsza z nich stoi potem na `position` (0 … liczba pozycji − liczba przenoszonych). Przenoszone zachowują **kolejność z playlisty**, nie z tablicy `item_ids`; pozostałe też. Bez zmiany kolejności: zwykłe `ok` bez zdarzenia. | `position` poza zakresem, powtórzone id → `bad_args`; jak przy `playlist_remove` → `not_found` |
+
+Każde polecenie to jedna transakcja: przy błędzie nic się nie zmienia i nie ma zdarzenia.
+Udana zmiana wysyła `playlists_changed` (§6) **przed** odpowiedzią na polecenie.
+
+```
+{"id":30,"cmd":"playlist_create","args":{"name":"Na lato"}}
+{"id":30,"ok":true,"result":{"playlist_id":7}}
+{"id":31,"cmd":"playlist_create","args":{"name":"Łąka","description":"Spokojne"}}
+{"id":32,"cmd":"playlist_rename","args":{"id":7,"name":"Lato 2026"}}
+{"id":33,"cmd":"playlist_set_description","args":{"id":7,"description":"Na drogę"}}
+{"id":34,"cmd":"playlist_set_description","args":{"id":7,"description":null}}
+{"id":35,"cmd":"playlist_add","args":{"id":7,"uris":["local:C:/Muzyka/Łąka/żółw.flac","local:C:/Muzyka/b.mp3"]}}
+{"id":35,"ok":true,"result":{"added":2}}
+{"id":36,"cmd":"playlist_add","args":{"id":7,"uris":["local:C:/Muzyka/b.mp3"],"position":0}}
+{"id":37,"cmd":"playlist_move","args":{"id":7,"item_ids":[12,15],"position":0}}
+{"id":38,"cmd":"playlist_remove","args":{"id":7,"item_ids":[13]}}
+{"id":39,"cmd":"playlist_delete","args":{"id":7}}
+{"id":39,"ok":false,"error":{"code":"not_found","message":"nie ma takiej playlisty albo pozycji"}}
+```
+
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
-`status`, `added` — wynik `queue_add` i `queue_replace`, `items` — wynik `queue_list`,
-`folder` — `library_add_folder`, `folders` — `library_folders`, `scan_id` — `library_scan`.
+`status`, `added` — wynik `queue_add`, `queue_replace` i `playlist_add`, `items` — wynik
+`queue_list`, `folder` — `library_add_folder`, `folders` — `library_folders`, `scan_id` —
+`library_scan`, `playlist_id` — `playlist_create`.
 
 ## 6. Zdarzenia
 
@@ -330,6 +391,7 @@ Dostają je klienci z `events` równym `true`.
 | `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed` | co ok. 250 ms w trakcie skanu |
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
 | `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_clear` niepustej); ruch bieżącej pozycji niesie `track_changed` |
+| `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename` i `playlist_set_description` (lista playlist, ich nazwy i opisy); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
 
 ```
 {"event":"state_changed","state":"paused"}
@@ -340,7 +402,17 @@ Dostają je klienci z `events` równym `true`.
 {"event":"library_scan_progress","scan_id":7,"total":10023,"scanned":4512,"changed":120,"removed":3}
 {"event":"library_scan_finished","scan_id":7,"total":10023,"scanned":10023,"changed":250,"removed":3,"failed":2,"cancelled":false}
 {"event":"queue_changed","queue_version":4,"queue_length":12}
+{"event":"playlists_changed","playlist_id":null,"version":1}
+{"event":"playlists_changed","playlist_id":7,"version":2}
 ```
+
+**`playlists_changed`** nie niesie danych: klient czyta playlisty z bazy. `version` rośnie
+o 1 przy każdym zdarzeniu (kolejność jak zmian w bazie), więc klient może pominąć odczyt,
+gdy już przeczytał stan po nowszej wersji. Licznik żyje w procesie demona i po jego
+ponownym uruchomieniu startuje od zera — dlatego **po każdym (ponownym) połączeniu
+klient czyta playlisty od nowa, niezależnie od `version`** (jak przy `queue_version`).
+Skan biblioteki nie wysyła `playlists_changed`, choć zmienia dostępność pozycji: to
+sygnalizuje `library_scan_finished`.
 
 Liczniki skanu: `total` — pliki audio znalezione w folderach (0, dopóki demon przegląda
 katalogi), `scanned` — pliki porównane z biblioteką, `changed` — nowe i zmienione,
@@ -386,7 +458,7 @@ wyprzedzają odpowiedź na nie, w kolejności `queue_changed`, `track_changed`,
 | `unsupported_version` | demon nie obsługuje wersji protokołu z `hello` |
 | `hello_required` | polecenie przed `hello` |
 | `bad_state` | polecenia nie da się wykonać w obecnym stanie (np. `seek` bez utworu) |
-| `not_found` | nie ma takiego utworu, pozycji w kolejce, katalogu albo folderu biblioteki |
+| `not_found` | nie ma takiego utworu, pozycji w kolejce, katalogu, folderu biblioteki, playlisty albo pozycji na playliście |
 | `internal` | błąd po stronie demona |
 | `conflict` | folder pokrywa się z folderem biblioteki dodanym wcześniej |
 

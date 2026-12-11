@@ -705,6 +705,28 @@ static const char *const doc_examples[] = {
     "{\"event\":\"library_scan_finished\",\"scan_id\":7,\"total\":10023,\"scanned\":10023,"
     "\"changed\":250,\"removed\":3,\"failed\":2,\"cancelled\":false}",
     "{\"event\":\"queue_changed\",\"queue_version\":4,\"queue_length\":12}",
+    "{\"id\":30,\"cmd\":\"playlist_create\",\"args\":{\"name\":\"Na lato\"}}",
+    "{\"id\":30,\"ok\":true,\"result\":{\"playlist_id\":7}}",
+    "{\"id\":31,\"cmd\":\"playlist_create\",\"args\":{\"name\":\"Łąka\",\"description\":"
+    "\"Spokojne\"}}",
+    "{\"id\":32,\"cmd\":\"playlist_rename\",\"args\":{\"id\":7,\"name\":\"Lato 2026\"}}",
+    "{\"id\":33,\"cmd\":\"playlist_set_description\",\"args\":{\"id\":7,\"description\":"
+    "\"Na drogę\"}}",
+    "{\"id\":34,\"cmd\":\"playlist_set_description\",\"args\":{\"id\":7,\"description\":"
+    "null}}",
+    "{\"id\":35,\"cmd\":\"playlist_add\",\"args\":{\"id\":7,\"uris\":[\"local:C:/Muzyka/Łąka/"
+    "żółw.flac\",\"local:C:/Muzyka/b.mp3\"]}}",
+    "{\"id\":35,\"ok\":true,\"result\":{\"added\":2}}",
+    "{\"id\":36,\"cmd\":\"playlist_add\",\"args\":{\"id\":7,\"uris\":[\"local:C:/Muzyka/"
+    "b.mp3\"],\"position\":0}}",
+    "{\"id\":37,\"cmd\":\"playlist_move\",\"args\":{\"id\":7,\"item_ids\":[12,15],"
+    "\"position\":0}}",
+    "{\"id\":38,\"cmd\":\"playlist_remove\",\"args\":{\"id\":7,\"item_ids\":[13]}}",
+    "{\"id\":39,\"cmd\":\"playlist_delete\",\"args\":{\"id\":7}}",
+    "{\"id\":39,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"nie ma takiej "
+    "playlisty albo pozycji\"}}",
+    "{\"event\":\"playlists_changed\",\"playlist_id\":null,\"version\":1}",
+    "{\"event\":\"playlists_changed\",\"playlist_id\":7,\"version\":2}",
     "{\"id\":5,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"position_ms musi być "
     "liczbą >= 0\"}}",
     "{\"id\":null,\"ok\":false,\"error\":{\"code\":\"parse_error\",\"message\":\"niepoprawny "
@@ -732,6 +754,78 @@ static int test_doc_examples(void)
         g_free(line);
         protocol_message_free(msg);
     }
+    return 0;
+}
+
+/* playlist_*: pola, wartości domyślne i błędne argumenty. */
+static int test_playlist_messages(void)
+{
+    protocol_message *got = NULL;
+
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"playlist_add\",\"args\":{\"id\":3,\"uris\":"
+                    "[\"local:C:/a.flac\"]}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.cmd == PROTOCOL_CMD_PLAYLIST_ADD && got->u.command.playlist_id == 3 &&
+          got->u.command.uri_count == 1 && !got->u.command.has_position);
+    protocol_message_free(got);
+    got = NULL;
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"playlist_move\",\"args\":{\"id\":3,\"item_ids\":"
+                    "[5,4,9],\"position\":2}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.item_id_count == 3 && got->u.command.item_ids[0] == 5 &&
+          got->u.command.item_ids[2] == 9 && got->u.command.has_position &&
+          got->u.command.position == 2);
+    protocol_message_free(got);
+    got = NULL;
+    /* Opis pominięty przy create: has_description false; null przy set: true i NULL. */
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"playlist_create\",\"args\":{\"name\":\" \"}}", &got) ==
+          PROTOCOL_OK);
+    CHECK(!got->u.command.has_description && strcmp(got->u.command.name, " ") == 0);
+    protocol_message_free(got);
+    got = NULL;
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"playlist_set_description\",\"args\":{\"id\":1,"
+                    "\"description\":null}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.has_description && got->u.command.description == NULL);
+    protocol_message_free(got);
+    got = NULL;
+
+    static const char *const bad[] = {
+        "{\"id\":1,\"cmd\":\"playlist_create\"}",
+        "{\"id\":1,\"cmd\":\"playlist_create\",\"args\":{\"name\":null}}",
+        "{\"id\":1,\"cmd\":\"playlist_create\",\"args\":{\"name\":\"a\",\"description\":5}}",
+        "{\"id\":1,\"cmd\":\"playlist_rename\",\"args\":{\"name\":\"a\"}}",
+        "{\"id\":1,\"cmd\":\"playlist_rename\",\"args\":{\"id\":0,\"name\":\"a\"}}",
+        "{\"id\":1,\"cmd\":\"playlist_set_description\",\"args\":{\"id\":1}}",
+        "{\"id\":1,\"cmd\":\"playlist_delete\",\"args\":{\"id\":\"1\"}}",
+        "{\"id\":1,\"cmd\":\"playlist_delete\",\"args\":{\"id\":-2}}",
+        "{\"id\":1,\"cmd\":\"playlist_add\",\"args\":{\"id\":1,\"uris\":[]}}",
+        "{\"id\":1,\"cmd\":\"playlist_add\",\"args\":{\"id\":1,\"uris\":[\"bez-schematu\"]}}",
+        "{\"id\":1,\"cmd\":\"playlist_add\",\"args\":{\"id\":1,\"uris\":[\"local:C:/a\"],"
+        "\"position\":-1}}",
+        "{\"id\":1,\"cmd\":\"playlist_remove\",\"args\":{\"id\":1,\"item_ids\":[]}}",
+        "{\"id\":1,\"cmd\":\"playlist_remove\",\"args\":{\"id\":1,\"item_ids\":[0]}}",
+        "{\"id\":1,\"cmd\":\"playlist_remove\",\"args\":{\"id\":1,\"item_ids\":[1.5]}}",
+        "{\"id\":1,\"cmd\":\"playlist_remove\",\"args\":{\"id\":1,\"item_ids\":7}}",
+        "{\"id\":1,\"cmd\":\"playlist_move\",\"args\":{\"id\":1,\"item_ids\":[1]}}",
+        "{\"id\":1,\"cmd\":\"playlist_move\",\"args\":{\"id\":1,\"item_ids\":[1],"
+        "\"position\":-1}}",
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(bad); i++) {
+        if (parse_str(bad[i], &got) != PROTOCOL_ERR_ARGS) {
+            fprintf(stderr, "przyjęte, a nie powinno: %s\n", bad[i]);
+            return 1;
+        }
+    }
+
+    /* Zdarzenie: playlist_id 0 nie jest poprawnym id (null to brak). */
+    CHECK(parse_str("{\"event\":\"playlists_changed\",\"playlist_id\":0,\"version\":1}", &got) ==
+          PROTOCOL_ERR_MESSAGE);
+    CHECK(parse_str("{\"event\":\"playlists_changed\",\"playlist_id\":null}", &got) ==
+          PROTOCOL_ERR_MESSAGE);
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION),
+                 "playlist_set_description") == 0);
+    CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_PLAYLISTS_CHANGED), "playlists_changed") == 0);
     return 0;
 }
 
@@ -1615,12 +1709,25 @@ static int test_fuzz(void)
 int main(void)
 {
     static int (*const tests[])(void) = {
-        test_names,      test_commands,         test_responses,
-        test_events,     test_hello_events,     test_doc_examples,
-        test_uri,        test_malicious,        test_tolerated,
-        test_parse_info, test_error_response,   test_serialize_invalid,
-        test_line_limit, test_deep_nesting,     test_framer,
-        test_fuzz,       test_library_messages, test_queue_list,
+        test_names,
+        test_commands,
+        test_responses,
+        test_events,
+        test_hello_events,
+        test_doc_examples,
+        test_uri,
+        test_malicious,
+        test_tolerated,
+        test_parse_info,
+        test_error_response,
+        test_serialize_invalid,
+        test_line_limit,
+        test_deep_nesting,
+        test_framer,
+        test_fuzz,
+        test_library_messages,
+        test_queue_list,
+        test_playlist_messages,
     };
 
     for (size_t i = 0; i < G_N_ELEMENTS(tests); i++) {

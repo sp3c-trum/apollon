@@ -28,10 +28,11 @@ enum {
     DB_ERR_SQL = -7,        /* inny błąd SQLite, szczegóły w db_last_error() */
     DB_ERR_BUSY = -8,       /* baza zablokowana dłużej niż busy_timeout */
     DB_ERR_CONFLICT = -9,   /* folder równy dodanemu, w nim albo go zawierający */
+    DB_ERR_NOT_FOUND = -10, /* nie ma takiej playlisty albo pozycji na niej */
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 5
+#define DB_SCHEMA_VERSION 6
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -219,6 +220,43 @@ typedef struct {
 
 /* Dopisuje wiersz do plays. `id` może być NULL. */
 int db_play_add(db *d, const db_play *p, int64_t *id);
+
+/* Przechodzi uri wszystkich utworów biblioteki; napis ważny na czas wywołania. */
+int db_track_uris(db *d, void (*fn)(void *user, const char *uri), void *user);
+
+/*
+ * Playlisty (docs/DATABASE.md, playlists i playlist_items). Każda funkcja to
+ * jedna transakcja (BEGIN IMMEDIATE, wewnątrz db_begin() SAVEPOINT); przy
+ * błędzie nic się nie zmienia. Nazwa traci białe znaki z brzegów (Unicode);
+ * pusta po tym → DB_ERR_INVAL. Opis NULL albo "" = brak (NULL w bazie).
+ * Nieznana playlista albo pozycja spoza niej → DB_ERR_NOT_FOUND. Zmiana
+ * zawartości, nazwy i opisu ustawia playlists.updated_at.
+ */
+int db_playlist_create(db *d, const char *name, const char *description, int64_t *id);
+int db_playlist_rename(db *d, int64_t id, const char *name);
+int db_playlist_set_description(db *d, int64_t id, const char *description);
+/* Usuwa playlistę razem z jej pozycjami (ON DELETE CASCADE). */
+int db_playlist_delete(db *d, int64_t id);
+
+/*
+ * Wstawia `count` uri (> 0) przed pozycją `position` (0 … liczba pozycji);
+ * position < 0 = na koniec. Pozycja za końcem → DB_ERR_INVAL. Uri zapisywane
+ * dosłownie — postać kanoniczną daje wołający (library_canonical_uris).
+ */
+int db_playlist_add(db *d, int64_t id, char *const *uris, size_t count, int64_t position);
+
+/* Usuwa pozycje (id z playlist_items); reszta przenumerowana bez dziur.
+ * Powtórzone id → DB_ERR_INVAL. */
+int db_playlist_remove(db *d, int64_t id, const int64_t *item_ids, size_t count);
+
+/*
+ * Przenosi blok pozycji tak, że pierwsza z nich stoi potem na `position`
+ * (0 … n - count); przenoszone zachowują kolejność z playlisty, nie z
+ * `item_ids`. Przenumerowany jest tylko zmieniony zakres. *changed (może być
+ * NULL) = czy kolejność się zmieniła; bez zmiany nie ma też zapisu.
+ */
+int db_playlist_move(db *d, int64_t id, const int64_t *item_ids, size_t count, int64_t position,
+                     bool *changed);
 
 /*
  * Klucz tożsamości napisu: NFKC, casefold, bez białych znaków na brzegach,

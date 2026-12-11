@@ -14,8 +14,10 @@
 #include <glib.h>
 
 #include "ctl_format.h"
+#include "db_read.h"
 #include "ipc_client.h"
 #include "platform/startup.h"
+#include "playlist_read.h"
 #include "search.h"
 #include "version.h"
 
@@ -58,6 +60,11 @@ static const char usage_text[] =
     "  scan              przeskanuj foldery biblioteki (tylko zmiany), z postępem\n"
     "  search <fraza>    szukaj w bibliotece (bez polskich znaków, początki słów);\n"
     "                    czyta bazę sam, bez demona (--db: inna baza niż domyślna)\n"
+    "  playlist list             playlisty (czyta bazę sam, jak search)\n"
+    "  playlist show <id>        pozycje playlisty z ich id (czyta bazę sam)\n"
+    "  playlist create <nazwa>   nowa playlista; wypisuje jej id\n"
+    "  playlist add <id> [--at <poz>] <plik>...  dopisz pliki (poz od 1; bez --at: koniec)\n"
+    "  playlist rm <id> [<id pozycji>...]  usuń playlistę albo tylko podane pozycje\n"
     "  quit              zakończ apollond\n"
     "  --version\n";
 
@@ -577,6 +584,216 @@ static int cmd_library(const globals *g, char **args, int n)
     return code;
 }
 
+/* ---- playlist ----------------------------------------------------------- */
+
+static bool parse_id(const char *text, int64_t *out)
+{
+    gint64 value = 0;
+    if (!g_ascii_string_to_signed(text, 10, 1, G_MAXINT64, &value, NULL))
+        return false;
+    *out = value;
+    return true;
+}
+
+/* Otwiera bazę do odczytu (--db albo domyślna); błąd wypisuje. */
+static int open_db(const globals *g, sqlite3 **conn)
+{
+    char *db_path = g->db != NULL ? g_strdup(g->db) : search_default_db_path();
+    const int rc = db_read_open(db_path, conn);
+    if (rc != DB_READ_OK)
+        fprintf(stderr, "apollonctl: %s: %s\n", db_path, search_error_text(rc));
+    g_free(db_path);
+    return rc == DB_READ_OK ? EXIT_OK : EXIT_REJECTED;
+}
+
+static int playlist_list(const globals *g)
+{
+    sqlite3 *conn = NULL;
+    int code = open_db(g, &conn);
+    playlist_read_info *list = NULL;
+    size_t count = 0;
+    if (code == EXIT_OK && playlist_read_list(conn, &list, &count) != DB_READ_OK) {
+        fprintf(stderr, "apollonctl: playlist list: %s\n", sqlite3_errmsg(conn));
+        code = EXIT_REJECTED;
+    }
+    if (code == EXIT_OK && count == 0)
+        printf("nie ma playlist (nowa: apollonctl playlist create <nazwa>)\n");
+    for (size_t i = 0; code == EXIT_OK && i < count; i++) {
+        const playlist_read_info *p = &list[i];
+        printf("%" G_GINT64_FORMAT "  %s  (%" G_GINT64_FORMAT " %s", p->id, p->name, p->items,
+               tracks_word((size_t)p->items));
+        if (p->unavailable > 0)
+            printf(", niedostępnych: %" G_GINT64_FORMAT, p->unavailable);
+        printf(")\n");
+    }
+    playlist_read_list_free(list, count);
+    sqlite3_close(conn);
+    return code;
+}
+
+static int playlist_show(const globals *g, const char *arg)
+{
+    int64_t id = 0;
+    if (!parse_id(arg, &id)) {
+        fprintf(stderr, "apollonctl: playlist show: zły numer playlisty: %s\n", arg);
+        return usage_error();
+    }
+    sqlite3 *conn = NULL;
+    int code = open_db(g, &conn);
+    bool found = false;
+    playlist_read_info info = {0};
+    playlist_read_item *items = NULL;
+    size_t count = 0;
+    if (code == EXIT_OK &&
+        playlist_read_get(conn, id, &found, &info, &items, &count) != DB_READ_OK) {
+        fprintf(stderr, "apollonctl: playlist show: %s\n", sqlite3_errmsg(conn));
+        code = EXIT_REJECTED;
+    } else if (code == EXIT_OK && !found) {
+        fprintf(stderr, "apollonctl: playlist show: nie ma playlisty %" G_GINT64_FORMAT "\n", id);
+        code = EXIT_REJECTED;
+    }
+    if (code == EXIT_OK) {
+        printf("%s  (%zu %s)\n", info.name, count, tracks_word(count));
+        if (info.description != NULL)
+            printf("%s\n", info.description);
+    }
+    for (size_t i = 0; code == EXIT_OK && i < count; i++) {
+        const playlist_read_item *it = &items[i];
+        char *text = NULL;
+        if (it->available && it->title != NULL)
+            text = it->artist != NULL ? g_strdup_printf("%s – %s", it->artist, it->title)
+                                      : g_strdup(it->title);
+        else
+            text = ctl_display_uri(it->uri);
+        printf("%3" G_GINT64_FORMAT ". [%" G_GINT64_FORMAT "] %s%s\n", it->position + 1, it->id,
+               text, it->available ? "" : "  (niedostępny)");
+        g_free(text);
+    }
+    playlist_read_items_free(items, count);
+    playlist_read_info_clear(&info);
+    sqlite3_close(conn);
+    return code;
+}
+
+static int playlist_create(ipc_client *c, const char *name)
+{
+    protocol_command cmd = command_of(PROTOCOL_CMD_PLAYLIST_CREATE);
+    cmd.name = name;
+    protocol_message *reply = NULL;
+    int code = request(c, "playlist create", cmd, &reply);
+    if (code == EXIT_OK) {
+        if (reply->u.response.result != PROTOCOL_RESULT_PLAYLIST)
+            code = report_client_error(IPC_CLIENT_ERR_PROTOCOL, NULL);
+        else
+            printf("%" G_GINT64_FORMAT "\n", reply->u.response.playlist_id);
+    }
+    protocol_message_free(reply);
+    return code;
+}
+
+/* playlist add <id> [--at <poz>] <plik>...; dzieli na paczki jak add. */
+static int playlist_add(ipc_client *c, int64_t id, int64_t position, char **uris, size_t count)
+{
+    size_t done = 0;
+    while (done < count) {
+        const size_t batch = ctl_batch_size(uris + done, count - done, QUEUE_ADD_BUDGET);
+        protocol_command cmd = command_of(PROTOCOL_CMD_PLAYLIST_ADD);
+        cmd.playlist_id = id;
+        cmd.uris = uris + done;
+        cmd.uri_count = batch;
+        if (position >= 0) {
+            cmd.has_position = true;
+            cmd.position = position + (int64_t)done;
+        }
+        const int code = request(c, "playlist add", cmd, NULL);
+        if (code != EXIT_OK)
+            return code;
+        done += batch;
+    }
+    printf("dodano %zu %s\n", count, tracks_word(count));
+    return EXIT_OK;
+}
+
+static int playlist_rm(ipc_client *c, int64_t id, char **args, int n)
+{
+    if (n == 0) {
+        protocol_command cmd = command_of(PROTOCOL_CMD_PLAYLIST_DELETE);
+        cmd.playlist_id = id;
+        const int code = request(c, "playlist rm", cmd, NULL);
+        if (code == EXIT_OK)
+            printf("usunięto playlistę %" G_GINT64_FORMAT "\n", id);
+        return code;
+    }
+    int64_t *items = g_new0(int64_t, (gsize)n);
+    for (int i = 0; i < n; i++) {
+        if (!parse_id(args[i], &items[i])) {
+            fprintf(stderr, "apollonctl: playlist rm: zły numer pozycji: %s\n", args[i]);
+            g_free(items);
+            return usage_error();
+        }
+    }
+    protocol_command cmd = command_of(PROTOCOL_CMD_PLAYLIST_REMOVE);
+    cmd.playlist_id = id;
+    cmd.item_ids = items;
+    cmd.item_id_count = (size_t)n;
+    const int code = request(c, "playlist rm", cmd, NULL);
+    if (code == EXIT_OK)
+        printf("usunięto pozycji: %d\n", n);
+    g_free(items);
+    return code;
+}
+
+/* playlist list|show|create|add|rm. Zapis idzie przez demona (startuje, gdy nie działa). */
+static int cmd_playlist(const globals *g, char **args, int n)
+{
+    const char *sub = args[0];
+    if (strcmp(sub, "list") == 0 && n == 1)
+        return playlist_list(g);
+    if (strcmp(sub, "show") == 0 && n == 2)
+        return playlist_show(g, args[1]);
+
+    const bool is_create = strcmp(sub, "create") == 0 && n == 2;
+    const bool is_add = strcmp(sub, "add") == 0 && n >= 3;
+    const bool is_rm = strcmp(sub, "rm") == 0 && n >= 2;
+    if (!is_create && !is_add && !is_rm) {
+        fprintf(stderr, "apollonctl: playlist: nieznane polecenie albo zła liczba argumentów\n");
+        return usage_error();
+    }
+
+    int64_t id = 0;
+    int64_t position = -1;
+    char **uris = NULL;
+    int first = 2;
+    if (!is_create && !parse_id(args[1], &id)) {
+        fprintf(stderr, "apollonctl: playlist %s: zły numer playlisty: %s\n", sub, args[1]);
+        return usage_error();
+    }
+    if (is_add && strcmp(args[2], "--at") == 0) {
+        int64_t at = 0;
+        if (n < 5 || !parse_id(args[3], &at)) {
+            fprintf(stderr, "apollonctl: playlist add: --at wymaga pozycji od 1 i plików\n");
+            return usage_error();
+        }
+        position = at - 1;
+        first = 4;
+    }
+    if (is_add) {
+        const int code = collect_uris(args + first, n - first, &uris);
+        if (code != EXIT_OK)
+            return code;
+    }
+
+    ipc_client *c = NULL;
+    int code = connect_daemon(g, true, false, &c);
+    if (code == EXIT_OK)
+        code = is_create ? playlist_create(c, args[1])
+               : is_add  ? playlist_add(c, id, position, uris, (size_t)(n - first))
+                         : playlist_rm(c, id, args + 2, n - 2);
+    ipc_client_free(c);
+    g_strfreev(uris);
+    return code;
+}
+
 /* Linia postępu nadpisywana w miejscu; poprzednią (dłuższą) zamazują spacje. */
 static void show_progress(const char *line, size_t *shown)
 {
@@ -726,11 +943,12 @@ typedef struct {
 } command;
 
 static const command commands[] = {
-    {"play", 0, -1, cmd_play},      {"add", 1, -1, cmd_add},    {"pause", 0, 0, cmd_pause},
-    {"resume", 0, 0, cmd_resume},   {"stop", 0, 0, cmd_stop},   {"next", 0, 0, cmd_next},
-    {"prev", 0, 0, cmd_prev},       {"seek", 1, 1, cmd_seek},   {"volume", 0, 1, cmd_volume},
-    {"status", 0, 0, cmd_status},   {"watch", 0, 0, cmd_watch}, {"quit", 0, 0, cmd_quit},
-    {"library", 1, 2, cmd_library}, {"scan", 0, 0, cmd_scan},   {"search", 1, -1, cmd_search},
+    {"play", 0, -1, cmd_play},         {"add", 1, -1, cmd_add},    {"pause", 0, 0, cmd_pause},
+    {"resume", 0, 0, cmd_resume},      {"stop", 0, 0, cmd_stop},   {"next", 0, 0, cmd_next},
+    {"prev", 0, 0, cmd_prev},          {"seek", 1, 1, cmd_seek},   {"volume", 0, 1, cmd_volume},
+    {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch}, {"quit", 0, 0, cmd_quit},
+    {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},   {"search", 1, -1, cmd_search},
+    {"playlist", 1, -1, cmd_playlist},
 };
 
 static int run(int argc, char **argv)

@@ -19,7 +19,9 @@ apollon_common = static_library(
   'library_query.c',
   'paths.c',
   'protocol.c',
+  'playlist_read.c',
   'search.c',
+  'uri.c',
   dependencies: [glib_dep, yyjson_dep, sqlite_dep, platform_dep],
 )
 

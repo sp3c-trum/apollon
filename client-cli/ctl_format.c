@@ -269,6 +269,10 @@ char *ctl_format_event(const protocol_event *e)
     }
     case PROTOCOL_EVENT_QUEUE_CHANGED:
         return g_strdup_printf("kolejka zmieniona: długość %" G_GINT64_FORMAT, e->queue_length);
+    case PROTOCOL_EVENT_PLAYLISTS_CHANGED:
+        if (e->playlist_id > 0)
+            return g_strdup_printf("playlista %" G_GINT64_FORMAT " zmieniona", e->playlist_id);
+        return g_strdup("lista playlist zmieniona");
     default:
         return NULL;
     }

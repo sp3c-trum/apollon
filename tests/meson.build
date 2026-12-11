@@ -38,6 +38,14 @@ test_db = executable(
 )
 test('db', test_db)
 
+# Playlisty (M6.1): db_playlist_*, odczyt common/playlist_read, kanoniczne uri.
+test_playlists = executable(
+  'test_playlists',
+  'test_playlists.c',
+  dependencies: [apollond_core_dep, sqlite_dep],
+)
+test('playlists', test_playlists, timeout: 60)
+
 # apollond bez okna konsoli, apollonctl konsolowy (nagłówek PE; poza Windows SKIP).
 test_subsystem = executable(
   'test_subsystem',

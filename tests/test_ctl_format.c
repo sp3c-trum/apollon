@@ -257,6 +257,12 @@ static int test_format_output(void)
     e.queue_length = 12;
     CHECK(text_is(ctl_format_event(&e), "kolejka zmieniona: długość 12"));
 
+    e.type = PROTOCOL_EVENT_PLAYLISTS_CHANGED;
+    e.playlist_id = 7;
+    CHECK(text_is(ctl_format_event(&e), "playlista 7 zmieniona"));
+    e.playlist_id = 0;
+    CHECK(text_is(ctl_format_event(&e), "lista playlist zmieniona"));
+
     e.type = PROTOCOL_EVENT_COUNT;
     CHECK(ctl_format_event(&e) == NULL);
     CHECK(ctl_format_event(NULL) == NULL);

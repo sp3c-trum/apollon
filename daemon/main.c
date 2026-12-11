@@ -213,6 +213,22 @@ static int on_command(void *user, const protocol_command *cmd, protocol_response
         }
         return library_command(ctx->lib, cmd, resp);
     }
+    if (cmd->cmd == PROTOCOL_CMD_QUEUE_ADD || cmd->cmd == PROTOCOL_CMD_QUEUE_REPLACE) {
+        /* Kolejka (a za nią historia) dostaje uri w postaci kanonicznej, tej
+         * samej co skaner i playlisty (PROTOCOL.md §3). Bez bazy: sama składnia. */
+        char **uris = NULL;
+        if (library_canonical_uris(ctx->lib, cmd->uris, cmd->uri_count, &uris) != LIBRARY_OK) {
+            resp->ok = false;
+            resp->error = PROTOCOL_ERROR_BAD_ARGS;
+            resp->error_message = g_strdup("ścieżka w adresie local: musi być bezwzględna");
+            return 0;
+        }
+        protocol_command canonical = *cmd;
+        canonical.uris = uris;
+        const int rc = controller_command(ctx->ctl, &canonical, resp);
+        g_strfreev(uris);
+        return rc;
+    }
     const int rc = controller_command(ctx->ctl, cmd, resp);
     if (rc == 0 && cmd->cmd == PROTOCOL_CMD_QUEUE_LIST) {
         /* Kontroler nie ma bazy: tagi dokłada biblioteka, poza wątkiem kontrolera.

@@ -799,6 +799,12 @@ static int test_album_cover(const char *base)
     /* Migracja 5 dokłada tylko indeks: historia zostaje. */
     CHECK(db_migrate(d, db_migrations, db_migration_count, 5) == DB_OK);
     CHECK(q_int(d, "SELECT count(*) FROM plays") == 1);
+    /* Migracja 6 dokłada puste playlisty: utwory i historia zostają. */
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 6) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM plays") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks") == 2);
+    CHECK(q_int(d, "SELECT count(*) FROM playlists") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM playlist_items") == 0);
     db_close(d);
     d = NULL;
 

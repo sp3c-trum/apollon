@@ -1,0 +1,184 @@
+#include "playlist_read.h"
+
+#include <string.h>
+
+#include <glib.h>
+
+#include "db_read.h"
+
+#define INFO_SELECT                                                                                \
+    "SELECT p.id, p.name, p.description, count(i.id),"                                             \
+    " count(i.id) - count(t.id), COALESCE(sum(t.duration_ms), 0), p.created_at, p.updated_at"      \
+    " FROM playlists p"                                                                            \
+    " LEFT JOIN playlist_items i ON i.playlist_id = p.id"                                          \
+    " LEFT JOIN tracks t ON t.uri = i.uri"
+
+static char *column_dup(sqlite3_stmt *stmt, int col)
+{
+    const unsigned char *text = sqlite3_column_text(stmt, col);
+    return text != NULL ? g_strdup((const char *)text) : NULL;
+}
+
+static void read_info(sqlite3_stmt *stmt, playlist_read_info *p)
+{
+    p->id = sqlite3_column_int64(stmt, 0);
+    p->name = column_dup(stmt, 1);
+    p->description = column_dup(stmt, 2);
+    p->items = sqlite3_column_int64(stmt, 3);
+    p->unavailable = sqlite3_column_int64(stmt, 4);
+    p->duration_ms = sqlite3_column_int64(stmt, 5);
+    p->created_at = sqlite3_column_int64(stmt, 6);
+    p->updated_at = sqlite3_column_int64(stmt, 7);
+}
+
+int playlist_read_list(sqlite3 *conn, playlist_read_info **out, size_t *count)
+{
+    if (out != NULL)
+        *out = NULL;
+    if (count != NULL)
+        *count = 0;
+    if (conn == NULL || out == NULL || count == NULL)
+        return DB_READ_ERR_INVAL;
+
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(
+        conn, INFO_SELECT " GROUP BY p.id ORDER BY p.name COLLATE NOCASE, p.id", -1, &stmt, NULL);
+    if (rc != SQLITE_OK)
+        return db_read_map(rc);
+    GArray *list = g_array_new(FALSE, TRUE, sizeof(playlist_read_info));
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        playlist_read_info p = {0};
+        read_info(stmt, &p);
+        g_array_append_val(list, p);
+    }
+    const int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
+    sqlite3_finalize(stmt);
+    const size_t n = list->len;
+    playlist_read_info *data = (playlist_read_info *)(void *)g_array_free(list, FALSE);
+    if (result != DB_READ_OK) {
+        playlist_read_list_free(data, n);
+        return result;
+    }
+    if (n == 0) {
+        g_free(data);
+        data = NULL;
+    }
+    *out = data;
+    *count = n;
+    return DB_READ_OK;
+}
+
+void playlist_read_info_clear(playlist_read_info *info)
+{
+    if (info == NULL)
+        return;
+    g_free(info->name);
+    g_free(info->description);
+    memset(info, 0, sizeof(*info));
+}
+
+void playlist_read_list_free(playlist_read_info *list, size_t count)
+{
+    if (list == NULL)
+        return;
+    for (size_t i = 0; i < count; i++)
+        playlist_read_info_clear(&list[i]);
+    g_free(list);
+}
+
+void playlist_read_items_free(playlist_read_item *items, size_t count)
+{
+    if (items == NULL)
+        return;
+    for (size_t i = 0; i < count; i++) {
+        g_free(items[i].uri);
+        g_free(items[i].title);
+        g_free(items[i].artist);
+        g_free(items[i].album);
+    }
+    g_free(items);
+}
+
+static int read_items(sqlite3 *conn, int64_t id, playlist_read_item **items, size_t *count)
+{
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(conn,
+                                "SELECT i.id, i.position, i.uri, i.added_at, t.id, t.title,"
+                                " t.artist, t.album, t.duration_ms"
+                                " FROM playlist_items i LEFT JOIN tracks t ON t.uri = i.uri"
+                                " WHERE i.playlist_id = ?1 ORDER BY i.position, i.id",
+                                -1, &stmt, NULL);
+    if (rc != SQLITE_OK)
+        return db_read_map(rc);
+    sqlite3_bind_int64(stmt, 1, id);
+    GArray *list = g_array_new(FALSE, TRUE, sizeof(playlist_read_item));
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        playlist_read_item it = {0};
+        it.id = sqlite3_column_int64(stmt, 0);
+        it.position = sqlite3_column_int64(stmt, 1);
+        it.uri = column_dup(stmt, 2);
+        it.added_at = sqlite3_column_int64(stmt, 3);
+        it.available = sqlite3_column_type(stmt, 4) != SQLITE_NULL;
+        it.track_id = it.available ? sqlite3_column_int64(stmt, 4) : 0;
+        it.title = column_dup(stmt, 5);
+        it.artist = column_dup(stmt, 6);
+        it.album = column_dup(stmt, 7);
+        it.duration_ms =
+            sqlite3_column_type(stmt, 8) == SQLITE_NULL ? -1 : sqlite3_column_int64(stmt, 8);
+        g_array_append_val(list, it);
+    }
+    const int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
+    sqlite3_finalize(stmt);
+    const size_t n = list->len;
+    playlist_read_item *data = (playlist_read_item *)(void *)g_array_free(list, FALSE);
+    if (result != DB_READ_OK) {
+        playlist_read_items_free(data, n);
+        return result;
+    }
+    if (n == 0) {
+        g_free(data);
+        data = NULL;
+    }
+    *items = data;
+    *count = n;
+    return DB_READ_OK;
+}
+
+int playlist_read_get(sqlite3 *conn, int64_t id, bool *found, playlist_read_info *info,
+                      playlist_read_item **items, size_t *count)
+{
+    if (found != NULL)
+        *found = false;
+    if (info != NULL)
+        memset(info, 0, sizeof(*info));
+    if (items != NULL)
+        *items = NULL;
+    if (count != NULL)
+        *count = 0;
+    if (conn == NULL || found == NULL || (items == NULL) != (count == NULL))
+        return DB_READ_ERR_INVAL;
+
+    sqlite3_stmt *stmt = NULL;
+    int rc =
+        sqlite3_prepare_v2(conn, INFO_SELECT " WHERE p.id = ?1 GROUP BY p.id", -1, &stmt, NULL);
+    if (rc != SQLITE_OK)
+        return db_read_map(rc);
+    sqlite3_bind_int64(stmt, 1, id);
+    rc = sqlite3_step(stmt);
+    if (rc == SQLITE_ROW) {
+        *found = true;
+        if (info != NULL)
+            read_info(stmt, info);
+        rc = SQLITE_DONE;
+    }
+    const int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
+    sqlite3_finalize(stmt);
+    if (result != DB_READ_OK || !*found || items == NULL)
+        return result;
+    const int irc = read_items(conn, id, items, count);
+    if (irc != DB_READ_OK && info != NULL)
+        playlist_read_info_clear(info);
+    if (irc != DB_READ_OK)
+        *found = false;
+    return irc;
+}

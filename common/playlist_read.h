@@ -1,0 +1,59 @@
+/*
+ * playlist_read — playlisty z bazy, tylko do odczytu (docs/DATABASE.md,
+ * playlists i playlist_items). Dla apollonctl i GUI; pisze wyłącznie demon
+ * poleceniami playlist_* (docs/PROTOCOL.md).
+ *
+ * Połączenie daje db_read_open() (db_read.h). Funkcje nie otwierają
+ * transakcji: każda to jedno zapytanie, więc ma własną migawkę.
+ */
+#ifndef APOLLON_PLAYLIST_READ_H
+#define APOLLON_PLAYLIST_READ_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <sqlite3.h>
+
+/* Kody jak DB_READ_* (db_read.h). */
+
+typedef struct {
+    int64_t id;
+    char *name;
+    char *description;   /* NULL = brak */
+    int64_t items;       /* liczba pozycji */
+    int64_t unavailable; /* pozycje bez utworu w bibliotece */
+    int64_t duration_ms; /* suma znanych długości dostępnych pozycji */
+    int64_t created_at, updated_at;
+} playlist_read_info;
+
+/*
+ * Pozycja playlisty. available == false: w bibliotece nie ma utworu o tym uri
+ * (plik usunięty, folder odłączony, inne źródło) — tagi NULL, duration_ms -1.
+ * Pozycja wraca sama, gdy skaner znów znajdzie plik.
+ */
+typedef struct {
+    int64_t id; /* playlist_items.id: stały przy przenoszeniu */
+    int64_t position;
+    char *uri;
+    int64_t added_at;
+    bool available;
+    int64_t track_id; /* 0, gdy niedostępna */
+    char *title, *artist, *album;
+    int64_t duration_ms; /* -1 = nieznany */
+} playlist_read_item;
+
+/* Wszystkie playlisty po nazwie (bez rozróżniania wielkości liter ASCII), potem id. */
+int playlist_read_list(sqlite3 *conn, playlist_read_info **out, size_t *count);
+void playlist_read_list_free(playlist_read_info *list, size_t count);
+
+/*
+ * Jedna playlista (*found = false, gdy jej nie ma) — opcjonalnie, `info` może
+ * być NULL — i jej pozycje w kolejności. `items`/`count` mogą być NULL.
+ */
+int playlist_read_get(sqlite3 *conn, int64_t id, bool *found, playlist_read_info *info,
+                      playlist_read_item **items, size_t *count);
+void playlist_read_info_clear(playlist_read_info *info);
+void playlist_read_items_free(playlist_read_item *items, size_t count);
+
+#endif

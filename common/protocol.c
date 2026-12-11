@@ -35,6 +35,13 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_QUEUE_REPLACE] = "queue_replace",
     [PROTOCOL_CMD_LIBRARY_SCAN_CANCEL] = "library_scan_cancel",
     [PROTOCOL_CMD_QUEUE_LIST] = "queue_list",
+    [PROTOCOL_CMD_PLAYLIST_CREATE] = "playlist_create",
+    [PROTOCOL_CMD_PLAYLIST_RENAME] = "playlist_rename",
+    [PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION] = "playlist_set_description",
+    [PROTOCOL_CMD_PLAYLIST_DELETE] = "playlist_delete",
+    [PROTOCOL_CMD_PLAYLIST_ADD] = "playlist_add",
+    [PROTOCOL_CMD_PLAYLIST_REMOVE] = "playlist_remove",
+    [PROTOCOL_CMD_PLAYLIST_MOVE] = "playlist_move",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -45,6 +52,7 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS] = "library_scan_progress",
     [PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED] = "library_scan_finished",
     [PROTOCOL_EVENT_QUEUE_CHANGED] = "queue_changed",
+    [PROTOCOL_EVENT_PLAYLISTS_CHANGED] = "playlists_changed",
 };
 
 static const char *const role_names[PROTOCOL_ROLE_COUNT] = {
@@ -219,6 +227,17 @@ static bool uris_valid(const protocol_command *c)
     return true;
 }
 
+static bool item_ids_valid(const protocol_command *c)
+{
+    if (c->item_ids == NULL || c->item_id_count == 0)
+        return false;
+    for (size_t i = 0; i < c->item_id_count; i++) {
+        if (!in_range(c->item_ids[i], 1, PROTOCOL_MAX_ID))
+            return false;
+    }
+    return true;
+}
+
 static bool command_valid(const protocol_command *c)
 {
     if (!in_range(c->id, 0, PROTOCOL_MAX_ID))
@@ -243,6 +262,22 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_QUEUE_LIST:
         return in_range(c->offset, 0, PROTOCOL_MAX_ID) &&
                in_range(c->limit, 1, PROTOCOL_QUEUE_LIST_MAX);
+    case PROTOCOL_CMD_PLAYLIST_CREATE:
+        return c->name != NULL;
+    case PROTOCOL_CMD_PLAYLIST_RENAME:
+        return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) && c->name != NULL;
+    case PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION:
+        return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) && c->has_description;
+    case PROTOCOL_CMD_PLAYLIST_DELETE:
+        return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID);
+    case PROTOCOL_CMD_PLAYLIST_ADD:
+        return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) && uris_valid(c) &&
+               (!c->has_position || in_range(c->position, 0, PROTOCOL_MAX_ID));
+    case PROTOCOL_CMD_PLAYLIST_REMOVE:
+        return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) && item_ids_valid(c);
+    case PROTOCOL_CMD_PLAYLIST_MOVE:
+        return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) && item_ids_valid(c) &&
+               c->has_position && in_range(c->position, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_CMD_LIBRARY_FOLDERS:
     case PROTOCOL_CMD_LIBRARY_SCAN:
     case PROTOCOL_CMD_LIBRARY_SCAN_CANCEL:
@@ -324,6 +359,8 @@ static bool response_valid(const protocol_response *r)
                 return false;
         }
         return true;
+    case PROTOCOL_RESULT_PLAYLIST:
+        return in_range(r->playlist_id, 1, PROTOCOL_MAX_ID);
     }
     return false;
 }
@@ -347,6 +384,9 @@ static bool event_valid(const protocol_event *e)
     case PROTOCOL_EVENT_QUEUE_CHANGED:
         return in_range(e->queue_version, 0, PROTOCOL_MAX_ID) &&
                in_range(e->queue_length, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_EVENT_PLAYLISTS_CHANGED:
+        return in_range(e->playlist_id, 0, PROTOCOL_MAX_ID) &&
+               in_range(e->playlists_version, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -409,6 +449,9 @@ void protocol_message_free(protocol_message *msg)
     case PROTOCOL_MSG_COMMAND:
         free_str(msg->u.command.client);
         free_str(msg->u.command.path);
+        free_str(msg->u.command.name);
+        free_str(msg->u.command.description);
+        g_free(msg->u.command.item_ids);
         if (msg->u.command.uris != NULL) {
             for (size_t i = 0; i < msg->u.command.uri_count; i++)
                 g_free(msg->u.command.uris[i]);
@@ -574,6 +617,51 @@ static int parse_queue_add(yyjson_val *args, protocol_command *c)
     return PROTOCOL_OK;
 }
 
+/* Niepusta tablica liczb całkowitych "item_ids" (zakres sprawdza command_valid). */
+static int parse_item_ids(yyjson_val *args, protocol_command *c)
+{
+    yyjson_val *arr = yyjson_obj_get(args, "item_ids");
+    if (!yyjson_is_arr(arr))
+        return PROTOCOL_ERR_ARGS;
+    const size_t count = yyjson_arr_size(arr);
+    if (count == 0)
+        return PROTOCOL_ERR_ARGS;
+    c->item_ids = g_try_malloc0_n(count, sizeof(int64_t));
+    if (c->item_ids == NULL)
+        return PROTOCOL_ERR_NOMEM;
+    size_t idx, max;
+    yyjson_val *item;
+    yyjson_arr_foreach(arr, idx, max, item)
+    {
+        if (!json_i64(item, &c->item_ids[idx]))
+            return PROTOCOL_ERR_ARGS;
+        c->item_id_count = idx + 1;
+    }
+    return PROTOCOL_OK;
+}
+
+/* Opcjonalne "position" (liczba). */
+static int parse_position(yyjson_val *args, protocol_command *c)
+{
+    yyjson_val *position = yyjson_obj_get(args, "position");
+    if (position == NULL)
+        return PROTOCOL_OK;
+    if (!json_i64(position, &c->position))
+        return PROTOCOL_ERR_ARGS;
+    c->has_position = true;
+    return PROTOCOL_OK;
+}
+
+/* "description": napis albo null; has_description = pole jest. */
+static int parse_description(yyjson_val *args, protocol_command *c)
+{
+    yyjson_val *description = yyjson_obj_get(args, "description");
+    if (description == NULL)
+        return PROTOCOL_OK;
+    c->has_description = true;
+    return json_opt_str(description, &c->description, PROTOCOL_ERR_ARGS);
+}
+
 static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_info *info)
 {
     if (!json_id(yyjson_obj_get(root, "id"), &c->id))
@@ -658,6 +746,33 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
             return PROTOCOL_ERR_ARGS;
         break;
     }
+    case PROTOCOL_CMD_PLAYLIST_CREATE:
+        rc = json_const_str(yyjson_obj_get(args, "name"), &c->name, PROTOCOL_ERR_ARGS);
+        if (rc == PROTOCOL_OK)
+            rc = parse_description(args, c);
+        break;
+    case PROTOCOL_CMD_PLAYLIST_RENAME:
+    case PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION:
+    case PROTOCOL_CMD_PLAYLIST_DELETE:
+    case PROTOCOL_CMD_PLAYLIST_ADD:
+    case PROTOCOL_CMD_PLAYLIST_REMOVE:
+    case PROTOCOL_CMD_PLAYLIST_MOVE:
+        if (!json_i64(yyjson_obj_get(args, "id"), &c->playlist_id))
+            return PROTOCOL_ERR_ARGS;
+        if (c->cmd == PROTOCOL_CMD_PLAYLIST_RENAME)
+            rc = json_const_str(yyjson_obj_get(args, "name"), &c->name, PROTOCOL_ERR_ARGS);
+        else if (c->cmd == PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION)
+            rc = parse_description(args, c);
+        else if (c->cmd == PROTOCOL_CMD_PLAYLIST_ADD) {
+            rc = parse_queue_add(args, c);
+            if (rc == PROTOCOL_OK)
+                rc = parse_position(args, c);
+        } else if (c->cmd != PROTOCOL_CMD_PLAYLIST_DELETE) {
+            rc = parse_item_ids(args, c);
+            if (rc == PROTOCOL_OK)
+                rc = parse_position(args, c);
+        }
+        break;
     default:
         break;
     }
@@ -789,6 +904,13 @@ static int parse_result(yyjson_val *result, protocol_response *r)
         return PROTOCOL_OK;
     }
 
+    if (yyjson_obj_get(result, "playlist_id") != NULL) {
+        r->result = PROTOCOL_RESULT_PLAYLIST;
+        return json_i64(yyjson_obj_get(result, "playlist_id"), &r->playlist_id)
+                   ? PROTOCOL_OK
+                   : PROTOCOL_ERR_MESSAGE;
+    }
+
     if (yyjson_obj_get(result, "scan_id") != NULL) {
         r->result = PROTOCOL_RESULT_SCAN;
         return json_i64(yyjson_obj_get(result, "scan_id"), &r->scan_id) ? PROTOCOL_OK
@@ -904,6 +1026,16 @@ static int parse_event(yyjson_val *root, protocol_event *e)
             !json_i64(yyjson_obj_get(root, "queue_length"), &e->queue_length))
             return PROTOCOL_ERR_MESSAGE;
         break;
+    case PROTOCOL_EVENT_PLAYLISTS_CHANGED: {
+        yyjson_val *id = yyjson_obj_get(root, "playlist_id");
+        if (yyjson_is_null(id))
+            e->playlist_id = 0;
+        else if (!json_i64(id, &e->playlist_id) || e->playlist_id < 1)
+            return PROTOCOL_ERR_MESSAGE;
+        if (!json_i64(yyjson_obj_get(root, "version"), &e->playlists_version))
+            return PROTOCOL_ERR_MESSAGE;
+        break;
+    }
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -998,6 +1130,15 @@ static void add_track(yyjson_mut_doc *doc, yyjson_mut_val *obj, bool has_track,
     chk(ok, yyjson_mut_obj_add_val(doc, obj, "track", track));
 }
 
+static void add_opt_str(yyjson_mut_doc *doc, yyjson_mut_val *obj, const char *key,
+                        const char *value, bool *ok)
+{
+    if (value != NULL)
+        chk(ok, yyjson_mut_obj_add_str(doc, obj, key, value));
+    else
+        chk(ok, yyjson_mut_obj_add_null(doc, obj, key));
+}
+
 static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const protocol_command *c,
                           bool *ok)
 {
@@ -1042,6 +1183,38 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
         chk(ok, yyjson_mut_obj_add_int(doc, args, "offset", c->offset));
         chk(ok, yyjson_mut_obj_add_int(doc, args, "limit", c->limit));
         break;
+    case PROTOCOL_CMD_PLAYLIST_CREATE:
+        chk(ok, yyjson_mut_obj_add_str(doc, args, "name", c->name));
+        if (c->has_description)
+            add_opt_str(doc, args, "description", c->description, ok);
+        break;
+    case PROTOCOL_CMD_PLAYLIST_RENAME:
+    case PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION:
+    case PROTOCOL_CMD_PLAYLIST_DELETE:
+    case PROTOCOL_CMD_PLAYLIST_ADD:
+    case PROTOCOL_CMD_PLAYLIST_REMOVE:
+    case PROTOCOL_CMD_PLAYLIST_MOVE:
+        chk(ok, yyjson_mut_obj_add_int(doc, args, "id", c->playlist_id));
+        if (c->cmd == PROTOCOL_CMD_PLAYLIST_RENAME)
+            chk(ok, yyjson_mut_obj_add_str(doc, args, "name", c->name));
+        if (c->cmd == PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION)
+            add_opt_str(doc, args, "description", c->description, ok);
+        if (c->cmd == PROTOCOL_CMD_PLAYLIST_ADD) {
+            yyjson_mut_val *uris = yyjson_mut_arr(doc);
+            for (size_t i = 0; i < c->uri_count; i++)
+                chk(ok, yyjson_mut_arr_add_str(doc, uris, c->uris[i]));
+            chk(ok, yyjson_mut_obj_add_val(doc, args, "uris", uris));
+        }
+        if (c->cmd == PROTOCOL_CMD_PLAYLIST_REMOVE || c->cmd == PROTOCOL_CMD_PLAYLIST_MOVE) {
+            yyjson_mut_val *ids = yyjson_mut_arr(doc);
+            for (size_t i = 0; i < c->item_id_count; i++)
+                chk(ok, yyjson_mut_arr_add_int(doc, ids, c->item_ids[i]));
+            chk(ok, yyjson_mut_obj_add_val(doc, args, "item_ids", ids));
+        }
+        if (c->has_position &&
+            (c->cmd == PROTOCOL_CMD_PLAYLIST_ADD || c->cmd == PROTOCOL_CMD_PLAYLIST_MOVE))
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "position", c->position));
+        break;
     default:
         break;
     }
@@ -1061,15 +1234,6 @@ static yyjson_mut_val *build_folder(yyjson_mut_doc *doc, const protocol_folder *
         chk(ok, yyjson_mut_obj_add_null(doc, obj, "scanned_at"));
     chk(ok, yyjson_mut_obj_add_int(doc, obj, "tracks", f->tracks));
     return obj;
-}
-
-static void add_opt_str(yyjson_mut_doc *doc, yyjson_mut_val *obj, const char *key,
-                        const char *value, bool *ok)
-{
-    if (value != NULL)
-        chk(ok, yyjson_mut_obj_add_str(doc, obj, key, value));
-    else
-        chk(ok, yyjson_mut_obj_add_null(doc, obj, key));
 }
 
 static yyjson_mut_val *build_queue_item(yyjson_mut_doc *doc, const protocol_queue_item *it,
@@ -1146,6 +1310,9 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
         chk(ok, yyjson_mut_obj_add_val(doc, result, "items", arr));
         break;
     }
+    case PROTOCOL_RESULT_PLAYLIST:
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "playlist_id", r->playlist_id));
+        break;
     case PROTOCOL_RESULT_NONE:
         break;
     }
@@ -1187,6 +1354,13 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
     case PROTOCOL_EVENT_QUEUE_CHANGED:
         chk(ok, yyjson_mut_obj_add_int(doc, root, "queue_version", e->queue_version));
         chk(ok, yyjson_mut_obj_add_int(doc, root, "queue_length", e->queue_length));
+        break;
+    case PROTOCOL_EVENT_PLAYLISTS_CHANGED:
+        if (e->playlist_id > 0)
+            chk(ok, yyjson_mut_obj_add_int(doc, root, "playlist_id", e->playlist_id));
+        else
+            chk(ok, yyjson_mut_obj_add_null(doc, root, "playlist_id"));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "version", e->playlists_version));
         break;
     case PROTOCOL_EVENT_COUNT:
         break;

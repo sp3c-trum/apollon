@@ -525,6 +525,7 @@ static int test_library(const char *tmp_dir)
     char *missing = g_build_filename(tmp_dir, "nie ma", "bazy.db", NULL);
     char *out = NULL;
     char *err = NULL;
+    char *pid = NULL;
     GSubprocess *proc = NULL;
 
     /* Długie pliki: play --search nie może przejść do następnego, zanim zajrzymy w status. */
@@ -580,6 +581,46 @@ static int test_library(const char *tmp_dir)
     CHECK(OK(name, "next"));
     CHECK(STATUS_HAS(name, "02 Łąka.flac", "kolejka:   2/2"));
 
+    /* Playlisty: zapis przez demona, odczyt (list, show) z bazy. */
+    CHECK(CTL(name, &out, NULL, "--db", db, "playlist", "list") == 0);
+    CHECK(has_text("playlist list", out, "nie ma playlist"));
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "playlist", "create", " Na lato ") == 0);
+    gint64 playlist = 0;
+    CHECK(out != NULL &&
+          g_ascii_string_to_signed(g_strstrip(out), 10, 1, G_MAXINT64, &playlist, NULL));
+    g_clear_pointer(&out, g_free);
+    pid = g_strdup_printf("%" G_GINT64_FORMAT, playlist);
+    const bool added = CTL(name, &out, NULL, "playlist", "add", pid, first, second) == 0 &&
+                       has_text("playlist add", out, "dodano 2 utwory");
+    g_clear_pointer(&out, g_free);
+    const bool inserted = OK(name, "playlist", "add", pid, "--at", "1", second);
+    const bool shown = CTL(name, &out, NULL, "--db", db, "playlist", "show", pid) == 0;
+    CHECK(added && inserted && shown);
+    CHECK(has_text("playlist show", out, "Na lato  (3 utwory)"));
+    /* --at 1: drugi plik na początku. */
+    const char *line1 = strstr(out, "  1. [");
+    const char *line2 = strstr(out, "  2. [");
+    CHECK(line1 != NULL && line2 != NULL && strstr(line1, "Łąka") != NULL &&
+          strstr(line1, "Łąka") < line2 && strstr(line2, "Pierwszy") != NULL);
+    gint64 first_item = 0;
+    CHECK(sscanf(line1, "  1. [%" G_GINT64_FORMAT "]", &first_item) == 1 && first_item > 0);
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "--db", db, "playlist", "list") == 0);
+    CHECK(has_text("playlist list", out, "Na lato  (3 utwory)"));
+    g_clear_pointer(&out, g_free);
+    char *item = g_strdup_printf("%" G_GINT64_FORMAT, first_item);
+    const bool removed = CTL(name, &out, NULL, "playlist", "rm", pid, item) == 0 &&
+                         has_text("playlist rm", out, "usunięto pozycji: 1");
+    g_free(item);
+    g_clear_pointer(&out, g_free);
+    CHECK(removed);
+    CHECK(FAILS(name, 1, "pusta nazwa", "playlist", "create", "   "));
+    CHECK(FAILS(name, 1, "nie ma playlisty", "--db", db, "playlist", "show", "9999"));
+    CHECK(FAILS(name, 1, "nie ma takiej playlisty", "playlist", "rm", "9999"));
+    CHECK(FAILS(name, 2, "nieznane polecenie", "playlist", "zrób"));
+    CHECK(FAILS(name, 2, "zły numer playlisty", "playlist", "add", "abc", first));
+
     /* Podkatalog dodanego folderu, katalog, którego nie ma, złe użycie. */
     CHECK(FAILS(name, 1, "pokrywa się z już dodanym", "library", "add", album));
     CHECK(FAILS(name, 1, "nie ma takiego katalogu", "library", "add", "nie-ma-takiego-katalogu"));
@@ -594,11 +635,24 @@ static int test_library(const char *tmp_dir)
     g_clear_pointer(&out, g_free);
     CHECK(FAILS(name, 1, "nie ma w bibliotece", "library", "remove", music));
 
+    /* Bez utworów w bibliotece pozycje zostają, tylko niedostępne; potem rm całej. */
+    CHECK(CTL(name, &out, NULL, "--db", db, "playlist", "show", pid) == 0);
+    CHECK(has_text("playlist show", out, "Na lato  (2 utwory)"));
+    CHECK(has_text("playlist show", out, "Pierwszy.flac  (niedostępny)"));
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "playlist", "rm", pid) == 0);
+    CHECK(has_text("playlist rm", out, "usunięto playlistę"));
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "--db", db, "playlist", "list") == 0);
+    CHECK(has_text("playlist list", out, "nie ma playlist"));
+    g_clear_pointer(&out, g_free);
+
     CHECK(OK(name, "quit"));
     CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
     g_clear_object(&proc);
 
 out:
+    g_free(pid);
     g_free(out);
     g_free(err);
     kill_process(proc);

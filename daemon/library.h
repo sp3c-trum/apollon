@@ -31,8 +31,10 @@ typedef struct {
      * library_*() — library_command() czekające na koniec skanu by się
      * zakleszczyło. Mogą być NULL.
      *
-     * emit: zdarzenie library_scan_progress / library_scan_finished; wiadomość
-     * ważna tylko na czas wywołania.
+     * emit: zdarzenie library_scan_progress / library_scan_finished (z wątku
+     * skanera) albo playlists_changed (z wątku klienta, pod blokadą bazy,
+     * przed odpowiedzią na polecenie playlist_*); wiadomość ważna tylko na
+     * czas wywołania. Nie może blokować.
      * busy: skan trwa (true) albo skaner jest bezczynny (false).
      */
     void (*emit)(void *user, const protocol_message *event);
@@ -45,7 +47,7 @@ typedef struct library library;
 /* Otwiera bazę (RW, z migracjami) i uruchamia skaner. Zwolnić przez library_free(). */
 int library_new(const library_config *config, library **out);
 
-/* Czy to polecenie biblioteki (library_*). */
+/* Czy to polecenie biblioteki (library_*, playlist_*). */
 bool library_handles(protocol_cmd cmd);
 
 /*
@@ -61,6 +63,16 @@ int library_command(library *lib, const protocol_command *cmd, protocol_response
  * zostawiają null / -1. Bezpieczna wątkowo (bierze db_lock).
  */
 void library_fill_queue(library *lib, protocol_response *resp);
+
+/*
+ * Postać kanoniczna uri (docs/PROTOCOL.md §3): uri_normalize() z common/uri.h,
+ * a na systemie bez rozróżniania wielkości liter pisownia utworu biblioteki,
+ * jeśli różni się tylko wielkością liter. `lib` może być NULL (sama składnia).
+ * *out: tablica `count` napisów zakończona NULL-em, g_strfreev().
+ * LIBRARY_ERR_INVAL: któreś uri ma zły kształt albo ścieżkę względną.
+ * Bezpieczna wątkowo (bierze db_lock).
+ */
+int library_canonical_uris(library *lib, char *const *uris, size_t count, char ***out);
 
 /* Rozmiar miniatury okładki w library_track_meta() (covers.h: 256, 512, 1024). */
 #define LIBRARY_META_COVER_SIZE 512

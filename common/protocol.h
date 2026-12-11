@@ -65,6 +65,13 @@ typedef enum {
     PROTOCOL_CMD_QUEUE_REPLACE,
     PROTOCOL_CMD_LIBRARY_SCAN_CANCEL,
     PROTOCOL_CMD_QUEUE_LIST,
+    PROTOCOL_CMD_PLAYLIST_CREATE,
+    PROTOCOL_CMD_PLAYLIST_RENAME,
+    PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION,
+    PROTOCOL_CMD_PLAYLIST_DELETE,
+    PROTOCOL_CMD_PLAYLIST_ADD,
+    PROTOCOL_CMD_PLAYLIST_REMOVE,
+    PROTOCOL_CMD_PLAYLIST_MOVE,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -76,6 +83,7 @@ typedef enum {
     PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS,
     PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED,
     PROTOCOL_EVENT_QUEUE_CHANGED,
+    PROTOCOL_EVENT_PLAYLISTS_CHANGED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -119,6 +127,7 @@ typedef enum {
     PROTOCOL_RESULT_FOLDERS,
     PROTOCOL_RESULT_SCAN,
     PROTOCOL_RESULT_QUEUE_LIST,
+    PROTOCOL_RESULT_PLAYLIST,
 } protocol_result_kind;
 
 /* queue_list: domyślna i największa liczba elementów na stronę. */
@@ -191,8 +200,8 @@ typedef struct {
     /* set_volume */
     int volume;
 
-    /* queue_add, queue_replace: `uri_count` napisów; po protocol_parse() tablica
-     * kończy się NULL-em */
+    /* queue_add, queue_replace, playlist_add: `uri_count` napisów; po
+     * protocol_parse() tablica kończy się NULL-em */
     char **uris;
     size_t uri_count;
 
@@ -206,6 +215,21 @@ typedef struct {
      * protocol_parse() wstawia 0 i PROTOCOL_QUEUE_LIST_DEFAULT, gdy ich nie podano */
     int64_t offset;
     int64_t limit;
+
+    /* playlist_* poza create: id playlisty (args.id, >= 1) */
+    int64_t playlist_id;
+    /* playlist_create, playlist_rename */
+    const char *name;
+    /* playlist_create (opcjonalny), playlist_set_description (wymagany, może być
+     * null): has_description = pole jest; description NULL = null */
+    bool has_description;
+    const char *description;
+    /* playlist_add (opcjonalna: brak = koniec), playlist_move (wymagana) */
+    bool has_position;
+    int64_t position;
+    /* playlist_remove, playlist_move: `item_id_count` (> 0) id pozycji */
+    int64_t *item_ids;
+    size_t item_id_count;
 } protocol_command;
 
 typedef struct {
@@ -253,6 +277,9 @@ typedef struct {
     int64_t list_offset;
     protocol_queue_item *items;
     size_t item_count;
+
+    /* PROTOCOL_RESULT_PLAYLIST (playlist_create) */
+    int64_t playlist_id;
 } protocol_response;
 
 typedef struct {
@@ -279,6 +306,11 @@ typedef struct {
     /* queue_changed */
     int64_t queue_version;
     int64_t queue_length;
+
+    /* playlists_changed: playlist_id 0 = null (lista playlist, nazwy, opisy);
+     * version rośnie przy każdej zmianie playlist w tym procesie demona */
+    int64_t playlist_id;
+    int64_t playlists_version;
 } protocol_event;
 
 typedef struct {

@@ -9,6 +9,10 @@
  *   2. lib->db_lock — połączenie poleceń z bazą, brane krótko;
  *   3. blokada skanera — wewnętrzna, tylko w scanner_*().
  *
+ * Zdarzenie playlists_changed wychodzi pod db_lock (z wątku klienta), żeby
+ * kolejne `version` szły w kolejności zdarzeń; emit (ipc_server_broadcast)
+ * nie blokuje i nie bierze blokad biblioteki.
+ *
  * Callbacki skanera (on_report, on_busy) idą z wątku skanera bez blokady
  * skanera i nie biorą żadnej blokady biblioteki: czytają tylko pola, które
  * nie zmieniają się po library_new() (emit, busy, user), i wołają
@@ -24,7 +28,9 @@
 #include "covers.h"
 #include "db.h"
 #include "logfile.h"
+#include "platform/file.h"
 #include "scanner.h"
+#include "uri.h"
 
 struct library {
     library_config config; /* stałe po library_new() */
@@ -32,7 +38,8 @@ struct library {
 
     GMutex ops;
     GMutex db_lock;
-    db *d; /* pod db_lock */
+    db *d;                     /* pod db_lock */
+    int64_t playlists_version; /* pod db_lock; licznik zdarzeń playlists_changed */
     scanner *scan;
 };
 
@@ -110,6 +117,13 @@ bool library_handles(protocol_cmd cmd)
     case PROTOCOL_CMD_LIBRARY_FOLDERS:
     case PROTOCOL_CMD_LIBRARY_SCAN:
     case PROTOCOL_CMD_LIBRARY_SCAN_CANCEL:
+    case PROTOCOL_CMD_PLAYLIST_CREATE:
+    case PROTOCOL_CMD_PLAYLIST_RENAME:
+    case PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION:
+    case PROTOCOL_CMD_PLAYLIST_DELETE:
+    case PROTOCOL_CMD_PLAYLIST_ADD:
+    case PROTOCOL_CMD_PLAYLIST_REMOVE:
+    case PROTOCOL_CMD_PLAYLIST_MOVE:
         return true;
     default:
         return false;
@@ -263,6 +277,173 @@ static void cancel_scan(library *lib)
     g_mutex_unlock(&lib->ops);
 }
 
+/* ---- kanoniczne uri ----------------------------------------------------- */
+
+typedef struct {
+    GHashTable *by_fold; /* casefold(uri) → uri biblioteki (własne kopie) */
+} uri_fold_map;
+
+static void fold_add(void *user, const char *uri)
+{
+    uri_fold_map *m = user;
+    g_hash_table_insert(m->by_fold, g_utf8_casefold(uri, -1), g_strdup(uri));
+}
+
+/*
+ * Dopasowanie do pisowni biblioteki (pod db_lock): dokładne trafienie
+ * w tracks.uri zostaje; na systemie bez rozróżniania wielkości liter przy
+ * braku trafienia — utwór, którego uri różni się tylko wielkością liter.
+ * Mapę wszystkich uri budujemy raz na polecenie i tylko, gdy trzeba.
+ */
+static char *library_spelling(library *lib, char *uri, uri_fold_map *map)
+{
+    db_track_info info;
+    if (db_track_by_uri(lib->d, uri, &info) == DB_OK && info.id != 0) {
+        db_track_info_clear(&info);
+        return uri;
+    }
+    db_track_info_clear(&info);
+    if (!platform_path_case_insensitive() || strncmp(uri, "local:", 6) != 0)
+        return uri;
+    if (map->by_fold == NULL) {
+        map->by_fold = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+        if (db_track_uris(lib->d, fold_add, map) != DB_OK)
+            g_hash_table_remove_all(map->by_fold);
+    }
+    char *key = g_utf8_casefold(uri, -1);
+    const char *known = g_hash_table_lookup(map->by_fold, key);
+    g_free(key);
+    if (known == NULL)
+        return uri;
+    g_free(uri);
+    return g_strdup(known);
+}
+
+int library_canonical_uris(library *lib, char *const *uris, size_t count, char ***out)
+{
+    if (out == NULL)
+        return LIBRARY_ERR_INVAL;
+    *out = NULL;
+    if (uris == NULL)
+        return LIBRARY_ERR_INVAL;
+    char **result = g_new0(char *, count + 1);
+    for (size_t i = 0; i < count; i++) {
+        if (uri_normalize(uris[i], &result[i]) != URI_OK) {
+            g_strfreev(result);
+            return LIBRARY_ERR_INVAL;
+        }
+    }
+    if (lib != NULL) {
+        uri_fold_map map = {0};
+        g_mutex_lock(&lib->db_lock);
+        for (size_t i = 0; i < count; i++)
+            result[i] = library_spelling(lib, result[i], &map);
+        g_mutex_unlock(&lib->db_lock);
+        if (map.by_fold != NULL)
+            g_hash_table_unref(map.by_fold);
+    }
+    *out = result;
+    return LIBRARY_OK;
+}
+
+/* ---- playlisty ----------------------------------------------------------- */
+
+/* Pod db_lock, po udanej zmianie: zdarzenie przed odpowiedzią na polecenie. */
+static void playlists_changed(library *lib, int64_t playlist_id)
+{
+    lib->playlists_version++;
+    if (lib->config.emit == NULL)
+        return;
+    protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
+    msg.u.event.type = PROTOCOL_EVENT_PLAYLISTS_CHANGED;
+    msg.u.event.playlist_id = playlist_id;
+    msg.u.event.playlists_version = lib->playlists_version;
+    lib->config.emit(lib->config.user, &msg);
+}
+
+static void fail_playlist(protocol_response *resp, int rc)
+{
+    switch (rc) {
+    case DB_ERR_NOT_FOUND:
+        fail(resp, PROTOCOL_ERROR_NOT_FOUND, g_strdup("nie ma takiej playlisty albo pozycji"));
+        break;
+    case DB_ERR_INVAL:
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS,
+             g_strdup("pusta nazwa, pozycja poza playlistą albo powtórzone id pozycji"));
+        break;
+    default:
+        fail_db(resp, rc);
+        break;
+    }
+}
+
+static void playlist_command(library *lib, const protocol_command *cmd, protocol_response *resp)
+{
+    /* Kanoniczne uri liczymy przed db_lock (library_canonical_uris sama go bierze). */
+    char **uris = NULL;
+    if (cmd->cmd == PROTOCOL_CMD_PLAYLIST_ADD &&
+        library_canonical_uris(lib, cmd->uris, cmd->uri_count, &uris) != LIBRARY_OK) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS,
+             g_strdup("ścieżka w adresie local: musi być bezwzględna"));
+        return;
+    }
+
+    g_mutex_lock(&lib->db_lock);
+    int rc = DB_OK;
+    int64_t event_id = 0; /* 0: lista playlist */
+    bool changed = true;
+    switch (cmd->cmd) {
+    case PROTOCOL_CMD_PLAYLIST_CREATE: {
+        int64_t id = 0;
+        rc = db_playlist_create(lib->d, cmd->name, cmd->description, &id);
+        if (rc == DB_OK) {
+            resp->result = PROTOCOL_RESULT_PLAYLIST;
+            resp->playlist_id = id;
+            logfile_write(LOGFILE_INFO, "playlisty: utworzona %" G_GINT64_FORMAT, id);
+        }
+        break;
+    }
+    case PROTOCOL_CMD_PLAYLIST_RENAME:
+        rc = db_playlist_rename(lib->d, cmd->playlist_id, cmd->name);
+        break;
+    case PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION:
+        rc = db_playlist_set_description(lib->d, cmd->playlist_id, cmd->description);
+        break;
+    case PROTOCOL_CMD_PLAYLIST_DELETE:
+        rc = db_playlist_delete(lib->d, cmd->playlist_id);
+        if (rc == DB_OK)
+            logfile_write(LOGFILE_INFO, "playlisty: usunięta %" G_GINT64_FORMAT, cmd->playlist_id);
+        break;
+    case PROTOCOL_CMD_PLAYLIST_ADD:
+        event_id = cmd->playlist_id;
+        rc = db_playlist_add(lib->d, cmd->playlist_id, uris, cmd->uri_count,
+                             cmd->has_position ? cmd->position : -1);
+        if (rc == DB_OK) {
+            resp->result = PROTOCOL_RESULT_QUEUE_ADD;
+            resp->added = (int64_t)cmd->uri_count;
+        }
+        break;
+    case PROTOCOL_CMD_PLAYLIST_REMOVE:
+        event_id = cmd->playlist_id;
+        rc = db_playlist_remove(lib->d, cmd->playlist_id, cmd->item_ids, cmd->item_id_count);
+        break;
+    case PROTOCOL_CMD_PLAYLIST_MOVE:
+        event_id = cmd->playlist_id;
+        rc = db_playlist_move(lib->d, cmd->playlist_id, cmd->item_ids, cmd->item_id_count,
+                              cmd->position, &changed);
+        break;
+    default:
+        rc = DB_ERR_INVAL;
+        break;
+    }
+    if (rc == DB_OK && changed)
+        playlists_changed(lib, event_id);
+    g_mutex_unlock(&lib->db_lock);
+    if (rc != DB_OK)
+        fail_playlist(resp, rc);
+    g_strfreev(uris);
+}
+
 int library_command(library *lib, const protocol_command *cmd, protocol_response *resp)
 {
     if (lib == NULL || cmd == NULL || resp == NULL)
@@ -283,6 +464,15 @@ int library_command(library *lib, const protocol_command *cmd, protocol_response
         break;
     case PROTOCOL_CMD_LIBRARY_SCAN_CANCEL:
         cancel_scan(lib);
+        break;
+    case PROTOCOL_CMD_PLAYLIST_CREATE:
+    case PROTOCOL_CMD_PLAYLIST_RENAME:
+    case PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION:
+    case PROTOCOL_CMD_PLAYLIST_DELETE:
+    case PROTOCOL_CMD_PLAYLIST_ADD:
+    case PROTOCOL_CMD_PLAYLIST_REMOVE:
+    case PROTOCOL_CMD_PLAYLIST_MOVE:
+        playlist_command(lib, cmd, resp);
         break;
     default:
         fail(resp, PROTOCOL_ERROR_UNKNOWN_COMMAND, g_strdup("to nie polecenie biblioteki"));

@@ -1,6 +1,6 @@
 # apollon — baza biblioteki
 
-Wersja schematu: **5**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
+Wersja schematu: **6**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
 jako SQL). Testy: `tests/test_db.c`.
 
 Ten dokument to kontrakt, tak jak `PROTOCOL.md`. GUI czyta bazę bezpośrednio z SQLite,
@@ -41,7 +41,7 @@ Ustawienia każdego połączenia do zapisu:
 | --- | --- | --- |
 | `journal_mode` | `WAL` | trwałe w pliku; czytelnicy nie blokują pisarza i odwrotnie |
 | `synchronous` | `NORMAL` | bezpieczne przy WAL; utrata zasilania może cofnąć ostatnie transakcje, ale nie psuje pliku |
-| `foreign_keys` | `ON` | bez tego nie działa kaskada z `folders` |
+| `foreign_keys` | `ON` | bez tego nie działa kaskada z `folders` ani z `playlists` |
 | `busy_timeout` | 5000 ms | `DB_BUSY_TIMEOUT_MS` |
 
 ### Jak czytać (GUI i inne programy)
@@ -58,7 +58,8 @@ Ustawienia każdego połączenia do zapisu:
    dostaje nowe id. Trwałym kluczem utworu jest `uri`.
 
 W C wszystko to robi `db_open(path, DB_READ_ONLY, &d)` w demonie, a w klientach
-`search_open()` z `common/search.h`.
+`db_read_open()` z `common/db_read.h` (z niego korzystają `search_open()`,
+`common/library_query.h` i `common/playlist_read.h`).
 
 ## 2. Konwencje
 
@@ -70,6 +71,10 @@ W C wszystko to robi `db_open(path, DB_READ_ONLY, &d)` w demonie, a w klientach
 - `duration_ms`: milisekundy.
 - Ścieżki: absolutne, w UTF-8, z ukośnikami `/` (`C:/Muzyka/Łąka/żółw.flac`).
 - URI utworu: prefiks źródła i ścieżka, np. `local:C:/Muzyka/a.flac` (`SPEC.md`).
+  Ścieżka w `local:` ma postać kanoniczną (`uri_normalize()` z `common/uri.h`, ta sama
+  reguła co dla folderów niżej); na Windowsie demon dodatkowo bierze pisownię wielkości
+  liter z `tracks.uri`, gdy utwór biblioteki różni się tylko nią (`PROTOCOL.md` §3).
+  Dlatego `uri` w `tracks`, `plays` i `playlist_items` porównuje się zwykłym `=`.
 - ReplayGain: zysk w dB (`REAL`, np. `-6.5`), szczyt jako współczynnik amplitudy
   (`REAL`, 1.0 = pełna skala).
 
@@ -355,6 +360,42 @@ NULL` przeglądałby całą tabelę przy każdym usunięciu utworu) i `plays(cou
 po samym indeksie — GUI liczy z niej kolejność „Najczęściej słuchani” przy każdym
 odczycie biblioteki.
 
+### `playlists` — playlisty
+
+| Kolumna | Typ | Opis |
+| --- | --- | --- |
+| `id` | INTEGER PK | |
+| `name` | TEXT NOT NULL | nazwa bez białych znaków na brzegach, nigdy pusta; **duplikaty dozwolone** |
+| `description` | TEXT | opis; `NULL` = brak (nigdy `''`) |
+| `created_at` | INTEGER NOT NULL | |
+| `updated_at` | INTEGER NOT NULL | ostatnia zmiana nazwy, opisu albo zawartości |
+
+### `playlist_items` — pozycje playlist
+
+| Kolumna | Typ | Opis |
+| --- | --- | --- |
+| `id` | INTEGER PK | **tożsamość pozycji**: stała przy przenoszeniu; polecenia `playlist_remove` i `playlist_move` wskazują pozycje tym id |
+| `playlist_id` | INTEGER NOT NULL → `playlists`, ON DELETE CASCADE | |
+| `position` | INTEGER NOT NULL | kolejność: `0 … n-1` bez dziur i bez powtórzeń w obrębie playlisty |
+| `uri` | TEXT NOT NULL | utwór, postać kanoniczna; ten sam `uri` może wystąpić na playliście wiele razy |
+| `added_at` | INTEGER NOT NULL | |
+
+Indeks `playlist_items_order` na `(playlist_id, position)` — celowo bez `UNIQUE`, żeby
+demon mógł przenumerować zakres w jednej transakcji bez chwilowych konfliktów.
+Pozycje czyta się `ORDER BY position` (jak `common/playlist_read.c`).
+
+- **Playlisty trzymają `uri`, nie `track_id`.** Nie ma klucza obcego do `tracks`, a żaden
+  trigger ani skaner nie dotyka `playlist_items`.
+- **Niedostępna pozycja**: w `tracks` nie ma wiersza o tym `uri` (plik usunięty, folder
+  usunięty z biblioteki albo jeszcze nieprzeskanowany, inne źródło). Pozycja zostaje na
+  playliście; GUI pokazuje ją jako niedostępną (bez tagów i okładki, nie gra jej). Gdy
+  skaner znów znajdzie plik, utwór dostaje nowe `tracks.id`, a pozycja **sama wraca**
+  — z tym samym `id` i miejscem. Złączenie: `LEFT JOIN tracks t ON t.uri = i.uri`,
+  `t.id IS NULL` = niedostępna.
+- Zapis wyłącznie przez demona (polecenia `playlist_*`, `PROTOCOL.md`), każda zmiana
+  w jednej transakcji `BEGIN IMMEDIATE`; po niej demon rozgłasza `playlists_changed`,
+  a klient czyta bazę od nowa.
+
 ## 4. Niezmienniki
 
 Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kaskadę:
@@ -374,6 +415,11 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 - **Historia przeżywa bibliotekę.** Usunięcie utworu albo folderu i zmiana tagów nie
   usuwają ani nie zmieniają wierszy `plays`; usunięcie utworu ustawia tylko
   `track_id = NULL`.
+- **Playlisty przeżywają bibliotekę.** Usunięcie utworu, folderu albo pliku z dysku nie
+  zmienia `playlists` ani `playlist_items`; pozycja jest wtedy tylko niedostępna.
+- **Pozycje playlisty** mają `position` 0 … n−1 bez dziur; usunięcie playlisty usuwa jej
+  pozycje (kaskada — `foreign_keys=ON` na każdym połączeniu do zapisu, także skanera
+  i historii).
 - Albumu ani wykonawcy, do którego coś się odwołuje, nie da się usunąć ręcznie
   (klucz obcy bez kaskady).
 
@@ -399,3 +445,4 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | 3 | `tracks.search_title`, `search_artist`, `search_album` (uzupełnione przez `apollon_fold()`), tabela FTS5 `tracks_fts` i jej triggery |
 | 4 | tabela `plays` (historia odsłuchań) i jej indeksy |
 | 5 | indeks `plays_counted_track` na `plays(counted, track_id)` |
+| 6 | tabele `playlists` i `playlist_items`, indeks `playlist_items_order` |

@@ -21,8 +21,11 @@
 #include "covers.h"
 #include "db.h"
 #include "db_internal.h"
+#include "db_read.h"
 #include "library.h"
+#include "platform/file.h"
 #include "platform/startup.h"
+#include "playlist_read.h"
 #include "scanner.h"
 #include "search.h"
 
@@ -726,6 +729,180 @@ out:
     return failed;
 }
 
+/* ---- playlisty a skaner -------------------------------------------------- */
+
+typedef struct {
+    GMutex lock;
+    GCond cond;
+    GArray *finished; /* int64_t scan_id */
+    int playlist_events;
+} pl_events;
+
+static void pl_emit(void *user, const protocol_message *event)
+{
+    pl_events *ev = user;
+    g_mutex_lock(&ev->lock);
+    if (event->u.event.type == PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED)
+        g_array_append_val(ev->finished, event->u.event.scan.scan_id);
+    else if (event->u.event.type == PROTOCOL_EVENT_PLAYLISTS_CHANGED)
+        ev->playlist_events++;
+    g_cond_broadcast(&ev->cond);
+    g_mutex_unlock(&ev->lock);
+}
+
+/* library_scan i czekanie na jego library_scan_finished. */
+static bool pl_scan(library *lib, pl_events *ev)
+{
+    protocol_command c = {.cmd = PROTOCOL_CMD_LIBRARY_SCAN};
+    protocol_response r = {.ok = true};
+    if (library_command(lib, &c, &r) != LIBRARY_OK || !r.ok || r.result != PROTOCOL_RESULT_SCAN) {
+        protocol_response_clear(&r);
+        return false;
+    }
+    const int64_t id = r.scan_id;
+    protocol_response_clear(&r);
+    const gint64 deadline = g_get_monotonic_time() + WAIT_US;
+    bool found = false;
+    g_mutex_lock(&ev->lock);
+    while (!found) {
+        for (guint i = 0; i < ev->finished->len && !found; i++)
+            found = g_array_index(ev->finished, int64_t, i) == id;
+        if (!found && !g_cond_wait_until(&ev->cond, &ev->lock, deadline))
+            break;
+    }
+    g_mutex_unlock(&ev->lock);
+    return found;
+}
+
+/* Polecenie biblioteki; odpowiedź do *out (wołający czyści), true przy ok. */
+static bool pl_call(library *lib, protocol_command *c, protocol_response *out)
+{
+    *out = (protocol_response){.ok = true};
+    return library_command(lib, c, out) == LIBRARY_OK && out->ok;
+}
+
+/* Pozycje playlisty z bazy (czytelnik jak GUI). */
+static bool pl_items(const char *db_path, int64_t id, playlist_read_item **items, size_t *count)
+{
+    sqlite3 *conn = NULL;
+    bool found = false;
+    const bool ok = db_read_open(db_path, &conn) == DB_READ_OK &&
+                    playlist_read_get(conn, id, &found, NULL, items, count) == DB_READ_OK && found;
+    sqlite3_close(conn);
+    return ok;
+}
+
+/*
+ * Playlisty trzymają uri: usunięcie pliku i skan zabierają utwór z biblioteki,
+ * ale nie pozycję (niedostępna); plik z powrotem i skan — pozycja znów
+ * dostępna, z tym samym id. Uri z „\”, „/./” i innymi wielkościami liter
+ * trafiają do bazy w pisowni skanera.
+ */
+static int test_playlist_availability(const char *base, const inputs *in)
+{
+    int failed = 0;
+    char *db_path = g_strdup_printf("%s/playlisty.db", base);
+    char *root = g_strdup_printf("%s/Playlisty Łąka", base);
+    char *file = g_build_filename(root, "Żółw.flac", NULL);
+    char *other = g_build_filename(root, "inny.flac", NULL);
+    char *norm_root = NULL, *uri = NULL, *other_uri = NULL, *slashes = NULL, *lower = NULL;
+    library *lib = NULL;
+    playlist_read_item *items = NULL;
+    size_t count = 0;
+    protocol_response r = {0};
+    int64_t playlist = 0;
+    int64_t ids[4] = {0};
+    pl_events ev = {0};
+    g_mutex_init(&ev.lock);
+    g_cond_init(&ev.cond);
+    ev.finished = g_array_new(FALSE, FALSE, sizeof(int64_t));
+
+    CHECK(copy_file(in->pl, file) && copy_file(in->none, other));
+    norm_root = db_folder_normalize(root);
+    CHECK(norm_root != NULL);
+    uri = g_strconcat("local:", norm_root, "/Żółw.flac", NULL);
+    other_uri = g_strconcat("local:", norm_root, "/inny.flac", NULL);
+    /* Ta sama ścieżka z ukośnikami systemu i z "/./" oraz małymi literami. */
+    slashes = g_strconcat("local:", norm_root, "/Żółw.flac", NULL);
+    if (G_DIR_SEPARATOR == '\\')
+        g_strdelimit(slashes + strlen("local:"), "/", '\\');
+    char *dotted = g_strconcat(norm_root, "/./Żółw.flac", NULL);
+    char *down = platform_path_case_insensitive() ? g_utf8_strdown(dotted, -1) : g_strdup(dotted);
+    lower = g_strconcat("local:", down, NULL);
+    g_free(dotted);
+    g_free(down);
+
+    const library_config config = {.db_path = db_path, .emit = pl_emit, .user = &ev};
+    CHECK(library_new(&config, &lib) == LIBRARY_OK);
+    protocol_command add_folder = {.cmd = PROTOCOL_CMD_LIBRARY_ADD_FOLDER, .path = root};
+    CHECK(pl_call(lib, &add_folder, &r));
+    protocol_response_clear(&r);
+    CHECK(pl_scan(lib, &ev));
+
+    protocol_command create = {.cmd = PROTOCOL_CMD_PLAYLIST_CREATE, .name = "Skaner"};
+    CHECK(pl_call(lib, &create, &r) && r.result == PROTOCOL_RESULT_PLAYLIST);
+    playlist = r.playlist_id;
+    protocol_response_clear(&r);
+    char *uris[] = {uri, slashes, lower, other_uri, NULL};
+    protocol_command add = {
+        .cmd = PROTOCOL_CMD_PLAYLIST_ADD, .playlist_id = playlist, .uris = uris, .uri_count = 4};
+    CHECK(pl_call(lib, &add, &r) && r.result == PROTOCOL_RESULT_QUEUE_ADD && r.added == 4);
+    protocol_response_clear(&r);
+    g_mutex_lock(&ev.lock);
+    const int events = ev.playlist_events;
+    g_mutex_unlock(&ev.lock);
+    CHECK(events == 2);
+
+    /* Wszystkie trzy warianty to uri skanera; wszystko dostępne. */
+    CHECK(pl_items(db_path, playlist, &items, &count) && count == 4);
+    for (size_t i = 0; i < 4; i++) {
+        ids[i] = items[i].id;
+        CHECK(items[i].available);
+        CHECK(strcmp(items[i].uri, i < 3 ? uri : other_uri) == 0);
+    }
+    playlist_read_items_free(items, count);
+    items = NULL;
+
+    /* Plik znika: utwór z biblioteki tak, pozycje nie — trzy niedostępne. */
+    CHECK(g_remove(file) == 0);
+    CHECK(pl_scan(lib, &ev));
+    CHECK(pl_items(db_path, playlist, &items, &count) && count == 4);
+    for (size_t i = 0; i < 4; i++)
+        CHECK(items[i].id == ids[i] && items[i].available == (i == 3));
+    playlist_read_items_free(items, count);
+    items = NULL;
+
+    /* Plik wraca: pozycje same znów dostępne, te same id. */
+    CHECK(copy_file(in->pl, file));
+    CHECK(pl_scan(lib, &ev));
+    CHECK(pl_items(db_path, playlist, &items, &count) && count == 4);
+    for (size_t i = 0; i < 4; i++)
+        CHECK(items[i].id == ids[i] && items[i].available && items[i].track_id > 0);
+    /* Skan nie rozgłasza playlists_changed — klient odświeża po library_scan_finished. */
+    g_mutex_lock(&ev.lock);
+    const int after = ev.playlist_events;
+    g_mutex_unlock(&ev.lock);
+    CHECK(after == 2);
+
+out:
+    protocol_response_clear(&r);
+    playlist_read_items_free(items, count);
+    library_free(lib);
+    g_array_unref(ev.finished);
+    g_cond_clear(&ev.cond);
+    g_mutex_clear(&ev.lock);
+    g_free(lower);
+    g_free(slashes);
+    g_free(other_uri);
+    g_free(uri);
+    g_free(norm_root);
+    g_free(other);
+    g_free(file);
+    g_free(root);
+    g_free(db_path);
+    return failed;
+}
+
 /* ---- okładki ------------------------------------------------------------ */
 
 static int count_entries(const char *path)
@@ -965,6 +1142,7 @@ static int test_bad_config(void)
     const library_config lnone = {0};
     CHECK(library_new(&lnone, &lib) == LIBRARY_ERR_INVAL && lib == NULL);
     CHECK(library_handles(PROTOCOL_CMD_LIBRARY_SCAN) && !library_handles(PROTOCOL_CMD_PLAY));
+    CHECK(library_handles(PROTOCOL_CMD_PLAYLIST_MOVE) && !library_handles(PROTOCOL_CMD_QUEUE_ADD));
 out:
     return failed;
 }
@@ -1000,7 +1178,7 @@ int main(int argc, char **argv)
         failed = base == NULL || test_incremental(base, &in, SCANNER_DEFAULT_BATCH) != 0 ||
                  test_incremental(base, &in, 2) != 0 || test_perf_and_cancel(base, &in) != 0 ||
                  test_cancel_keeps(base, &in) != 0 || test_covers(base, &in) != 0 ||
-                 test_library_locks(base) != 0;
+                 test_library_locks(base) != 0 || test_playlist_availability(base, &in) != 0;
         if (base != NULL)
             remove_tree(base);
         g_free(base);
