@@ -716,6 +716,8 @@ static void apollon_window_init(ApollonWindow *win)
     gtk_widget_init_template(GTK_WIDGET(win));
     g_signal_connect(win->nav_list, "row-selected", G_CALLBACK(on_nav_selected), win);
     g_signal_connect(win, "map", G_CALLBACK(on_map), NULL);
+    /* Czarny margines CSD na Windowsie z GL (platform/window.h). */
+    platform_window_hide_csd_margin(GTK_WINDOW(win));
     g_signal_connect(win->albums_view, "add-folder", G_CALLBACK(on_add_folder), win);
     g_signal_connect(win->albums_view, "notify::sort", G_CALLBACK(on_sort_changed), win);
     g_signal_connect(win->albums_view, "open-album", G_CALLBACK(on_open_album), win);

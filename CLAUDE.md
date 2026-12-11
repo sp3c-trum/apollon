@@ -10,6 +10,12 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Build: meson compile -C build
 - Testy: meson test -C build --print-errorlogs
 - Pomiary czasu: meson test -C build --suite perf (domyślny przebieg je pomija)
+- Build do używania i oceny płynności GUI (ASan jest 2–4× wolniejszy):
+  meson setup build-rel --buildtype=release -Db_ndebug=if-release, potem
+  ./build-rel/client-gtk/apollon.exe --apollond build-rel/daemon/apollond.exe
+- Płynność: meson test -C build-rel --suite perf gui-frames-perf albo
+  ./build-rel/tests/test_gui_frames.exe [--only albums|artists|tracks|wheel|play|trans];
+  w działającym GUI APOLLON_FRAME_STATS=1 (statystyki klatek co 5 s w dzienniku)
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
 - GUI z katalogu build: ASAN_OPTIONS=malloc_context_size=0 ./build/client-gtk/apollon.exe --apollond build/daemon/apollond.exe
@@ -192,11 +198,30 @@ bieżącym krokiem i odhacz go po skończeniu.
   GTK, więc jego pliki (platform_gui_sources) kompiluje client-gtk, nie
   biblioteka platform linkowana przez demona. gtk_window_close() na oknie
   bez powierzchni nie robi nic (nie ma close-request).
-- Okno GUI nie ma marginesu cienia (window.csd w style.css): GTK 4.18 na
-  Windowsie z rendererem gl/vulkan po maksymalizacji i przywróceniu malował
-  margines na czarno (z GSK_RENDERER=cairo nie). Sprawdzone pomiarem
-  pikseli ramki; zmiana rozmiaru za krawędź i róg działa bez marginesu.
-  Na Linuksie do ponownej oceny (tam cień nie psuje się).
+- Czarna ramka okna: GTK 4.18 dla okna CSD zawsze dokłada ≥ 12 px
+  przezroczystego marginesu (uchwyty zmiany rozmiaru), niezależnie od
+  `margin` w CSS. Z rendererem GL na AMD (RX 7600) alfa nie dochodzi do DWM
+  i margines jest czarny od startu (z cairo przezroczysty).
+  platform_window_hide_csd_margin (platform/win32/window.c) ucina margines
+  regionem okna (SetWindowRgn po każdej klatce, gdy zmieni się prostokąt;
+  maksymalizacja = bez regionu) i sam robi zmianę rozmiaru z pasa przy
+  krawędzi (gdk_toplevel_begin_resize, kursor). Rogi kwadratowe
+  (.frame-clipped), bo region jest prostokątny. Zaokrąglenia DWM nie działają
+  na oknie z regionem. Sprawdzone pikselami na tle magenta.
+- Płynność GUI (M4.7, docs/M4 cycle.md „Płynność”): faza layout dominowała
+  przewijanie. GtkGridView trzyma ok. max-columns × 30 kart i przy zmianie
+  kotwicy przepina naraz do 80 — każda zmiana rozmiaru widżetu karty
+  (GtkLabel z nowym tekstem, GtkPicture z nową teksturą, widoczność)
+  przelicza układ. Dlatego w kartach i tabeli GtkInscription
+  i ApollonCoverImage (cover_image.c, rozmiar niezależny od tekstury), a słupki
+  „gra teraz” to ApollonEqBars (tick + queue_allocate tylko przy zmianie
+  piksela). Kółko myszy wygładza smooth_scroll.c (krok GTK page^(2/3) na
+  120 ms ease-out). Przełączanie widoków w panelu bez przenikania.
+  Budżet cover_cache: automatyczny (cover_cache_hold/release w bind/unbind).
+- test_gui_frames wstrzykuje kółko przez WM_MOUSEWHEEL (GDK bierze okno spod
+  kursora, WindowFromPoint), więc okno testu jest topmost; zasłonięte innym
+  topmost — „kółko nie dotarło” (to nie błąd kodu). Wyniki skaczą ±30 % między
+  przebiegami — porównuj kilka.
 - GUI z build nie znajdzie apollond (inny katalog): --apollond
   build/daemon/apollond.exe. Stan biblioteki w panelu idzie ze statystyk
   ApollonLibrary (library_query_stats_get), nie z search_summary().

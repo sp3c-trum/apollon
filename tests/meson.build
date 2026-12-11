@@ -457,6 +457,15 @@ test_ui_text = executable(
 
 test('ui-text', test_ui_text, depends: po_targets[0])
 
+# GUI: krzywa wygładzonego przewijania kółkiem (bez okna).
+test_scroll_logic = executable(
+  'test_scroll_logic',
+  'test_scroll_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+
+test('scroll-logic', test_scroll_logic)
+
 # GUI: style.css z zasobów parsuje się w GTK z MSYS2, a var(--…) działa.
 test_gtk_css = executable(
   'test_gtk_css',
@@ -559,11 +568,32 @@ test('now-view', test_now_view, env: gui_test_env, timeout: 120, is_parallel: fa
 test('now-view-perf', test_now_view, args: ['--perf'], env: gui_test_env, suite: 'perf',
   timeout: 120, is_parallel: false, depends: po_targets[0])
 
+# Płynność GUI (frame_monitor): przewijanie, kółko, słupki, przejścia na
+# bibliotece 2000 albumów / 20 000 utworów. Progi 45 fps tylko bez sanitizerów
+# (ocena w build-rel); pod ASan sam raport.
+test_gui_frames = executable(
+  'test_gui_frames',
+  'test_gui_frames.c',
+  'library_gen.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('gui-frames-perf', test_gui_frames, env: gui_test_env, suite: 'perf', timeout: 600,
+  is_parallel: false, depends: po_targets[0])
+
+# Statystyka czasów klatek bez GTK (percentyle, budżet 45 fps).
+test_frame_stats = executable(
+  'test_frame_stats',
+  'test_frame_stats.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('frame-stats', test_frame_stats)
+
 # Narzędzie (nie test): baza z N albumami i miniaturami do ręcznej próby
 # przewijania — build/tests/gen_library.exe <plik bazy> [albumy] [utwory].
 gen_library = executable(
   'gen_library',
   'gen_library.c',
+  'library_gen.c',
   dependencies: [apollond_core_dep, gtk_dep, platform_dep],
 )
 

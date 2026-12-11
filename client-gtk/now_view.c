@@ -7,6 +7,7 @@
 #include <glib/gi18n.h>
 
 #include "library_query.h"
+#include "smooth_scroll.h"
 #include "ui_text.h"
 
 /* ---- ApollonQueueItem ------------------------------------------------------- */
@@ -1029,6 +1030,8 @@ static void apollon_now_view_init(ApollonNowView *self)
     g_type_ensure(ADW_TYPE_BUTTON_CONTENT);
     g_type_ensure(ADW_TYPE_WRAP_BOX);
     gtk_widget_init_template(GTK_WIDGET(self));
+    smooth_scroll_attach(GTK_SCROLLED_WINDOW(self->stage_scroller));
+    smooth_scroll_attach(GTK_SCROLLED_WINDOW(self->queue_scroller));
     self->state = PROTOCOL_STATE_STOPPED;
     self->queue_index = -1;
 

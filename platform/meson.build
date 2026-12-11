@@ -15,6 +15,7 @@ if host_machine.system() == 'windows'
   # AddFontResourceExW w gdi32, AllowSetForegroundWindow w user32.
   # Moduły z GTK (platform/window.h) — kompiluje je client-gtk.
   platform_gui_sources = files('win32/window.c')
+  platform_gui_deps = []
   # SHGetKnownFolderPath w shell32, CoTaskMemFree w ole32.
   platform_system_deps = [
     meson.get_compiler('c').find_library('ole32'),
@@ -36,6 +37,7 @@ else
   )
   platform_system_deps = []
   platform_gui_sources = files('posix/window.c')
+  platform_gui_deps = []
 endif
 
 # Nagłówki dołącza się jako "platform/<nazwa>.h".

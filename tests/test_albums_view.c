@@ -199,6 +199,37 @@ static void test_cover_cache(const char *base)
     CHECK(spin_until(called, &miss, 10000));
     CHECK(miss.hits == 1);
 
+    /* Budżet automatyczny: 2 × dowiązane tekstury, w granicach 64–192 MB. */
+    CHECK(cover_cache_budget_for(0) == COVER_CACHE_BUDGET_MIN);
+    CHECK(cover_cache_budget_for(40u * 1024 * 1024) == 80u * 1024 * 1024);
+    CHECK(cover_cache_budget_for(1024u * 1024 * 1024) == COVER_CACHE_BUDGET_MAX);
+    {
+        cover_cache *a = cover_cache_new(dir, COVER_CACHE_BUDGET_AUTO);
+        CHECK(cover_cache_budget(a) == COVER_CACHE_BUDGET_MIN);
+        /* 60 kart przy skali 1 (256 px): 15 MB × 2 < 64 MB. */
+        for (int i = 0; i < 60; i++)
+            cover_cache_hold(a, cover_cache_size_for_scale(1));
+        CHECK(cover_cache_budget(a) == COVER_CACHE_BUDGET_MIN);
+        /* Te same karty przy skali 2 (512 px): 60 MB × 2 = 120 MB. */
+        for (int i = 0; i < 60; i++) {
+            cover_cache_release(a, 256);
+            cover_cache_hold(a, cover_cache_size_for_scale(2));
+        }
+        CHECK(cover_cache_budget(a) == 120u * 1024 * 1024);
+        /* Siatka GTK (~250 kart × 1 MB): górna granica. */
+        for (int i = 0; i < 200; i++)
+            cover_cache_hold(a, 512);
+        CHECK(cover_cache_budget(a) == COVER_CACHE_BUDGET_MAX);
+        for (int i = 0; i < 260; i++)
+            cover_cache_release(a, 512);
+        CHECK(cover_cache_budget(a) == COVER_CACHE_BUDGET_MIN);
+        cover_cache_free(a);
+        /* Stały budżet nie zależy od kart. */
+        cover_cache_hold(c, 512);
+        CHECK(cover_cache_budget(c) == 2 * 256 * 256 * 4);
+        cover_cache_release(c, 512);
+    }
+
     /* Zwolnienie z żądaniem w toku: callback już nie przyjdzie. */
     gone = (cover_result){0};
     cover_cache_request(c, "h1", 256, on_cover, &gone);
@@ -320,7 +351,7 @@ static void test_view(const char *base)
     ApollonLibrary *lib = NULL, *empty = NULL;
     GtkWindow *win = NULL;
     ApollonAlbumsView *view = NULL;
-    cover_cache *cache = cover_cache_new(covers, COVER_CACHE_BUDGET);
+    cover_cache *cache = cover_cache_new(covers, COVER_CACHE_BUDGET_AUTO);
     ApollonNowPlaying *np = apollon_now_playing_new();
     int64_t folder = 0;
     int adds = 0, cancels = 0;

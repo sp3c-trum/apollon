@@ -16,12 +16,36 @@
 
 #include <gtk/gtk.h>
 
-#define COVER_CACHE_BUDGET (96u * 1024u * 1024u)
+/*
+ * Budżet automatyczny: 2 × bajty tekstur kart dowiązanych teraz do okładek
+ * (zapas na przewijanie wstecz), w granicach MIN…MAX. Siatka GTK trzyma ok.
+ * 250 dowiązanych kart, a stały budżet 96 MB przy 512 px (1 MB na okładkę)
+ * wyrzucał okładki, które za chwilę znów były potrzebne.
+ */
+#define COVER_CACHE_BUDGET_AUTO 0u
+#define COVER_CACHE_BUDGET_MIN (64u * 1024u * 1024u)
+#define COVER_CACHE_BUDGET_MAX (192u * 1024u * 1024u)
 
 typedef struct cover_cache cover_cache;
 
-/* covers_dir: katalog miniatur (UTF-8). budget: bajty tekstur (RGBA). */
+/*
+ * covers_dir: katalog miniatur (UTF-8). budget: bajty tekstur (RGBA) albo
+ * COVER_CACHE_BUDGET_AUTO.
+ */
 cover_cache *cover_cache_new(const char *covers_dir, gsize budget);
+
+/* Budżet automatyczny dla held_bytes bajtów tekstur dowiązanych kart. */
+gsize cover_cache_budget_for(gsize held_bytes);
+
+/*
+ * Karta pokazująca okładki rozmiaru size: hold przy bind, release przy unbind
+ * (z tym samym size). Steruje budżetem automatycznym.
+ */
+void cover_cache_hold(cover_cache *c, int size);
+void cover_cache_release(cover_cache *c, int size);
+
+/* Bieżący budżet w bajtach. */
+gsize cover_cache_budget(cover_cache *c);
 /* Anuluje wszystkie żądania (ich callbacki już nie przyjdą). NULL dozwolony. */
 void cover_cache_free(cover_cache *c);
 

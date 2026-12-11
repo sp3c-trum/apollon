@@ -70,16 +70,26 @@ window {
 }
 
 /*
- * Okno bez marginesu na cień. GTK 4.18 na Windowsie z rendererem GPU (gl,
- * vulkan — domyślny) po maksymalizacji i przywróceniu rysuje przezroczysty
- * margines cienia na czarno (pasy wokół okna); z cairo nie, ale to rysowanie
- * programowe. Bez marginesu nie ma czego zaczernić, a krawędzie i rogi dalej
- * służą do zmiany rozmiaru. Cienką ramkę daje wewnętrzny cień 1 px.
+ * Okno bez cienia CSD: margin 0 i cienka ramka wewnętrznym cieniem 1 px.
+ * Sam margin 0 nie usuwa marginesu okna — GTK 4.18 zawsze dokłada co najmniej
+ * 12 px przezroczystego pasa na uchwyty zmiany rozmiaru, a z rendererem GL
+ * (na części sterowników, np. AMD) ten pas wychodził czarny. Na Windowsie
+ * ucina go region okna, patrz window.csd.frame-clipped niżej.
  */
 window.csd,
 window.csd:backdrop {
   margin: 0;
   box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+/*
+ * Windows: margines CSD jest ucięty regionem okna (platform_window_hide_csd_margin),
+ * bo z GL wychodził czarny (sterownik nie oddaje DWM kanału alfa). Region jest
+ * prostokątny, więc GTK rysuje kwadratowe rogi — inaczej w rogach zostałyby
+ * czarne trójkąty.
+ */
+window.csd.frame-clipped {
+  border-radius: 0;
 }
 
 /* ======================================================================
@@ -633,26 +643,11 @@ row.playing:hover .eq-bars {
   background-color: var(--accent);
 }
 
-row.playing .eq-bar {
-  animation: eq-bounce 1s ease-in-out infinite alternate;
-}
-
-row.playing .eq-bar-2 {
-  animation-delay: -0.35s;
-}
-
-row.playing .eq-bar-3 {
-  animation-delay: -0.7s;
-}
-
-row.playing.paused .eq-bar {
-  animation-play-state: paused;
-}
-
-@keyframes eq-bounce {
-  from { min-height: 3px; }
-  to { min-height: 14px; }
-}
+/*
+ * Ruch słupków liczy ApollonEqBars (eq_bars.c) w alokacji: @keyframes na
+ * min-height przeliczały co klatkę układ całej listy. Tu tylko wygląd:
+ * .eq-bar min-height = najniższy słupek, .eq-bars min-height = najwyższy.
+ */
 
 .track-time {
   margin-left: 16px;

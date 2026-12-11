@@ -8,6 +8,7 @@
 #include "albums_view.h"
 #include "cover_cache.h"
 #include "fonts.h"
+#include "frame_monitor.h"
 #include "gui_settings.h"
 #include "ipc_client_async.h"
 #include "library_model.h"
@@ -77,6 +78,8 @@ struct _ApollonApp {
     guint scan_timer;
     /* add_batch w toku; po ipc_async_free ich odpowiedzi już nie przyjdą — zwalnia shutdown. */
     GSList *add_batches;
+    /* APOLLON_FRAME_STATS: pomiar płynności okna (frame_monitor.h), inaczej NULL. */
+    frame_monitor *frames;
 };
 
 /* „albumy pojawiają się na bieżąco”: co tyle sekund odczyt bazy w trakcie skanu. */
@@ -770,7 +773,7 @@ static void apollon_app_startup(GApplication *app)
     self->player = album_player_new(apollon_library_get_db_path(self->library), &player_ops);
     char *db_dir = g_path_get_dirname(apollon_library_get_db_path(self->library));
     char *covers_dir = g_build_filename(db_dir, "covers", NULL);
-    self->covers = cover_cache_new(covers_dir, COVER_CACHE_BUDGET);
+    self->covers = cover_cache_new(covers_dir, COVER_CACHE_BUDGET_AUTO);
     g_free(covers_dir);
     g_free(db_dir);
     self->np = apollon_now_playing_new();
@@ -814,6 +817,8 @@ static void apollon_app_activate(GApplication *app)
         g_signal_connect(now, "play-index", G_CALLBACK(on_play_index), self);
         g_signal_connect(win, "notify::now-open", G_CALLBACK(on_now_open), self);
         sync_window(self, APOLLON_WINDOW(win));
+        if (self->frames == NULL)
+            self->frames = frame_monitor_from_env(GTK_WIDGET(win));
     }
     gtk_window_present(win);
 }
@@ -830,6 +835,7 @@ static void apollon_app_shutdown(GApplication *app)
         self->scan_timer = 0;
     }
     g_clear_pointer(&self->instance, platform_single_instance_free);
+    g_clear_pointer(&self->frames, frame_monitor_free);
     G_APPLICATION_CLASS(apollon_app_parent_class)->shutdown(app);
 }
 

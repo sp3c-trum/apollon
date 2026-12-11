@@ -535,11 +535,11 @@ static void test_tracks_big(ApollonLibrary *lib)
     collect_rows(table, "playing", rows);
     GPtrArray *labels = g_ptr_array_new();
     if (rows->len == 1)
-        collect(rows->pdata[0], GTK_TYPE_LABEL, labels);
+        collect(rows->pdata[0], GTK_TYPE_INSCRIPTION, labels);
     bool title_ok = false;
     for (guint i = 0; i < labels->len; i++)
-        title_ok =
-            title_ok || g_strcmp0(gtk_label_get_text(labels->pdata[i]), track_title_at(m, 0)) == 0;
+        title_ok = title_ok ||
+                   g_strcmp0(gtk_inscription_get_text(labels->pdata[i]), track_title_at(m, 0)) == 0;
     g_ptr_array_unref(labels);
     g_ptr_array_unref(rows);
     CHECK(title_ok);

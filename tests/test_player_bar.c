@@ -703,7 +703,7 @@ int main(int argc, char **argv)
     char *covers_dir = g_build_filename(base, "baza", "covers", NULL);
     char *ini = g_build_filename(base, "konfiguracja", "gui.ini", NULL);
     ApollonLibrary *lib = NULL;
-    cover_cache *covers = cover_cache_new(covers_dir, COVER_CACHE_BUDGET);
+    cover_cache *covers = cover_cache_new(covers_dir, COVER_CACHE_BUDGET_AUTO);
     ApollonNowPlaying *np = apollon_now_playing_new();
 
     CHECK(build_db(db_path) == DB_OK);

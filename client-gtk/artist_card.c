@@ -3,14 +3,14 @@
 #include <glib/gi18n.h>
 
 #include "album_card.h"
+#include "cover_image.h"
 #include "ui_text.h"
 
 struct _ApollonArtistCard {
     GtkWidget parent;
     GtkWidget *square;
-    GtkPicture *picture;
-    GtkWidget *placeholder;
-    GtkLabel *name, *counts;
+    ApollonCoverImage *cover;
+    GtkInscription *name, *counts;
     ApollonArtistItem *artist;
     gulong notify_id;
     cover_cache *covers;
@@ -24,8 +24,7 @@ G_DEFINE_FINAL_TYPE(ApollonArtistCard, apollon_artist_card, GTK_TYPE_WIDGET)
 
 static void show_texture(ApollonArtistCard *card, GdkTexture *texture)
 {
-    gtk_picture_set_paintable(card->picture, GDK_PAINTABLE(texture));
-    gtk_widget_set_visible(card->placeholder, texture == NULL);
+    apollon_cover_image_set_texture(card->cover, texture);
 }
 
 static void on_cover(GdkTexture *texture, gpointer user)
@@ -39,7 +38,7 @@ static void load_cover(ApollonArtistCard *card)
 {
     const char *hash = apollon_artist_item_get_cover(card->artist);
     if (g_strcmp0(hash, card->cover_hash) == 0 &&
-        (card->request != 0 || gtk_picture_get_paintable(card->picture) != NULL))
+        (card->request != 0 || apollon_cover_image_get_texture(card->cover) != NULL))
         return;
     if (card->request != 0 && card->covers != NULL)
         cover_cache_cancel(card->covers, card->request);
@@ -61,10 +60,10 @@ static void load_cover(ApollonArtistCard *card)
 static void update_texts(ApollonArtistCard *card)
 {
     const char *name = apollon_artist_item_get_name(card->artist);
-    gtk_label_set_text(card->name, name != NULL ? name : _("Nieznany wykonawca"));
+    gtk_inscription_set_text(card->name, name != NULL ? name : _("Nieznany wykonawca"));
     char *counts = ui_text_artist_counts(apollon_artist_item_get_albums(card->artist),
                                          apollon_artist_item_get_tracks(card->artist));
-    gtk_label_set_text(card->counts, counts);
+    gtk_inscription_set_text(card->counts, counts);
     g_free(counts);
 }
 
@@ -86,6 +85,8 @@ void apollon_artist_card_bind(ApollonArtistCard *card, ApollonArtistItem *artist
     card->artist = g_object_ref(artist);
     card->covers = covers;
     card->cover_size = cover_size;
+    if (covers != NULL)
+        cover_cache_hold(covers, cover_size);
     card->notify_id = g_signal_connect(artist, "notify", G_CALLBACK(on_artist_notify), card);
     update_texts(card);
     load_cover(card);
@@ -104,6 +105,8 @@ void apollon_artist_card_unbind(ApollonArtistCard *card)
     }
     g_clear_pointer(&card->cover_hash, g_free);
     show_texture(card, NULL);
+    if (card->covers != NULL)
+        cover_cache_release(card->covers, card->cover_size);
     card->covers = NULL;
     apollon_artist_card_set_playing(card, FALSE);
 }
@@ -167,32 +170,23 @@ static void apollon_artist_card_init(ApollonArtistCard *card)
     GtkWidget *avatar = gtk_overlay_new();
     gtk_widget_add_css_class(avatar, "artist-avatar");
     gtk_widget_set_overflow(avatar, GTK_OVERFLOW_HIDDEN);
-    card->picture = GTK_PICTURE(gtk_picture_new());
-    gtk_picture_set_content_fit(card->picture, GTK_CONTENT_FIT_COVER);
-    gtk_picture_set_can_shrink(card->picture, TRUE);
-    gtk_widget_set_hexpand(GTK_WIDGET(card->picture), TRUE);
-    gtk_widget_set_vexpand(GTK_WIDGET(card->picture), TRUE);
-    gtk_overlay_set_child(GTK_OVERLAY(avatar), GTK_WIDGET(card->picture));
-    card->placeholder = gtk_image_new_from_icon_name("avatar-default-symbolic");
-    gtk_widget_add_css_class(card->placeholder, "cover-placeholder");
-    gtk_widget_set_halign(card->placeholder, GTK_ALIGN_CENTER);
-    gtk_widget_set_valign(card->placeholder, GTK_ALIGN_CENTER);
-    gtk_widget_set_can_target(card->placeholder, FALSE);
-    gtk_overlay_add_overlay(GTK_OVERLAY(avatar), card->placeholder);
+    card->cover = APOLLON_COVER_IMAGE(apollon_cover_image_new("avatar-default-symbolic"));
+    gtk_overlay_set_child(GTK_OVERLAY(avatar), GTK_WIDGET(card->cover));
     card->square = apollon_square_new(avatar);
     gtk_widget_add_css_class(card->square, "artist-avatar-frame");
     gtk_widget_set_parent(card->square, self);
 
-    card->name = GTK_LABEL(gtk_label_new(NULL));
-    gtk_label_set_ellipsize(card->name, PANGO_ELLIPSIZE_END);
-    gtk_label_set_single_line_mode(card->name, TRUE);
+    /* GtkInscription: przepięcie karty bez pomiaru tekstu (jak w album_card.c). */
+    card->name = GTK_INSCRIPTION(gtk_inscription_new(NULL));
+    gtk_inscription_set_text_overflow(card->name, GTK_INSCRIPTION_OVERFLOW_ELLIPSIZE_END);
+    gtk_inscription_set_xalign(card->name, 0.5f);
     gtk_widget_add_css_class(GTK_WIDGET(card->name), "item-title");
     gtk_widget_add_css_class(GTK_WIDGET(card->name), "artist-card-name");
     gtk_widget_set_parent(GTK_WIDGET(card->name), self);
 
-    card->counts = GTK_LABEL(gtk_label_new(NULL));
-    gtk_label_set_ellipsize(card->counts, PANGO_ELLIPSIZE_END);
-    gtk_label_set_single_line_mode(card->counts, TRUE);
+    card->counts = GTK_INSCRIPTION(gtk_inscription_new(NULL));
+    gtk_inscription_set_text_overflow(card->counts, GTK_INSCRIPTION_OVERFLOW_ELLIPSIZE_END);
+    gtk_inscription_set_xalign(card->counts, 0.5f);
     gtk_widget_add_css_class(GTK_WIDGET(card->counts), "secondary");
     gtk_widget_set_parent(GTK_WIDGET(card->counts), self);
 }

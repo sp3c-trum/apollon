@@ -2,6 +2,7 @@
 
 #include <glib/gi18n.h>
 
+#include "smooth_scroll.h"
 #include "track_logic.h"
 #include "track_row.h"
 #include "ui_text.h"
@@ -565,6 +566,7 @@ static void apollon_album_view_class_init(ApollonAlbumViewClass *klass)
 static void apollon_album_view_init(ApollonAlbumView *view)
 {
     gtk_widget_init_template(GTK_WIDGET(view));
+    smooth_scroll_attach(view->scroll);
 
     view->actions = g_simple_action_group_new();
     g_action_map_add_action_entries(G_ACTION_MAP(view->actions), action_entries,

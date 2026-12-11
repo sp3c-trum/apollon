@@ -3,6 +3,7 @@
 #include <glib/gi18n.h>
 
 #include "artist_card.h"
+#include "smooth_scroll.h"
 #include "ui_text.h"
 
 struct _ApollonArtistsView {
@@ -349,6 +350,7 @@ static void apollon_artists_view_class_init(ApollonArtistsViewClass *klass)
 static void apollon_artists_view_init(ApollonArtistsView *view)
 {
     gtk_widget_init_template(GTK_WIDGET(view));
+    smooth_scroll_attach(GTK_SCROLLED_WINDOW(gtk_widget_get_parent(GTK_WIDGET(view->grid))));
     view->bound = g_hash_table_new(NULL, NULL);
     view->sort = APOLLON_ARTIST_SORT_NAME;
 

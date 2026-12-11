@@ -50,6 +50,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 4. Widok albumu i lista utworów (GtkColumnView) z sortowaniem po kolumnach. (Także: nawigacja AdwNavigationView w Albumach i Wykonawcach, siatka Wykonawców z sortowaniami, strona wykonawcy, filtr Utworów, stany wiersza „gra teraz”, Losowo i Dodaj do kolejki.)
 - [x] 5. Dolny pasek odtwarzania: okładka, tytuł, przyciski, suwak pozycji, głośność. (Także: stan wyłącznie z demona, pasek offline bez połączenia, skróty spacja / Ctrl+←→ / Ctrl+F, Wycisz z zapamiętaniem w gui.ini, przenikanie poświaty przy zmianie utworu, krzywa głośności (volume/100)³ w demonie. Losowo i Powtarzaj czekają nieaktywne na tryby w demonie; przycisk kolejki — M4.6.)
 - [x] 6. Widok „Teraz odtwarzane” z dużą okładką. (Także: polecenie `queue_list` stronicowane z limitem bajtów strony i zdarzenie `queue_changed` z `queue_version`; panel kolejki TERAZ / DALEJ z dwuklikiem → `play {index}`; sterowanie wspólne z paskiem (ApollonPlaybackControls); mocniejsza poświata i scrim; Esc / Zwiń / Ctrl+F. Przełącznik Tekst nieaktywny do M8.)
+- [x] 7. Płynność GUI (≥ 45 fps przy przewijaniu i animacjach, na prośbę użytkownika po M4.6): pomiar klatek (APOLLON_FRAME_STATS, gui-frames-perf), karty i tabela bez przeliczania układu przy przewijaniu, wygładzone kółko myszy, słupki „gra teraz” bez layoutu, automatyczny budżet okładek, czarna ramka okna (region), kropka między wykonawcą a rokiem w widoku albumu. Wyniki: docs/M4 cycle.md „Płynność GUI”.
 
 ## M5 — Integracja z Windowsem i miniodtwarzacz
 

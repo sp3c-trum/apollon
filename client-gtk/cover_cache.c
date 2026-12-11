@@ -26,6 +26,8 @@ struct pending {
 struct cover_cache {
     char *dir;
     gsize budget, bytes;
+    gboolean auto_budget;
+    gsize held;          /* bajty tekstur dowiązanych kart (cover_cache_hold) */
     GHashTable *entries; /* key → entry* */
     GQueue lru;          /* głowa = ostatnio użyte */
     GHashTable *pending; /* key → pending* (żądanie, na które można się dopisać) */
@@ -55,7 +57,8 @@ cover_cache *cover_cache_new(const char *covers_dir, gsize budget)
 {
     cover_cache *c = g_new0(cover_cache, 1);
     c->dir = g_strdup(covers_dir);
-    c->budget = budget;
+    c->auto_budget = budget == COVER_CACHE_BUDGET_AUTO;
+    c->budget = c->auto_budget ? cover_cache_budget_for(0) : budget;
     c->entries = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, entry_free);
     g_queue_init(&c->lru);
     c->pending = g_hash_table_new(g_str_hash, g_str_equal);
@@ -109,6 +112,44 @@ GdkTexture *cover_cache_lookup(cover_cache *c, const char *hash, int size)
     g_queue_unlink(&c->lru, &e->link);
     g_queue_push_head_link(&c->lru, &e->link);
     return g_object_ref(e->texture);
+}
+
+gsize cover_cache_budget_for(gsize held_bytes)
+{
+    const gsize want = held_bytes * 2;
+    return CLAMP(want, (gsize)COVER_CACHE_BUDGET_MIN, (gsize)COVER_CACHE_BUDGET_MAX);
+}
+
+static gsize texture_bytes(int size)
+{
+    return size > 0 ? (gsize)size * (gsize)size * 4 : 0;
+}
+
+static void update_budget(cover_cache *c)
+{
+    if (c->auto_budget)
+        c->budget = cover_cache_budget_for(c->held);
+}
+
+void cover_cache_hold(cover_cache *c, int size)
+{
+    g_return_if_fail(c != NULL);
+    c->held += texture_bytes(size);
+    update_budget(c);
+}
+
+void cover_cache_release(cover_cache *c, int size)
+{
+    g_return_if_fail(c != NULL);
+    const gsize b = texture_bytes(size);
+    c->held = c->held >= b ? c->held - b : 0;
+    /* Zmniejszony budżet działa przy następnym zapisie (nic nie wyrzucamy tu). */
+    update_budget(c);
+}
+
+gsize cover_cache_budget(cover_cache *c)
+{
+    return c != NULL ? c->budget : 0;
 }
 
 static void store(cover_cache *c, const char *key, GdkTexture *texture)

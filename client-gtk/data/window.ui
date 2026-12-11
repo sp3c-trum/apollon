@@ -330,7 +330,10 @@
                             <property name="name">views</property>
                             <property name="child">
                           <object class="GtkStack" id="view_stack">
-                            <property name="transition-type">crossfade</property>
+                            <!-- Bez przenikania: crossfade rysował oba pełne widoki
+                                 (dwie siatki) przez offscreen i klatki przejścia
+                                 przekraczały 22 ms (gui-frames-perf, DESIGN.md §10). -->
+                            <property name="transition-type">none</property>
                             <style>
                               <class name="view-stack"/>
                             </style>

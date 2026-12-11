@@ -2,6 +2,7 @@
 
 #include <glib/gi18n.h>
 
+#include "cover_image.h"
 #include "ui_text.h"
 
 /* ---- kwadrat: wysokość = szerokość --------------------------------------- */
@@ -83,12 +84,11 @@ struct _ApollonAlbumCard {
     GtkWidget parent;
 
     GtkWidget *square;
-    GtkPicture *picture;
-    GtkWidget *placeholder;
+    ApollonCoverImage *cover;
     GtkWidget *play;
     GtkWidget *badge;
-    GtkLabel *title;
-    GtkLabel *subtitle;
+    GtkInscription *title;
+    GtkInscription *subtitle;
 
     ApollonAlbumItem *album;
     gulong notify_id;
@@ -106,8 +106,7 @@ G_DEFINE_FINAL_TYPE(ApollonAlbumCard, apollon_album_card, GTK_TYPE_WIDGET)
 
 static void set_texture(ApollonAlbumCard *card, GdkTexture *texture)
 {
-    gtk_picture_set_paintable(card->picture, GDK_PAINTABLE(texture));
-    gtk_widget_set_visible(card->placeholder, texture == NULL);
+    apollon_cover_image_set_texture(card->cover, texture);
 }
 
 static void on_cover(GdkTexture *texture, gpointer user)
@@ -129,7 +128,7 @@ static void cancel_cover(ApollonAlbumCard *card)
 static void load_cover(ApollonAlbumCard *card, gboolean force)
 {
     const char *hash = card->album != NULL ? apollon_album_item_get_cover(card->album) : NULL;
-    const gboolean shown = gtk_picture_get_paintable(card->picture) != NULL;
+    const gboolean shown = apollon_cover_image_get_texture(card->cover) != NULL;
     if (!force && g_strcmp0(hash, card->cover_hash) == 0 && (shown || card->request != 0))
         return;
     cancel_cover(card);
@@ -153,10 +152,10 @@ static void update_texts(ApollonAlbumCard *card)
 {
     ApollonAlbumItem *a = card->album;
     const char *title = apollon_album_item_get_title(a);
-    gtk_label_set_text(card->title, title != NULL ? title : "");
+    gtk_inscription_set_text(card->title, title != NULL ? title : "");
     char *sub =
         ui_text_album_subtitle(apollon_album_item_get_artist(a), apollon_album_item_get_year(a));
-    gtk_label_set_text(card->subtitle, sub);
+    gtk_inscription_set_text(card->subtitle, sub);
     /* Czytnik ekranu: przycisk mówi, który album zagra. */
     char *label = g_strdup_printf(_("Odtwórz album %s"), title != NULL ? title : "");
     gtk_accessible_update_property(GTK_ACCESSIBLE(card->play), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
@@ -183,6 +182,8 @@ void apollon_album_card_bind(ApollonAlbumCard *card, ApollonAlbumItem *album, co
     card->album = g_object_ref(album);
     card->covers = covers;
     card->cover_size = cover_size;
+    if (covers != NULL)
+        cover_cache_hold(covers, cover_size);
     card->notify_id = g_signal_connect(album, "notify", G_CALLBACK(on_album_notify), card);
     update_texts(card);
     load_cover(card, TRUE);
@@ -199,6 +200,8 @@ void apollon_album_card_unbind(ApollonAlbumCard *card)
     }
     g_clear_pointer(&card->cover_hash, g_free);
     set_texture(card, NULL);
+    if (card->covers != NULL)
+        cover_cache_release(card->covers, card->cover_size);
     card->covers = NULL;
     apollon_album_card_set_playing(card, FALSE);
 }
@@ -236,7 +239,7 @@ void apollon_album_card_retry_cover(ApollonAlbumCard *card)
 gboolean apollon_album_card_has_cover(ApollonAlbumCard *card)
 {
     g_return_val_if_fail(APOLLON_IS_ALBUM_CARD(card), FALSE);
-    return gtk_picture_get_paintable(card->picture) != NULL;
+    return apollon_cover_image_get_texture(card->cover) != NULL;
 }
 
 static void on_play_clicked(GtkButton *button, gpointer user)
@@ -285,19 +288,9 @@ static void apollon_album_card_init(ApollonAlbumCard *card)
     gtk_widget_add_css_class(overlay, "cover");
     gtk_widget_set_overflow(overlay, GTK_OVERFLOW_HIDDEN);
 
-    card->picture = GTK_PICTURE(gtk_picture_new());
-    gtk_picture_set_content_fit(card->picture, GTK_CONTENT_FIT_COVER);
-    gtk_picture_set_can_shrink(card->picture, TRUE);
-    gtk_widget_set_hexpand(GTK_WIDGET(card->picture), TRUE);
-    gtk_widget_set_vexpand(GTK_WIDGET(card->picture), TRUE);
-    gtk_overlay_set_child(GTK_OVERLAY(overlay), GTK_WIDGET(card->picture));
-
-    card->placeholder = gtk_image_new_from_icon_name("audio-x-generic-symbolic");
-    gtk_widget_add_css_class(card->placeholder, "cover-placeholder");
-    gtk_widget_set_halign(card->placeholder, GTK_ALIGN_CENTER);
-    gtk_widget_set_valign(card->placeholder, GTK_ALIGN_CENTER);
-    gtk_widget_set_can_target(card->placeholder, FALSE);
-    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), card->placeholder);
+    /* Okładka i nuta zastępcza: zmiana okładki bez przeliczania układu siatki. */
+    card->cover = APOLLON_COVER_IMAGE(apollon_cover_image_new("audio-x-generic-symbolic"));
+    gtk_overlay_set_child(GTK_OVERLAY(overlay), GTK_WIDGET(card->cover));
 
     GtkWidget *scrim = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(scrim, "cover-scrim");
@@ -326,18 +319,19 @@ static void apollon_album_card_init(ApollonAlbumCard *card)
     card->square = apollon_square_new(overlay);
     gtk_widget_set_parent(card->square, self);
 
-    card->title = GTK_LABEL(gtk_label_new(NULL));
-    gtk_label_set_xalign(card->title, 0);
-    gtk_label_set_ellipsize(card->title, PANGO_ELLIPSIZE_END);
-    gtk_label_set_single_line_mode(card->title, TRUE);
+    /*
+     * GtkInscription, nie GtkLabel: rozmiar nie zależy od tekstu, więc przepięcie
+     * karty w przewijanej siatce (GTK przepina ich naraz dziesiątki) nie liczy
+     * układu Pango przy pomiarze — tylko przerysowanie.
+     */
+    card->title = GTK_INSCRIPTION(gtk_inscription_new(NULL));
+    gtk_inscription_set_text_overflow(card->title, GTK_INSCRIPTION_OVERFLOW_ELLIPSIZE_END);
     gtk_widget_add_css_class(GTK_WIDGET(card->title), "item-title");
     gtk_widget_add_css_class(GTK_WIDGET(card->title), "album-card-title");
     gtk_widget_set_parent(GTK_WIDGET(card->title), self);
 
-    card->subtitle = GTK_LABEL(gtk_label_new(NULL));
-    gtk_label_set_xalign(card->subtitle, 0);
-    gtk_label_set_ellipsize(card->subtitle, PANGO_ELLIPSIZE_END);
-    gtk_label_set_single_line_mode(card->subtitle, TRUE);
+    card->subtitle = GTK_INSCRIPTION(gtk_inscription_new(NULL));
+    gtk_inscription_set_text_overflow(card->subtitle, GTK_INSCRIPTION_OVERFLOW_ELLIPSIZE_END);
     gtk_widget_add_css_class(GTK_WIDGET(card->subtitle), "secondary");
     gtk_widget_set_parent(GTK_WIDGET(card->subtitle), self);
 }

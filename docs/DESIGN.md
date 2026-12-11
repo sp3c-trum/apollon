@@ -213,6 +213,9 @@ nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu. Żadnych em
 
 - Najechanie, zmiana koloru: 150 ms ease-out.
 - Przejścia między widokami: domyślne `AdwNavigationView`.
+- Przełączanie widoków w panelu bocznym (Albumy, Wykonawcy, Utwory): bez
+  animacji, od razu (jak w Spotify). Przenikanie rysowało oba pełne widoki
+  i klatki przekraczały 22 ms (pomiar gui-frames-perf, M4 „Płynność”).
 - Przenikanie poświaty: 600 ms.
 - Słupki „gra teraz”: spokojna animacja ok. 1 s na cykl, zatrzymana na pauzie.
 - Wszystko wyłączone, gdy `gtk-enable-animations` = false.

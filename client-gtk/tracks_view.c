@@ -2,6 +2,8 @@
 
 #include <glib/gi18n.h>
 
+#include "cover_image.h"
+#include "smooth_scroll.h"
 #include "track_logic.h"
 #include "track_row.h"
 #include "ui_text.h"
@@ -17,8 +19,8 @@ G_DECLARE_FINAL_TYPE(ApollonTrackThumb, apollon_track_thumb, APOLLON, TRACK_THUM
 
 struct _ApollonTrackThumb {
     GtkWidget parent;
-    GtkPicture *picture;
-    GtkWidget *placeholder, *play;
+    ApollonCoverImage *cover;
+    GtkWidget *play;
     ApollonTrackItem *track;
     ApollonNowPlaying *np;
     gulong uri_id, paused_id;
@@ -49,8 +51,7 @@ static void thumb_on_np(GObject *np, GParamSpec *pspec, gpointer user)
 
 static void thumb_show(ApollonTrackThumb *th, GdkTexture *texture)
 {
-    gtk_picture_set_paintable(th->picture, GDK_PAINTABLE(texture));
-    gtk_widget_set_visible(th->placeholder, texture == NULL);
+    apollon_cover_image_set_texture(th->cover, texture);
 }
 
 static void thumb_on_cover(GdkTexture *texture, gpointer user)
@@ -65,6 +66,8 @@ static void thumb_bind(ApollonTrackThumb *th, ApollonTrackItem *track, cover_cac
 {
     th->track = g_object_ref(track);
     th->covers = covers;
+    if (covers != NULL)
+        cover_cache_hold(covers, 256);
     if (np != NULL) {
         th->np = g_object_ref(np);
         th->uri_id = g_signal_connect(np, "notify::uri", G_CALLBACK(thumb_on_np), th);
@@ -95,6 +98,8 @@ static void thumb_unbind(ApollonTrackThumb *th)
     if (th->request != 0 && th->covers != NULL)
         cover_cache_cancel(th->covers, th->request);
     th->request = 0;
+    if (th->covers != NULL)
+        cover_cache_release(th->covers, 256);
     th->covers = NULL;
     if (th->np != NULL) {
         g_signal_handler_disconnect(th->np, th->uri_id);
@@ -182,14 +187,8 @@ static void apollon_track_thumb_init(ApollonTrackThumb *th)
     gtk_widget_set_overflow(overlay, GTK_OVERFLOW_HIDDEN);
     gtk_widget_set_halign(overlay, GTK_ALIGN_START);
     gtk_widget_set_valign(overlay, GTK_ALIGN_CENTER);
-    th->picture = GTK_PICTURE(gtk_picture_new());
-    gtk_picture_set_content_fit(th->picture, GTK_CONTENT_FIT_COVER);
-    gtk_picture_set_can_shrink(th->picture, TRUE);
-    gtk_overlay_set_child(GTK_OVERLAY(overlay), GTK_WIDGET(th->picture));
-    th->placeholder = gtk_image_new_from_icon_name("audio-x-generic-symbolic");
-    gtk_widget_add_css_class(th->placeholder, "cover-placeholder");
-    gtk_widget_set_can_target(th->placeholder, FALSE);
-    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), th->placeholder);
+    th->cover = APOLLON_COVER_IMAGE(apollon_cover_image_new("audio-x-generic-symbolic"));
+    gtk_overlay_set_child(GTK_OVERLAY(overlay), GTK_WIDGET(th->cover));
     th->play = gtk_button_new_from_icon_name("media-playback-start-symbolic");
     gtk_widget_add_css_class(th->play, "track-play");
     gtk_widget_set_focusable(th->play, FALSE); /* klawiatura: Enter na wierszu */
@@ -300,32 +299,47 @@ static char *cell_text(ApollonTrackItem *t, ApollonTrackSort column)
 
 static GQuark column_quark, handler_quark;
 
-static void text_update(GtkLabel *label, ApollonTrackItem *t)
+static void text_update(GtkInscription *cell, ApollonTrackItem *t)
 {
     const ApollonTrackSort column =
-        (ApollonTrackSort)GPOINTER_TO_INT(g_object_get_qdata(G_OBJECT(label), column_quark));
+        (ApollonTrackSort)GPOINTER_TO_INT(g_object_get_qdata(G_OBJECT(cell), column_quark));
     char *text = cell_text(t, column);
-    gtk_label_set_text(label, text);
+    gtk_inscription_set_text(cell, text);
     g_free(text);
 }
 
 static void text_on_revision(GObject *track, GParamSpec *pspec, gpointer user)
 {
     (void)pspec;
-    text_update(GTK_LABEL(user), APOLLON_TRACK_ITEM(track));
+    text_update(GTK_INSCRIPTION(user), APOLLON_TRACK_ITEM(track));
 }
 
 static void text_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
 {
     const ApollonTrackSort column = (ApollonTrackSort)GPOINTER_TO_INT(user);
     (void)f;
-    GtkWidget *label = gtk_label_new(NULL);
-    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
-    gtk_label_set_single_line_mode(GTK_LABEL(label), TRUE);
+    /*
+     * GtkInscription, nie GtkLabel: szerokość komórki nie zależy od tekstu, więc
+     * dowiązanie nowych wierszy przy przewijaniu nie zmienia szerokości kolumn
+     * (z GtkLabel każdy dłuższy tytuł przeliczał układ całej tabeli), a zmiana
+     * tekstu to samo przerysowanie. Kolumny liczbowe rezerwują znaki na
+     * najdłuższą wartość (rok, 1:23:45, „12 gru 2024”), tekstowe dzielą resztę.
+     */
+    GtkWidget *label = gtk_inscription_new(NULL);
+    GtkInscription *cell = GTK_INSCRIPTION(label);
+    gtk_inscription_set_text_overflow(cell, GTK_INSCRIPTION_OVERFLOW_ELLIPSIZE_END);
     const gboolean numeric = column == APOLLON_TRACK_SORT_YEAR ||
                              column == APOLLON_TRACK_SORT_DURATION ||
                              column == APOLLON_TRACK_SORT_ADDED;
-    gtk_label_set_xalign(GTK_LABEL(label), numeric ? 1.0f : 0.0f);
+    const guint chars = column == APOLLON_TRACK_SORT_YEAR       ? 4
+                        : column == APOLLON_TRACK_SORT_DURATION ? 7
+                        : column == APOLLON_TRACK_SORT_ADDED    ? 11
+                                                                : 0;
+    if (chars > 0) {
+        gtk_inscription_set_min_chars(cell, chars);
+        gtk_inscription_set_nat_chars(cell, chars);
+    }
+    gtk_inscription_set_xalign(cell, numeric ? 1.0f : 0.0f);
     gtk_widget_add_css_class(label,
                              column == APOLLON_TRACK_SORT_TITLE ? "track-title" : "track-cell");
     if (numeric)
@@ -339,7 +353,7 @@ static void text_bind(GtkSignalListItemFactory *f, GObject *object, gpointer use
     (void)f;
     (void)user;
     GtkListItem *li = GTK_LIST_ITEM(object);
-    GtkLabel *label = GTK_LABEL(gtk_list_item_get_child(li));
+    GtkInscription *label = GTK_INSCRIPTION(gtk_list_item_get_child(li));
     ApollonTrackItem *t = gtk_list_item_get_item(li);
     text_update(label, t);
     const gulong id = g_signal_connect(t, "notify::revision", G_CALLBACK(text_on_revision), label);
@@ -669,6 +683,7 @@ static GtkColumnViewColumn *add_column(ApollonTracksView *view, const char *titl
 static void apollon_tracks_view_init(ApollonTracksView *view)
 {
     gtk_widget_init_template(GTK_WIDGET(view));
+    smooth_scroll_attach(GTK_SCROLLED_WINDOW(gtk_widget_get_parent(GTK_WIDGET(view->table))));
     view->query = g_strdup("");
     view->sort = APOLLON_TRACK_SORT_ARTIST;
 

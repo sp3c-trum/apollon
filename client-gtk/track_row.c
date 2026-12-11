@@ -23,32 +23,12 @@ gboolean apollon_track_row_state(GtkWidget *cell, gboolean playing, gboolean pau
     return TRUE;
 }
 
-GtkWidget *apollon_eq_bars_new(void)
-{
-    GtkWidget *bars = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_add_css_class(bars, "eq-bars");
-    gtk_widget_set_halign(bars, GTK_ALIGN_START);
-    gtk_widget_set_valign(bars, GTK_ALIGN_CENTER);
-    gtk_widget_set_can_target(bars, FALSE);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(bars), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   _("Teraz gra"), -1);
-    for (int i = 1; i <= 3; i++) {
-        GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-        char cls[16];
-        g_snprintf(cls, sizeof(cls), "eq-bar-%d", i);
-        gtk_widget_add_css_class(bar, "eq-bar");
-        gtk_widget_add_css_class(bar, cls);
-        gtk_widget_set_valign(bar, GTK_ALIGN_END);
-        gtk_box_append(GTK_BOX(bars), bar);
-    }
-    return bars;
-}
-
 /* ===== wiersz listy albumu ================================================= */
 
 struct _ApollonTrackRow {
     GtkWidget parent;
     GtkWidget *number, *play;
+    ApollonEqBars *eq;
     GtkLabel *title, *feat, *time;
     ApollonTrackItem *track;
     ApollonNowPlaying *np;
@@ -65,8 +45,9 @@ static void row_update_state(ApollonTrackRow *row)
     const gboolean playing =
         row->track != NULL && row->np != NULL &&
         apollon_now_playing_is_uri(row->np, apollon_track_item_get_uri(row->track));
-    apollon_track_row_state(GTK_WIDGET(row), playing,
-                            playing && apollon_now_playing_get_paused(row->np));
+    const gboolean paused = playing && apollon_now_playing_get_paused(row->np);
+    apollon_track_row_state(GTK_WIDGET(row), playing, paused);
+    apollon_eq_bars_set_state(row->eq, playing, paused);
 }
 
 static void on_np_notify(GObject *np, GParamSpec *pspec, gpointer user)
@@ -130,6 +111,7 @@ void apollon_track_row_unbind(ApollonTrackRow *row)
     }
     g_clear_object(&row->track);
     apollon_track_row_state(GTK_WIDGET(row), FALSE, FALSE);
+    apollon_eq_bars_set_state(row->eq, FALSE, FALSE);
 }
 
 ApollonTrackItem *apollon_track_row_get_track(ApollonTrackRow *row)
@@ -187,7 +169,8 @@ static void apollon_track_row_init(ApollonTrackRow *row)
     gtk_label_set_xalign(GTK_LABEL(row->number), 0);
     gtk_widget_add_css_class(row->number, "track-number");
     gtk_overlay_set_child(GTK_OVERLAY(lead), row->number);
-    gtk_overlay_add_overlay(GTK_OVERLAY(lead), apollon_eq_bars_new());
+    row->eq = APOLLON_EQ_BARS(apollon_eq_bars_new());
+    gtk_overlay_add_overlay(GTK_OVERLAY(lead), GTK_WIDGET(row->eq));
     row->play = gtk_button_new_from_icon_name("media-playback-start-symbolic");
     gtk_widget_add_css_class(row->play, "track-play");
     gtk_widget_set_halign(row->play, GTK_ALIGN_START);

@@ -14,6 +14,7 @@
 
 #include <gtk/gtk.h>
 
+#include "eq_bars.h"
 #include "library_model.h"
 #include "now_playing.h"
 
@@ -24,9 +25,6 @@ G_BEGIN_DECLS
  * gdy `cell` nie jest (jeszcze) w wierszu.
  */
 gboolean apollon_track_row_state(GtkWidget *cell, gboolean playing, gboolean paused);
-
-/* Trzy słupki „gra teraz” (.eq-bars > .eq-bar); animacja wyłącznie w CSS. */
-GtkWidget *apollon_eq_bars_new(void);
 
 #define APOLLON_TYPE_TRACK_ROW (apollon_track_row_get_type())
 G_DECLARE_FINAL_TYPE(ApollonTrackRow, apollon_track_row, APOLLON, TRACK_ROW, GtkWidget)

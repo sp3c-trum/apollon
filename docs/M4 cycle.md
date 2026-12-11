@@ -221,6 +221,51 @@ Bez ASan start GUI z biblioteką trwa ułamek sekundy; z ASan trzeba
 `ASAN_OPTIONS=malloc_context_size=0`, inaczej minuty (rozwijanie stosu przy
 każdym malloc w czasie parsowania arkusza libadwaita).
 
+### Płynność GUI (M4.7, gałąź m4-plynnosc)
+
+Cel użytkownika: stałe ≥ 45 fps (klatka ≤ 22,2 ms) na monitorze 120/144 Hz.
+Pomiar: `gui-frames-perf` (tests/test_gui_frames.c, suite perf) w `build-rel`
+na bibliotece 2000 albumów / 20 000 utworów (tests/library_gen.c), okno
+1400×900, skala 150 %, renderer GskGLRenderer (domyślny; vulkan pada na
+ostrzeżeniu loadera, cairo 3–4× wolniejsze). Przewijanie 2500 px/s przez 3 s.
+Liczby to p95 odstępu klatek w ms; przebiegi różnią się o ±30 %.
+
+| Scenariusz | Przed | Po |
+| --- | --- | --- |
+| Albumy w dół / w górę | 20–32 / 41–61 | ~22 / ~22–29 |
+| Wykonawcy w dół / w górę | 21–35 / 27–38 | ~21 / ~24–26 |
+| Utwory w dół / w górę | 21–34 / 34–57 | ~23–27 / ~21–31 |
+| Kółko: przesunięcie na krok | cały krok (~70 px) w 1 klatce | 4–5 klatek, mediana ~10 px |
+| Strona albumu z grającym wierszem | 26,9 % wątku GTK | 6,2 % |
+| Przełączenie widoku (zimne) | kilka klatek 40–50 ms | 1 klatka 70–80 ms, potem nic |
+
+Co dawało koszt (rozbicie klatki na fazy update / layout / paint, frame_monitor.c):
+- **layout**, nie rysowanie: przy przewijaniu w górę GtkGridView przepinał
+  ~17 kart na klatkę (w dół ~1,4) — kotwica listy (`items_before =
+  center × align`) przeskakuje o wiersz i zmienia zakres żywych kart o
+  60–80. Nowa karta z GtkLabel liczyła tekst Pango przy pomiarze. Teraz
+  GtkInscription (rozmiar bez tekstu, zmiana tekstu = przerysowanie)
+  w kartach albumów i wykonawców i w komórkach tabeli (kolumny liczbowe
+  rezerwują znaki: rok 4, czas 7, dodano 11).
+- GtkPicture zgłaszał rozmiar tekstury, a zastępnik przełączał widoczność —
+  każda okładka przeliczała układ. ApollonCoverImage (cover_image.c) ma
+  rozmiar od rodzica, zastępnik chowa kryciem, rysuje trilinear (mipmapy).
+- Słupki na @keyframes min-height przeliczały układ listy co klatkę.
+  ApollonEqBars: tick, alokacja tylko przy zmianie wysokości o piksel.
+- Kółko: GTK przesuwa o page_size^(2/3) w jednej klatce. smooth_scroll.c
+  (krzywa w scroll_logic.c, test scroll-logic): 120 ms ease-out, kolejne
+  kroki doliczane, touchpad i Shift bez zmian, wyłączone bez animacji.
+- Budżet cover_cache: 2 × tekstury dowiązanych kart, 64–192 MB
+  (cover_cache_hold/release), zamiast stałych 96 MB.
+- Przenikanie view_stack → none (DESIGN.md §10).
+
+Sprawdzone i odrzucone (pomiar bez zysku): `-Db_lto=true` (Albumy p95 22–29 ms
+wobec 21–25 bez LTO — czas klatki siedzi w DLL GTK/GSK z MSYS2), reguły CSS `* + *` (wyłączenie nie
+zmieniło layoutu), skrócenie przenikania poświaty (mieści się, p95 12–13 ms).
+Niezrobione z planu, bo pomiar nie pokazał potrzeby: pozycja w ukrytym
+„Teraz odtwarzane”, przejścia najechania w trakcie przewijania, mniejsze
+tekstury miniatur w tabeli.
+
 ---
 
 ## 3. Środowisko i budowanie

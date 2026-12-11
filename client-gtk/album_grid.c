@@ -4,6 +4,7 @@
 
 #include "album_card.h"
 #include "library_model.h"
+#include "smooth_scroll.h"
 
 struct _ApollonAlbumGrid {
     GtkWidget parent;
@@ -236,4 +237,5 @@ static void apollon_album_grid_init(ApollonAlbumGrid *grid)
     gtk_scrolled_window_set_policy(grid->scroll, GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_child(grid->scroll, GTK_WIDGET(grid->view));
     gtk_widget_set_parent(GTK_WIDGET(grid->scroll), GTK_WIDGET(grid));
+    smooth_scroll_attach(grid->scroll);
 }

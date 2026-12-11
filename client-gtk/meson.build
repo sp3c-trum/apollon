@@ -31,10 +31,12 @@ apollon_gui_text = static_library(
   'apollon-gui-text',
   'album_player.c',
   'bar_logic.c',
+  'frame_stats.c',
   'gui_settings.c',
   'library_model.c',
   'now_playing.c',
   'queue_fetch.c',
+  'scroll_logic.c',
   'track_logic.c',
   'ui_text.c',
   c_args: gui_c_args,
@@ -61,24 +63,29 @@ apollon_gui_core = static_library(
   'artist_page.c',
   'artists_view.c',
   'cover_cache.c',
+  'cover_image.c',
+  'eq_bars.c',
   'fonts.c',
+  'frame_monitor.c',
   'glow.c',
   'now_view.c',
   'playback_controls.c',
   'player_bar.c',
+  'smooth_scroll.c',
   'theme.c',
   'track_row.c',
   'tracks_view.c',
   'window.c',
   platform_gui_sources,
   c_args: gui_c_args,
-  dependencies: [gtk_dep, adw_dep, ipc_client_dep, apollon_gui_text_dep],
+  dependencies: [gtk_dep, adw_dep, ipc_client_dep, apollon_gui_text_dep] + platform_gui_deps,
 )
 
 apollon_gui_core_dep = declare_dependency(
   link_with: apollon_gui_core,
   include_directories: include_directories('.'),
-  dependencies: [gtk_dep, adw_dep, ipc_client_dep, apollon_gui_text_dep, gui_resources_dep],
+  dependencies: [gtk_dep, adw_dep, ipc_client_dep, apollon_gui_text_dep, gui_resources_dep]
+  + platform_gui_deps,
 )
 
 apollon = executable(
