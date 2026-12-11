@@ -1,0 +1,149 @@
+<div align="center">
+
+# apollon
+
+**Szybki, natywny odtwarzacz muzyki dla Windowsa, napisany w C.**
+Pliki lokalne w centrum, FLAC jako format pierwszej klasy, dźwięk od razu po kliknięciu.
+
+![C17](https://img.shields.io/badge/C-17-555?logo=c)
+![GTK 4](https://img.shields.io/badge/GTK-4%20%2B%20libadwaita-4a86cf)
+![Windows](https://img.shields.io/badge/Windows-MSYS2%20CLANG64-0078d4?logo=windows)
+![Licencja MIT](https://img.shields.io/badge/licencja-MIT-green)
+
+<img src="docs/mockups/albumy.png" alt="Makieta widoku Albumy" width="820">
+
+<sub>Makieta widoku „Albumy” z <code>docs/mockups</code> — projekt wyglądu, według którego powstaje GUI.</sub>
+
+</div>
+
+---
+
+## Co to jest
+
+apollon to odtwarzacz dla tych, którzy trzymają muzykę na dysku i chcą, żeby po
+prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
+10 000 utworów. Wygląd jest nowoczesny i ciemny, inspirowany Sonorą.
+
+- **FLAC i MP3**, do 24 bit / 192 kHz, odtwarzanie **bez przerw (gapless)**.
+- **Biblioteka**: skaner folderów, tagi, okładki w trzech rozmiarach,
+  historia odsłuchań, wyszukiwanie pełnotekstowe bez polskich znaków.
+- **GUI** w GTK 4 + libadwaita: Albumy, Wykonawcy, Utwory, widok albumu,
+  „Teraz odtwarzane” z kolejką, pasek odtwarzania i skróty klawiszowe.
+- **Płynność**: przewijanie siatki 2000 albumów i tabeli 20 000 utworów
+  z klatką p95 ok. 21–31 ms (cel: ≥ 45 fps), start okna z biblioteką
+  w ok. 2,5 s.
+- **apollonctl** — pełne sterowanie z terminala.
+
+## Jak to działa
+
+Muzykę gra **demon `apollond`**, a programy z oknem i terminal są tylko jego
+klientami. Zamknięcie okna nie przerywa muzyki, dopóki działa inny klient,
+a miniodtwarzacz (M5) będzie po prostu kolejnym klientem.
+
+```
+ apollon (GTK)      apollonctl      miniodtwarzacz (M5)
+      │  \               │                │
+      │   └── odczyt SQLite (tylko do odczytu)
+      │                  │                │
+      └───────── named pipe, JSON lines ──┘
+                         │
+                     apollond
+   kolejka · kontroler · skaner · historia · baza SQLite
+                         │
+   dekoder (FLAC / MP3) → ring buffer → miniaudio (WASAPI)
+```
+
+- GUI uruchamia demona samo, równolegle ze startem okna, i łączy się, gdy ten
+  zgłosi gotowość. Demon nie ma okna ani konsoli.
+- Wątek audio nie alokuje pamięci, nie bierze blokad i nie robi I/O — dane
+  płyną przez lock-free ring buffer.
+- Kod zależny od systemu siedzi wyłącznie w `platform/` (`win32/`, `posix/`),
+  więc wersja na Linuksa to nowa implementacja tej warstwy, nie przepisywanie.
+
+Protokół IPC: [docs/PROTOCOL.md](docs/PROTOCOL.md) · baza biblioteki:
+[docs/DATABASE.md](docs/DATABASE.md) · wygląd: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Budowanie
+
+Wymagania: Windows 10/11 i [MSYS2](https://www.msys2.org/). W terminalu
+**MSYS2 CLANG64**:
+
+```sh
+pacman -S --needed mingw-w64-clang-x86_64-{toolchain,meson,ninja,pkgconf,gtk4,libadwaita,adwaita-icon-theme,hicolor-icon-theme,librsvg,gdk-pixbuf2,gettext-tools,flac,mpg123,ffmpeg,sqlite3}
+```
+
+Potem (Git Bash albo MSYS2, z `C:\msys64\clang64\bin` w `PATH`):
+
+```sh
+# build do używania
+meson setup build-rel --buildtype=release -Db_ndebug=if-release
+meson compile -C build-rel
+./build-rel/client-gtk/apollon.exe --apollond build-rel/daemon/apollond.exe
+
+# build deweloperski z ASan/UBSan i testy
+meson setup build -Db_sanitize=address,undefined
+meson compile -C build
+meson test -C build --print-errorlogs
+```
+
+Testy generują pliki audio ffmpegiem przy budowaniu; bez ffmpeg są pomijane,
+a nie oblane. Pomiary czasu (`--suite perf`: płynność klatek, start GUI,
+zapytania biblioteki) są poza domyślnym przebiegiem.
+
+**Font.** Interfejs używa kroju [Inter](https://rsms.me/inter/) zainstalowanego
+w systemie (pliki w `third_party/inter`; zainstaluje go instalator w M10).
+Bez niego apollon używa Segoe UI Variable.
+
+## Z terminala
+
+```sh
+apollonctl library add "D:/Muzyka"   # dodaj folder do biblioteki
+apollonctl scan                       # przeskanuj (tylko zmiany), z postępem
+apollonctl play --search "radiohead"  # zagraj wyniki wyszukiwania
+apollonctl seek +30                   # przewiń o 30 s
+apollonctl volume 40
+apollonctl status
+apollonctl watch                      # zdarzenia demona na żywo
+```
+
+Pełna lista: `apollonctl` bez argumentów.
+
+## Struktura
+
+| Katalog | Zawartość |
+| --- | --- |
+| `daemon/` | apollond: dekodery, player, kolejka, kontroler, skaner, okładki, historia, baza |
+| `client-gtk/` | apollon — GUI (GTK 4 + libadwaita), style w `data/style.css` |
+| `client-cli/` | apollonctl |
+| `common/` | protokół IPC, klient IPC, odczyt biblioteki, wyszukiwanie |
+| `platform/` | jedyne miejsce na kod zależny od systemu |
+| `po/` | tłumaczenia (gettext, polski z trzema formami liczebników) |
+| `tests/` | testy jednostkowe, integracyjne i pomiary wydajności |
+| `docs/` | specyfikacja, plan, protokół, baza, projekt wyglądu, raporty z cykli |
+
+## Stan i plan
+
+Gotowe: **M0–M4** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
+z albumami, wykonawcami, utworami, „Teraz odtwarzane”, płynnością i szybkim
+startem. Dalej: integracja z Windowsem i miniodtwarzacz (M5), playlisty (M6),
+motywy z kolorów okładki (M7), teksty i ReplayGain (M8), serwer Subsonic (M9),
+instalator (M10), statystyki i podsumowanie roku (M11).
+
+Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
+raport ostatniego cyklu: [docs/M4 cycle.md](docs/M4%20cycle.md).
+
+<table>
+<tr>
+<td><img src="docs/mockups/album.png" alt="Makieta widoku albumu"></td>
+<td><img src="docs/mockups/teraz.png" alt="Makieta widoku Teraz odtwarzane"></td>
+</tr>
+<tr>
+<td align="center"><sub>Widok albumu (makieta)</sub></td>
+<td align="center"><sub>„Teraz odtwarzane” (makieta)</sub></td>
+</tr>
+</table>
+
+## Licencja
+
+[MIT](LICENSE) © 2026 Mikołaj Koper. Font Inter: SIL Open Font License 1.1
+([third_party/inter/OFL.txt](third_party/inter/OFL.txt)).
