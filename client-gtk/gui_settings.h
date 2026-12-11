@@ -39,6 +39,9 @@ typedef struct {
     bool mini_has_position;
     int mini_x, mini_y;
     bool mini_on_top;
+
+    /* [notifications] enabled (brak klucza = włączone; zero w strukturze też). */
+    bool notifications_off;
 } gui_settings;
 
 /* Ścieżka pliku: <paths_config_dir()>/gui.ini. g_free(); NULL, gdy brak katalogu. */

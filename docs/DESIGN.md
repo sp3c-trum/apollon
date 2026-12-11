@@ -198,6 +198,15 @@ gałka jak na pasku odtwarzania — tylko na najechaniu. Pierwsze otwarcie: praw
 róg obszaru roboczego ekranu (nad paskiem zadań). Na pasku odtwarzania przycisk
 „Miniodtwarzacz” (Ctrl+M) przed „Kolejką”.
 
+### Powiadomienie o zmianie utworu (M5)
+Toast systemu: tytuł, w drugiej linii „wykonawca · album” (jak podtytuł paska), okładka
+256 px jako logo. Bez dźwięku (gra muzyka). Tylko gdy żadne okno apollona nie ma fokusu
+i zmiana nie przyszła z kliknięcia w apollonie: automatyczne przejście, klawisze
+multimedialne, apollonctl. Zmiana na pauzie pokazuje się przy wznowieniu. Nowe
+powiadomienie zastępuje poprzednie (jeden wpis w centrum powiadomień), wygasa po
+długości utworu + 1 min. Kliknięcie przywraca ostatnio używane okno (mini albo główne).
+Wyłączenie: `[notifications] enabled=false` w gui.ini (przełącznik w ustawieniach — M7).
+
 ## 8. Poświata z okładki
 
 - Własny widżet tła (np. `ApollonGlow`) pod treścią okna. Rysuje miniaturę okładki

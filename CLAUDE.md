@@ -28,6 +28,13 @@ bieżącym krokiem i odhacz go po skończeniu.
   ./build-rel/tools/smtc_smoke.exe [okładka.jpg] [--seconds N] — utwór „Test”
   w nakładce (Win+A albo klawisz głośności), każdy przycisk i klawisz
   multimedialny wypisany w konsoli
+- Powiadomienie bez GUI (próba ręczna): ./build-rel/tools/toast_smoke.exe
+  [okładka.jpg] [--seconds N] — dwa toasty z tym samym tagiem (zostaje jeden
+  wpis), kliknięcie wypisuje „kliknięto”. Historia toastów apollona w
+  PowerShellu: ToastNotificationManager.History.GetHistory('io.github.sp3c_trum.Apollon')
+- Sprzątanie rejestracji powiadomień (ręcznie; w M10 zrobi to deinstalator):
+  reg delete "HKCU\Software\Classes\AppUserModelId\io.github.sp3c_trum.Apollon" /f
+  reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.sp3c_trum.Apollon" /f
 - Ikona po zmianie data/icons/apollon.svg: python tools/make_icon.py
   (rsvg-convert z clang64 w PATH; .ico jest w repozytorium)
 
@@ -415,6 +422,22 @@ bieżącym krokiem i odhacz go po skończeniu.
   poleceń procesu sam (argv ignoruje), więc test mini-window daje ścieżki
   zmiennymi APOLLON_TEST_* i opcje przez apollon_app_set_options. Podgląd
   wyglądu bez zrzutu ekranu: APOLLON_TEST_MINI_PNG=<plik> meson test mini-window.
+- Powiadomienia (M5.3) robi GUI: platform/notify.h (win32: surowe WinRT w C,
+  własny wątek MTA, skrzynka „ostatnie wygrywa”); GNotification z GLib 2.86
+  na Windowsie to zaślepka (GWin32NotificationBackend nic nie wysyła).
+  Toast aplikacji bez MSIX wymaga AppUserModelID w HKCU\Software\Classes\
+  AppUserModelId\io.github.sp3c_trum.Apollon (DisplayName, IconUri =
+  apollon.ico obok exe — meson ją tam kopiuje); zakłada go pierwsze
+  pokazanie, nie start. Windows sam dokłada klucz Notifications\Settings\<AUMID>.
+  Testy GUI mają APOLLON_NOTIFICATIONS=off (gui_test_env) — bez toastów
+  i bez rejestru. Kiedy pokazać: client-gtk/notify_logic.c (test
+  notify-logic); polecenia z GUI mogące zmienić utwór idą przez send_local
+  w app.c (licznik „w toku”: zdarzenia polecenia wyprzedzają jego odpowiedź),
+  inaczej kliknięcie w apollonie dałoby toast. Treść: track_notify.c
+  (opis z bazy przez track_detail.c, wspólny z mini). Decyzję widać w
+  dzienniku z G_MESSAGES_DEBUG=all. Kliknięcie toastu: delegat Activated
+  z puli wątków → g_idle_add → ostatnio aktywne okno; przy zamkniętym
+  apollonie kliknięcie nic nie robi (bez COM activatora).
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

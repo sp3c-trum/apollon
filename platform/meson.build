@@ -6,6 +6,7 @@ if host_machine.system() == 'windows'
     'win32/ipc.c',
     'win32/locale.c',
     'win32/media_session.c',
+    'win32/notify.c',
     'win32/process.c',
     'win32/single_instance.c',
     'win32/startup.c',
@@ -23,7 +24,8 @@ if host_machine.system() == 'windows'
     meson.get_compiler('c').find_library('advapi32'),
     meson.get_compiler('c').find_library('gdi32'),
     meson.get_compiler('c').find_library('user32'),
-    # SMTC (win32/media_session.c): RoInitialize, HSTRING — runtimeobject;
+    # SMTC (win32/media_session.c) i toasty (win32/notify.c): RoInitialize,
+    # HSTRING — runtimeobject;
     # CreateRandomAccessStreamOverStream — shcore. Obie z toolchainu mingw-w64.
     meson.get_compiler('c').find_library('runtimeobject'),
     meson.get_compiler('c').find_library('shcore'),
@@ -35,6 +37,7 @@ else
     'posix/ipc.c',
     'posix/locale.c',
     'posix/media_session.c',
+    'posix/notify.c',
     'posix/process.c',
     'posix/single_instance.c',
     'posix/startup.c',

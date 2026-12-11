@@ -12,12 +12,14 @@
 #include "ipc_client_async.h"
 #include "library_model.h"
 #include "mini_window.h"
+#include "notify_logic.h"
 #include "now_playing.h"
 #include "paths.h"
 #include "platform/single_instance.h"
 #include "queue_fetch.h"
 #include "startup_trace.h"
 #include "theme.h"
+#include "track_notify.h"
 #include "ui_text.h"
 #include "window.h"
 
@@ -98,6 +100,16 @@ struct _ApollonApp {
     GSList *add_batches;
     /* APOLLON_FRAME_STATS: pomiar płynności okna (frame_monitor.h), inaczej NULL. */
     frame_monitor *frames;
+
+    /*
+     * Powiadomienie systemowe przy zmianie utworu: kiedy — notify_logic, treść
+     * i wysyłka — track_notify (NULL przy APOLLON_NOTIFICATIONS=off).
+     * last_active: ostatnio aktywne okno (słaba referencja) — kliknięcie toastu
+     * je przywraca.
+     */
+    notify_logic notify;
+    track_notify *notifier;
+    GtkWindow *last_active;
 };
 
 /* „albumy pojawiają się na bieżąco”: co tyle sekund odczyt bazy w trakcie skanu. */
@@ -376,6 +388,38 @@ static void on_replace_reply(int rc, const protocol_message *reply, void *user)
     }
 }
 
+/* ---- polecenia lokalne (zmiana utworu z GUI: bez powiadomienia) -------------- */
+
+static gboolean any_window_active(ApollonApp *self)
+{
+    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
+        if (gtk_window_is_active(l->data))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static void on_command_reply(int rc, const protocol_message *reply, void *user);
+
+/* Odpowiedź na polecenie lokalne: koniec „w toku”, dalej zwykła obsługa. */
+static void on_local_reply(int rc, const protocol_message *reply, void *user)
+{
+    notify_logic_command_done(&APOLLON_APP(user)->notify);
+    on_command_reply(rc, reply, user);
+}
+
+/*
+ * Polecenia, które mogą zmienić utwór albo wznowić granie. Zdarzenia przez nie
+ * wywołane przychodzą przed odpowiedzią (PROTOCOL.md), więc track_changed
+ * w czasie „w toku” to skutek kliknięcia — notify_logic go nie zgłasza.
+ */
+static void send_local(ApollonApp *self, protocol_command *cmd)
+{
+    notify_logic_command_sent(&self->notify);
+    if (ipc_async_request(self->ipc, cmd, on_local_reply, self) != IPC_CLIENT_OK)
+        notify_logic_command_done(&self->notify); /* odpowiedzi nie będzie */
+}
+
 /* album_player: jedno queue_replace (od play_index) albo queue_add. */
 static void send_album(void *user, int64_t album_id, char **uris, int play_index, int action)
 {
@@ -387,7 +431,10 @@ static void send_album(void *user, int64_t album_id, char **uris, int play_index
         .uri_count = g_strv_length(uris),
         .play_index = play_index,
     };
-    ipc_async_request(self->ipc, &cmd, on_replace_reply, self);
+    if (action == ALBUM_PLAYER_ADD)
+        ipc_async_request(self->ipc, &cmd, on_replace_reply, self);
+    else
+        send_local(self, &cmd);
 }
 
 static void on_play_album(ApollonWindow *win, gint64 album_id, const char *uri, gpointer user)
@@ -437,10 +484,11 @@ static void on_command_reply(int rc, const protocol_message *reply, void *user)
     }
 }
 
+/* Odtwórz/pauza/następny/poprzedni z paska, mini i „Teraz odtwarzane”. */
 static void send_simple(ApollonApp *self, protocol_cmd command)
 {
     protocol_command cmd = {.cmd = command};
-    ipc_async_request(self->ipc, &cmd, on_command_reply, self);
+    send_local(self, &cmd);
 }
 
 /* Bez zgadywania: ikona zmieni się dopiero po state_changed z demona. */
@@ -492,7 +540,7 @@ static void on_play_index(ApollonNowView *view, gint64 index, gpointer user)
 {
     (void)view;
     protocol_command cmd = {.cmd = PROTOCOL_CMD_PLAY, .has_index = true, .index = index};
-    ipc_async_request(APOLLON_APP(user)->ipc, &cmd, on_command_reply, user);
+    send_local(APOLLON_APP(user), &cmd);
 }
 
 static void connect_player(GObject *player, ApollonApp *self)
@@ -626,6 +674,8 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
             self->duration_ms = -1;
         self->volume = r->volume;
         self->status_received = TRUE;
+        notify_logic_status(&self->notify, r->has_track, r->queue_index, self->current_uri,
+                            r->state);
         set_playing(self, r->state);
         trace_check_mini_ready(self);
     }
@@ -691,6 +741,7 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     g_free(self->detail);
     self->detail = g_strdup(st->detail);
     if (st->state != IPC_ASYNC_CONNECTED) {
+        notify_logic_disconnected(&self->notify);
         self->status_received = FALSE;
         self->playing = FALSE;
         self->play_state = PROTOCOL_STATE_STOPPED;
@@ -716,6 +767,13 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     }
 }
 
+/* Powiadomienie systemowe o bieżącym utworze (o tym, CZY — rozstrzyga notify_logic). */
+static void notify_track(ApollonApp *self)
+{
+    if (self->notifier != NULL && self->has_track)
+        track_notify_show(self->notifier, self->current_uri, self->duration_ms);
+}
+
 static void on_ipc_event(const protocol_message *event, void *user)
 {
     ApollonApp *self = user;
@@ -724,6 +782,14 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_STATE_CHANGED:
         self->state_events++;
         set_playing(self, ev->state);
+        {
+            const gboolean focused = any_window_active(self);
+            const gboolean show = notify_logic_state(&self->notify, ev->state, focused);
+            g_debug("powiadomienia: state_changed %d, fokus %d, pokaż %d", (int)ev->state, focused,
+                    show);
+            if (show)
+                notify_track(self);
+        }
         break;
     case PROTOCOL_EVENT_TRACK_CHANGED:
         self->state_events++;
@@ -733,6 +799,15 @@ static void on_ipc_event(const protocol_message *event, void *user)
         if (!ev->has_track)
             self->duration_ms = -1;
         sync_windows(self);
+        {
+            const gboolean focused = any_window_active(self);
+            const gboolean show = notify_logic_track(&self->notify, ev->has_track, ev->queue_index,
+                                                     self->current_uri, focused);
+            g_debug("powiadomienia: track_changed, fokus %d, w toku %u, pokaż %d", focused,
+                    self->notify.local, show);
+            if (show)
+                notify_track(self);
+        }
         break;
     case PROTOCOL_EVENT_POSITION:
         /* Co 250 ms: tylko suwak i czasy, bez przeliczania reszty okna. */
@@ -916,6 +991,42 @@ static const GActionEntry app_actions[] = {
     {.name = "show-main", .activate = on_show_main},
 };
 
+/* Kliknięcie toastu, już w wątku GTK: ostatnio używane okno na wierzch. */
+static gboolean notify_activated_idle(gpointer data)
+{
+    ApollonApp *self = data;
+    if (self->last_active != NULL && self->mini != NULL &&
+        self->last_active == GTK_WINDOW(self->mini))
+        gtk_window_present(GTK_WINDOW(self->mini));
+    else
+        show_main(self, FALSE);
+    return G_SOURCE_REMOVE;
+}
+
+/* Z wątku systemu (pula WinRT): g_idle_add zawsze kolejkuje do wątku GTK. */
+static void on_notify_activated(void *user)
+{
+    g_idle_add_full(G_PRIORITY_DEFAULT, notify_activated_idle, g_object_ref(user), g_object_unref);
+}
+
+/*
+ * [notifications] enabled w gui.ini (domyślnie tak; przełącznik w M7).
+ * APOLLON_NOTIFICATIONS=off (testy) wyłącza całość: bez toastów i bez
+ * rejestracji w HKCU.
+ */
+static void setup_notifications(ApollonApp *self)
+{
+    gui_settings settings;
+    gui_settings_load(NULL, &settings);
+    const gboolean env_off = g_strcmp0(g_getenv("APOLLON_NOTIFICATIONS"), "off") == 0;
+    const gboolean enabled = !settings.notifications_off && !env_off;
+    gui_settings_clear(&settings);
+    notify_logic_init(&self->notify, enabled);
+    if (enabled)
+        self->notifier = track_notify_new(apollon_library_get_db_path(self->library), self->covers,
+                                          on_notify_activated, self);
+}
+
 static void apollon_app_startup(GApplication *app)
 {
     startup_trace_mark("startup: wejście");
@@ -945,6 +1056,7 @@ static void apollon_app_startup(GApplication *app)
     g_free(covers_dir);
     g_free(db_dir);
     self->np = apollon_now_playing_new();
+    setup_notifications(self);
     /* Bibliotekę czyta dopiero pierwsze główne okno (ensure_library): --mini jej nie potrzebuje. */
 
     startup_trace_mark("startup: koniec");
@@ -1054,6 +1166,15 @@ static void on_main_destroy(GtkWidget *win, gpointer user)
     update_mini_close(self);
 }
 
+/* Ostatnio aktywne okno: do niego wraca kliknięcie powiadomienia. */
+static void on_window_active(GObject *win, GParamSpec *pspec, gpointer user)
+{
+    (void)pspec;
+    ApollonApp *self = user;
+    if (gtk_window_is_active(GTK_WINDOW(win)))
+        g_set_weak_pointer(&self->last_active, GTK_WINDOW(win));
+}
+
 static void on_mini_destroy(GtkWidget *win, gpointer user)
 {
     ApollonApp *self = user;
@@ -1101,6 +1222,7 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_signal_connect(now, "play-index", G_CALLBACK(on_play_index), self);
     g_signal_connect(win, "notify::now-open", G_CALLBACK(on_now_open), self);
     g_signal_connect(win, "notify::visible", G_CALLBACK(on_main_visible), self);
+    g_signal_connect(win, "notify::is-active", G_CALLBACK(on_window_active), self);
     g_signal_connect(win, "destroy", G_CALLBACK(on_main_destroy), self);
     sync_window(self, APOLLON_WINDOW(win));
     if (self->frames == NULL)
@@ -1135,6 +1257,7 @@ static void show_mini(ApollonApp *self)
         connect_player(G_OBJECT(mini), self);
         g_signal_connect(mini, "close-request", G_CALLBACK(on_mini_close_request), self);
         g_signal_connect(mini, "destroy", G_CALLBACK(on_mini_destroy), self);
+        g_signal_connect(mini, "notify::is-active", G_CALLBACK(on_window_active), self);
         sync_mini(self);
     }
     if (self->main_win != NULL && gtk_widget_get_visible(GTK_WIDGET(self->main_win))) {
@@ -1163,6 +1286,8 @@ static void apollon_app_shutdown(GApplication *app)
     ApollonApp *self = APOLLON_APP(app);
     /* Rozłączenie ostatniego klienta persistent kończy demona (reguła 2). */
     g_clear_pointer(&self->ipc, ipc_async_free);
+    /* Czeka na wątek powiadomień; kliknięcia po tym już nie przyjdą. */
+    g_clear_pointer(&self->notifier, track_notify_free);
     g_slist_free_full(g_steal_pointer(&self->add_batches), g_free);
     g_clear_pointer(&self->player, album_player_free);
     if (self->scan_timer != 0) {
@@ -1179,7 +1304,10 @@ static void apollon_app_finalize(GObject *object)
     ApollonApp *self = APOLLON_APP(object);
     g_clear_weak_pointer(&self->main_win);
     g_clear_weak_pointer(&self->mini);
+    g_clear_weak_pointer(&self->last_active);
     ipc_async_free(self->ipc);
+    track_notify_free(self->notifier);
+    notify_logic_clear(&self->notify);
     platform_single_instance_free(self->instance);
     g_free(self->ipc_name);
     g_free(self->apollond);
@@ -1215,6 +1343,7 @@ static void apollon_app_init(ApollonApp *self)
     self->volume = 100;
     self->queue_index = -1;
     self->queue = queue_fetch_new();
+    notify_logic_init(&self->notify, FALSE); /* właściwe ustawienie: startup */
     g_application_add_main_option_entries(G_APPLICATION(self), options);
 }
 

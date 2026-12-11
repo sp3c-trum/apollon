@@ -491,7 +491,12 @@ test_gtk_css = executable(
   dependencies: [apollon_gui_core_dep, platform_dep],
 )
 
-gui_test_env = {'ASAN_OPTIONS': 'halt_on_error=1:abort_on_error=1:malloc_context_size=0'}
+# APOLLON_NOTIFICATIONS=off: testy GUI nie pokazują toastów i nie rejestrują
+# AppUserModelID w HKCU (client-gtk/app.c, platform/notify.h).
+gui_test_env = {
+  'ASAN_OPTIONS': 'halt_on_error=1:abort_on_error=1:malloc_context_size=0',
+  'APOLLON_NOTIFICATIONS': 'off',
+}
 test('gtk-css', test_gtk_css, env: gui_test_env, timeout: 120)
 
 # gui.ini: zapis, odczyt, uszkodzony plik, katalog z polskimi znakami.
@@ -527,6 +532,14 @@ test_bar_logic = executable(
   dependencies: [apollon_gui_text_dep],
 )
 test('bar-logic', test_bar_logic)
+
+# Kiedy pokazać powiadomienie o zmianie utworu (fokus, źródło zmiany, ustawienie).
+test_notify_logic = executable(
+  'test_notify_logic',
+  'test_notify_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('notify-logic', test_notify_logic)
 
 # Składanie kolejki z kilku stron queue_list (bez GTK).
 test_queue_fetch = executable(

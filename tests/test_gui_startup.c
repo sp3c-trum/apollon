@@ -94,6 +94,7 @@ static GSubprocessLauncher *launcher(const char *db, const char *cfg, const char
     g_subprocess_launcher_setenv(l, "APOLLON_CONFIG_DIR", cfg, TRUE);
     g_subprocess_launcher_setenv(l, "APOLLON_LOG_DIR", logs, TRUE);
     g_subprocess_launcher_setenv(l, "APOLLON_STARTUP_TRACE", "exit", TRUE);
+    g_subprocess_launcher_setenv(l, "APOLLON_NOTIFICATIONS", "off", TRUE);
     g_subprocess_launcher_setenv(l, "APOLLON_STARTUP_TRACE_FILE", trace, TRUE);
     g_subprocess_launcher_setenv(l, "ASAN_OPTIONS", "malloc_context_size=0", TRUE);
     return l;

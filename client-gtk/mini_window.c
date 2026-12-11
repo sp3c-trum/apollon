@@ -6,6 +6,7 @@
 #include "library_query.h"
 #include "platform/window.h"
 #include "playback_controls.h"
+#include "track_detail.h"
 #include "ui_text.h"
 
 struct _ApollonMiniWindow {
@@ -28,8 +29,8 @@ struct _ApollonMiniWindow {
     protocol_state state;
     char *uri;
     /* Opis utworu z bazy (jedno zlecenie naraz; starsze wyniki są wyrzucane). */
-    GCancellable *detail_cancel;
-    guint detail_serial, detail_reads;
+    track_detail_slot detail;
+    guint detail_reads;
     char *cover_hash;
     guint cover_request;
     int held_size; /* cover_cache_hold z tym rozmiarem; 0 = bez */
@@ -89,34 +90,6 @@ static void set_cover(ApollonMiniWindow *self, const char *hash)
 
 /* ---- opis utworu z bazy -------------------------------------------------------- */
 
-typedef struct {
-    char *db_path, *uri;
-    library_query_detail detail;
-    int rc;
-} detail_job;
-
-static void detail_job_free(gpointer data)
-{
-    detail_job *j = data;
-    library_query_detail_clear(&j->detail);
-    g_free(j->db_path);
-    g_free(j->uri);
-    g_free(j);
-}
-
-static void detail_thread(GTask *task, gpointer source, gpointer data, GCancellable *cancel)
-{
-    (void)source;
-    (void)cancel;
-    detail_job *j = data;
-    library_query *q = NULL;
-    j->rc = library_query_open(j->db_path, &q);
-    if (j->rc == LIBRARY_QUERY_OK)
-        j->rc = library_query_track_detail(q, j->uri, &j->detail);
-    library_query_close(q);
-    g_task_return_boolean(task, TRUE);
-}
-
 static void set_texts(ApollonMiniWindow *self, const char *title, const char *artist)
 {
     gtk_label_set_text(self->title_label, title != NULL ? title : "");
@@ -132,52 +105,29 @@ static void show_uri_only(ApollonMiniWindow *self)
     set_cover(self, NULL);
 }
 
-static void on_detail(GObject *source, GAsyncResult *res, gpointer user)
+static void on_detail(int rc, const library_query_detail *detail, gpointer user)
 {
-    (void)source;
-    GTask *task = G_TASK(res);
-    if (g_cancellable_is_cancelled(g_task_get_cancellable(task)))
-        return; /* okno mogło już zniknąć: user nieważny */
     ApollonMiniWindow *self = user;
-    const guint serial = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(task), "serial"));
-    if (serial != self->detail_serial)
-        return;
-    g_clear_object(&self->detail_cancel);
     self->detail_reads++;
-    const detail_job *j = g_task_get_task_data(task);
-    if (j->rc != LIBRARY_QUERY_OK || !j->detail.found) {
+    if (rc != LIBRARY_QUERY_OK || !detail->found) {
         show_uri_only(self);
         return;
     }
-    const char *title = j->detail.title;
+    const char *title = detail->title;
     char *fallback = title == NULL || title[0] == '\0' ? ui_text_title_from_uri(self->uri) : NULL;
-    set_texts(self, fallback != NULL ? fallback : title, j->detail.artist);
+    set_texts(self, fallback != NULL ? fallback : title, detail->artist);
     g_free(fallback);
-    set_cover(self, j->detail.cover);
+    set_cover(self, detail->cover);
 }
 
 static void cancel_detail(ApollonMiniWindow *self)
 {
-    if (self->detail_cancel != NULL)
-        g_cancellable_cancel(self->detail_cancel);
-    g_clear_object(&self->detail_cancel);
-    self->detail_serial++;
+    track_detail_cancel(&self->detail);
 }
 
 static void load_detail(ApollonMiniWindow *self)
 {
-    cancel_detail(self);
-    if (self->uri == NULL || self->db_path == NULL)
-        return;
-    detail_job *j = g_new0(detail_job, 1);
-    j->db_path = g_strdup(self->db_path);
-    j->uri = g_strdup(self->uri);
-    self->detail_cancel = g_cancellable_new();
-    GTask *task = g_task_new(NULL, self->detail_cancel, on_detail, self);
-    g_object_set_data(G_OBJECT(task), "serial", GUINT_TO_POINTER(self->detail_serial));
-    g_task_set_task_data(task, j, detail_job_free);
-    g_task_run_in_thread(task, detail_thread);
-    g_object_unref(task);
+    track_detail_load(&self->detail, self->db_path, self->uri, on_detail, self);
 }
 
 /* ---- wygląd ze stanu --------------------------------------------------------- */

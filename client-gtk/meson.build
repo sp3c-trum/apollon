@@ -34,10 +34,12 @@ apollon_gui_text = static_library(
   'frame_stats.c',
   'gui_settings.c',
   'library_model.c',
+  'notify_logic.c',
   'now_playing.c',
   'queue_fetch.c',
   'startup_trace.c',
   'scroll_logic.c',
+  'track_detail.c',
   'track_logic.c',
   'ui_text.c',
   c_args: gui_c_args,
@@ -75,6 +77,7 @@ apollon_gui_core = static_library(
   'mini_window.c',
   'smooth_scroll.c',
   'theme.c',
+  'track_notify.c',
   'track_row.c',
   'tracks_view.c',
   'window.c',
@@ -100,3 +103,14 @@ apollon = executable(
   install: true,
 )
 
+# Ikona dla nagłówka powiadomień (IconUri w rejestracji AppUserModelID,
+# platform/notify.h) leży obok apollon.exe — jak w instalacji.
+if host_machine.system() == 'windows'
+  configure_file(
+    input: '../platform/win32/apollon.ico',
+    output: 'apollon.ico',
+    copy: true,
+    install: true,
+    install_dir: get_option('bindir'),
+  )
+endif

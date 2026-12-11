@@ -52,6 +52,9 @@ void cover_cache_free(cover_cache *c);
 /* Rozmiar miniatury dla współczynnika skali ekranu: 256, a od 2 — 512. */
 int cover_cache_size_for_scale(int scale);
 
+/* Plik miniatury: <katalog okładek>/<hash>_<size>.jpg (daemon/covers.c). g_free(). */
+char *cover_cache_path(cover_cache *c, const char *hash, int size);
+
 /* Trafienie w pamięci (nowa referencja) albo NULL; trafienie odświeża pozycję w LRU. */
 GdkTexture *cover_cache_lookup(cover_cache *c, const char *hash, int size);
 

@@ -94,6 +94,14 @@ int cover_cache_size_for_scale(int scale)
     return scale > 1 ? 512 : 256;
 }
 
+char *cover_cache_path(cover_cache *c, const char *hash, int size)
+{
+    char *name = g_strdup_printf("%s_%d.jpg", hash, size);
+    char *path = g_build_filename(c != NULL && c->dir != NULL ? c->dir : ".", name, NULL);
+    g_free(name);
+    return path;
+}
+
 static char *make_key(const char *hash, int size)
 {
     return g_strdup_printf("%s_%d", hash, size);
@@ -231,9 +239,7 @@ guint cover_cache_request(cover_cache *c, const char *hash, int size, cover_cach
         g_hash_table_add(c->live, p);
         c->decodes++;
 
-        char *name = g_strdup_printf("%s_%d.jpg", hash, size);
-        char *path = g_build_filename(c->dir != NULL ? c->dir : ".", name, NULL);
-        g_free(name);
+        char *path = cover_cache_path(c, hash, size);
         GTask *task = g_task_new(NULL, p->cancel, decode_done, p);
         g_task_set_task_data(task, path, g_free);
         g_task_run_in_thread(task, decode_thread);

@@ -58,7 +58,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 1. Globalne klawisze multimedialne: odtwórz/pauza, następny, poprzedni. Zrobione razem z krokiem 2: klawisze kieruje do apollona sam Windows przez sesję SMTC, bez hooków i RegisterHotKey.
 - [x] 2. SMTC: apollon w windowsowej nakładce multimediów, z tytułem i okładką. Rozstrzygnięcie: surowe COM/WinRT w C (nagłówki mingw-w64 mają interfejsy C), w demonie (ukryte okno + GetForWindow), więc działa bez okna GUI. Przy okazji z M10: VERSIONINFO i ikona w apollond, apollon i apollonctl.
 - [x] 3. Miniodtwarzacz jako tryb klienta: `apollon --mini`, małe okno z okładką i przyciskami. Drugie okno w procesie apollon (ApollonMiniWindow), przełączanie Ctrl+M i przyciskiem paska; `--mini` bez odczytu biblioteki (start ~0,7 s szybszy niż główne okno).
-- [ ] 4. Powiadomienie systemowe przy zmianie utworu (do wyłączenia w ustawieniach).
+- [x] 4. Powiadomienie systemowe przy zmianie utworu (do wyłączenia w ustawieniach). Toast przez surowe WinRT w C w GUI (GNotification z GLib ma na Windowsie tylko zaślepkę); AppUserModelID rejestrowany w HKCU przy pierwszym powiadomieniu. Tylko bez fokusu na oknach apollona i nie po kliknięciu w apollonie; `[notifications] enabled` w gui.ini (przełącznik w ustawieniach: M7).
 
 ## M6 — Playlisty, kolejka i wyszukiwanie
 
