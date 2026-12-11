@@ -322,6 +322,35 @@ static int test_unsupported_version(const char *base)
     d = NULL;
     CHECK(db_open(empty_path, DB_READ_ONLY, &other) == DB_ERR_VERSION);
 
+    /*
+     * Skaner i historia (db_open_current) nie migrują: stara wersja (tu
+     * pusta i po migracji 1) i nowsza to błąd otwarcia, plik zostaje.
+     */
+    CHECK(db_open_current(empty_path, &other) == DB_ERR_VERSION && other == NULL);
+    CHECK(db_open_current(path, &other) == DB_ERR_VERSION && other == NULL);
+    {
+        char *old_path = g_build_filename(base, "stara-wersja.db", NULL);
+        CHECK(db_open_unmigrated(old_path, &d) == DB_OK);
+        CHECK(db_migrate(d, db_migrations, db_migration_count, 1) == DB_OK);
+        db_close(d);
+        d = NULL;
+        const int rc_old = db_open_current(old_path, &other);
+        CHECK(db_open_unmigrated(old_path, &d) == DB_OK);
+        const int64_t version = q_int(d, "SELECT max(version) FROM schema_version");
+        db_close(d);
+        d = NULL;
+        /* Biblioteka (db_open) przenosi ją dalej; potem skaner już się otwiera. */
+        CHECK(db_open(old_path, DB_READ_WRITE, &d) == DB_OK);
+        db_close(d);
+        d = NULL;
+        const int rc_new = db_open_current(old_path, &other);
+        g_free(old_path);
+        CHECK(rc_old == DB_ERR_VERSION && version == 1);
+        CHECK(rc_new == DB_OK && other != NULL);
+        db_close(other);
+        other = NULL;
+    }
+
 out:
     db_close(d);
     db_close(other);

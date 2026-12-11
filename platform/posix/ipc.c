@@ -46,6 +46,27 @@ void platform_ipc_server_free(platform_ipc_server *s)
     (void)s;
 }
 
+int platform_ipc_ready_open(const char *name, platform_ipc_ready **out)
+{
+    (void)name;
+    if (out != NULL)
+        *out = NULL;
+    return PLATFORM_ERR_UNSUPPORTED;
+}
+
+int platform_ipc_ready_wait(platform_ipc_ready *r, platform_process *proc, int timeout_ms)
+{
+    (void)r;
+    (void)proc;
+    (void)timeout_ms;
+    return PLATFORM_ERR_UNSUPPORTED;
+}
+
+void platform_ipc_ready_free(platform_ipc_ready *r)
+{
+    (void)r;
+}
+
 int platform_ipc_connect(const char *name, int timeout_ms, platform_ipc_conn **out)
 {
     (void)name;

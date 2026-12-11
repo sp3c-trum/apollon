@@ -182,12 +182,16 @@ static int test_sync(void)
     CHECK(ipc_client_connect(&o, &c, &detail, &spawned) == IPC_CLIENT_ERR_START);
     CHECK(spawned && detail != NULL && strstr(detail, "kodem 2") != NULL);
     CHECK(g_get_monotonic_time() - t0 < (gint64)IPC_CLIENT_START_TIMEOUT_MS * 1000 / 2);
+    /* Koniec procesu budzi klienta od razu (zdarzenie gotowości + uchwyt procesu). */
+    CHECK(g_get_monotonic_time() - t0 < 1500 * 1000);
     g_clear_pointer(&detail, g_free);
 
     /* Autostart, hello, odpowiedź po id, zdarzenie odłożone na później. */
     o.daemon_args = null_args;
     CHECK(ipc_client_connect(&o, &c, &detail, &spawned) == IPC_CLIENT_OK);
     CHECK(spawned);
+    /* Na zdarzenie gotowości: jedna próba połączenia, bez odpytywania co 50 ms. */
+    CHECK(ipc_client_start_attempts() == 1);
     CHECK(ipc_client_server(c) != NULL && ipc_client_server(c)[0] != '\0');
 
     protocol_command cmd = command_of(PROTOCOL_CMD_SET_VOLUME);
@@ -387,6 +391,7 @@ static int test_async_autostart(void)
     CHECK(ipc_async_new(&o, NULL, &rec_callbacks, &r, &a) == IPC_CLIENT_OK);
     CHECK(wait_state(&r, IPC_ASYNC_CONNECTED, 1, WAIT_MS));
     CHECK(g_array_index(r.states, ipc_async_state, 0) == IPC_ASYNC_CONNECTING);
+    CHECK(ipc_client_start_attempts() == 1); /* gotowość demona bez odpytywania */
     CHECK(r.server != NULL && r.server[0] != '\0');
 
     /* Odpowiedź nigdy nie przychodzi z wnętrza request. */

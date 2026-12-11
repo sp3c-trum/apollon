@@ -1,0 +1,2 @@
+# Pliki z sumami SHA-256 w README: bez konwersji końców linii.
+third_party/inter/** -text

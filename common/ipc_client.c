@@ -10,6 +10,14 @@
 /* Co ile próbujemy się połączyć z właśnie uruchomionym demonem. */
 #define IPC_CLIENT_START_POLL_MS 50
 
+/* Próby połączenia przy ostatnim starcie demona (ipc_client_start_attempts). */
+static gint start_attempts;
+
+int ipc_client_start_attempts(void)
+{
+    return g_atomic_int_get(&start_attempts);
+}
+
 /* Kod wyjścia apollond, gdy pod tą nazwą słucha już inny demon (daemon/main.c). */
 #define DAEMON_EXIT_ALREADY_RUNNING 3
 
@@ -75,10 +83,16 @@ static int start_daemon(const ipc_client_options *o, const char *name, platform_
         g_ptr_array_add(argv, (gpointer)o->daemon_args[i]);
     g_ptr_array_add(argv, NULL);
 
+    /* Zdarzenie gotowości otwarte przed startem: sygnał demona nie przepadnie. */
+    platform_ipc_ready *ready = NULL;
+    if (platform_ipc_ready_open(name, &ready) != PLATFORM_OK)
+        ready = NULL; /* posix: zwykłe ponawianie połączenia */
+
     platform_process *proc = NULL;
     const int rc = platform_spawn_detached((const char *const *)argv->pdata, &proc);
     g_ptr_array_free(argv, TRUE);
     if (rc != PLATFORM_OK) {
+        platform_ipc_ready_free(ready);
         *detail = g_strdup_printf("%s: %s", exe,
                                   rc == PLATFORM_ERR_NOT_FOUND ? "nie ma takiego programu"
                                                                : "nie da się uruchomić");
@@ -91,7 +105,30 @@ static int start_daemon(const ipc_client_options *o, const char *name, platform_
     bool died = false;
     int exit_code = 0;
     const gint64 deadline = g_get_monotonic_time() + (gint64)IPC_CLIENT_START_TIMEOUT_MS * 1000;
+    g_atomic_int_set(&start_attempts, 0);
+    /*
+     * Czekanie na zdarzenie gotowości albo koniec procesu, bez odpytywania
+     * (porcjami, żeby zauważyć przerwanie). Potem jedna próba połączenia; gdy
+     * nie wyjdzie (zdarzenie od innego demona, kod 3), zwykła pętla niżej.
+     */
+    while (ready != NULL) {
+        if (cancelled(o)) {
+            platform_ipc_ready_free(ready);
+            platform_process_free(proc);
+            g_free(exe);
+            return IPC_CLIENT_ERR_CANCELLED;
+        }
+        const gint64 left_ms = (deadline - g_get_monotonic_time()) / 1000;
+        if (left_ms <= 0)
+            break;
+        const int wrc = platform_ipc_ready_wait(ready, proc, (int)MIN(left_ms, 100));
+        if (wrc == PLATFORM_ERR_TIMEOUT)
+            continue;
+        break; /* gotowy, proces się skończył albo błąd: rozstrzyga pętla niżej */
+    }
+    platform_ipc_ready_free(ready);
     for (;;) {
+        g_atomic_int_inc(&start_attempts);
         const int crc = platform_ipc_connect(name, 0, conn);
         if (crc == PLATFORM_OK) {
             result = IPC_CLIENT_OK;

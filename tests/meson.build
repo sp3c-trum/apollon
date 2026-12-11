@@ -568,6 +568,17 @@ test('now-view', test_now_view, env: gui_test_env, timeout: 120, is_parallel: fa
 test('now-view-perf', test_now_view, args: ['--perf'], env: gui_test_env, suite: 'perf',
   timeout: 120, is_parallel: false, depends: po_targets[0])
 
+# Start GUI (APOLLON_STARTUP_TRACE): oś czasu, zimny i ciepły demon, mediana
+# z 5 przebiegów. Bez progów — do porównań przed/po.
+test_gui_startup = executable(
+  'test_gui_startup',
+  'test_gui_startup.c',
+  'library_gen.c',
+  dependencies: [apollond_core_dep, platform_dep, gtk_dep],
+)
+test('gui-startup-perf', test_gui_startup, args: [apollon, apollond], suite: 'perf',
+  timeout: 900, is_parallel: false, depends: po_targets[0])
+
 # Płynność GUI (frame_monitor): przewijanie, kółko, słupki, przejścia na
 # bibliotece 2000 albumów / 20 000 utworów. Progi 45 fps tylko bez sanitizerów
 # (ocena w build-rel); pod ASan sam raport.

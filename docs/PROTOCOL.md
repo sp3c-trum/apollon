@@ -115,6 +115,17 @@ pracę, gdy:
 4. przez 10 minut nie było żadnego połączenia ani odtwarzania
    (`apollond --idle-timeout <sekundy>` zmienia ten czas).
 
+**Karencja startu.** Do pierwszego klienta `persistent`, najdłużej 15 s od startu
+(`apollond --start-grace <sekundy>`, 0 = bez karencji), reguła 4 nie kończy demona.
+GUI uruchamia demona na samym początku, a łączy się dopiero po starcie GTK, więc
+nawet z krótkim `--idle-timeout` demon na nie czeka. Reguła 3 karencji nie potrzebuje:
+działa dopiero po zatrzymaniu odtwarzania, które zawsze zaczyna jakiś klient.
+
+**Gotowość po starcie (Windows).** Po utworzeniu potoku demon ustawia nazwane zdarzenie
+`Local\apollon-ready-<nazwa>`. Klient, który uruchamia demona, otwiera je przed startem
+procesu i czeka na nie razem z uchwytem procesu: łączy się od razu po sygnale, a demon
+zakończony przed nasłuchem (kod wyjścia ≠ 3) to natychmiastowy błąd.
+
 **Skan biblioteki** (`library_scan`) traktowany jest jak odtwarzanie: póki trwa, zegar
 reguły 4 stoi. Odtwarzanie zatrzymane w trakcie skanu (reguła 3) nie kończy demona od
 razu: demon kończy pracę, gdy skan się skończy, chyba że odtwarzanie ruszy znowu

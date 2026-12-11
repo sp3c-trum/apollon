@@ -34,8 +34,9 @@ static void update_card(ApollonAlbumGrid *grid, ApollonAlbumCard *card)
 {
     ApollonAlbumItem *album = apollon_album_card_get_album(card);
     const int64_t id = playing_album(grid);
-    apollon_album_card_set_playing(card, album != NULL && id != 0 &&
-                                             apollon_album_item_get_id(album) == id);
+    const gboolean playing = album != NULL && id != 0 && apollon_album_item_get_id(album) == id;
+    apollon_album_card_set_playing(card, playing);
+    apollon_album_card_set_paused(card, playing && apollon_now_playing_get_paused(grid->np));
 }
 
 static void on_np_changed(GObject *np, GParamSpec *pspec, gpointer user)

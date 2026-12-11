@@ -85,6 +85,14 @@ typedef struct {
  */
 int db_open(const char *path, db_mode mode, db **out);
 
+/*
+ * Połączenie do zapisu bez migracji: schemat musi mieć dokładnie
+ * DB_SCHEMA_VERSION, inaczej DB_ERR_VERSION (baza nietknięta). Dla skanera
+ * i historii — migruje wyłącznie biblioteka (library_new, pierwsza w demonie),
+ * więc drugi pisarz nigdy nie pracuje po cichu na starym schemacie.
+ */
+int db_open_current(const char *path, db **out);
+
 /* Zamyka połączenie. NULL wolno. */
 void db_close(db *d);
 

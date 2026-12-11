@@ -170,11 +170,18 @@ bieżącym krokiem i odhacz go po skończeniu.
   nie ma, więc platform/single_instance.h (pipe apollon-gui-<użytkownik>) +
   G_APPLICATION_NON_UNIQUE. Druga kopia wysyła "activate" i wychodzi z kodem 0
   w handle_local_options. Testy/ręcznie: --instance-name, --ipc-name, --apollond.
-- Fonty: Pango na Windowsie (DirectWrite) NIE widzi fontów z
-  AddFontResourceExW(FR_PRIVATE) — sprawdzone. Inter dodaje
-  pango_font_map_add_font_file (client-gtk/fonts.c); platform_fonts_register
-  zostaje dla GDI. Inter 4.1 w client-gtk/data/fonts (sumy SHA-256 w README),
-  w build kopia w build/client-gtk/data/fonts, po instalacji share/apollon/fonts.
+- Fonty: aplikacja nie ładuje ani nie instaluje fontów. Inter jest oczekiwany
+  jako font systemowy (instaluje go instalator M10: plik w
+  %LOCALAPPDATA%\Microsoft\Windows\Fonts + wpis HKCU), zapas w style.css:
+  „Segoe UI Variable Text” (tak nazywa ją DirectWrite), potem Segoe UI.
+  Pułapki: Pango na Windowsie (DirectWrite) NIE widzi fontów z
+  AddFontResourceExW(FR_PRIVATE), a pango_font_map_add_font_file kosztuje
+  ~2 s na plik (każde dodanie przebudowuje całą kolekcję fontów systemu) —
+  nie dodawaj fontów w czasie działania. Świeżo zainstalowany font nowy
+  proces widzi dopiero po chwili (usługa pamięci fontów). Cyfry Inter
+  i Segoe UI Variable są proporcjonalne: liczby, które się zmieniają, mają
+  font-feature-settings: "tnum". Pliki Inter 4.1: third_party/inter (sumy
+  SHA-256 w README, .gitattributes -text — bez CRLF z autocrlf).
 - gettext: msgid po polsku, po/pl.po daje 3 formy liczebników (bez katalogu
   ngettext ma 2). W msgid tylko %d itp. — xgettext nie rozwija makr
   (G_GINT64_FORMAT). „z %s pliku/plików” nie idzie przez ngettext (1 →
@@ -349,6 +356,19 @@ bieżącym krokiem i odhacz go po skończeniu.
   liście. Odświeżenie kolejki zostawia wspólny początek (te same obiekty).
 - Katalog dziennika demona: paths_log_dir() w common/paths.c — tę samą
   regułę pokazuje GUI na ekranie „apollond nie może wystartować”.
+- Start GUI (M4.8, docs/M4 cycle.md „Start GUI”): klient IPC (a z nim start
+  demona) rusza w handle_local_options, przed GTK — callbacki przychodzą
+  dopiero w pętli głównej. Klient czeka na zdarzenie Local\apollon-ready-<nazwa>
+  (platform_ipc_ready_*) razem z uchwytem procesu, nie odpytuje. Demon ma
+  karencję startu 15 s (reguła 4 czeka na pierwszego persistent;
+  `--start-grace 0` ją wyłącza — testy bezczynności). Migruje tylko
+  library_new; skaner i historia: db_open_current (inna wersja = błąd).
+  Wykonawcy i Utwory dostają bibliotekę przy pierwszym map. Oś czasu:
+  APOLLON_STARTUP_TRACE=1|exit, APOLLON_STARTUP_TRACE_FILE; test
+  gui-startup-perf.
+- Halo grającego albumu (halo.c): animacja box-shadow w CSS kosztowała 36 %
+  wątku GTK (i biegnie na ukrytych widżetach) — cienie są stałe, ruch to
+  transformacja alokacji w ticku.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

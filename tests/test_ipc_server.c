@@ -123,6 +123,7 @@ static bool harness_start(harness *h, const char *tag, int write_timeout_ms)
     const ipc_server_config config = {
         .name = h->name,
         .idle_timeout_ms = -1, /* te testy nie sprawdzają bezczynności */
+        .start_grace_ms = -1,
         .write_timeout_ms = write_timeout_ms,
         .handler = test_handler,
         .user = &h->state,
@@ -529,7 +530,7 @@ static int test_lifecycle_rules(void)
 static int test_idle_timeout(void)
 {
     char *name = test_unique_name("bezczynny");
-    const ipc_server_config config = {.name = name, .idle_timeout_ms = 400};
+    const ipc_server_config config = {.name = name, .idle_timeout_ms = 400, .start_grace_ms = -1};
     ipc_server *s = NULL;
     CHECK(ipc_server_new(&config, &s) == IPC_SERVER_OK);
 

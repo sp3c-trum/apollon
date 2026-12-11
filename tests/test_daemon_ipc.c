@@ -36,10 +36,14 @@ static const char *apollond_exe;
 static const char *audio_tiny;  /* 0,25 s; NULL, gdy plików nie ma */
 static const char *audio_short; /* 1 s */
 
-/* Uruchamia demona; `idle_seconds` NULL = domyślny limit bezczynności. */
-static GSubprocess *spawn_daemon(const char *name, const char *idle_seconds, bool capture_stderr)
+/*
+ * Uruchamia demona; `idle_seconds` NULL = domyślny limit bezczynności,
+ * `grace_seconds` NULL = domyślna karencja startu (15 s).
+ */
+static GSubprocess *spawn_daemon_grace(const char *name, const char *idle_seconds,
+                                       const char *grace_seconds, bool capture_stderr)
 {
-    const char *argv[10];
+    const char *argv[12];
     int n = 0;
     argv[n++] = apollond_exe;
     argv[n++] = "--output";
@@ -49,6 +53,10 @@ static GSubprocess *spawn_daemon(const char *name, const char *idle_seconds, boo
     if (idle_seconds != NULL) {
         argv[n++] = "--idle-timeout";
         argv[n++] = idle_seconds;
+    }
+    if (grace_seconds != NULL) {
+        argv[n++] = "--start-grace";
+        argv[n++] = grace_seconds;
     }
     argv[n] = NULL;
 
@@ -60,6 +68,13 @@ static GSubprocess *spawn_daemon(const char *name, const char *idle_seconds, boo
         g_error_free(error);
     }
     return proc;
+}
+
+/* Testy bezczynności z krótkim limitem nie czekają na karencję startu. */
+static GSubprocess *spawn_daemon(const char *name, const char *idle_seconds, bool capture_stderr)
+{
+    return spawn_daemon_grace(name, idle_seconds, idle_seconds != NULL ? "0" : NULL,
+                              capture_stderr);
 }
 
 static void on_exited(GObject *source, GAsyncResult *result, gpointer data)
@@ -483,6 +498,23 @@ static int test_idle_timeout(void)
     /* Demon, do którego nikt się nie połączył, też znika. */
     proc = spawn_daemon(name, "1", false);
     CHECK(proc != NULL);
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    g_object_unref(proc);
+    proc = NULL;
+
+    /*
+     * Karencja startu: GUI uruchamia demona i łączy się dopiero po starcie
+     * GTK. Mimo --idle-timeout 1 demon czeka na pierwszego klienta.
+     */
+    proc = spawn_daemon_grace(name, "1", "6", false);
+    CHECK(proc != NULL);
+    g_usleep(3000 * 1000);
+    tc = client_open_hello(name, "persistent", "");
+    CHECK(tc != NULL);
+    CHECK(client_command_ok(tc, 2, "{\"id\":2,\"cmd\":\"status\"}"));
+    client_close(tc); /* ostatni persistent: reguła 2 */
+    tc = NULL;
     CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
     CHECK(code == 0);
     g_object_unref(proc);

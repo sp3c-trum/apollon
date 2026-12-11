@@ -1,5 +1,11 @@
 Inter — krój interfejsu apollon (docs/DESIGN.md §3)
 
+Aplikacja nie instaluje ani nie ładuje tych plików: oczekuje Inter jako
+fontu systemowego (bez niego Segoe UI). Pliki są tu dla instalatora (M10),
+który instaluje je dla użytkownika (plik w %LOCALAPPDATA%\Microsoft\Windows\Fonts
++ wpis w HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts),
+a deinstalator usuwa oba.
+
 Wersja:   4.1 (przypięta; nie podmieniaj bez aktualizacji sum poniżej)
 Źródło:   https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
 Pobrano:  2026-12-09
@@ -19,4 +25,4 @@ SHA-256 plików w tym katalogu:
 262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a  OFL.txt
 
 Sprawdzenie: sha256sum -c README nie zadziała wprost (tekst wokół);
-użyj: cd client-gtk/data/fonts && sha256sum Inter-*.ttf OFL.txt
+użyj: cd third_party/inter && sha256sum Inter-*.ttf OFL.txt

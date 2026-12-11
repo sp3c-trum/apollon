@@ -66,9 +66,13 @@ musi mieć kontrast co najmniej 4,5:1 z `on_accent`; gdy nie ma, rozjaśnij go.
 
 ## 3. Typografia
 
-Krój: **Inter** (licencja OFL). Na Windowsie nie jest zainstalowany — dołącz pliki TTF
-do zasobów/instalatora i zarejestruj je przy starcie przez `AddFontResourceExW(…, FR_PRIVATE)`
-w warstwie `platform/`. Zapas: `Segoe UI`, potem domyślny krój systemu.
+Krój: **Inter** (licencja OFL), oczekiwany jako font systemowy: instaluje go instalator
+dla bieżącego użytkownika (M10, pliki w `third_party/inter`). Aplikacja fontów nie
+rejestruje — dodanie fontu do Pango w czasie działania kosztuje na Windowsie ~2 s na plik,
+a rejestracji `FR_PRIVATE` Pango nie widzi. Zapas: Segoe UI Variable (w DirectWrite
+„Segoe UI Variable Text”), potem `Segoe UI` i domyślny krój systemu. Cyfry Inter i Segoe UI
+Variable są proporcjonalne, więc liczby, które się zmieniają (czasy, numery, kolumny
+liczbowe), mają `font-feature-settings: "tnum"`.
 
 | Klasa CSS | Rozmiar / grubość / odstęp liter | Gdzie |
 | --- | --- | --- |
@@ -126,7 +130,7 @@ w warstwie `platform/`. Zapas: `Segoe UI`, potem domyślny krój systemu.
 | Play/pauza | `GtkButton` | `.play-button` | biały krąg 44 px (68 px w „Teraz odtwarzane”), ikona `window_bg` |
 | Przełącznik (losowo, powtarzaj) | `GtkToggleButton` | `.toggle-icon` | wył.: `text_muted`; wł.: akcent |
 | Pigułki sortowania | `GtkToggleButton` w grupie (`.linked`) | `.segmented` | grupa na `field_bg`, aktywna: `control` + 600 |
-| Karta albumu | element `GtkGridView` | `.album-card` | najechanie: przyciemnienie `scrim` + okrągły przycisk Odtwórz 44 px w akcencie w prawym dolnym rogu (150 ms); gra teraz: plakietka „● Teraz gra” w lewym dolnym rogu; brak okładki: tło `field_bg` + ikona nuty |
+| Karta albumu | element `GtkGridView` | `.album-card` | najechanie: przyciemnienie `scrim` + okrągły przycisk Odtwórz 44 px w akcencie w prawym dolnym rogu (150 ms); gra teraz: „halo z płyty” — za okładką powoli (8 s) krążą dwa miękkie światła w `accent` i `glow_2` po przeciwnych stronach, jakby spod okładki przeświecała krawędź obracającej się płyty; na pauzie stoją i przygasają (bez plakietki z napisem); brak okładki: tło `field_bg` + ikona nuty |
 | Wiersz utworu | wiersz `GtkColumnView` / `GtkListView` | `.track-row` | najechanie: tło `field_bg`, numer → ikona play; gra teraz: tło `accent_tint`, tytuł i wykonawca w akcencie 600, w miejscu numeru animowane trzy słupki (zatrzymane na pauzie); zaznaczony: tło `raised` + wewnętrzna ramka 1 px `control` |
 | Suwak pozycji/głośności | `GtkScale` | `.progress`, `.volume` | spoczynek: tor 4 px bez gałki; najechanie/przeciąganie: tor 6 px + biała gałka 14 px z cieniem |
 | Plakietka formatu | `GtkLabel` | `.format-badge` | ramka 1 px `control`, promień 6, 11/600, np. „FLAC 24/96”, „MP3 320” |
@@ -143,7 +147,7 @@ cień jak w arkuszu systemu). Fokus nie może zniknąć przez własny CSS.
 Nagłówek: „Albumy” (`.title-view`) i pod nim „248 albumów · 3 104 utwory · 214 godzin
 muzyki” (`.secondary`, `text_muted`). Po prawej grupa sortowania: Wykonawca, Tytuł, Rok,
 Ostatnio dodane. Siatka kart: okładka 1:1, pod nią tytuł (`.item-title`, jedna linia
-z wielokropkiem) i „wykonawca · rok”. Grający album ma plakietkę „● Teraz gra”.
+z wielokropkiem) i „wykonawca · rok”. Grający album ma „halo z płyty” wokół okładki (§5).
 
 ### Widok albumu (`album.png`)
 Przycisk „‹ Albumy” (powrót). Nagłówek: okładka 200 px (promień 12, cień + słaba poświata
@@ -218,6 +222,7 @@ nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu. Żadnych em
   i klatki przekraczały 22 ms (pomiar gui-frames-perf, M4 „Płynność”).
 - Przenikanie poświaty: 600 ms.
 - Słupki „gra teraz”: spokojna animacja ok. 1 s na cykl, zatrzymana na pauzie.
+- Halo grającego albumu w siatce: jeden obieg w 8 s, zatrzymane na pauzie.
 - Wszystko wyłączone, gdy `gtk-enable-animations` = false.
 
 ## 11. Teksty

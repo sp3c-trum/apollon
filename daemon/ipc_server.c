@@ -431,7 +431,11 @@ int ipc_server_new(const ipc_server_config *config, ipc_server **out)
 
     g_mutex_init(&s->lock);
     g_cond_init(&s->cond);
-    lifecycle_init(&s->life, idle_ms > 0 ? (int64_t)idle_ms * 1000 : 0, g_get_monotonic_time());
+    const gint64 now = g_get_monotonic_time();
+    lifecycle_init(&s->life, idle_ms > 0 ? (int64_t)idle_ms * 1000 : 0, now);
+    const int grace_ms =
+        config->start_grace_ms == 0 ? IPC_SERVER_DEFAULT_START_GRACE_MS : config->start_grace_ms;
+    lifecycle_set_start_grace(&s->life, grace_ms > 0 ? (int64_t)grace_ms * 1000 : 0, now);
 
     *out = s;
     return IPC_SERVER_OK;

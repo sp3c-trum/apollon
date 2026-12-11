@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-11 05:01+0100\n"
+"POT-Creation-Date: 2026-12-11 07:55+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -19,37 +19,37 @@ msgstr ""
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
 #. Czytnik ekranu: przycisk mówi, który album zagra.
-#: client-gtk/album_card.c:161
+#: client-gtk/album_card.c:174
 #, c-format
 msgid "Odtwórz album %s"
 msgstr ""
 
-#: client-gtk/album_card.c:308 client-gtk/track_row.c:34
+#: client-gtk/album_card.c:240
 msgid "Teraz gra"
 msgstr ""
 
-#: client-gtk/album_card.c:322
+#: client-gtk/album_card.c:348
 msgid "Odtwórz album"
 msgstr ""
 
-#: client-gtk/album_grid.c:232 client-gtk/data/album_view.ui:59
+#: client-gtk/album_grid.c:234 client-gtk/data/album_view.ui:59
 #: client-gtk/data/albums_view.ui:37 client-gtk/data/window.ui:137
-#: client-gtk/data/window.ui:340 client-gtk/data/window.ui:345
+#: client-gtk/data/window.ui:343 client-gtk/data/window.ui:348
 msgid "Albumy"
 msgstr ""
 
-#: client-gtk/album_view.c:106 client-gtk/track_row.c:99
-#: client-gtk/track_row.c:109 client-gtk/tracks_view.c:87
-#: client-gtk/tracks_view.c:279
+#: client-gtk/album_view.c:107 client-gtk/track_row.c:80
+#: client-gtk/track_row.c:90 client-gtk/tracks_view.c:90
+#: client-gtk/tracks_view.c:278
 msgid "Bez tytułu"
 msgstr ""
 
-#: client-gtk/album_view.c:108 client-gtk/artist_card.c:64
+#: client-gtk/album_view.c:109 client-gtk/artist_card.c:63
 #: client-gtk/artist_page.c:35 client-gtk/ui_text.c:299 client-gtk/window.c:273
 msgid "Nieznany wykonawca"
 msgstr ""
 
-#: client-gtk/album_view.c:451
+#: client-gtk/album_view.c:452
 #, c-format
 msgid "Wróć: %s"
 msgstr ""
@@ -58,41 +58,41 @@ msgstr ""
 msgid "Przerwij"
 msgstr ""
 
-#: client-gtk/app.c:90
+#: client-gtk/app.c:98
 msgid "Nazwa kanału IPC demona"
 msgstr ""
 
-#: client-gtk/app.c:90 client-gtk/app.c:93
+#: client-gtk/app.c:98 client-gtk/app.c:101
 msgid "NAZWA"
 msgstr ""
 
-#: client-gtk/app.c:91
+#: client-gtk/app.c:99
 msgid "Ścieżka programu apollond"
 msgstr ""
 
-#: client-gtk/app.c:91
+#: client-gtk/app.c:99
 msgid "ŚCIEŻKA"
 msgstr ""
 
-#: client-gtk/app.c:92
+#: client-gtk/app.c:100
 msgid "Nazwa kanału jednej kopii okna"
 msgstr ""
 
-#: client-gtk/app.c:187
+#: client-gtk/app.c:195
 msgid "Brak połączenia z apollond"
 msgstr ""
 
-#: client-gtk/app.c:189
+#: client-gtk/app.c:197
 msgid "apollond odrzucił polecenie"
 msgstr ""
 
-#: client-gtk/app.c:207
+#: client-gtk/app.c:227
 msgid "Nie da się odczytać biblioteki"
 msgstr ""
 
 #: client-gtk/artist_page.c:278 client-gtk/data/artists_view.ui:26
 #: client-gtk/data/artists_view.ui:86 client-gtk/data/window.ui:161
-#: client-gtk/data/window.ui:359 client-gtk/data/window.ui:364
+#: client-gtk/data/window.ui:362 client-gtk/data/window.ui:367
 msgid "Wykonawcy"
 msgstr ""
 
@@ -114,8 +114,8 @@ msgid "Wstrzymaj"
 msgstr ""
 
 #. klawiatura: Enter na wierszu
-#: client-gtk/playback_controls.c:69 client-gtk/track_row.c:196
-#: client-gtk/tracks_view.c:196 client-gtk/data/album_view.ui:180
+#: client-gtk/playback_controls.c:69 client-gtk/track_row.c:179
+#: client-gtk/tracks_view.c:195 client-gtk/data/album_view.ui:189
 #: client-gtk/data/now_view.ui:332 client-gtk/data/player_bar.ui:174
 msgid "Odtwórz"
 msgstr ""
@@ -130,33 +130,33 @@ msgstr ""
 msgid "Przywróć dźwięk"
 msgstr ""
 
-#: client-gtk/track_row.c:109 client-gtk/tracks_view.c:87
+#: client-gtk/track_row.c:90 client-gtk/tracks_view.c:90
 #, c-format
 msgid "Odtwórz %s"
 msgstr ""
 
-#: client-gtk/tracks_view.c:685 client-gtk/data/album_view.ui:257
+#: client-gtk/tracks_view.c:700 client-gtk/data/album_view.ui:266
 #: client-gtk/data/albums_view.ui:74
 msgid "Tytuł"
 msgstr ""
 
-#: client-gtk/tracks_view.c:686 client-gtk/data/albums_view.ui:68
+#: client-gtk/tracks_view.c:701 client-gtk/data/albums_view.ui:68
 msgid "Wykonawca"
 msgstr ""
 
-#: client-gtk/tracks_view.c:687 client-gtk/window.c:241
+#: client-gtk/tracks_view.c:702 client-gtk/window.c:241
 msgid "Album"
 msgstr ""
 
-#: client-gtk/tracks_view.c:688 client-gtk/data/albums_view.ui:80
+#: client-gtk/tracks_view.c:703 client-gtk/data/albums_view.ui:80
 msgid "Rok"
 msgstr ""
 
-#: client-gtk/tracks_view.c:689 client-gtk/data/album_view.ui:264
+#: client-gtk/tracks_view.c:704 client-gtk/data/album_view.ui:273
 msgid "Czas"
 msgstr ""
 
-#: client-gtk/tracks_view.c:690
+#: client-gtk/tracks_view.c:705
 msgid "Dodano"
 msgstr ""
 
@@ -442,34 +442,34 @@ msgstr ""
 msgid "gru"
 msgstr ""
 
-#: client-gtk/window.c:333
+#: client-gtk/window.c:376
 msgid "Ten folder nie leży na dysku tego komputera."
 msgstr ""
 
-#: client-gtk/window.c:350
+#: client-gtk/window.c:393
 msgid "Wybierz folder z muzyką"
 msgstr ""
 
-#: client-gtk/window.c:351
+#: client-gtk/window.c:394
 msgid "Dodaj folder"
 msgstr ""
 
-#: client-gtk/window.c:381
+#: client-gtk/window.c:424
 msgid "Przeciągnij folder — apollon dodaje do biblioteki całe foldery."
 msgstr ""
 
-#: client-gtk/window.c:761 client-gtk/data/window.ui:277
+#: client-gtk/window.c:806 client-gtk/data/window.ui:277
 msgid "Łączę z apollond…"
 msgstr ""
 
 #. Translators: %s to przyczyna, np. „apollond nie działa”.
-#: client-gtk/window.c:771
+#: client-gtk/window.c:816
 #, c-format
 msgid "Brak połączenia z apollond (%s) — ponawiam"
 msgstr ""
 
 #. Translators: %s to przyczyna, %d — liczba sekund do następnej próby.
-#: client-gtk/window.c:774
+#: client-gtk/window.c:819
 #, c-format
 msgid "Brak połączenia z apollond (%s) — ponawiam za %d s"
 msgstr ""
@@ -491,16 +491,16 @@ msgstr ""
 msgid "ALBUM"
 msgstr ""
 
-#: client-gtk/data/album_view.ui:206 client-gtk/data/now_view.ui:306
+#: client-gtk/data/album_view.ui:215 client-gtk/data/now_view.ui:306
 #: client-gtk/data/player_bar.ui:148
 msgid "Losowo"
 msgstr ""
 
-#: client-gtk/data/album_view.ui:217 client-gtk/data/album_view.ui:219
+#: client-gtk/data/album_view.ui:226 client-gtk/data/album_view.ui:228
 msgid "Więcej"
 msgstr ""
 
-#: client-gtk/data/album_view.ui:274
+#: client-gtk/data/album_view.ui:283
 msgid "Utwory albumu"
 msgstr ""
 
@@ -632,7 +632,7 @@ msgid "Brak połączenia z apollond — sterowanie niedostępne"
 msgstr ""
 
 #: client-gtk/data/tracks_view.ui:26 client-gtk/data/tracks_view.ui:67
-#: client-gtk/data/window.ui:185 client-gtk/data/window.ui:378
+#: client-gtk/data/window.ui:185 client-gtk/data/window.ui:381
 msgid "Utwory"
 msgstr ""
 
@@ -648,13 +648,13 @@ msgstr ""
 msgid "Widoki"
 msgstr ""
 
-#: client-gtk/data/window.ui:209 client-gtk/data/window.ui:387
-#: client-gtk/data/window.ui:399
+#: client-gtk/data/window.ui:209 client-gtk/data/window.ui:390
+#: client-gtk/data/window.ui:402
 msgid "Playlisty"
 msgstr ""
 
-#: client-gtk/data/window.ui:233 client-gtk/data/window.ui:425
-#: client-gtk/data/window.ui:437
+#: client-gtk/data/window.ui:233 client-gtk/data/window.ui:428
+#: client-gtk/data/window.ui:440
 msgid "Statystyki"
 msgstr ""
 
@@ -666,18 +666,18 @@ msgstr ""
 msgid "Panel boczny"
 msgstr ""
 
-#: client-gtk/data/window.ui:409 client-gtk/data/window.ui:447
+#: client-gtk/data/window.ui:412 client-gtk/data/window.ui:450
 msgid "Ten widok jeszcze powstaje."
 msgstr ""
 
-#: client-gtk/data/window.ui:470
+#: client-gtk/data/window.ui:473
 msgid "apollond nie może wystartować"
 msgstr ""
 
-#: client-gtk/data/window.ui:483
+#: client-gtk/data/window.ui:486
 msgid "Szczegóły są w dzienniku demona:"
 msgstr ""
 
-#: client-gtk/data/window.ui:503
+#: client-gtk/data/window.ui:506
 msgid "Spróbuj ponownie"
 msgstr ""

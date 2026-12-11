@@ -1,4 +1,5 @@
 #include "platform/process.h"
+#include "platform/win32/process_win32.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -76,6 +77,11 @@ static void append_quoted(GString *cmd, const char *arg)
 struct platform_process {
     HANDLE handle;
 };
+
+HANDLE platform_process_win32_handle(platform_process *p)
+{
+    return p != NULL ? p->handle : NULL;
+}
 
 bool platform_process_exited(platform_process *p, int *exit_code)
 {

@@ -32,7 +32,12 @@ void apollon_album_card_unbind(ApollonAlbumCard *card);
 
 ApollonAlbumItem *apollon_album_card_get_album(ApollonAlbumCard *card); /* NULL po unbind */
 
+/* Gra ten album (pauza też): klasa .playing i poświata wokół okładki. */
 void apollon_album_card_set_playing(ApollonAlbumCard *card, gboolean playing);
+/* Wstrzymany (tylko przy playing): klasa .paused, poświata staje. */
+void apollon_album_card_set_paused(ApollonAlbumCard *card, gboolean paused);
+/* Dla testów: czy halo grającej karty krąży. */
+gboolean apollon_album_card_halo_animating(ApollonAlbumCard *card);
 gboolean apollon_album_card_get_playing(ApollonAlbumCard *card);
 
 /* Ponawia okładkę, jeśli jej nie ma (miniatury dochodzą w trakcie skanu). */

@@ -488,6 +488,29 @@ static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying 
 
     if (want("play")) {
         fprintf(stderr, "Grający wiersz (słupki), bez ruchu 3 s:\n");
+        /* Grający album na pierwszej (widocznej) karcie siatki: poświata karty. */
+        apollon_window_set_view(win, "albums");
+        run_for(500);
+        sw = find_scroller(GTK_WIDGET(apollon_window_get_albums_view(win)), GTK_TYPE_GRID_VIEW);
+        if (sw != NULL)
+            gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(sw), 0);
+        GListModel *albums = apollon_albums_view_get_model(apollon_window_get_albums_view(win));
+        ApollonAlbumItem *first_album = g_list_model_get_item(albums, 0);
+        char *first_uri = NULL;
+        for (int a = 0; first_album != NULL && first_uri == NULL && a < 2000; a++) {
+            char *u = library_gen_uri(a, 0);
+            if (apollon_library_album_for_uri(lib, u) == apollon_album_item_get_id(first_album))
+                first_uri = u;
+            else
+                g_free(u);
+        }
+        g_clear_object(&first_album);
+        if (first_uri != NULL) {
+            play(&c, first_uri);
+            run_for(800);
+            scenario_idle(fm, "Albumy, gra", 3000);
+            g_free(first_uri);
+        }
         play(&c, uri0);
         apollon_window_open_album(win, apollon_library_album_for_uri(lib, uri0));
         run_for(800);

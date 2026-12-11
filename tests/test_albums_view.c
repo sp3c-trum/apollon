@@ -305,6 +305,30 @@ static bool cards_aligned(ApollonAlbumsView *view)
     return ok && height > 0;
 }
 
+/* Czy któraś etykieta w poddrzewie zawiera tekst. */
+static bool widget_has_text(GtkWidget *w, const char *text)
+{
+    if (GTK_IS_LABEL(w) && strstr(gtk_label_get_text(GTK_LABEL(w)), text) != NULL)
+        return true;
+    for (GtkWidget *c = gtk_widget_get_first_child(w); c != NULL;
+         c = gtk_widget_get_next_sibling(c))
+        if (widget_has_text(c, text))
+            return true;
+    return false;
+}
+
+/* Grająca karta (pierwsza znaleziona) albo NULL. */
+static ApollonAlbumCard *playing_card(ApollonAlbumsView *view)
+{
+    GPtrArray *cards = apollon_albums_view_bound_cards(view);
+    ApollonAlbumCard *card = NULL;
+    for (guint i = 0; i < cards->len && card == NULL; i++)
+        if (apollon_album_card_get_playing(cards->pdata[i]))
+            card = cards->pdata[i];
+    g_ptr_array_unref(cards);
+    return card;
+}
+
 static int count_playing(ApollonAlbumsView *view, int64_t *which)
 {
     GPtrArray *cards = apollon_albums_view_bound_cards(view);
@@ -428,13 +452,26 @@ static void test_view(const char *base)
     CHECK(apollon_albums_view_get_sort(view) == APOLLON_ALBUM_SORT_TITLE);
     CHECK(g_strcmp0(first_title(view), "Album 000") == 0);
 
-    /* Plakietka „Teraz gra”: dokładnie na jednej karcie, potem na żadnej. */
+    /* „Halo z płyty”: dokładnie jedna grająca karta, potem żadna. */
     ApollonAlbumItem *first = g_list_model_get_item(apollon_albums_view_get_model(view), 0);
     const int64_t first_id = apollon_album_item_get_id(first);
     g_object_unref(first);
     apollon_now_playing_set(np, "local:C:/Muzyka/x.flac", FALSE, first_id, 0, 0);
     int64_t which = 0;
     CHECK(count_playing(view, &which) == 1 && which == first_id);
+    {
+        ApollonAlbumCard *pc = playing_card(view);
+        CHECK(pc != NULL && gtk_widget_has_css_class(GTK_WIDGET(pc), "playing") &&
+              !gtk_widget_has_css_class(GTK_WIDGET(pc), "paused"));
+        /* Bez plakietki: na karcie nie ma już napisu „Teraz gra”. */
+        CHECK(pc != NULL && !widget_has_text(GTK_WIDGET(pc), "Teraz gra"));
+        if (pc != NULL && gtk_widget_get_mapped(GTK_WIDGET(pc)))
+            CHECK(apollon_album_card_halo_animating(pc));
+        /* Pauza: .paused, halo stoi. */
+        apollon_now_playing_set(np, "local:C:/Muzyka/x.flac", TRUE, first_id, 0, 0);
+        CHECK(pc != NULL && gtk_widget_has_css_class(GTK_WIDGET(pc), "paused") &&
+              !apollon_album_card_halo_animating(pc));
+    }
     apollon_now_playing_set(np, NULL, FALSE, 0, 0, 0);
     CHECK(count_playing(view, &which) == 0);
 

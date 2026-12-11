@@ -310,6 +310,48 @@ static int test_busy_with_persistent(void)
     return 0;
 }
 
+/* Karencja startu: reguła 4 czeka na pierwszego klienta persistent, najdłużej karencję. */
+static int test_start_grace(void)
+{
+    lifecycle l;
+    lifecycle_init(&l, 1 * SEC, 0);
+    lifecycle_set_start_grace(&l, 15 * SEC, 0);
+    CHECK(lifecycle_idle_deadline(&l) == 15 * SEC);
+    CHECK(!lifecycle_should_exit(&l, 3 * SEC)); /* bez karencji: koniec po 1 s */
+    CHECK(!lifecycle_should_exit(&l, 14 * SEC));
+    CHECK(lifecycle_should_exit(&l, 15 * SEC)); /* nikt nie przyszedł */
+    CHECK(lifecycle_exit_reason(&l) == LIFECYCLE_EXIT_IDLE);
+
+    /* Transient w karencji nie kończy jej; po jego odejściu dalej czeka. */
+    lifecycle_init(&l, 1 * SEC, 0);
+    lifecycle_set_start_grace(&l, 15 * SEC, 0);
+    lifecycle_conn_opened(&l, 1 * SEC);
+    lifecycle_client_joined(&l, PROTOCOL_ROLE_TRANSIENT);
+    lifecycle_client_left(&l, PROTOCOL_ROLE_TRANSIENT);
+    lifecycle_conn_closed(&l, 2 * SEC);
+    CHECK(!lifecycle_should_exit(&l, 5 * SEC));
+    CHECK(lifecycle_should_exit(&l, 15 * SEC));
+
+    /* GUI połączone po 3 s: karencja się kończy, dalej zwykła reguła 4 i 2. */
+    lifecycle_init(&l, 1 * SEC, 0);
+    lifecycle_set_start_grace(&l, 15 * SEC, 0);
+    lifecycle_conn_opened(&l, 3 * SEC);
+    lifecycle_client_joined(&l, PROTOCOL_ROLE_PERSISTENT);
+    CHECK(!lifecycle_should_exit(&l, 4 * SEC));
+    CHECK(lifecycle_idle_deadline(&l) == -1);
+
+    /* Długi limit bezczynności wygrywa z krótszą karencją. */
+    lifecycle_init(&l, IDLE, 0);
+    lifecycle_set_start_grace(&l, 15 * SEC, 0);
+    CHECK(lifecycle_idle_deadline(&l) == IDLE);
+
+    /* Bez karencji: jak dawniej. */
+    lifecycle_init(&l, 1 * SEC, 0);
+    lifecycle_set_start_grace(&l, 0, 0);
+    CHECK(lifecycle_should_exit(&l, 1 * SEC));
+    return 0;
+}
+
 int main(void)
 {
     static int (*const tests[])(void) = {
@@ -323,6 +365,7 @@ int main(void)
         test_busy_defers_stop,
         test_busy_stop_then_play,
         test_busy_with_persistent,
+        test_start_grace,
     };
 
     for (unsigned i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {

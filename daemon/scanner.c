@@ -729,7 +729,8 @@ int scanner_new(const scanner_config *config, scanner **out)
     g_cond_init(&s->cond);
     atomic_init(&s->cancel, false);
 
-    const int rc = db_open(s->db_path, DB_READ_WRITE, &s->d);
+    /* Schemat przenosi biblioteka (library_new); skaner tylko go wymaga. */
+    const int rc = db_open_current(s->db_path, &s->d);
     if (rc != DB_OK) {
         logfile_write(LOGFILE_ERROR, "skaner: nie da się otworzyć bazy %s: %s", s->db_path,
                       db_error_text(rc));

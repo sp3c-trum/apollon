@@ -10,10 +10,12 @@
 
 #include "app.h"
 #include "platform/startup.h"
+#include "startup_trace.h"
 #include "ui_text.h"
 
 int main(int argc, char **argv)
 {
+    startup_trace_init();
     platform_console_init();
     char **args = NULL;
     if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)

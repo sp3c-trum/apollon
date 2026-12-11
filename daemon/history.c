@@ -182,7 +182,8 @@ int history_new(const char *db_path, history **out)
     g_cond_init(&h->cond);
     h->inbox = g_async_queue_new();
 
-    const int rc = db_open(db_path, DB_READ_WRITE, &h->d);
+    /* Schemat przenosi biblioteka (library_new); historia tylko go wymaga. */
+    const int rc = db_open_current(db_path, &h->d);
     if (rc != DB_OK) {
         logfile_write(LOGFILE_ERROR, "historia: baza %s: %s", db_path, db_error_text(rc));
         history_free(h);

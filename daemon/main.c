@@ -1,7 +1,8 @@
 /*
  * apollond — demon odtwarzacza.
  *
- *   apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>] [--output default|null]
+ *   apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>] [--start-grace <sekundy>]
+ *            [--output default|null]
  *            [--log-dir <katalog>] [--db <plik>] [--console]
  *
  * Słucha poleceń klientów (docs/PROTOCOL.md), prowadzi kolejkę i odtwarzanie
@@ -49,6 +50,7 @@
 static void print_usage(void)
 {
     fprintf(stderr, "użycie: apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>]\n"
+                    "                 [--start-grace <sekundy>]\n"
                     "                 [--output default|null] [--log-dir <katalog>] [--db <plik>]\n"
                     "                 [--console]\n"
                     "        apollond --play <plik> [--output default|null]\n"
@@ -243,6 +245,7 @@ static void on_played(void *user, const controller_play *play)
 typedef struct {
     const char *name;    /* NULL = domyślna nazwa kanału */
     int idle_timeout_ms; /* 0 = domyślny limit serwera */
+    int start_grace_ms;  /* 0 = domyślna karencja startu, < 0 = brak */
     const char *backend; /* NULL = domyślne wyjście audio */
     const char *log_dir; /* NULL = logfile_default_dir() */
     const char *db_path; /* NULL = db_default_path() */
@@ -352,6 +355,7 @@ static int run_daemon(const daemon_options *o)
     const ipc_server_config config = {
         .name = name,
         .idle_timeout_ms = o->idle_timeout_ms,
+        .start_grace_ms = o->start_grace_ms,
         .handler = on_command,
         .user = &ctx,
     };
@@ -432,6 +436,12 @@ static bool parse_daemon_args(int argc, char **argv, daemon_options *o)
             if (end == argv[i] || *end != '\0' || seconds < 1 || seconds > 24 * 3600)
                 return false;
             o->idle_timeout_ms = (int)(seconds * 1000);
+        } else if (strcmp(argv[i], "--start-grace") == 0) {
+            char *end = NULL;
+            const gint64 seconds = g_ascii_strtoll(argv[++i], &end, 10);
+            if (end == argv[i] || *end != '\0' || seconds < 0 || seconds > 3600)
+                return false;
+            o->start_grace_ms = seconds == 0 ? -1 : (int)(seconds * 1000);
         } else if (strcmp(argv[i], "--output") == 0) {
             o->backend = argv[++i];
             if (strcmp(o->backend, "default") != 0 && strcmp(o->backend, "null") != 0)

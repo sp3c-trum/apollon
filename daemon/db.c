@@ -610,6 +610,29 @@ int db_open_unmigrated(const char *path, db **out)
     return DB_OK;
 }
 
+int db_open_current(const char *path, db **out)
+{
+    if (out == NULL)
+        return DB_ERR_INVAL;
+    *out = NULL;
+    db *d = NULL;
+    int rc = open_connection(path, DB_READ_WRITE, &d);
+    if (rc != DB_OK)
+        return rc;
+    int version = 0;
+    rc = db_schema_version(d, &version);
+    if (rc == DB_OK && version != DB_SCHEMA_VERSION)
+        rc = DB_ERR_VERSION;
+    if (rc == DB_OK)
+        rc = configure_writer(d);
+    if (rc != DB_OK) {
+        db_close(d);
+        return rc;
+    }
+    *out = d;
+    return DB_OK;
+}
+
 int db_open(const char *path, db_mode mode, db **out)
 {
     db *d = NULL;

@@ -36,6 +36,7 @@ apollon_gui_text = static_library(
   'library_model.c',
   'now_playing.c',
   'queue_fetch.c',
+  'startup_trace.c',
   'scroll_logic.c',
   'track_logic.c',
   'ui_text.c',
@@ -65,9 +66,9 @@ apollon_gui_core = static_library(
   'cover_cache.c',
   'cover_image.c',
   'eq_bars.c',
-  'fonts.c',
   'frame_monitor.c',
   'glow.c',
+  'halo.c',
   'now_view.c',
   'playback_controls.c',
   'player_bar.c',
@@ -97,6 +98,3 @@ apollon = executable(
   install: true,
 )
 
-# Inter: kopia w build/client-gtk/data/fonts (uruchamianie z build),
-# instalacja do share/apollon/fonts. Zob. fonts.h.
-subdir('data/fonts')

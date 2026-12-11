@@ -3,7 +3,6 @@ if host_machine.system() == 'windows'
   platform_sources = files(
     'win32/dirs.c',
     'win32/file.c',
-    'win32/fonts.c',
     'win32/ipc.c',
     'win32/locale.c',
     'win32/process.c',
@@ -28,7 +27,6 @@ else
   platform_sources = files(
     'posix/dirs.c',
     'posix/file.c',
-    'posix/fonts.c',
     'posix/ipc.c',
     'posix/locale.c',
     'posix/process.c',

@@ -25,8 +25,14 @@ void lifecycle_init(lifecycle *l, int64_t idle_timeout_us, int64_t now_us)
     l->playback_active = false;
     l->busy = false;
     l->stop_deferred = false;
+    l->grace_until_us = -1;
     l->exit = LIFECYCLE_RUNNING;
     update_idle(l, now_us);
+}
+
+void lifecycle_set_start_grace(lifecycle *l, int64_t grace_us, int64_t now_us)
+{
+    l->grace_until_us = grace_us > 0 ? now_us + grace_us : -1;
 }
 
 void lifecycle_conn_opened(lifecycle *l, int64_t now_us)
@@ -106,5 +112,8 @@ int64_t lifecycle_idle_deadline(const lifecycle *l)
 {
     if (l->idle_timeout_us <= 0 || l->idle_since_us < 0)
         return -1;
-    return l->idle_since_us + l->idle_timeout_us;
+    const int64_t deadline = l->idle_since_us + l->idle_timeout_us;
+    if (!l->ever_persistent && l->grace_until_us > deadline)
+        return l->grace_until_us; /* karencja startu: czeka na pierwszego klienta GUI */
+    return deadline;
 }

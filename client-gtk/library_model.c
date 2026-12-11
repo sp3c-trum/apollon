@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "search.h"
+#include "startup_trace.h"
 
 /*
  * Klucz sortowania; NULL dla braku. Najpierw search_fold() (bez wielkości
@@ -21,6 +22,22 @@ static char *sort_key(const char *s)
     g_free(cased);
     g_free(folded);
     return key;
+}
+
+/*
+ * Klucz policzony z góry w wątku odczytu (keys[i]) — przejmowany bez kopii —
+ * albo liczony tu, gdy go nie ma. Scalanie na wątku GTK nie liczy wtedy
+ * kolacji ani search_fold dla 20 000 utworów.
+ */
+static void take_key(char **field, char **keys, int i, const char *value)
+{
+    g_free(*field);
+    if (keys != NULL && keys[i] != NULL) {
+        *field = keys[i];
+        keys[i] = NULL;
+    } else {
+        *field = sort_key(value);
+    }
 }
 
 /* Podmienia napis, gdy inny; TRUE = zmiana. */
@@ -183,20 +200,21 @@ int apollon_album_item_get_discs(ApollonAlbumItem *a)
 /* Bity wyniku update_*: coś się zmieniło / zmienił się klucz sortowania. */
 enum { CHANGED = 1, SORT_CHANGED = 2 };
 
-static guint album_update(gpointer item, const void *row)
+/* Klucze albumu liczone w wątku odczytu. */
+enum { ALBUM_KEY_TITLE, ALBUM_KEY_ARTIST, ALBUM_N_KEYS };
+
+static guint album_update(gpointer item, const void *row, char **keys)
 {
     ApollonAlbumItem *a = item;
     const library_query_album *r = row;
     gboolean ch[ALBUM_N_PROPS] = {FALSE};
     if (set_str(&a->title, r->title)) {
         ch[ALBUM_PROP_TITLE] = TRUE;
-        g_free(a->title_key);
-        a->title_key = sort_key(a->title);
+        take_key(&a->title_key, keys, ALBUM_KEY_TITLE, a->title);
     }
     if (set_str(&a->artist, r->artist)) {
         ch[ALBUM_PROP_ARTIST] = TRUE;
-        g_free(a->artist_key);
-        a->artist_key = sort_key(a->artist);
+        take_key(&a->artist_key, keys, ALBUM_KEY_ARTIST, a->artist);
     }
     ch[ALBUM_PROP_COVER] = set_str(&a->cover, r->cover);
 #define SET_NUM(field, value, prop)                                                                \
@@ -227,11 +245,11 @@ static guint album_update(gpointer item, const void *row)
     return flags;
 }
 
-static GObject *album_create(const void *row)
+static GObject *album_create(const void *row, char **keys)
 {
     ApollonAlbumItem *a = g_object_new(APOLLON_TYPE_ALBUM_ITEM, NULL);
     a->id = ((const library_query_album *)row)->id;
-    album_update(a, row); /* nikt jeszcze nie słucha notify */
+    album_update(a, row, keys); /* nikt jeszcze nie słucha notify */
     return G_OBJECT(a);
 }
 
@@ -414,15 +432,16 @@ const char *apollon_artist_item_get_cover(ApollonArtistItem *a)
     return a->cover;
 }
 
-static guint artist_update(gpointer item, const void *row)
+enum { ARTIST_KEY_NAME, ARTIST_N_KEYS };
+
+static guint artist_update(gpointer item, const void *row, char **keys)
 {
     ApollonArtistItem *a = item;
     const library_query_artist *r = row;
     guint flags = 0;
     g_object_freeze_notify(G_OBJECT(a));
     if (set_str(&a->name, r->name)) {
-        g_free(a->name_key);
-        a->name_key = sort_key(a->name);
+        take_key(&a->name_key, keys, ARTIST_KEY_NAME, a->name);
         g_object_notify_by_pspec(G_OBJECT(a), artist_props[ARTIST_PROP_NAME]);
         flags |= CHANGED | SORT_CHANGED;
     }
@@ -450,11 +469,11 @@ static guint artist_update(gpointer item, const void *row)
     return flags;
 }
 
-static GObject *artist_create(const void *row)
+static GObject *artist_create(const void *row, char **keys)
 {
     ApollonArtistItem *a = g_object_new(APOLLON_TYPE_ARTIST_ITEM, NULL);
     a->id = ((const library_query_artist *)row)->id;
-    artist_update(a, row);
+    artist_update(a, row, keys);
     a->sort_plays = a->plays; /* nowy wykonawca od razu na swoim miejscu */
     return G_OBJECT(a);
 }
@@ -631,25 +650,35 @@ static char *fold_or_empty(const char *s)
     return s != NULL ? search_fold(s) : g_strdup("");
 }
 
-static guint track_update(gpointer item, const void *row)
+enum { TRACK_KEY_TITLE, TRACK_KEY_ARTIST, TRACK_KEY_ALBUM, TRACK_KEY_FOLDED, TRACK_N_KEYS };
+
+/* Tekst do filtra: tytuł\nwykonawca\nalbum po search_fold(). */
+static char *track_folded(const char *title, const char *artist, const char *album)
+{
+    char *ft = fold_or_empty(title), *fa = fold_or_empty(artist), *fl = fold_or_empty(album);
+    char *joined = g_strjoin("\n", ft, fa, fl, NULL);
+    g_free(ft);
+    g_free(fa);
+    g_free(fl);
+    return joined;
+}
+
+static guint track_update(gpointer item, const void *row, char **keys)
 {
     ApollonTrackItem *t = item;
     const library_query_track *r = row;
     gboolean ch = FALSE, sort = FALSE, text = FALSE;
     ch |= set_str(&t->uri, r->uri);
     if (set_str(&t->title, r->title)) {
-        g_free(t->title_key);
-        t->title_key = sort_key(t->title);
+        take_key(&t->title_key, keys, TRACK_KEY_TITLE, t->title);
         sort = text = TRUE;
     }
     if (set_str(&t->artist, r->artist)) {
-        g_free(t->artist_key);
-        t->artist_key = sort_key(t->artist);
+        take_key(&t->artist_key, keys, TRACK_KEY_ARTIST, t->artist);
         sort = text = TRUE;
     }
     if (set_str(&t->album, r->album)) {
-        g_free(t->album_key);
-        t->album_key = sort_key(t->album);
+        take_key(&t->album_key, keys, TRACK_KEY_ALBUM, t->album);
         sort = text = TRUE;
     }
     ch |= set_str(&t->cover, r->cover);
@@ -670,13 +699,13 @@ static guint track_update(gpointer item, const void *row)
     SET_NUM(bitrate_kbps, r->bitrate_kbps, FALSE)
 #undef SET_NUM
     if (text) {
-        char *ft = fold_or_empty(t->title), *fa = fold_or_empty(t->artist),
-             *fl = fold_or_empty(t->album);
         g_free(t->folded);
-        t->folded = g_strjoin("\n", ft, fa, fl, NULL);
-        g_free(ft);
-        g_free(fa);
-        g_free(fl);
+        if (keys != NULL && keys[TRACK_KEY_FOLDED] != NULL) {
+            t->folded = keys[TRACK_KEY_FOLDED];
+            keys[TRACK_KEY_FOLDED] = NULL;
+        } else {
+            t->folded = track_folded(t->title, t->artist, t->album);
+        }
     }
     if (!ch && !sort)
         return 0;
@@ -684,11 +713,11 @@ static guint track_update(gpointer item, const void *row)
     return CHANGED | (sort ? SORT_CHANGED : 0);
 }
 
-static GObject *track_create(const void *row)
+static GObject *track_create(const void *row, char **keys)
 {
     ApollonTrackItem *t = g_object_new(APOLLON_TYPE_TRACK_ITEM, NULL);
     t->id = ((const library_query_track *)row)->id;
-    track_update(t, row);
+    track_update(t, row, keys);
     if (t->folded == NULL)
         t->folded = g_strdup("\n\n");
     return G_OBJECT(t);
@@ -765,8 +794,9 @@ int apollon_track_compare(gconstpointer pa, gconstpointer pb, gpointer sort)
 
 typedef struct {
     size_t row_size; /* każdy wiersz zaczyna się od int64_t id */
-    GObject *(*create)(const void *row);
-    guint (*update)(gpointer item, const void *row);
+    size_t n_keys;   /* kluczy na wiersz w tablicy kluczy z wątku odczytu */
+    GObject *(*create)(const void *row, char **keys);
+    guint (*update)(gpointer item, const void *row, char **keys);
 } merge_ops;
 
 /* Pierwsze pole obiektu po rodzicu to id (wszystkie trzy typy). */
@@ -794,7 +824,7 @@ static int64_t row_id(const void *rows, size_t i, size_t size)
  * aktualizacja w miejscu (sam obiekt wysyła notify), a przy zmianie klucza
  * sortowania splice 1→1 z tym samym obiektem.
  */
-static void merge(GListStore *store, const void *rows, size_t n, const merge_ops *ops)
+static void merge(GListStore *store, const void *rows, char **keys, size_t n, const merge_ops *ops)
 {
     GListModel *model = G_LIST_MODEL(store);
     guint pos = 0;
@@ -810,7 +840,8 @@ static void merge(GListStore *store, const void *rows, size_t n, const merge_ops
             rem++;
         while (j < n && (pos + rem >= n_items ||
                          row_id(rows, j, ops->row_size) < item_id(model, pos + rem))) {
-            g_ptr_array_add(adds, ops->create((const char *)rows + j * ops->row_size));
+            g_ptr_array_add(adds, ops->create((const char *)rows + j * ops->row_size,
+                                              keys != NULL ? keys + j * ops->n_keys : NULL));
             j++;
         }
         if (rem > 0 || adds->len > 0) {
@@ -820,7 +851,8 @@ static void merge(GListStore *store, const void *rows, size_t n, const merge_ops
             continue;
         }
         GObject *item = g_list_model_get_item(model, pos);
-        const guint flags = ops->update(item, (const char *)rows + j * ops->row_size);
+        const guint flags = ops->update(item, (const char *)rows + j * ops->row_size,
+                                        keys != NULL ? keys + j * ops->n_keys : NULL);
         if (flags & SORT_CHANGED)
             g_list_store_splice(store, pos, 1, (gpointer *)&item, 1);
         g_object_unref(item);
@@ -830,9 +862,12 @@ static void merge(GListStore *store, const void *rows, size_t n, const merge_ops
     g_ptr_array_unref(adds);
 }
 
-static const merge_ops album_ops = {sizeof(library_query_album), album_create, album_update};
-static const merge_ops artist_ops = {sizeof(library_query_artist), artist_create, artist_update};
-static const merge_ops track_ops = {sizeof(library_query_track), track_create, track_update};
+static const merge_ops album_ops = {sizeof(library_query_album), ALBUM_N_KEYS, album_create,
+                                    album_update};
+static const merge_ops artist_ops = {sizeof(library_query_artist), ARTIST_N_KEYS, artist_create,
+                                     artist_update};
+static const merge_ops track_ops = {sizeof(library_query_track), TRACK_N_KEYS, track_create,
+                                    track_update};
 
 /* ===== biblioteka ========================================================= */
 
@@ -862,7 +897,77 @@ typedef struct {
     library_query_track *tracks;
     size_t n_tracks;
     library_query_stats stats;
+    /* Klucze sortowania i tekst filtra policzone w wątku odczytu (n × N_KEYS). */
+    char **album_keys, **artist_keys, **track_keys;
 } read_result;
+
+static void keys_free(char **keys, size_t n)
+{
+    if (keys == NULL)
+        return;
+    for (size_t i = 0; i < n; i++)
+        g_free(keys[i]);
+    g_free(keys);
+}
+
+/* Klucz z pamięci podręcznej (te same napisy powtarzają się w wielu wierszach). */
+static char *cached_key(GHashTable *cache, const char *s)
+{
+    if (s == NULL || s[0] == '\0')
+        return NULL;
+    const char *key = g_hash_table_lookup(cache, s);
+    if (key == NULL) {
+        char *k = sort_key(s);
+        g_hash_table_insert(cache, (gpointer)s, k);
+        key = k;
+    }
+    return g_strdup(key);
+}
+
+static char *cached_fold(GHashTable *cache, const char *s)
+{
+    if (s == NULL)
+        return g_strdup("");
+    const char *f = g_hash_table_lookup(cache, s);
+    if (f == NULL) {
+        char *k = search_fold(s);
+        g_hash_table_insert(cache, (gpointer)s, k);
+        f = k;
+    }
+    return g_strdup(f);
+}
+
+/* Wątek odczytu: klucze dla wszystkich wierszy (napisy wierszy żyją dłużej niż cache). */
+static void compute_keys(read_result *r)
+{
+    GHashTable *keys = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, g_free);
+    GHashTable *folds = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, g_free);
+    r->album_keys = g_new0(char *, r->n_albums *ALBUM_N_KEYS + 1);
+    for (size_t i = 0; i < r->n_albums; i++) {
+        char **k = r->album_keys + i * ALBUM_N_KEYS;
+        k[ALBUM_KEY_TITLE] = cached_key(keys, r->albums[i].title);
+        k[ALBUM_KEY_ARTIST] = cached_key(keys, r->albums[i].artist);
+    }
+    r->artist_keys = g_new0(char *, r->n_artists *ARTIST_N_KEYS + 1);
+    for (size_t i = 0; i < r->n_artists; i++)
+        r->artist_keys[i * ARTIST_N_KEYS + ARTIST_KEY_NAME] = cached_key(keys, r->artists[i].name);
+    r->track_keys = g_new0(char *, r->n_tracks *TRACK_N_KEYS + 1);
+    for (size_t i = 0; i < r->n_tracks; i++) {
+        const library_query_track *t = &r->tracks[i];
+        char **k = r->track_keys + i * TRACK_N_KEYS;
+        k[TRACK_KEY_TITLE] = cached_key(keys, t->title);
+        k[TRACK_KEY_ARTIST] = cached_key(keys, t->artist);
+        k[TRACK_KEY_ALBUM] = cached_key(keys, t->album);
+        char *ft = cached_fold(folds, t->title), *fa = cached_fold(folds, t->artist),
+             *fl = cached_fold(folds, t->album);
+        k[TRACK_KEY_FOLDED] = g_strjoin("\n", ft, fa, fl, NULL);
+        g_free(ft);
+        g_free(fa);
+        g_free(fl);
+    }
+    g_hash_table_unref(keys);
+    g_hash_table_unref(folds);
+}
 
 static void read_result_free(gpointer data)
 {
@@ -871,6 +976,9 @@ static void read_result_free(gpointer data)
     library_query_artists_free(r->artists, r->n_artists);
     library_query_tracks_free(r->tracks, r->n_tracks);
     library_query_stats_clear(&r->stats);
+    keys_free(r->album_keys, r->n_albums * ALBUM_N_KEYS);
+    keys_free(r->artist_keys, r->n_artists * ARTIST_N_KEYS);
+    keys_free(r->track_keys, r->n_tracks * TRACK_N_KEYS);
     g_free(r);
 }
 
@@ -893,6 +1001,8 @@ static void read_thread(GTask *task, gpointer source, gpointer data, GCancellabl
     if (r->rc == LIBRARY_QUERY_OK)
         r->rc = library_query_stats_get(q, &r->stats);
     library_query_close(q); /* kończy migawkę */
+    if (r->rc == LIBRARY_QUERY_OK)
+        compute_keys(r);
     g_task_return_pointer(task, r, read_result_free);
 }
 
@@ -902,9 +1012,9 @@ static void apply(ApollonLibrary *lib, read_result *r)
     if (r->rc != LIBRARY_QUERY_OK && r->rc != LIBRARY_QUERY_ERR_NO_DB)
         return; /* błąd odczytu: zostaje to, co było */
 
-    merge(lib->albums, r->albums, r->n_albums, &album_ops);
-    merge(lib->artists, r->artists, r->n_artists, &artist_ops);
-    merge(lib->tracks, r->tracks, r->n_tracks, &track_ops);
+    merge(lib->albums, r->albums, r->album_keys, r->n_albums, &album_ops);
+    merge(lib->artists, r->artists, r->artist_keys, r->n_artists, &artist_ops);
+    merge(lib->tracks, r->tracks, r->track_keys, r->n_tracks, &track_ops);
     library_query_stats_clear(&lib->stats);
     lib->stats = r->stats;
     memset(&r->stats, 0, sizeof(r->stats));
@@ -934,6 +1044,11 @@ static void read_done(GObject *source, GAsyncResult *res, gpointer user)
     (void)user;
     ApollonLibrary *lib = APOLLON_LIBRARY(source);
     read_result *r = g_task_propagate_pointer(G_TASK(res), NULL);
+    if (startup_trace_enabled()) {
+        char name[48];
+        g_snprintf(name, sizeof(name), "biblioteka: odczyt gotowy (%u)", lib->reads + 1);
+        startup_trace_mark(name);
+    }
     lib->busy = FALSE;
     lib->reads++;
     if (r != NULL) {

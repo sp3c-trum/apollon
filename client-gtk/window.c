@@ -274,6 +274,49 @@ void apollon_window_show_artist(ApollonWindow *win, int64_t artist_id)
     adw_navigation_view_push(win->artists_nav, page);
 }
 
+/*
+ * Wykonawcy i Utwory dostają bibliotekę dopiero przy pierwszym pokazaniu:
+ * podpięcie modelu sortuje całą listę (20 000 utworów) na wątku GTK, a na
+ * starcie widać tylko Albumy (gui-startup-perf: ok. 0,9 s mniej do pierwszej
+ * klatki). Raz podpięty widok dostaje następne biblioteki od razu.
+ */
+static void attach_library(GtkWidget *view, ApollonWindow *win)
+{
+    if (APOLLON_IS_ARTISTS_VIEW(view))
+        apollon_artists_view_set_library(APOLLON_ARTISTS_VIEW(view), win->library, win->covers);
+    else
+        apollon_tracks_view_set_library(APOLLON_TRACKS_VIEW(view), win->library, win->covers);
+    g_object_set_data(G_OBJECT(view), "apollon-library-attached", GINT_TO_POINTER(1));
+}
+
+#define LAZY_MAP_ID "apollon-lazy-map-id"
+
+static void drop_lazy_map(GtkWidget *view)
+{
+    const gulong id = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(view), LAZY_MAP_ID));
+    if (id != 0)
+        g_signal_handler_disconnect(view, id);
+    g_object_set_data(G_OBJECT(view), LAZY_MAP_ID, NULL);
+}
+
+static void on_lazy_view_map(GtkWidget *view, gpointer user)
+{
+    drop_lazy_map(view);
+    attach_library(view, user);
+}
+
+static void attach_library_lazily(ApollonWindow *win, GtkWidget *view)
+{
+    if (gtk_widget_get_mapped(view) ||
+        g_object_get_data(G_OBJECT(view), "apollon-library-attached") != NULL) {
+        attach_library(view, win);
+        return;
+    }
+    drop_lazy_map(view);
+    const gulong id = g_signal_connect(view, "map", G_CALLBACK(on_lazy_view_map), win);
+    g_object_set_data(G_OBJECT(view), LAZY_MAP_ID, GSIZE_TO_POINTER(id));
+}
+
 void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_cache *covers,
                                 ApollonNowPlaying *np)
 {
@@ -286,9 +329,9 @@ void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_c
     win->covers = covers;
     apollon_albums_view_set_library(win->albums_view, lib, covers);
     apollon_albums_view_set_now_playing(win->albums_view, np);
-    apollon_artists_view_set_library(win->artists_view, lib, covers);
+    attach_library_lazily(win, GTK_WIDGET(win->artists_view));
     apollon_artists_view_set_now_playing(win->artists_view, np);
-    apollon_tracks_view_set_library(win->tracks_view, lib, covers);
+    attach_library_lazily(win, GTK_WIDGET(win->tracks_view));
     apollon_tracks_view_set_now_playing(win->tracks_view, np);
     apollon_player_bar_set_covers(win->player_bar, covers);
     apollon_now_view_set_library(win->now_view, lib, covers);

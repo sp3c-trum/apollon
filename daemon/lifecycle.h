@@ -7,6 +7,13 @@
  *   3. nigdy nie było klienta "persistent", a odtwarzanie się zatrzymało, albo
  *   4. przez `idle_timeout` nie było żadnego połączenia ani odtwarzania.
  *
+ * Karencja startu (lifecycle_set_start_grace): do pierwszego klienta
+ * "persistent", najdłużej przez karencję od startu, reguła 4 nie kończy
+ * demona. GUI uruchamia demona na samym początku i łączy się dopiero po
+ * starcie GTK — przy krótkim --idle-timeout demon nie zniknie w tym czasie.
+ * Reguła 3 karencji nie potrzebuje: działa dopiero po zatrzymaniu
+ * odtwarzania, a odtwarzanie zaczyna zawsze któryś klient.
+ *
  * Praca w tle (skan biblioteki, "busy") liczy się jak odtwarzanie do reguły 4:
  * zegar bezczynności stoi. Odtwarzanie zatrzymane w trakcie takiej pracy nie
  * kończy demona od razu (reguła 3): zakończenie czeka, aż praca się skończy,
@@ -38,14 +45,21 @@ typedef struct {
     int connections;         /* wszystkie otwarte połączenia, także przed hello */
     int persistent;          /* klienci "persistent" po hello */
     bool ever_persistent;
-    bool playback_active; /* gra albo pauza */
-    bool busy;            /* praca w tle (skan biblioteki) */
-    bool stop_deferred;   /* reguła 3 zadziałała w trakcie pracy w tle; czeka na jej koniec */
-    lifecycle_exit exit;  /* zatrzaśnięte: raz ustawione, nie wraca do RUNNING */
+    bool playback_active;   /* gra albo pauza */
+    bool busy;              /* praca w tle (skan biblioteki) */
+    bool stop_deferred;     /* reguła 3 zadziałała w trakcie pracy w tle; czeka na jej koniec */
+    int64_t grace_until_us; /* koniec karencji startu; -1: bez karencji */
+    lifecycle_exit exit;    /* zatrzaśnięte: raz ustawione, nie wraca do RUNNING */
 } lifecycle;
 
 /* Zegar bezczynności rusza od razu: demon, do którego nikt się nie połączy, też zniknie. */
 void lifecycle_init(lifecycle *l, int64_t idle_timeout_us, int64_t now_us);
+
+/*
+ * Karencja startu: reguła 4 nie zadziała przed now_us + grace_us, chyba że
+ * dołączył już klient "persistent". grace_us <= 0: bez karencji.
+ */
+void lifecycle_set_start_grace(lifecycle *l, int64_t grace_us, int64_t now_us);
 
 /* Każde połączenie, niezależnie od hello. Liczą się do reguły 4. */
 void lifecycle_conn_opened(lifecycle *l, int64_t now_us);

@@ -26,6 +26,7 @@ enum {
 
 #define IPC_SERVER_DEFAULT_IDLE_TIMEOUT_MS (10 * 60 * 1000)
 #define IPC_SERVER_DEFAULT_WRITE_TIMEOUT_MS 2000
+#define IPC_SERVER_DEFAULT_START_GRACE_MS (15 * 1000)
 
 /* Najwięcej klientów naraz; kolejne połączenia są od razu zamykane. */
 #define IPC_SERVER_MAX_CLIENTS 64
@@ -57,9 +58,10 @@ typedef int (*ipc_server_command_fn)(void *user, const protocol_command *cmd,
                                      protocol_response *resp);
 
 typedef struct {
-    const char *name;              /* nazwa logiczna transportu, patrz platform/ipc.h */
-    int idle_timeout_ms;           /* 0 = domyślny (10 min); < 0 = wyłączony */
-    int write_timeout_ms;          /* <= 0 = domyślny (2 s) */
+    const char *name;     /* nazwa logiczna transportu, patrz platform/ipc.h */
+    int idle_timeout_ms;  /* 0 = domyślny (10 min); < 0 = wyłączony */
+    int write_timeout_ms; /* <= 0 = domyślny (2 s) */
+    int start_grace_ms;   /* karencja startu (lifecycle.h); 0 = domyślna (15 s), < 0 = brak */
     ipc_server_command_fn handler; /* NULL: każde polecenie poza hello/quit daje "internal" */
     void *user;
 } ipc_server_config;

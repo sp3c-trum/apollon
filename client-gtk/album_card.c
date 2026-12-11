@@ -3,6 +3,7 @@
 #include <glib/gi18n.h>
 
 #include "cover_image.h"
+#include "halo.h"
 #include "ui_text.h"
 
 /* ---- kwadrat: wysokość = szerokość --------------------------------------- */
@@ -12,6 +13,7 @@ G_DECLARE_FINAL_TYPE(ApollonSquare, apollon_square, APOLLON, SQUARE, GtkWidget)
 
 struct _ApollonSquare {
     GtkWidget parent;
+    GtkWidget *backdrop; /* pod dzieckiem, ten sam prostokąt (np. halo); może być NULL */
     GtkWidget *child;
 };
 
@@ -45,6 +47,8 @@ static void square_measure(GtkWidget *widget, GtkOrientation o, int for_size, in
 static void square_allocate(GtkWidget *widget, int width, int height, int baseline)
 {
     ApollonSquare *sq = APOLLON_SQUARE(widget);
+    if (sq->backdrop != NULL)
+        gtk_widget_allocate(sq->backdrop, width, height, -1, NULL);
     if (sq->child != NULL)
         gtk_widget_allocate(sq->child, width, height, baseline, NULL);
 }
@@ -53,6 +57,7 @@ static void square_dispose(GObject *object)
 {
     ApollonSquare *sq = APOLLON_SQUARE(object);
     g_clear_pointer(&sq->child, gtk_widget_unparent);
+    g_clear_pointer(&sq->backdrop, gtk_widget_unparent);
     G_OBJECT_CLASS(apollon_square_parent_class)->dispose(object);
 }
 
@@ -78,15 +83,24 @@ GtkWidget *apollon_square_new(GtkWidget *child)
     return GTK_WIDGET(sq);
 }
 
+/* Widżet rysowany pod dzieckiem w tym samym prostokącie (pierwszy w kolejności rysowania). */
+static void apollon_square_set_backdrop(GtkWidget *square, GtkWidget *backdrop)
+{
+    ApollonSquare *sq = APOLLON_SQUARE(square);
+    g_return_if_fail(sq->backdrop == NULL);
+    sq->backdrop = backdrop;
+    gtk_widget_insert_after(backdrop, square, NULL);
+}
+
 /* ---- karta --------------------------------------------------------------- */
 
 struct _ApollonAlbumCard {
     GtkWidget parent;
 
     GtkWidget *square;
+    ApollonHalo *halo;
     ApollonCoverImage *cover;
     GtkWidget *play;
-    GtkWidget *badge;
     GtkInscription *title;
     GtkInscription *subtitle;
 
@@ -96,7 +110,7 @@ struct _ApollonAlbumCard {
     int cover_size;
     guint request;
     char *cover_hash; /* okładka pokazana albo zlecona */
-    gboolean playing;
+    gboolean playing, paused;
 };
 
 enum { SIGNAL_PLAY, N_SIGNALS };
@@ -215,12 +229,42 @@ ApollonAlbumItem *apollon_album_card_get_album(ApollonAlbumCard *card)
 void apollon_album_card_set_playing(ApollonAlbumCard *card, gboolean playing)
 {
     g_return_if_fail(APOLLON_IS_ALBUM_CARD(card));
+    playing = playing != FALSE;
+    if (card->playing == playing)
+        return;
     card->playing = playing;
-    gtk_widget_set_visible(card->badge, playing);
-    if (playing)
+    /* Grający album: poświata wokół okładki (CSS .album-card.playing). */
+    if (playing) {
         gtk_widget_add_css_class(GTK_WIDGET(card), "playing");
-    else
+        gtk_accessible_update_property(GTK_ACCESSIBLE(card), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                       _("Teraz gra"), -1);
+    } else {
         gtk_widget_remove_css_class(GTK_WIDGET(card), "playing");
+        gtk_accessible_reset_property(GTK_ACCESSIBLE(card), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION);
+    }
+    card->paused = FALSE;
+    gtk_widget_remove_css_class(GTK_WIDGET(card), "paused");
+    apollon_halo_set_active(card->halo, playing);
+}
+
+void apollon_album_card_set_paused(ApollonAlbumCard *card, gboolean paused)
+{
+    g_return_if_fail(APOLLON_IS_ALBUM_CARD(card));
+    paused = card->playing && paused;
+    if (card->paused == paused)
+        return;
+    card->paused = paused;
+    if (paused)
+        gtk_widget_add_css_class(GTK_WIDGET(card), "paused");
+    else
+        gtk_widget_remove_css_class(GTK_WIDGET(card), "paused");
+    apollon_halo_set_active(card->halo, card->playing && !card->paused);
+}
+
+gboolean apollon_album_card_halo_animating(ApollonAlbumCard *card)
+{
+    g_return_val_if_fail(APOLLON_IS_ALBUM_CARD(card), FALSE);
+    return apollon_halo_is_animating(card->halo);
 }
 
 gboolean apollon_album_card_get_playing(ApollonAlbumCard *card)
@@ -297,17 +341,6 @@ static void apollon_album_card_init(ApollonAlbumCard *card)
     gtk_widget_set_can_target(scrim, FALSE);
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), scrim);
 
-    card->badge = gtk_label_new(NULL);
-    char *badge = g_strdup_printf("● %s", _("Teraz gra"));
-    gtk_label_set_text(GTK_LABEL(card->badge), badge);
-    g_free(badge);
-    gtk_widget_add_css_class(card->badge, "now-playing-badge");
-    gtk_widget_set_halign(card->badge, GTK_ALIGN_START);
-    gtk_widget_set_valign(card->badge, GTK_ALIGN_END);
-    gtk_widget_set_can_target(card->badge, FALSE);
-    gtk_widget_set_visible(card->badge, FALSE);
-    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), card->badge);
-
     card->play = gtk_button_new_from_icon_name("media-playback-start-symbolic");
     gtk_widget_add_css_class(card->play, "cover-play");
     gtk_widget_set_halign(card->play, GTK_ALIGN_END);
@@ -317,6 +350,9 @@ static void apollon_album_card_init(ApollonAlbumCard *card)
     gtk_overlay_add_overlay(GTK_OVERLAY(overlay), card->play);
 
     card->square = apollon_square_new(overlay);
+    /* „Halo z płyty” pod okładką: widać tylko przy .playing (CSS). */
+    card->halo = APOLLON_HALO(apollon_halo_new());
+    apollon_square_set_backdrop(card->square, GTK_WIDGET(card->halo));
     gtk_widget_set_parent(card->square, self);
 
     /*

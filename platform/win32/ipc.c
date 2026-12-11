@@ -7,6 +7,7 @@
  */
 #include "platform/ipc.h"
 #include "platform/win32/ipc_win32.h"
+#include "platform/win32/process_win32.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -35,6 +36,7 @@ struct platform_ipc_server {
     HANDLE io_event;
     OVERLAPPED connect_io;
     bool connect_pending; /* ConnectNamedPipe trwa (także między wywołaniami accept) */
+    HANDLE ready_event;   /* Local\\apollon-ready-<nazwa>, ustawione po utworzeniu potoku */
 };
 
 struct platform_ipc_conn {
@@ -83,6 +85,24 @@ static int pipe_path(const char *name, wchar_t **out)
     *out = (wchar_t *)g_utf8_to_utf16(utf8, -1, NULL, NULL, NULL);
     g_free(utf8);
     return *out != NULL ? PLATFORM_OK : PLATFORM_ERR_ENCODING;
+}
+
+#define READY_PREFIX "Local\\apollon-ready-"
+
+/* Nazwane zdarzenie gotowości (manual-reset); NULL przy błędzie. */
+static HANDLE ready_event_open(const char *name, PSECURITY_DESCRIPTOR security)
+{
+    if (!name_valid(name))
+        return NULL;
+    char *utf8 = g_strconcat(READY_PREFIX, name, NULL);
+    wchar_t *wide = (wchar_t *)g_utf8_to_utf16(utf8, -1, NULL, NULL, NULL);
+    g_free(utf8);
+    if (wide == NULL)
+        return NULL;
+    SECURITY_ATTRIBUTES sa = {sizeof(sa), security, FALSE};
+    HANDLE ev = CreateEventW(security != NULL ? &sa : NULL, TRUE, FALSE, wide);
+    g_free(wide);
+    return ev;
 }
 
 int platform_ipc_default_name(char **out)
@@ -243,6 +263,10 @@ int platform_ipc_server_new(const char *name, platform_ipc_server **out)
         platform_ipc_server_free(s);
         return rc;
     }
+    /* Potok przyjmuje już połączenia: klient czekający na start może się łączyć. */
+    s->ready_event = ready_event_open(name, s->security);
+    if (s->ready_event != NULL)
+        SetEvent(s->ready_event);
 
     *out = s;
     return PLATFORM_OK;
@@ -358,10 +382,62 @@ void platform_ipc_server_free(platform_ipc_server *s)
         CloseHandle(s->stop_event);
     if (s->io_event != NULL)
         CloseHandle(s->io_event);
+    if (s->ready_event != NULL) {
+        ResetEvent(s->ready_event); /* inni mogą trzymać zdarzenie dłużej niż serwer */
+        CloseHandle(s->ready_event);
+    }
     if (s->security != NULL)
         LocalFree(s->security);
     g_free(s->path);
     g_free(s);
+}
+
+struct platform_ipc_ready {
+    HANDLE event;
+};
+
+int platform_ipc_ready_open(const char *name, platform_ipc_ready **out)
+{
+    if (out == NULL)
+        return PLATFORM_ERR_INVAL;
+    *out = NULL;
+    PSECURITY_DESCRIPTOR security = NULL;
+    int rc = owner_only_security(&security);
+    if (rc != PLATFORM_OK)
+        return rc;
+    HANDLE ev = ready_event_open(name, security);
+    LocalFree(security);
+    if (ev == NULL)
+        return name_valid(name) ? PLATFORM_ERR_IO : PLATFORM_ERR_INVAL;
+    /* Zostałe po serwerze, który już się skończył (ktoś trzymał zdarzenie). */
+    ResetEvent(ev);
+    platform_ipc_ready *r = g_new0(platform_ipc_ready, 1);
+    r->event = ev;
+    *out = r;
+    return PLATFORM_OK;
+}
+
+int platform_ipc_ready_wait(platform_ipc_ready *r, platform_process *proc, int timeout_ms)
+{
+    if (r == NULL)
+        return PLATFORM_ERR_INVAL;
+    HANDLE handles[2] = {r->event, platform_process_win32_handle(proc)};
+    const DWORD n = handles[1] != NULL ? 2 : 1;
+    const DWORD w =
+        WaitForMultipleObjects(n, handles, FALSE, timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms);
+    if (w == WAIT_OBJECT_0)
+        return PLATFORM_OK;
+    if (n == 2 && w == WAIT_OBJECT_0 + 1)
+        return PLATFORM_ERR_CLOSED;
+    return w == WAIT_TIMEOUT ? PLATFORM_ERR_TIMEOUT : PLATFORM_ERR_IO;
+}
+
+void platform_ipc_ready_free(platform_ipc_ready *r)
+{
+    if (r == NULL)
+        return;
+    CloseHandle(r->event);
+    g_free(r);
 }
 
 int platform_ipc_connect(const char *name, int timeout_ms, platform_ipc_conn **out)

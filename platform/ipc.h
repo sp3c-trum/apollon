@@ -15,6 +15,7 @@
 #include <stddef.h>
 
 #include "platform/error.h"
+#include "platform/process.h"
 
 typedef struct platform_ipc_server platform_ipc_server;
 typedef struct platform_ipc_conn platform_ipc_conn;
@@ -50,6 +51,24 @@ void platform_ipc_server_shutdown(platform_ipc_server *s);
 
 /* Kończy nasłuch i zwalnia nazwę. Żaden wątek nie może już być w accept. NULL dozwolony. */
 void platform_ipc_server_free(platform_ipc_server *s);
+
+/*
+ * Gotowość serwera po starcie — bez odpytywania. Windows: nazwane zdarzenie
+ * Local\apollon-ready-<nazwa> (manual-reset, dostęp tylko dla właściciela);
+ * platform_ipc_server_new ustawia je, gdy pierwsza instancja potoku już
+ * przyjmuje połączenia. Klient otwiera je (i zeruje) PRZED uruchomieniem
+ * serwera, więc nie przegapi sygnału, i czeka na nie razem z uchwytem procesu:
+ *   PLATFORM_OK          — serwer słucha (połącz się; zdarzenie mógł też ustawić
+ *                          inny serwer o tej nazwie, więc połączenie może jeszcze
+ *                          zawieść — wtedy zwykłe ponawianie)
+ *   PLATFORM_ERR_CLOSED  — proces skończył się wcześniej (kod: platform_process_exited)
+ *   PLATFORM_ERR_TIMEOUT — upłynęło timeout_ms
+ * posix: open zwraca PLATFORM_ERR_UNSUPPORTED — wołający ponawia połączenie.
+ */
+typedef struct platform_ipc_ready platform_ipc_ready;
+int platform_ipc_ready_open(const char *name, platform_ipc_ready **out);
+int platform_ipc_ready_wait(platform_ipc_ready *r, platform_process *proc, int timeout_ms);
+void platform_ipc_ready_free(platform_ipc_ready *r); /* NULL dozwolony */
 
 /*
  * Łączy się z serwerem. timeout_ms mówi, ile czekać na jego pojawienie się:

@@ -7,7 +7,6 @@
 #include "album_player.h"
 #include "albums_view.h"
 #include "cover_cache.h"
-#include "fonts.h"
 #include "frame_monitor.h"
 #include "gui_settings.h"
 #include "ipc_client_async.h"
@@ -16,6 +15,7 @@
 #include "paths.h"
 #include "platform/single_instance.h"
 #include "queue_fetch.h"
+#include "startup_trace.h"
 #include "theme.h"
 #include "ui_text.h"
 #include "window.h"
@@ -43,6 +43,11 @@ struct _ApollonApp {
     protocol_state play_state;
     gboolean playing; /* gra albo pauza: pasek z utworem i poświata */
     gboolean paused;
+    /* Oś czasu startu (APOLLON_STARTUP_TRACE): */
+    guint trace_reads;
+    guint connections;         /* udane połączenia z demonem */
+    gboolean check_first_read; /* po połączeniu: odczyt ze startu jeszcze trwał */
+    gboolean trace_connected, trace_frame, trace_data_frame, trace_ready;
     /* Bieżący utwór (status, track_changed); has_track FALSE = żaden. Napisy własne. */
     gboolean has_track;
     protocol_track track;
@@ -197,9 +202,21 @@ static gboolean reply_ok(int rc, const protocol_message *reply)
     return rc == IPC_CLIENT_OK && reply != NULL && reply->u.response.ok;
 }
 
+static void trace_check_ready(ApollonApp *self);
+
 static void on_library_changed(ApollonLibrary *lib, gpointer user)
 {
     ApollonApp *self = user;
+    if (self->check_first_read && !apollon_library_is_busy(lib)) {
+        self->check_first_read = FALSE;
+        if (apollon_library_get_error(lib) != LIBRARY_QUERY_OK)
+            apollon_library_refresh(lib);
+    }
+    if (startup_trace_enabled() && !self->trace_ready) {
+        char name[48];
+        g_snprintf(name, sizeof(name), "biblioteka scalona (%u)", ++self->trace_reads);
+        startup_trace_mark(name);
+    }
     const int err = apollon_library_get_error(lib);
     g_free(self->library_text);
     if (err == LIBRARY_QUERY_OK || err == LIBRARY_QUERY_ERR_NO_DB) {
@@ -606,6 +623,28 @@ static void player_volume(ApollonWindow *win, ApollonApp *self)
     apollon_now_view_set_volume(apollon_window_get_now_view(win), self->volume);
 }
 
+/*
+ * Odczyt biblioteki po połączeniu. Przy pierwszym połączeniu odczyt ze startu
+ * (migawka sprzed ułamka sekundy) wystarcza, jeśli się udał: późniejsze zmiany
+ * demona przychodzą zdarzeniami (library_scan_finished). Błąd albo brak bazy
+ * (demon mógł ją właśnie utworzyć lub przenieść schemat) — odczyt od nowa.
+ * Każde następne połączenie (demon mógł działać bez nas) — zawsze od nowa.
+ * Oszczędza drugie scalenie 20 000 utworów na wątku GTK przy starcie.
+ */
+static void refresh_after_connect(ApollonApp *self)
+{
+    if (self->connections++ > 0) {
+        apollon_library_refresh(self->library);
+        return;
+    }
+    if (apollon_library_is_busy(self->library)) {
+        self->check_first_read = TRUE; /* rozstrzygnie on_library_changed */
+        return;
+    }
+    if (apollon_library_get_error(self->library) != LIBRARY_QUERY_OK)
+        apollon_library_refresh(self->library);
+}
+
 static void on_ipc_state(const ipc_async_status *st, void *user)
 {
     ApollonApp *self = user;
@@ -628,11 +667,15 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     each_now_view(self, NULL, 0);
     sync_windows(self);
 
+    if (st->state == IPC_ASYNC_CONNECTED && startup_trace_enabled() && !self->trace_connected) {
+        self->trace_connected = TRUE;
+        startup_trace_mark("połączono z demonem (hello)");
+    }
     if (st->state == IPC_ASYNC_CONNECTED) {
         /* Zdarzenia mówią tylko o zmianach: stan początkowy trzeba zapytać. */
         self->status_retries = 0;
         request_status(self);
-        apollon_library_refresh(self->library);
+        refresh_after_connect(self);
         pump_queue(self);
     }
 }
@@ -710,6 +753,23 @@ static void on_instance_activate(void *user)
     g_idle_add_full(G_PRIORITY_DEFAULT, activate_idle, g_object_ref(user), g_object_unref);
 }
 
+static void start_ipc(ApollonApp *self)
+{
+    self->log_dir = paths_log_dir();
+    self->state = IPC_ASYNC_CONNECTING;
+    const ipc_client_options o = {
+        .ipc_name = self->ipc_name,
+        .apollond = self->apollond,
+        .start_daemon = true,
+        .role = PROTOCOL_ROLE_PERSISTENT,
+        .events = true,
+        .client = "apollon",
+    };
+    const ipc_async_callbacks cb = {.state = on_ipc_state, .event = on_ipc_event};
+    if (ipc_async_new(&o, NULL, &cb, self, &self->ipc) != IPC_CLIENT_OK)
+        g_critical("apollon: nie da się uruchomić klienta IPC");
+}
+
 static gint apollon_app_handle_local_options(GApplication *app, GVariantDict *opts)
 {
     ApollonApp *self = APOLLON_APP(app);
@@ -729,6 +789,14 @@ static gint apollon_app_handle_local_options(GApplication *app, GVariantDict *op
         /* Jedną kopię pilnuje platform/, nie D-Bus (którego na Windowsie nie ma). */
         g_application_set_flags(app, g_application_get_flags(app) | G_APPLICATION_NON_UNIQUE);
     }
+    startup_trace_mark("opcje i jedna kopia");
+    /*
+     * Demon od pierwszej chwili: połączenie (i ewentualny start apollond) idzie
+     * w wątku klienta IPC równolegle z inicjalizacją GTK, stylami i budową okna.
+     * Druga kopia GUI wyszła wyżej, więc demona nie uruchamia. Wyniki przychodzą
+     * przez g_idle_add, czyli dopiero w pętli głównej — po startup i activate.
+     */
+    start_ipc(self);
     return -1;
 }
 
@@ -753,13 +821,14 @@ static const GActionEntry app_actions[] = {
 
 static void apollon_app_startup(GApplication *app)
 {
+    startup_trace_mark("startup: wejście");
     G_APPLICATION_CLASS(apollon_app_parent_class)->startup(app);
     ApollonApp *self = APOLLON_APP(app);
+    startup_trace_mark("GTK, libadwaita, style.css");
 
     /* Ciemny motyw jest domyślny (DESIGN.md: jasny dojdzie w M7). */
     adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
                                        ADW_COLOR_SCHEME_FORCE_DARK);
-    gui_fonts_register();
     /* Akcent i glow_2 z okładki (M7) — dostawca nad style.css. */
     gui_theme_install(gdk_display_get_default());
 
@@ -780,19 +849,48 @@ static void apollon_app_startup(GApplication *app)
     /* Baza nie wymaga demona: biblioteka pokazuje się, zanim połączenie się uda. */
     apollon_library_refresh(self->library);
 
-    self->log_dir = paths_log_dir();
-    self->state = IPC_ASYNC_CONNECTING;
-    const ipc_client_options o = {
-        .ipc_name = self->ipc_name,
-        .apollond = self->apollond,
-        .start_daemon = true,
-        .role = PROTOCOL_ROLE_PERSISTENT,
-        .events = true,
-        .client = "apollon",
-    };
-    const ipc_async_callbacks cb = {.state = on_ipc_state, .event = on_ipc_event};
-    if (ipc_async_new(&o, NULL, &cb, self, &self->ipc) != IPC_CLIENT_OK)
-        g_critical("apollon: nie da się uruchomić klienta IPC");
+    startup_trace_mark("startup: koniec");
+}
+
+/* ---- oś czasu startu ---------------------------------------------------- */
+
+static gboolean trace_quit(gpointer user)
+{
+    g_application_quit(G_APPLICATION(user));
+    return G_SOURCE_REMOVE;
+}
+
+/* Gotowe: okno z biblioteką narysowane, demon połączony, odczyt po połączeniu skończony. */
+static void trace_check_ready(ApollonApp *self)
+{
+    if (self->trace_ready || !self->trace_data_frame || !self->trace_connected ||
+        apollon_library_is_busy(self->library) || self->check_first_read)
+        return;
+    self->trace_ready = TRUE;
+    startup_trace_mark("gotowe");
+    if (startup_trace_exit_when_ready())
+        g_idle_add(trace_quit, self);
+}
+
+static void trace_after_paint(GdkFrameClock *clock, gpointer user)
+{
+    (void)clock;
+    ApollonApp *self = user;
+    if (!self->trace_frame) {
+        self->trace_frame = TRUE;
+        startup_trace_mark("pierwsza klatka");
+    }
+    if (!self->trace_data_frame && self->trace_reads >= 1) {
+        self->trace_data_frame = TRUE;
+        startup_trace_mark("pierwsza klatka z biblioteką");
+    }
+    trace_check_ready(self);
+}
+
+static void trace_realize(GtkWidget *win, gpointer user)
+{
+    g_signal_connect_object(gtk_widget_get_frame_clock(win), "after-paint",
+                            G_CALLBACK(trace_after_paint), user, 0);
 }
 
 static void apollon_app_activate(GApplication *app)
@@ -803,6 +901,9 @@ static void apollon_app_activate(GApplication *app)
         char *settings = gui_settings_path();
         win = GTK_WINDOW(apollon_window_new(GTK_APPLICATION(app), settings));
         g_free(settings);
+        startup_trace_mark("okno zbudowane");
+        if (startup_trace_enabled())
+            g_signal_connect(win, "realize", G_CALLBACK(trace_realize), self);
         ApollonAlbumsView *albums = apollon_window_get_albums_view(APOLLON_WINDOW(win));
         apollon_window_set_library(APOLLON_WINDOW(win), self->library, self->covers, self->np);
         g_signal_connect(albums, "cancel-scan", G_CALLBACK(on_cancel_scan), self);
@@ -821,6 +922,7 @@ static void apollon_app_activate(GApplication *app)
             self->frames = frame_monitor_from_env(GTK_WIDGET(win));
     }
     gtk_window_present(win);
+    startup_trace_mark("present");
 }
 
 static void apollon_app_shutdown(GApplication *app)

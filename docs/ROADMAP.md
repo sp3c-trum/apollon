@@ -51,6 +51,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 5. Dolny pasek odtwarzania: okładka, tytuł, przyciski, suwak pozycji, głośność. (Także: stan wyłącznie z demona, pasek offline bez połączenia, skróty spacja / Ctrl+←→ / Ctrl+F, Wycisz z zapamiętaniem w gui.ini, przenikanie poświaty przy zmianie utworu, krzywa głośności (volume/100)³ w demonie. Losowo i Powtarzaj czekają nieaktywne na tryby w demonie; przycisk kolejki — M4.6.)
 - [x] 6. Widok „Teraz odtwarzane” z dużą okładką. (Także: polecenie `queue_list` stronicowane z limitem bajtów strony i zdarzenie `queue_changed` z `queue_version`; panel kolejki TERAZ / DALEJ z dwuklikiem → `play {index}`; sterowanie wspólne z paskiem (ApollonPlaybackControls); mocniejsza poświata i scrim; Esc / Zwiń / Ctrl+F. Przełącznik Tekst nieaktywny do M8.)
 - [x] 7. Płynność GUI (≥ 45 fps przy przewijaniu i animacjach, na prośbę użytkownika po M4.6): pomiar klatek (APOLLON_FRAME_STATS, gui-frames-perf), karty i tabela bez przeliczania układu przy przewijaniu, wygładzone kółko myszy, słupki „gra teraz” bez layoutu, automatyczny budżet okładek, czarna ramka okna (region), kropka między wykonawcą a rokiem w widoku albumu. Wyniki: docs/M4 cycle.md „Płynność GUI”.
+- [x] 8. Halo grającego albumu i szybki start GUI (na prośbę użytkownika po M4.7): plakietka „Teraz gra” zastąpiona „halo z płyty” (ApollonHalo), demon startuje razem z GUI (handle_local_options), gotowość demona przez nazwane zdarzenie zamiast odpytywania, karencja startu 15 s w cyklu życia, skaner i historia bez migracji (db_open_current), fonty bez rejestracji w czasie działania (Inter jako font systemowy, zapas Segoe UI Variable), klucze sortowania w wątku odczytu, jedno scalenie biblioteki na start, Wykonawcy i Utwory podpinane przy pierwszym pokazaniu. Start do pierwszej klatki z biblioteką: ~10 s → ~2,5 s. Wyniki: docs/M4 cycle.md „Start GUI”.
 
 ## M5 — Integracja z Windowsem i miniodtwarzacz
 
@@ -96,7 +97,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
 - [ ] 1. Skrypt, który zbiera apollon.exe, apollond.exe i apollonctl.exe razem ze wszystkimi potrzebnymi DLL z MSYS2 (GTK, GLib, FFmpeg) oraz zasobami GTK (ikony, schematy). Pierwszą wersję zrób już po M4.
 - [ ] 2. Ikona aplikacji i informacje o wersji w plikach .exe.
-- [ ] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem.
+- [ ] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem. Instalator instaluje Inter (third_party/inter) dla bieżącego użytkownika: plik w %LOCALAPPDATA%\Microsoft\Windows\Fonts i wpis w HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts; deinstalator usuwa oba. Aplikacja sama fontów nie instaluje (docs/M4 cycle.md „Start GUI”).
 - [ ] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3.
 
 ## M11 — Statystyki i podsumowanie roku

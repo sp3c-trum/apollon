@@ -31,6 +31,13 @@ enum {
 /* Ile klient czeka, aż uruchomiony przez niego demon zacznie słuchać. */
 #define IPC_CLIENT_START_TIMEOUT_MS 5000
 
+/*
+ * Ile prób połączenia zrobił ostatni start demona (dowolny wątek). Na
+ * Windowsie klient czeka na zdarzenie gotowości demona (platform/ipc.h), więc
+ * udany start to zwykle 1; dla testów.
+ */
+int ipc_client_start_attempts(void);
+
 /* Jak długo czekamy na zapis do demona, zanim uznamy go za zawieszonego. */
 #define IPC_CLIENT_WRITE_TIMEOUT_MS 5000
 

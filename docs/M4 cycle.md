@@ -177,7 +177,8 @@ fast-forward, na końcu cyklu.
 Wszystkie są też w pułapkach `CLAUDE.md`.
 
 - **M4.1**: Pango na Windowsie (DirectWrite) nie widzi fontów z
-  `AddFontResourceExW(FR_PRIVATE)`; Inter dodaje `pango_font_map_add_font_file`.
+  `AddFontResourceExW(FR_PRIVATE)`; Inter dodawał `pango_font_map_add_font_file`
+  (~2 s na plik) — od M4.8 aplikacja fontów nie rejestruje (Inter jako font systemowy).
 - **M4.1**: libintl przerywa listę `LANGUAGE` na nazwie z kodowaniem
   (`en_US.UTF-8`).
 - **M4.1**: `g_main_context_invoke` z innego wątku potrafił wykonać callback
@@ -266,6 +267,104 @@ Niezrobione z planu, bo pomiar nie pokazał potrzeby: pozycja w ukrytym
 „Teraz odtwarzane”, przejścia najechania w trakcie przewijania, mniejsze
 tekstury miniatur w tabeli.
 
+### Halo grającego albumu (M4.8, gałąź m4-start-poswiata)
+
+Plakietka „● Teraz gra” na okładce zniknęła (informacja została w opisie
+dostępności karty). Za okładką grającego albumu krążą dwa miękkie światła
+w kolorach --accent i --glow-2 („halo z płyty”, DESIGN.md §5): jeden obieg
+w 8 s, na pauzie stoją i przygasają do połowy.
+
+- Pierwsza wersja (box-shadow w @keyframes) kosztowała 36 % wątku GTK:
+  GTK przelicza styl i rozmywa cień w każdej klatce, a animacja CSS biegnie
+  także na niepokazanych widżetach (29 % przy widocznych Utworach).
+- ApollonHalo (client-gtk/halo.c): dwa dzieci ze stałym cieniem z CSS,
+  przesuwane transformacją alokacji (tylko rysowanie, cień z pamięci
+  podręcznej GSK). Tick tylko przy aktywnym, pokazanym halo i włączonych
+  animacjach; alokacja dopiero przy zmianie o ≥ 0,25 px. Promień ruchu
+  niesie padding-left `.halo-light` (zasada „rozmiary tylko w CSS”).
+- Scenariusz „Albumy, gra” w gui-frames-perf: 141–143 fps, 3,9–4,3 %
+  wątku GTK, p95 10,6 ms (z plakietką: do 5,7 %).
+
+### Start GUI (M4.8)
+
+Pomiar: `gui-startup-perf` (tests/test_gui_startup.c, suite perf) w
+`build-rel`, ta sama biblioteka 2000 albumów / 20 000 utworów, mediana
+5 przebiegów. Zimny start: GUI uruchamia demona. Ciepły: demon już działa.
+Oś czasu wypisuje GUI przy APOLLON_STARTUP_TRACE=1 (albo `exit`: wyjście
+po „gotowe”), do pliku z APOLLON_STARTUP_TRACE_FILE (GUI odczepia się od
+konsoli, więc potok stdout nic nie dostaje). Czasy w ms od wejścia do main.
+
+Po zmianach aplikacja w ogóle nie rejestruje fontów: Inter jest oczekiwany
+jako font systemowy (instaluje go instalator, M10), a bez niego zostaje
+Segoe UI Variable Text. Kolumna „Po” mierzona dwa razy: bez Inter i z Inter
+zainstalowanym ręcznie dla użytkownika (plik + HKCU, potem usunięty).
+
+| Punkt | Przed (zimny / ciepły) | Po, bez Inter | Po, Inter zainstalowany |
+| --- | --- | --- | --- |
+| GTK, libadwaita, style.css | 1184 / 1352 | 1115 / 1111 | 1054 / 1148 |
+| fonty Inter (rejestracja) | 6642 / 7250 | — (brak kroku) | — (brak kroku) |
+| present | 7123 / 7851 | 1751 / 1740 | 1674 / 1777 |
+| biblioteka scalona (1) | 8533 / 8895 | 1949 / 1956 | 1878 / 2012 |
+| pierwsza klatka z biblioteką | 9627 / 9785 | 2502 / 2684 | 2459 / 2537 |
+| gotowe (połączony, bez odczytu w toku) | 9957 / 10154 | 2502 / 2685 | 2459 / 2537 |
+
+Zainstalowany Inter nie kosztuje nic na starcie: DirectWrite i tak wylicza
+wszystkie fonty systemu przy pierwszej mapie Pango. Po instalacji usługa
+pamięci fontów Windows potrzebuje chwili, zanim nowy proces zobaczy font
+(pierwsza próba zaraz po zapisie: Inter niewidoczny, po kilkunastu
+sekundach — 6 krojów).
+
+Co dawało koszt i co zrobiono (każdy krok mierzony osobno):
+- **Fonty, ~5,5 s.** Dawny kod rejestrował Inter przy każdym starcie:
+  AddFontResourceExW(FR_PRIVATE) dla GDI i pango_font_map_add_font_file dla
+  Pango. Pomiar wariantów (osobne procesy, Inter nie zainstalowany; pierwsza
+  mapa fontów Pango ~0,95–1,1 s jest w każdym wariancie osobno):
+
+  | Wariant | Koszt rejestracji | Pango widzi Inter? |
+  | --- | --- | --- |
+  | AddFontResourceExW(FR_PRIVATE), 3 pliki (dawny kod, część GDI) | 1,6 ms | nie — ani w nowej mapie, ani po pango_font_map_changed (~0,95 s) |
+  | AddFontResourceExW(FR_PRIVATE), InterVariable.ttf | 1,4 ms | nie |
+  | AddFontResourceExW bez FR_PRIVATE (cała sesja), 3 pliki | ~980 ms | tak, ale Bold dopiero po przeładowaniu mapy |
+  | pango_font_map_add_font_file, 3 pliki (dawny kod, część Pango) | 4,9–5,4 s (~1,4–1,9 s na plik) | tak |
+  | pango_font_map_add_font_file, InterVariable.ttf | ~2,0 s | tak, jako rodzina „Inter Variable Text” (18 krojów) |
+  | font zainstalowany dla użytkownika (HKCU) | 0 ms | tak |
+
+  ~2 s na plik to nie AddFontResourceExW (był z FR_PRIVATE, ~0,5 ms), tylko
+  pango_font_map_add_font_file: każde wywołanie przebudowuje całą kolekcję
+  fontów systemu (pango_font_map_changed ≈ 0,95 s plus własny zestaw fontów
+  DirectWrite). Prywatnej rejestracji DirectWrite w Pango nie widzi. Decyzja
+  użytkownika: aplikacja nie zmienia systemu i nie ładuje fontów — usunięte
+  client-gtk/fonts.c i platform/fonts.h; pliki Inter w third_party/inter dla
+  instalatora (M10). Zapas w style.css: „Segoe UI Variable Text” (tak
+  nazywa się w DirectWrite rodzina Segoe UI Variable; samo „Segoe UI
+  Variable” nie istnieje), potem Segoe UI. Cyfry Segoe UI Variable Text
+  i Segoe UI Semibold, jak w Inter, są proporcjonalne („1” węższa), z tnum
+  równe — czasy (.caption), kolumny liczbowe, numery utworów mają już tnum.
+- **Scalanie biblioteki na wątku GTK, ~1,2 s → ~0,23 s.** Klucze sortowania
+  (search_fold + kolacja) i tekst filtra liczy teraz wątek odczytu
+  (compute_keys, z pamięcią podręczną powtarzających się napisów); scalanie
+  je przejmuje bez kopii.
+- **Ukryte widoki, ~0,9 s.** Wykonawcy i Utwory dostają bibliotekę przy
+  pierwszym pokazaniu (window.c attach_library_lazily) — podpięcie modelu
+  sortuje 20 000 utworów.
+- **Drugie scalenie po połączeniu, ~0,3 s.** Przy pierwszym połączeniu
+  odczyt ze startu wystarcza, jeśli się udał (app.c refresh_after_connect);
+  każde następne połączenie czyta od nowa.
+- **Demon razem z GUI.** ipc_async_new idzie w handle_local_options zaraz po
+  blokadzie jednej kopii, więc start apollond biegnie równolegle z GTK —
+  zimny start jest tak szybki jak ciepły. Klient czeka na nazwane zdarzenie
+  `Local\apollon-ready-<nazwa>` (ustawia je platform_ipc_server_new) razem
+  z uchwytem procesu demona: jedna próba połączenia zamiast odpytywania co
+  50 ms, a padnięcie demona widać od razu. Karencja startu 15 s
+  (lifecycle_set_start_grace, `--start-grace`): reguła 4 nie zamknie demona
+  przed pierwszym klientem persistent. Skaner i historia otwierają bazę
+  przez db_open_current (wymagana bieżąca wersja schematu, bez migracji).
+
+Zostaje (koszt GTK, poza naszym kodem): ~1,1 s inicjalizacji GTK, z czego
+~0,95 s to pierwsza mapa fontów Pango (DirectWrite wylicza 241 rodzin
+systemu), i ~0,6 s od present do pierwszej klatki (GL, pierwszy układ okna).
+„Teraz odtwarzane” leniwie — niezrobione: całe okno buduje się w ~60 ms.
+
 ---
 
 ## 3. Środowisko i budowanie
@@ -277,7 +376,7 @@ Nowe zależności (zatwierdzone przez użytkownika):
 | GTK 4 | 4.18.6 | ≥ 4.16 | `client-gtk/` |
 | libadwaita | 1.7.8 | ≥ 1.6 | `client-gtk/` (m.in. AdwBreakpoint, AdwNavigationView, AdwWrapBox) |
 | gettext-tools | — | — | `msgfmt`/`xgettext` z clang64, `po/` |
-| Inter 4.1 (OFL) | — | — | `client-gtk/data/fonts`, sumy SHA-256 w README |
+| Inter 4.1 (OFL) | — | — | `third_party/inter` (dla instalatora, M10), sumy SHA-256 w README |
 
 W czasie działania GTK potrzebuje pakietów `adwaita-icon-theme`,
 `hicolor-icon-theme`, `librsvg` i `gdk-pixbuf2`. Z `C:\msys64\clang64\bin`
@@ -304,11 +403,11 @@ common/
   library_query.h/.c       albumy, utwory, wykonawcy, statystyki, szczegóły utworu
   paths.h/.c               katalog dziennika, konfiguracji
 platform/
-  dirs.h, fonts.h, locale.h, single_instance.h, window.h (+ win32/, posix/)
+  dirs.h, locale.h, single_instance.h, window.h (+ win32/, posix/)
 client-gtk/
   main.c, app.c            AdwApplication, połączenie z demonem, granie, kolejka
   window.c + data/window.ui     okno, panel boczny, punkty przełamania, skróty
-  theme.c, glow.c, fonts.c      akcent, poświata, Inter
+  theme.c, glow.c, halo.c       akcent, poświata, halo grającego albumu
   gui_settings.c           gui.ini
   library_model.c          modele biblioteki scalane po id (bez GTK)
   cover_cache.c            okładki 256/512/1024, LRU 96 MB
@@ -319,7 +418,8 @@ client-gtk/
   player_bar.c, bar_logic.c, playback_controls.c
   now_view.c, queue_fetch.c     „Teraz odtwarzane” i pobieranie kolejki
   ui_text.c                teksty i formaty bez GTK
-  data/*.ui, style.css, icons/, fonts/, apollon.gresource.xml
+  data/*.ui, style.css, icons/, apollon.gresource.xml
+third_party/inter/         Inter 4.1 dla instalatora (M10), sumy w README
 po/
   pl.po, POTFILES.in, LINGUAS
 tests/

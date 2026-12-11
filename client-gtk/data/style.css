@@ -40,7 +40,13 @@
   --scrim: rgb(14 15 17 / 35%);
 
   /* Krój — DESIGN.md §3; Inter dołączony do programu, zapas Segoe UI. */
-  --font-ui: "Inter", "Segoe UI", sans-serif;
+  /*
+   * Inter jako font systemowy (instaluje go instalator, M10); bez niego
+   * Segoe UI. W DirectWrite rodzina Segoe UI Variable nazywa się
+   * „Segoe UI Variable Text” (i Display/Small). Jej cyfry, jak w Inter, są
+   * proporcjonalne — czasy i liczniki mają font-feature-settings: "tnum".
+   */
+  --font-ui: "Inter", "Segoe UI Variable Text", "Segoe UI", sans-serif;
 
   /* libadwaita rysuje swoje widżety z własnych zmiennych: kierujemy je na paletę. */
   --window-bg-color: var(--window-bg);
@@ -388,14 +394,39 @@ gridview.album-grid > child:focus-visible button.cover-play {
   opacity: 1;
 }
 
-.album-card .now-playing-badge {
-  margin: 12px;
-  border-radius: 999px;
-  padding: 4px 10px;
-  background-color: var(--window-bg);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 600;
+/*
+ * Grający album: „halo z płyty” (ApollonHalo, halo.c; DESIGN.md §5, §10).
+ * Dwa światła w akcencie i glow-2 po przeciwnych stronach okładki krążą
+ * powoli (8 s na obieg), jakby spod okładki przeświecała krawędź obracającej
+ * się płyty. Cień świateł jest statyczny, ruch daje alokacja (bez layoutu
+ * i bez przeliczania rozmycia). padding-left = promień obiegu. Poświata
+ * mieści się w odstępach siatki (12 px w bok, 28 px w dół). Pauza: staje
+ * i przygasa.
+ */
+.album-card .halo {
+  opacity: 0;
+  transition: opacity 400ms ease-out;
+}
+
+.album-card.playing .halo {
+  opacity: 1;
+}
+
+.album-card.playing.paused .halo {
+  opacity: 0.5;
+}
+
+.album-card .halo-light {
+  padding-left: 6px;
+  border-radius: 10px;
+}
+
+.album-card .halo-light.halo-a {
+  box-shadow: 0 0 24px 2px color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+.album-card .halo-light.halo-b {
+  box-shadow: 0 0 24px 2px color-mix(in srgb, var(--glow-2) 60%, transparent);
 }
 
 gridview.album-grid {
