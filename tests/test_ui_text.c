@@ -99,6 +99,18 @@ int main(int argc, char **argv)
     expect(ui_text_time(3725000), "1:02:05", "czas");
     expect(ui_text_time(-5), "0:00", "czas");
 
+    expect(ui_text_duration(-1), "–:––", "długość nieznana");
+    expect(ui_text_duration(278000), "4:38", "długość");
+    expect(ui_text_position_value(134000, 278000), "2:14 z 4:38", "pozycja");
+    expect(ui_text_position_value(5000, -1), "0:05 z –:––", "pozycja bez długości");
+    expect(ui_text_now_subtitle("Pasmo", "Elektryczne pola"), "Pasmo · Elektryczne pola", "pasek");
+    expect(ui_text_now_subtitle("Pasmo", NULL), "Pasmo", "pasek bez albumu");
+    expect(ui_text_now_subtitle("", "Elektryczne pola"), "Elektryczne pola", "pasek bez wykonawcy");
+    expect(ui_text_now_subtitle(NULL, NULL), "", "pasek pusty");
+    expect(ui_text_title_from_uri("local:C:/Muzyka/Łąka/Żółw.flac"), "Żółw", "tytuł z uri");
+    expect(ui_text_title_from_uri("local:C:/a.b/plik"), "plik", "tytuł bez rozszerzenia");
+    expect(ui_text_title_from_uri("local:C:/x/.ukryty"), ".ukryty", "tytuł z kropką");
+
     expect(ui_text_total(47 * 60000), "47 min", "łączny czas");
     expect(ui_text_total(47 * 60000 + 29000), "47 min", "łączny czas");
     expect(ui_text_total(47 * 60000 + 30000), "48 min", "łączny czas");

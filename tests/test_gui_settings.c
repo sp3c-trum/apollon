@@ -26,7 +26,7 @@ static bool is_empty(const gui_settings *s)
 {
     return s->width == 0 && s->height == 0 && !s->maximized && !s->has_position &&
            s->view == NULL && s->albums_sort == NULL && s->artists_sort == NULL &&
-           s->tracks_sort == NULL && !s->tracks_descending;
+           s->tracks_sort == NULL && !s->tracks_descending && s->volume_before_mute == 0;
 }
 
 static void write_file(const char *path, const char *text)
@@ -70,7 +70,8 @@ int main(int argc, char **argv)
                                .albums_sort = "year",
                                .artists_sort = "plays",
                                .tracks_sort = "duration",
-                               .tracks_descending = true};
+                               .tracks_descending = true,
+                               .volume_before_mute = 45};
     CHECK(gui_settings_save(path, &want) == 0);
     gui_settings_load(path, &s);
     CHECK(s.width == 1280 && s.height == 800 && s.maximized && s.has_position && s.x == -1200 &&
@@ -78,8 +79,17 @@ int main(int argc, char **argv)
     CHECK(s.albums_sort != NULL && strcmp(s.albums_sort, "year") == 0);
     CHECK(s.artists_sort != NULL && strcmp(s.artists_sort, "plays") == 0);
     CHECK(s.tracks_sort != NULL && strcmp(s.tracks_sort, "duration") == 0 && s.tracks_descending);
+    CHECK(s.volume_before_mute == 45);
     gui_settings_clear(&s);
     CHECK(is_empty(&s));
+
+    /* Głośność sprzed wyciszenia spoza 1–100: brak. */
+    write_file(path, "[player]\nvolume_before_mute=0\n");
+    gui_settings_load(path, &s);
+    CHECK(s.volume_before_mute == 0);
+    write_file(path, "[player]\nvolume_before_mute=150\n");
+    gui_settings_load(path, &s);
+    CHECK(s.volume_before_mute == 0);
 
     /* Nadpisanie: bez położenia i widoku. */
     const gui_settings second = {.width = 900, .height = 600};

@@ -15,6 +15,10 @@
  * aplikacji sygnałami: "play-album" (gint64 album, gchararray uri albo NULL
  * = od początku), "shuffle-album" (gint64), "enqueue-album" (gint64),
  * "play-track" (gchararray uri; Utwory).
+ *
+ * Skróty (faza capture, poza polami tekstowymi): spacja = play/pauza,
+ * Ctrl+→/← = następny/poprzedni; Ctrl+F = fokus pola wyszukiwania.
+ * Klik w utwór na pasku otwiera jego album.
  */
 #ifndef APOLLON_GUI_WINDOW_H
 #define APOLLON_GUI_WINDOW_H
@@ -27,6 +31,7 @@
 #include "ipc_client_async.h"
 #include "library_model.h"
 #include "now_playing.h"
+#include "player_bar.h"
 #include "tracks_view.h"
 
 G_BEGIN_DECLS
@@ -47,8 +52,15 @@ void apollon_window_show_status(ApollonWindow *win, const ipc_async_status *st,
 /* Napis stanu biblioteki na dole panelu (ui_text_library); NULL chowa go. */
 void apollon_window_set_library_text(ApollonWindow *win, const char *text);
 
-/* Coś gra (także pauza): pasek odtwarzania z szkieletem i poświata. */
-void apollon_window_set_playing(ApollonWindow *win, gboolean playing);
+/*
+ * Coś gra (także pauza): poświata widoczna; uri bieżącego utworu — zmiana
+ * w trakcie grania to przenikanie poświaty. Pasek ma własne API
+ * (apollon_window_get_player_bar).
+ */
+void apollon_window_set_playing(ApollonWindow *win, gboolean playing, const char *uri);
+
+/* Pasek odtwarzania (własność okna). */
+ApollonPlayerBar *apollon_window_get_player_bar(ApollonWindow *win);
 
 /* Bieżący widok: "albums", "artists", "tracks", "playlists", "stats". */
 const char *apollon_window_get_view(ApollonWindow *win);

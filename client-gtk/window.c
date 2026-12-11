@@ -9,6 +9,7 @@
 #include "glow.h"
 #include "gui_settings.h"
 #include "platform/window.h"
+#include "player_bar.h"
 #include "tracks_view.h"
 
 struct _ApollonWindow {
@@ -23,7 +24,8 @@ struct _ApollonWindow {
     GtkStack *view_stack;
     AdwStatusPage *failed_page;
     GtkLabel *log_label;
-    GtkStack *bar_stack;
+    ApollonPlayerBar *player_bar;
+    GtkWidget *search_entry;
     AdwToastOverlay *toast_overlay;
     ApollonAlbumsView *albums_view;
     AdwNavigationView *albums_nav, *artists_nav;
@@ -76,6 +78,7 @@ static void save_settings(ApollonWindow *win)
     s.tracks_sort =
         g_strdup(apollon_track_sort_name(apollon_tracks_view_get_sort(win->tracks_view)));
     s.tracks_descending = apollon_tracks_view_get_descending(win->tracks_view);
+    s.volume_before_mute = apollon_player_bar_get_volume_before_mute(win->player_bar);
     if (gui_settings_save(win->settings_path, &s) != 0)
         g_warning("apollon: nie da się zapisać %s", win->settings_path);
     gui_settings_clear(&s);
@@ -101,6 +104,7 @@ static void load_settings(ApollonWindow *win)
     if (s.tracks_sort != NULL)
         apollon_tracks_view_set_sort(win->tracks_view, apollon_track_sort_from_name(s.tracks_sort),
                                      s.tracks_descending);
+    apollon_player_bar_set_volume_before_mute(win->player_bar, s.volume_before_mute);
     win->restore_position = s.has_position;
     win->restore_x = s.x;
     win->restore_y = s.y;
@@ -283,6 +287,7 @@ void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_c
     apollon_artists_view_set_now_playing(win->artists_view, np);
     apollon_tracks_view_set_library(win->tracks_view, lib, covers);
     apollon_tracks_view_set_now_playing(win->tracks_view, np);
+    apollon_player_bar_set_covers(win->player_bar, covers);
 }
 
 ApollonArtistsView *apollon_window_get_artists_view(ApollonWindow *win)
@@ -407,6 +412,95 @@ static void on_sort_changed(GObject *object, GParamSpec *pspec, gpointer user)
         save_settings(win);
 }
 
+static void on_bar_open_album(ApollonPlayerBar *bar, gint64 album_id, gpointer user)
+{
+    (void)bar;
+    apollon_window_open_album(user, album_id);
+}
+
+/* ---- skróty ------------------------------------------------------------------ */
+
+/* Fokus w polu tekstowym (wyszukiwanie, filtr Utworów): klawisz należy do pola. */
+static gboolean focus_in_editable(ApollonWindow *win)
+{
+    for (GtkWidget *w = gtk_root_get_focus(GTK_ROOT(win)); w != NULL;
+         w = gtk_widget_get_parent(w)) {
+        if (GTK_IS_EDITABLE(w))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean shortcut_play_pause(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (focus_in_editable(win))
+        return FALSE;
+    apollon_player_bar_play_pause(win->player_bar);
+    return TRUE;
+}
+
+static gboolean shortcut_next(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    /* W polu tekstowym Ctrl+strzałki przeskakują słowa. */
+    if (focus_in_editable(win))
+        return FALSE;
+    apollon_player_bar_next(win->player_bar);
+    return TRUE;
+}
+
+static gboolean shortcut_prev(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (focus_in_editable(win))
+        return FALSE;
+    apollon_player_bar_prev(win->player_bar);
+    return TRUE;
+}
+
+static gboolean shortcut_find(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    /* Wąskie okno: panel z polem wyszukiwania jest schowany. */
+    if (adw_overlay_split_view_get_collapsed(win->split_view))
+        adw_overlay_split_view_set_show_sidebar(win->split_view, TRUE);
+    gtk_widget_grab_focus(win->search_entry);
+    return TRUE;
+}
+
+static void add_shortcut(GtkShortcutController *c, const char *trigger, GtkShortcutFunc fn)
+{
+    gtk_shortcut_controller_add_shortcut(
+        c, gtk_shortcut_new(gtk_shortcut_trigger_parse_string(trigger),
+                            gtk_callback_action_new(fn, NULL, NULL)));
+}
+
+/*
+ * Faza capture: spacja trafia do odtwarzania, zanim zobaczy ją lista
+ * (zaznaczenie wiersza) albo przycisk z fokusem. Wyjątek — pole tekstowe:
+ * skrót zwraca FALSE i klawisz idzie dalej do pola.
+ */
+static void install_shortcuts(ApollonWindow *win)
+{
+    GtkEventController *c = gtk_shortcut_controller_new();
+    gtk_event_controller_set_propagation_phase(c, GTK_PHASE_CAPTURE);
+    GtkShortcutController *sc = GTK_SHORTCUT_CONTROLLER(c);
+    add_shortcut(sc, "space", shortcut_play_pause);
+    add_shortcut(sc, "<Control>Right", shortcut_next);
+    add_shortcut(sc, "<Control>Left", shortcut_prev);
+    add_shortcut(sc, "<Control>f", shortcut_find);
+    gtk_widget_add_controller(GTK_WIDGET(win), c);
+}
+
 /* ---- klasa ----------------------------------------------------------------- */
 
 static void apollon_window_set_property(GObject *object, guint id, const GValue *value,
@@ -477,6 +571,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
                      G_TYPE_NONE, 1, G_TYPE_STRING);
 
     g_type_ensure(APOLLON_TYPE_GLOW);
+    g_type_ensure(APOLLON_TYPE_PLAYER_BAR);
     g_type_ensure(APOLLON_TYPE_ALBUMS_VIEW);
     g_type_ensure(APOLLON_TYPE_ARTISTS_VIEW);
     g_type_ensure(APOLLON_TYPE_TRACKS_VIEW);
@@ -492,7 +587,8 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, view_stack);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, failed_page);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, log_label);
-    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, bar_stack);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, player_bar);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, search_entry);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, toast_overlay);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, albums_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, albums_nav);
@@ -515,6 +611,10 @@ static void apollon_window_init(ApollonWindow *win)
     g_signal_connect(win->tracks_view, "notify::sort", G_CALLBACK(on_sort_changed), win);
     g_signal_connect(win->tracks_view, "notify::descending", G_CALLBACK(on_sort_changed), win);
     g_signal_connect(win->tracks_view, "play-track", G_CALLBACK(on_play_track), win);
+    g_signal_connect(win->player_bar, "open-album", G_CALLBACK(on_bar_open_album), win);
+    g_signal_connect(win->player_bar, "notify::volume-before-mute", G_CALLBACK(on_sort_changed),
+                     win);
+    install_shortcuts(win);
 
     /* Folder przeciągnięty na okno = „Dodaj folder z muzyką”. */
     GtkDropTarget *drop = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
@@ -567,7 +667,7 @@ void apollon_window_show_status(ApollonWindow *win, const ipc_async_status *st, 
         gtk_stack_set_visible_child_name(win->content_stack, "views");
     }
     if (st->state != IPC_ASYNC_CONNECTED)
-        apollon_window_set_playing(win, FALSE);
+        apollon_window_set_playing(win, FALSE, NULL);
 
     char *text = status_text(st);
     gtk_label_set_text(win->connection_label, text != NULL ? text : "");
@@ -582,11 +682,18 @@ void apollon_window_set_library_text(ApollonWindow *win, const char *text)
     gtk_widget_set_visible(GTK_WIDGET(win->library_label), text != NULL);
 }
 
-void apollon_window_set_playing(ApollonWindow *win, gboolean playing)
+void apollon_window_set_playing(ApollonWindow *win, gboolean playing, const char *uri)
 {
     g_return_if_fail(APOLLON_IS_WINDOW(win));
-    gtk_stack_set_visible_child_name(win->bar_stack, playing ? "playing" : "empty");
+    /* Najpierw utwór, potem widoczność: przenikanie tylko między utworami w trakcie grania. */
+    apollon_glow_set_track(win->glow, playing ? uri : NULL);
     apollon_glow_set_active(win->glow, playing);
+}
+
+ApollonPlayerBar *apollon_window_get_player_bar(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->player_bar;
 }
 
 ApollonAlbumsView *apollon_window_get_albums_view(ApollonWindow *win)

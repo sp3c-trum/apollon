@@ -81,7 +81,7 @@ static const char SQL_ARTIST_ALBUMS[] =
 
 static const char SQL_TRACKS[] =
     "SELECT t.id, t.uri, t.title, t.artist, t.album, t.album_id, t.year, t.disc_no, t.track_no,"
-    " t.duration_ms, t.added_at, c.hash, t.artist_id, a.artist_id"
+    " t.duration_ms, t.added_at, c.hash, t.artist_id, a.artist_id, t.bitrate_kbps"
     " FROM tracks t LEFT JOIN covers c ON c.id = t.cover_id"
     " LEFT JOIN albums a ON a.id = t.album_id ORDER BY t.id";
 
@@ -340,6 +340,7 @@ static void track_row(sqlite3_stmt *st, void *item)
     t->cover = col_text(st, 11);
     t->artist_id = sqlite3_column_int64(st, 12);
     t->album_artist_id = sqlite3_column_int64(st, 13);
+    t->bitrate_kbps = sqlite3_column_int(st, 14);
 }
 
 int library_query_tracks(library_query *q, library_query_track **out, size_t *count)

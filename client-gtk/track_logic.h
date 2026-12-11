@@ -34,6 +34,14 @@ void track_logic_shuffle(char **uris, GRand *rand);
  */
 char *track_logic_format_badge(const library_query_album_track *t, size_t n);
 
+/*
+ * Plakietka jednego utworu (pasek odtwarzania): „FLAC 24/96” przy znanej
+ * głębi bitowej, „MP3 320” przy stratnym ze znanym bitrate, sam kodek
+ * w pozostałych przypadkach; bez kodeka → NULL. g_free().
+ */
+char *track_logic_badge_one(const char *codec, int sample_rate, int bits_per_sample,
+                            int bitrate_kbps);
+
 /* Czy przy tytule pokazać wykonawcę utworu (inny niż wykonawca albumu). */
 gboolean track_logic_shows_artist(int64_t track_artist_id, int64_t album_artist_id,
                                   const char *track_artist);

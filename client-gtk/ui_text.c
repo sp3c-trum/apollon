@@ -187,6 +187,50 @@ char *ui_text_time(int64_t ms)
     return g_strdup_printf("%d:%02d", count_of(s / 60), (int)(s % 60));
 }
 
+char *ui_text_duration(int64_t ms)
+{
+    return ms < 0 ? g_strdup("–:––") : ui_text_time(ms);
+}
+
+char *ui_text_position_value(int64_t position_ms, int64_t duration_ms)
+{
+    char *pos = ui_text_time(position_ms);
+    char *dur = ui_text_duration(duration_ms);
+    /* Translators: pozycja w utworze dla czytnika ekranu, np. "2:14 z 4:38". */
+    char *out = g_strdup_printf(_("%s z %s"), pos, dur);
+    g_free(pos);
+    g_free(dur);
+    return out;
+}
+
+char *ui_text_now_subtitle(const char *artist, const char *album)
+{
+    const gboolean has_artist = artist != NULL && artist[0] != '\0';
+    const gboolean has_album = album != NULL && album[0] != '\0';
+    if (has_artist && has_album)
+        return g_strdup_printf("%s · %s", artist, album);
+    if (has_artist)
+        return g_strdup(artist);
+    if (has_album)
+        return g_strdup(album);
+    return g_strdup("");
+}
+
+char *ui_text_title_from_uri(const char *uri)
+{
+    if (uri == NULL)
+        return g_strdup("");
+    const char *path = g_str_has_prefix(uri, "local:") ? uri + strlen("local:") : uri;
+    /* Ukośniki obu rodzajów: uri ma '/', ale nie polegamy na tym. */
+    const char *slash = strrchr(path, '/');
+    const char *back = strrchr(path, '\\');
+    const char *name = slash > back ? slash + 1 : back != NULL ? back + 1 : path;
+    const char *dot = strrchr(name, '.');
+    if (dot == NULL || dot == name)
+        return g_strdup(name);
+    return g_strndup(name, (gsize)(dot - name));
+}
+
 char *ui_text_total(int64_t ms)
 {
     const int64_t min = ms < 0 ? 0 : (ms + 30000) / 60000;

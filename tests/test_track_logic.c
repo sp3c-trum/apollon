@@ -118,6 +118,12 @@ static void test_badge(void)
     expect_str(track_logic_format_badge(NULL, 0), NULL);
     const library_query_album_track bare[] = {track(1, "opus", 0, 48000, 0)};
     expect_str(track_logic_format_badge(bare, 1), "OPUS");
+
+    /* Jeden utwór (pasek): ta sama reguła. */
+    expect_str(track_logic_badge_one("flac", 96000, 24, 2900), "FLAC 24/96");
+    expect_str(track_logic_badge_one("mp3", 44100, 0, 320), "MP3 320");
+    expect_str(track_logic_badge_one("mp3", 44100, 0, 0), "MP3");
+    expect_str(track_logic_badge_one(NULL, 44100, 16, 0), NULL);
 }
 
 static void test_artist(void)

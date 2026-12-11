@@ -1,7 +1,7 @@
 /*
  * ApollonWindow z szablonu window.ui (client-gtk): powstaje bez ostrzeżeń
  * GTK (ostrzeżenia i critical są fatalne), wybór widoku działa, pasek
- * odtwarzania i poświata idą za set_playing, gui.ini zapamiętuje rozmiar
+ * odtwarzania jest w oknie, poświata idzie za set_playing, gui.ini zapamiętuje rozmiar
  * i widok, a poniżej 900 px panel boczny się zwija (AdwBreakpoint);
  * stosy nawigacji Albumów i Wykonawców („Przejdź do wykonawcy”).
  * Bez ekranu: SKIP.
@@ -71,15 +71,13 @@ static void test_views_and_bar(void)
     gtk_list_box_select_row(nav, gtk_list_box_get_row_at_index(nav, 2));
     CHECK(g_strcmp0(apollon_window_get_view(win), "tracks") == 0);
 
-    GtkStack *bar = GTK_STACK(child(win, "bar_stack"));
+    /* Pasek jest w oknie (jego stany: test player-bar); poświata idzie za graniem. */
+    CHECK(APOLLON_IS_PLAYER_BAR(apollon_window_get_player_bar(win)));
     ApollonGlow *glow = APOLLON_GLOW(child(win, "glow"));
-    CHECK(g_strcmp0(gtk_stack_get_visible_child_name(bar), "empty") == 0);
     CHECK(!apollon_glow_get_active(glow));
-    apollon_window_set_playing(win, TRUE);
-    CHECK(g_strcmp0(gtk_stack_get_visible_child_name(bar), "playing") == 0);
+    apollon_window_set_playing(win, TRUE, "local:C:/a.flac");
     CHECK(apollon_glow_get_active(glow));
-    apollon_window_set_playing(win, FALSE);
-    CHECK(g_strcmp0(gtk_stack_get_visible_child_name(bar), "empty") == 0);
+    apollon_window_set_playing(win, FALSE, NULL);
     CHECK(!apollon_glow_get_active(glow));
 
     /* Stan połączenia: FAILED zasłania widoki, CONNECTED je odsłania. */

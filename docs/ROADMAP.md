@@ -48,7 +48,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 2. Arkusz `client-gtk/data/style.css` od pierwszego dnia: w C tylko klasy CSS, żeby motywy z M7 działały bez przeróbek. (Razem z układem okna, panelem bocznym, szkieletem paska, poświatą i gui.ini.)
 - [x] 3. Pasek boczny (Albumy, Wykonawcy, Utwory, Playlisty) i siatka albumów (GtkGridView) z miniaturami. (Pasek boczny był w kroku 2; tu: odczyt biblioteki, modele, siatka z okładkami, stan pusty, dodawanie folderu i skan, polecenia `queue_replace` i `library_scan_cancel`.)
 - [x] 4. Widok albumu i lista utworów (GtkColumnView) z sortowaniem po kolumnach. (Także: nawigacja AdwNavigationView w Albumach i Wykonawcach, siatka Wykonawców z sortowaniami, strona wykonawcy, filtr Utworów, stany wiersza „gra teraz”, Losowo i Dodaj do kolejki.)
-- [ ] 5. Dolny pasek odtwarzania: okładka, tytuł, przyciski, suwak pozycji, głośność.
+- [x] 5. Dolny pasek odtwarzania: okładka, tytuł, przyciski, suwak pozycji, głośność. (Także: stan wyłącznie z demona, pasek offline bez połączenia, skróty spacja / Ctrl+←→ / Ctrl+F, Wycisz z zapamiętaniem w gui.ini, przenikanie poświaty przy zmianie utworu, krzywa głośności (volume/100)³ w demonie. Losowo i Powtarzaj czekają nieaktywne na tryby w demonie; przycisk kolejki — M4.6.)
 - [ ] 6. Widok „Teraz odtwarzane” z dużą okładką.
 
 ## M5 — Integracja z Windowsem i miniodtwarzacz

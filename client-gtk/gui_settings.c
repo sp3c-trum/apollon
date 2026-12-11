@@ -13,6 +13,7 @@
 #define GROUP_ALBUMS "albums"
 #define GROUP_ARTISTS "artists"
 #define GROUP_TRACKS "tracks"
+#define GROUP_PLAYER "player"
 
 char *gui_settings_path(void)
 {
@@ -78,6 +79,9 @@ void gui_settings_load(const char *path, gui_settings *out)
         out->artists_sort = get_name(kf, GROUP_ARTISTS, "sort");
         out->tracks_sort = get_name(kf, GROUP_TRACKS, "sort");
         out->tracks_descending = g_key_file_get_boolean(kf, GROUP_TRACKS, "descending", NULL);
+        int v = 0;
+        if (get_int(kf, GROUP_PLAYER, "volume_before_mute", &v) && v > 0 && v <= 100)
+            out->volume_before_mute = v;
     }
     g_key_file_free(kf);
     g_free(own);
@@ -112,6 +116,8 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_string(kf, GROUP_TRACKS, "sort", s->tracks_sort);
         g_key_file_set_boolean(kf, GROUP_TRACKS, "descending", s->tracks_descending);
     }
+    if (s->volume_before_mute > 0)
+        g_key_file_set_integer(kf, GROUP_PLAYER, "volume_before_mute", s->volume_before_mute);
 
     gsize len = 0;
     char *data = g_key_file_to_data(kf, &len, NULL);

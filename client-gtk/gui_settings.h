@@ -8,6 +8,7 @@
  *   [albums]  sort — sortowanie siatki albumów ("artist", "title", "year", "added")
  *   [artists] sort — sortowanie wykonawców ("name", "plays", "albums")
  *   [tracks]  sort — kolumna tabeli Utwory ("title", "artist", ...), descending
+ *   [player]  volume_before_mute — głośność sprzed wyciszenia (1–100)
  *
  * Brak pliku, uszkodzony plik albo brakujący klucz = wartość „brak”
  * (0/false/NULL): okno zostaje wtedy przy rozmiarze z window.ui.
@@ -27,6 +28,7 @@ typedef struct {
     char *artists_sort; /* NULL = brak */
     char *tracks_sort;  /* NULL = brak */
     bool tracks_descending;
+    int volume_before_mute; /* 0 = brak */
 } gui_settings;
 
 /* Ścieżka pliku: <paths_config_dir()>/gui.ini. g_free(); NULL, gdy brak katalogu. */

@@ -1,5 +1,7 @@
 #include "app.h"
 
+#include <string.h>
+
 #include <glib/gi18n.h>
 
 #include "album_player.h"
@@ -35,11 +37,22 @@ struct _ApollonApp {
     char *server;
     char *detail;
 
-    /* Stan odtwarzania z demona: gra albo pauza = pasek z utworem i poświata. */
-    gboolean playing;
+    /* Stan odtwarzania wyłącznie z demona (status po połączeniu i zdarzenia). */
+    protocol_state play_state;
+    gboolean playing; /* gra albo pauza: pasek z utworem i poświata */
     gboolean paused;
-    /* uri bieżącego utworu (status, track_changed); NULL = żaden. */
-    char *current_uri;
+    /* Bieżący utwór (status, track_changed); has_track FALSE = żaden. Napisy własne. */
+    gboolean has_track;
+    protocol_track track;
+    char *current_uri; /* = track.uri albo NULL */
+    char *track_codec; /* = track.codec */
+    int64_t position_ms, duration_ms;
+    int volume;
+    /* Odpowiedź na status liczy wątek kontrolera, a wysyła wątek sesji: zdarzenia
+     * nowsze od niej mogą przyjść wcześniej. Zdarzenie stanu, utworu albo głośności
+     * między pytaniem a odpowiedzią = odpowiedź mogła się zestarzeć, pytamy ponownie. */
+    unsigned state_events, status_mark;
+    int status_retries;
 
     /* Biblioteka czytana z bazy (widoki, napis na dole panelu). */
     ApollonLibrary *library;
@@ -61,6 +74,8 @@ struct _ApollonApp {
 
 /* „albumy pojawiają się na bieżąco”: co tyle sekund odczyt bazy w trakcie skanu. */
 #define SCAN_REFRESH_S 3
+/* Ile razy ponowić status, gdy zdarzenia wyprzedzają odpowiedź (stan ciągle się zmienia). */
+#define STATUS_RETRIES_MAX 5
 
 G_DEFINE_FINAL_TYPE(ApollonApp, apollon_app, ADW_TYPE_APPLICATION)
 
@@ -85,12 +100,29 @@ static ipc_async_status current_status(ApollonApp *self)
 }
 
 /* Cały stan aplikacji do jednego okna (także nowo otwartego). */
+/* Pasek jednego okna z bieżącego stanu (także nowo otwartego okna). */
+static void sync_bar(ApollonApp *self, ApollonWindow *win)
+{
+    ApollonPlayerBar *bar = apollon_window_get_player_bar(win);
+    const gboolean connected = self->state == IPC_ASYNC_CONNECTED;
+    apollon_player_bar_set_connected(bar, connected);
+    apollon_player_bar_set_state(bar, connected ? self->play_state : PROTOCOL_STATE_STOPPED);
+    ApollonTrackItem *item = self->current_uri != NULL
+                                 ? apollon_library_find_track(self->library, self->current_uri)
+                                 : NULL;
+    apollon_player_bar_set_track(bar, self->has_track ? &self->track : NULL, item);
+    apollon_player_bar_set_position(bar, self->position_ms, self->duration_ms);
+    apollon_player_bar_set_volume(bar, self->volume);
+}
+
 static void sync_window(ApollonApp *self, ApollonWindow *win)
 {
     const ipc_async_status st = current_status(self);
     apollon_window_show_status(win, &st, self->log_dir);
-    apollon_window_set_playing(win, self->state == IPC_ASYNC_CONNECTED && self->playing);
+    apollon_window_set_playing(win, self->state == IPC_ASYNC_CONNECTED && self->playing,
+                               self->current_uri);
     apollon_window_set_library_text(win, self->library_text);
+    sync_bar(self, win);
 
     ApollonAlbumsView *albums = apollon_window_get_albums_view(win);
     apollon_albums_view_set_scan(albums, self->scanning, self->scanned, self->total, self->changed);
@@ -330,25 +362,146 @@ static void on_play_track(ApollonWindow *win, const char *uri, gpointer user)
     }
 }
 
+/* ---- pasek: polecenia ----------------------------------------------------- */
+
+static void on_command_reply(int rc, const protocol_message *reply, void *user)
+{
+    if (!reply_ok(rc, reply)) {
+        char *msg = reply_error(rc, reply);
+        toast(user, msg);
+        g_free(msg);
+    }
+}
+
+static void send_simple(ApollonApp *self, protocol_cmd command)
+{
+    protocol_command cmd = {.cmd = command};
+    ipc_async_request(self->ipc, &cmd, on_command_reply, self);
+}
+
+/* Bez zgadywania: ikona zmieni się dopiero po state_changed z demona. */
+static void on_bar_play_pause(ApollonPlayerBar *bar, gpointer user)
+{
+    (void)bar;
+    ApollonApp *self = user;
+    switch (self->play_state) {
+    case PROTOCOL_STATE_PLAYING:
+        send_simple(self, PROTOCOL_CMD_PAUSE);
+        break;
+    case PROTOCOL_STATE_PAUSED:
+        send_simple(self, PROTOCOL_CMD_RESUME);
+        break;
+    default:
+        send_simple(self, PROTOCOL_CMD_PLAY);
+        break;
+    }
+}
+
+static void on_bar_next(ApollonPlayerBar *bar, gpointer user)
+{
+    (void)bar;
+    send_simple(user, PROTOCOL_CMD_NEXT);
+}
+
+static void on_bar_prev(ApollonPlayerBar *bar, gpointer user)
+{
+    (void)bar;
+    send_simple(user, PROTOCOL_CMD_PREV);
+}
+
+static void on_bar_seek(ApollonPlayerBar *bar, gint64 ms, gpointer user)
+{
+    (void)bar;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_SEEK, .position_ms = ms};
+    ipc_async_request(APOLLON_APP(user)->ipc, &cmd, on_command_reply, user);
+}
+
+static void on_bar_volume(ApollonPlayerBar *bar, int volume, gpointer user)
+{
+    (void)bar;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_SET_VOLUME, .volume = volume};
+    ipc_async_request(APOLLON_APP(user)->ipc, &cmd, on_command_reply, user);
+}
+
 /* ---- połączenie z demonem -------------------------------------------------- */
 
 static void set_playing(ApollonApp *self, protocol_state state)
 {
+    self->play_state = state;
     self->playing = state == PROTOCOL_STATE_PLAYING || state == PROTOCOL_STATE_PAUSED;
     self->paused = state == PROTOCOL_STATE_PAUSED;
     sync_windows(self);
 }
 
+static void clear_track(ApollonApp *self)
+{
+    g_clear_pointer(&self->current_uri, g_free);
+    g_clear_pointer(&self->track_codec, g_free);
+    memset(&self->track, 0, sizeof(self->track));
+    self->has_track = FALSE;
+}
+
+/* Kopia utworu z wiadomości (jej napisy znikają po callbacku). */
+static void set_track(ApollonApp *self, bool has_track, const protocol_track *t)
+{
+    clear_track(self);
+    if (!has_track || t == NULL || t->uri == NULL)
+        return;
+    self->has_track = TRUE;
+    self->track = *t;
+    self->current_uri = g_strdup(t->uri);
+    self->track.uri = self->current_uri;
+    self->track_codec = g_strdup(t->codec);
+    self->track.codec = self->track_codec;
+    self->duration_ms = t->duration_ms;
+}
+
+static void on_status_reply(int rc, const protocol_message *reply, void *user);
+
+static void request_status(ApollonApp *self)
+{
+    self->status_mark = self->state_events;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_STATUS};
+    ipc_async_request(self->ipc, &cmd, on_status_reply, self);
+}
+
 static void on_status_reply(int rc, const protocol_message *reply, void *user)
 {
     ApollonApp *self = user;
+    if (rc == IPC_CLIENT_OK && self->state_events != self->status_mark &&
+        self->status_retries < STATUS_RETRIES_MAX) {
+        self->status_retries++;
+        request_status(self);
+        return;
+    }
     if (rc == IPC_CLIENT_OK && reply->u.response.ok &&
         reply->u.response.result == PROTOCOL_RESULT_STATUS) {
-        g_free(self->current_uri);
-        self->current_uri =
-            reply->u.response.has_track ? g_strdup(reply->u.response.track.uri) : NULL;
-        set_playing(self, reply->u.response.state);
+        const protocol_response *r = &reply->u.response;
+        set_track(self, r->has_track, &r->track);
+        self->position_ms = r->position_ms;
+        if (!r->has_track)
+            self->duration_ms = -1;
+        self->volume = r->volume;
+        set_playing(self, r->state);
     }
+}
+
+static void each_bar(ApollonApp *self, void (*fn)(ApollonPlayerBar *, ApollonApp *))
+{
+    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
+        if (APOLLON_IS_WINDOW(l->data))
+            fn(apollon_window_get_player_bar(l->data), self);
+    }
+}
+
+static void bar_position(ApollonPlayerBar *bar, ApollonApp *self)
+{
+    apollon_player_bar_set_position(bar, self->position_ms, self->duration_ms);
+}
+
+static void bar_volume(ApollonPlayerBar *bar, ApollonApp *self)
+{
+    apollon_player_bar_set_volume(bar, self->volume);
 }
 
 static void on_ipc_state(const ipc_async_status *st, void *user)
@@ -363,6 +516,7 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     self->detail = g_strdup(st->detail);
     if (st->state != IPC_ASYNC_CONNECTED) {
         self->playing = FALSE;
+        self->play_state = PROTOCOL_STATE_STOPPED;
         /* Bez połączenia nie przyjdzie koniec skanu: karta znika, wróci z postępem. */
         set_scanning(self, FALSE);
     }
@@ -370,8 +524,8 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
 
     if (st->state == IPC_ASYNC_CONNECTED) {
         /* Zdarzenia mówią tylko o zmianach: stan początkowy trzeba zapytać. */
-        protocol_command cmd = {.cmd = PROTOCOL_CMD_STATUS};
-        ipc_async_request(self->ipc, &cmd, on_status_reply, self);
+        self->status_retries = 0;
+        request_status(self);
         apollon_library_refresh(self->library);
     }
 }
@@ -382,12 +536,27 @@ static void on_ipc_event(const protocol_message *event, void *user)
     const protocol_event *ev = &event->u.event;
     switch (ev->type) {
     case PROTOCOL_EVENT_STATE_CHANGED:
+        self->state_events++;
         set_playing(self, ev->state);
         break;
     case PROTOCOL_EVENT_TRACK_CHANGED:
-        g_free(self->current_uri);
-        self->current_uri = ev->has_track ? g_strdup(ev->track.uri) : NULL;
+        self->state_events++;
+        set_track(self, ev->has_track, &ev->track);
+        self->position_ms = 0;
+        if (!ev->has_track)
+            self->duration_ms = -1;
         sync_windows(self);
+        break;
+    case PROTOCOL_EVENT_POSITION:
+        /* Co 250 ms: tylko suwak i czasy, bez przeliczania reszty okna. */
+        self->position_ms = ev->position_ms;
+        self->duration_ms = ev->duration_ms;
+        each_bar(self, bar_position);
+        break;
+    case PROTOCOL_EVENT_VOLUME_CHANGED:
+        self->state_events++;
+        self->volume = ev->volume;
+        each_bar(self, bar_volume);
         break;
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
         if (ev->scan.scan_id <= self->last_finished_scan)
@@ -529,6 +698,12 @@ static void apollon_app_activate(GApplication *app)
         g_signal_connect(win, "enqueue-album", G_CALLBACK(on_enqueue_album), self);
         g_signal_connect(win, "play-track", G_CALLBACK(on_play_track), self);
         g_signal_connect(win, "add-folders", G_CALLBACK(on_add_folders), self);
+        ApollonPlayerBar *bar = apollon_window_get_player_bar(APOLLON_WINDOW(win));
+        g_signal_connect(bar, "play-pause", G_CALLBACK(on_bar_play_pause), self);
+        g_signal_connect(bar, "next", G_CALLBACK(on_bar_next), self);
+        g_signal_connect(bar, "prev", G_CALLBACK(on_bar_prev), self);
+        g_signal_connect(bar, "seek", G_CALLBACK(on_bar_seek), self);
+        g_signal_connect(bar, "set-volume", G_CALLBACK(on_bar_volume), self);
         sync_window(self, APOLLON_WINDOW(win));
     }
     gtk_window_present(win);
@@ -561,7 +736,7 @@ static void apollon_app_finalize(GObject *object)
     g_free(self->server);
     g_free(self->detail);
     g_free(self->library_text);
-    g_free(self->current_uri);
+    clear_track(self);
     album_player_free(self->player);
     g_clear_object(&self->np);
     /* Okna (i karty z żądaniami okładek) zniknęły przed finalize aplikacji. */
@@ -582,6 +757,9 @@ static void apollon_app_class_init(ApollonAppClass *klass)
 
 static void apollon_app_init(ApollonApp *self)
 {
+    self->play_state = PROTOCOL_STATE_STOPPED;
+    self->duration_ms = -1;
+    self->volume = 100;
     g_application_add_main_option_entries(G_APPLICATION(self), options);
 }
 

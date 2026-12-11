@@ -109,9 +109,23 @@ static int test_edges(void)
     return 0;
 }
 
+/* Krzywa percepcyjna (volume / 100)³: końce, środek, monotoniczność, przycinanie. */
+static int test_volume_curve(void)
+{
+    CHECK(gain_from_volume(0) == 0.0f);
+    CHECK(gain_from_volume(100) == 1.0f);
+    CHECK(fabsf(gain_from_volume(50) - 0.125f) < EPS);
+    CHECK(fabsf(gain_from_volume(30) - 0.027f) < EPS);
+    CHECK(gain_from_volume(-5) == 0.0f && gain_from_volume(150) == 1.0f);
+    for (int v = 1; v <= 100; v++)
+        CHECK(gain_from_volume(v) > gain_from_volume(v - 1));
+    return 0;
+}
+
 int main(void)
 {
-    if (test_no_jump(1) != 0 || test_no_jump(2) != 0 || test_constant() != 0 || test_edges() != 0)
+    if (test_no_jump(1) != 0 || test_no_jump(2) != 0 || test_constant() != 0 || test_edges() != 0 ||
+        test_volume_curve() != 0)
         return 1;
     printf("test_gain: OK\n");
     return 0;

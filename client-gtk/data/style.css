@@ -873,7 +873,11 @@ gridview.album-grid > child:focus-visible .artist-avatar {
   margin-bottom: 0;
 }
 
-/* ---- Suwaki pozycji i głośności ---- */
+/* ---- Suwaki pozycji i głośności ----
+ * Rozmiar stały, najechanie zmienia tylko rysowanie: zmiana min-height albo gałki
+ * przeliczała układ paska w każdej klatce i przesuwała wyśrodkowane przyciski o 1 px.
+ * Tor 4 px + przezroczysta ramka 1 px; przy najechaniu ramka i cień wypełnienia
+ * w kolorze toru dają 6 px. Gałka ma zawsze 14 px, widać ją tylko przy najechaniu. */
 
 scale.progress,
 scale.volume {
@@ -883,44 +887,67 @@ scale.volume {
 scale.progress > trough,
 scale.volume > trough {
   min-height: 4px;
+  border: 1px solid transparent;
   border-radius: 999px;
   background-color: var(--control);
-  transition: min-height 150ms ease-out;
+  background-clip: padding-box;
+  transition: border-color 150ms ease-out;
+}
+
+scale.progress > trough > highlight,
+scale.volume > trough > highlight {
+  border-radius: 999px;
+  transition: box-shadow 150ms ease-out;
 }
 
 scale.progress > trough > highlight {
-  border-radius: 999px;
   background-color: var(--accent);
 }
 
 scale.volume > trough > highlight {
-  border-radius: 999px;
   background-color: var(--text);
 }
 
 scale.progress > trough > slider,
 scale.volume > trough > slider {
-  min-width: 0;
-  min-height: 0;
-  margin: 0;
-  background: none;
-  box-shadow: none;
+  min-width: 14px;
+  min-height: 14px;
+  margin: -5px;
   border: none;
+  border-radius: 999px;
+  background-color: transparent;
+  box-shadow: none;
+  transition: background-color 150ms ease-out, box-shadow 150ms ease-out;
 }
 
+/* Najechanie, przeciąganie i fokus klawiatury: tor 6 px i gałka. */
 scale.progress:hover > trough,
-scale.volume:hover > trough {
-  min-height: 6px;
+scale.volume:hover > trough,
+scale.progress:active > trough,
+scale.volume:active > trough,
+scale.progress:focus-visible > trough,
+scale.volume:focus-visible > trough {
+  border-color: var(--control);
+}
+
+scale.progress:hover > trough > highlight,
+scale.progress:active > trough > highlight,
+scale.progress:focus-visible > trough > highlight {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+scale.volume:hover > trough > highlight,
+scale.volume:active > trough > highlight,
+scale.volume:focus-visible > trough > highlight {
+  box-shadow: 0 0 0 1px var(--text);
 }
 
 scale.progress:hover > trough > slider,
 scale.volume:hover > trough > slider,
 scale.progress:active > trough > slider,
-scale.volume:active > trough > slider {
-  min-width: 14px;
-  min-height: 14px;
-  margin: -4px;
-  border-radius: 999px;
+scale.volume:active > trough > slider,
+scale.progress:focus-visible > trough > slider,
+scale.volume:focus-visible > trough > slider {
   background-color: var(--text-strong);
   box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
 }
@@ -1075,8 +1102,51 @@ window.apollon-main {
   -gtk-icon-size: 24px;
 }
 
+/* Okładka: GtkImage rysuje teksturę w rozmiarze ikony, więc 56 px niezależnie od miniatury. */
+.player-bar .bar-cover image.bar-cover-art {
+  -gtk-icon-size: 56px;
+}
+
+/* Utwór z albumem: klik w okładkę i tytuł otwiera album (kursor ustawia player_bar.c). */
+.player-bar .now-zone.clickable:hover .item-title {
+  text-decoration: underline;
+}
+
+/* Nieaktywne (losowo/powtarzaj/kolejka czekają na demona; brak połączenia). */
+.player-bar button:disabled {
+  opacity: 0.4;
+}
+
+/* Brak połączenia z demonem: pasek wyszarzony, komunikat zamiast utworu. */
+.player-bar.offline {
+  opacity: 0.6;
+}
+
+.player-bar scale.progress:disabled > trough > highlight {
+  background-color: var(--text-muted);
+}
+
+/* Ikony symboliczne Adwaita mają siatkę 16 px: inny rozmiar je rozmywa i przesuwa
+ * o ułamek piksela. Środki przycisków co 52 px (44 + 8) jak w makiecie. */
+.player-bar button.icon-button image,
+.player-bar button.toggle-icon image,
+.player-bar button.play-button image {
+  -gtk-icon-size: 16px;
+}
+
+/* Pod torem suwaka jest 8 px niewidocznego marginesu (padding scale): bez tego
+ * widoczny blok przycisków i toru stał 6 px nad środkiem paska (makieta: 2 px). */
+.player-bar .center-zone {
+  margin-top: 8px;
+}
+
 .player-bar .controls > * + * {
-  margin-left: 12px;
+  margin-left: 8px;
+}
+
+/* Równe etykiety czasu: tor zostaje na środku pod play niezależnie od długości. */
+.player-bar .timeline > label {
+  min-width: 40px;
 }
 
 .player-bar .timeline {

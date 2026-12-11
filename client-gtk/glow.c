@@ -1,9 +1,19 @@
 #include "glow.h"
 
+#define CROSSFADE_MS 600
+
+/* Warstwa: dwie plamy (.glow-accent, .glow-second). */
+typedef struct {
+    GtkWidget *accent;
+    GtkWidget *second;
+} glow_layer;
+
 struct _ApollonGlow {
     GtkWidget parent;
-    GtkWidget *accent; /* .glow-accent */
-    GtkWidget *second; /* .glow-second */
+    glow_layer layers[2];
+    int current; /* indeks warstwy bieżącego utworu */
+    char *key;   /* uri bieżącego utworu */
+    AdwAnimation *fade;
 };
 
 G_DEFINE_FINAL_TYPE(ApollonGlow, apollon_glow, GTK_TYPE_WIDGET)
@@ -34,25 +44,50 @@ static void apollon_glow_size_allocate(GtkWidget *widget, int width, int height,
     (void)height;
     (void)baseline;
     ApollonGlow *self = APOLLON_GLOW(widget);
-    int w = 0, h = 0;
+    for (int i = 0; i < 2; i++) {
+        int w = 0, h = 0;
+        /* Plama akcentu: środek w prawym górnym rogu. */
+        child_size(self->layers[i].accent, &w, &h);
+        GtkAllocation a = {.x = width - w / 2, .y = -h / 2, .width = w, .height = h};
+        gtk_widget_size_allocate(self->layers[i].accent, &a, -1);
+        /* Druga plama: niżej i bardziej w lewo, częściowo pod pierwszą. */
+        child_size(self->layers[i].second, &w, &h);
+        GtkAllocation b = {.x = width - w, .y = h / 4, .width = w, .height = h};
+        gtk_widget_size_allocate(self->layers[i].second, &b, -1);
+    }
+}
 
-    /* Plama akcentu: środek w prawym górnym rogu. */
-    child_size(self->accent, &w, &h);
-    GtkAllocation a = {.x = width - w / 2, .y = -h / 2, .width = w, .height = h};
-    gtk_widget_size_allocate(self->accent, &a, -1);
+static void set_layer_opacity(glow_layer *layer, double opacity)
+{
+    gtk_widget_set_opacity(layer->accent, opacity);
+    gtk_widget_set_opacity(layer->second, opacity);
+}
 
-    /* Druga plama: niżej i bardziej w lewo, częściowo pod pierwszą. */
-    child_size(self->second, &w, &h);
-    GtkAllocation b = {.x = width - w, .y = h / 4, .width = w, .height = h};
-    gtk_widget_size_allocate(self->second, &b, -1);
+/* Postęp przenikania 0…1: bieżąca warstwa się zapala, poprzednia gaśnie. */
+static void on_fade_value(double value, gpointer user)
+{
+    ApollonGlow *self = user;
+    set_layer_opacity(&self->layers[self->current], value);
+    set_layer_opacity(&self->layers[1 - self->current], 1.0 - value);
 }
 
 static void apollon_glow_dispose(GObject *object)
 {
     ApollonGlow *self = APOLLON_GLOW(object);
-    g_clear_pointer(&self->accent, gtk_widget_unparent);
-    g_clear_pointer(&self->second, gtk_widget_unparent);
+    if (self->fade != NULL)
+        adw_animation_reset(self->fade);
+    g_clear_object(&self->fade);
+    for (int i = 0; i < 2; i++) {
+        g_clear_pointer(&self->layers[i].accent, gtk_widget_unparent);
+        g_clear_pointer(&self->layers[i].second, gtk_widget_unparent);
+    }
     G_OBJECT_CLASS(apollon_glow_parent_class)->dispose(object);
+}
+
+static void apollon_glow_finalize(GObject *object)
+{
+    g_free(APOLLON_GLOW(object)->key);
+    G_OBJECT_CLASS(apollon_glow_parent_class)->finalize(object);
 }
 
 static void apollon_glow_class_init(ApollonGlowClass *klass)
@@ -61,6 +96,7 @@ static void apollon_glow_class_init(ApollonGlowClass *klass)
     widget_class->measure = apollon_glow_measure;
     widget_class->size_allocate = apollon_glow_size_allocate;
     G_OBJECT_CLASS(klass)->dispose = apollon_glow_dispose;
+    G_OBJECT_CLASS(klass)->finalize = apollon_glow_finalize;
     gtk_widget_class_set_css_name(widget_class, "glow");
     gtk_widget_class_set_accessible_role(widget_class, GTK_ACCESSIBLE_ROLE_PRESENTATION);
 }
@@ -80,8 +116,12 @@ static void apollon_glow_init(ApollonGlow *self)
     gtk_widget_set_overflow(widget, GTK_OVERFLOW_HIDDEN);
     gtk_widget_set_can_target(widget, FALSE);
     gtk_widget_set_can_focus(widget, FALSE);
-    self->second = blob(widget, "glow-second");
-    self->accent = blob(widget, "glow-accent");
+    for (int i = 0; i < 2; i++) {
+        self->layers[i].second = blob(widget, "glow-second");
+        self->layers[i].accent = blob(widget, "glow-accent");
+    }
+    self->current = 0;
+    set_layer_opacity(&self->layers[1], 0.0);
 }
 
 GtkWidget *apollon_glow_new(void)
@@ -102,4 +142,49 @@ gboolean apollon_glow_get_active(ApollonGlow *glow)
 {
     g_return_val_if_fail(APOLLON_IS_GLOW(glow), FALSE);
     return gtk_widget_has_css_class(GTK_WIDGET(glow), "active");
+}
+
+void apollon_glow_set_track(ApollonGlow *glow, const char *key)
+{
+    g_return_if_fail(APOLLON_IS_GLOW(glow));
+    if (g_strcmp0(glow->key, key) == 0)
+        return;
+    const gboolean had_track = glow->key != NULL;
+    g_free(glow->key);
+    glow->key = g_strdup(key);
+    /*
+     * Przenikanie tylko między dwoma utworami przy widocznej poświacie;
+     * pojawienie się i zniknięcie robi CSS (glow.active).
+     */
+    if (!had_track || key == NULL || !apollon_glow_get_active(glow))
+        return;
+
+    if (glow->fade == NULL) {
+        AdwAnimationTarget *target = adw_callback_animation_target_new(on_fade_value, glow, NULL);
+        glow->fade = adw_timed_animation_new(GTK_WIDGET(glow), 0.0, 1.0, CROSSFADE_MS, target);
+        adw_timed_animation_set_easing(ADW_TIMED_ANIMATION(glow->fade), ADW_EASE_OUT_CUBIC);
+    } else {
+        /* Poprzednie przenikanie kończy się od razu, zanim zacznie się nowe. */
+        adw_animation_skip(glow->fade);
+    }
+    glow->current = 1 - glow->current;
+    set_layer_opacity(&glow->layers[glow->current], 0.0);
+    /*
+     * AdwAnimation sama pomija animację przy gtk-enable-animations = false
+     * (i gdy widżet nie jest pokazany): wtedy od razu wartość końcowa.
+     */
+    adw_animation_play(glow->fade);
+}
+
+AdwAnimation *apollon_glow_get_animation(ApollonGlow *glow)
+{
+    g_return_val_if_fail(APOLLON_IS_GLOW(glow), NULL);
+    return glow->fade;
+}
+
+double apollon_glow_get_layer_opacity(ApollonGlow *glow, gboolean current)
+{
+    g_return_val_if_fail(APOLLON_IS_GLOW(glow), 0.0);
+    const int i = current ? glow->current : 1 - glow->current;
+    return gtk_widget_get_opacity(glow->layers[i].accent);
 }

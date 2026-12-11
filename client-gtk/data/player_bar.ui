@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Pasek odtwarzania — docs/DESIGN.md §5 i §6 (ApollonPlayerBar, player_bar.c).
+  Trzy strefy: utwór (okładka, tytuł, „wykonawca · album”) | sterowanie, czasy
+  i suwak | plakietka, głośność, kolejka. Strony: empty (nic nie gra),
+  offline (brak połączenia z demonem), playing. Wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <template class="ApollonPlayerBar" parent="GtkWidget">
+    <style>
+      <class name="player-bar"/>
+    </style>
+    <child>
+      <object class="GtkStack" id="bar_stack">
+        <property name="transition-type">crossfade</property>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">empty</property>
+            <property name="child">
+              <object class="GtkLabel">
+                <property name="label" translatable="yes">Nic nie gra — wybierz album, żeby zacząć</property>
+                <property name="ellipsize">end</property>
+                <style>
+                  <class name="empty-text"/>
+                </style>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">offline</property>
+            <property name="child">
+              <object class="GtkLabel" id="offline_label">
+                <property name="label" translatable="yes">Brak połączenia z apollond — sterowanie niedostępne</property>
+                <property name="ellipsize">end</property>
+                <style>
+                  <class name="empty-text"/>
+                </style>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">playing</property>
+            <property name="child">
+              <object class="GtkCenterBox">
+                <property name="shrink-center-last">False</property>
+                <property name="start-widget">
+                  <object class="GtkBox" id="now_box">
+                    <property name="tooltip-text" translatable="yes">Pokaż album</property>
+                    <style>
+                      <class name="now-zone"/>
+                    </style>
+                    <child>
+                      <object class="GtkOverlay">
+                        <property name="valign">center</property>
+                        <property name="overflow">hidden</property>
+                        <style>
+                          <class name="bar-cover"/>
+                        </style>
+                        <child>
+                          <object class="GtkImage" id="cover_placeholder">
+                            <property name="icon-name">apollon-tracks-symbolic</property>
+                            <!-- Bez hexpand: rozciągnąłby całą strefę utworu (kwadrat 56 px z CSS). -->
+                            <property name="halign">center</property>
+                            <property name="valign">center</property>
+                            <property name="accessible-role">presentation</property>
+                          </object>
+                        </child>
+                        <child type="overlay">
+                          <object class="GtkImage" id="cover_image">
+                            <property name="visible">False</property>
+                            <property name="accessible-role">presentation</property>
+                            <style>
+                              <class name="bar-cover-art"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="valign">center</property>
+                        <child>
+                          <object class="GtkLabel" id="title_label">
+                            <property name="xalign">0</property>
+                            <property name="ellipsize">end</property>
+                            <property name="max-width-chars">28</property>
+                            <style>
+                              <class name="item-title"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="subtitle_label">
+                            <property name="xalign">0</property>
+                            <property name="ellipsize">end</property>
+                            <property name="max-width-chars">32</property>
+                            <style>
+                              <class name="secondary"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+                <property name="center-widget">
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="valign">center</property>
+                    <style>
+                      <class name="center-zone"/>
+                    </style>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="halign">center</property>
+                        <style>
+                          <class name="controls"/>
+                        </style>
+                        <!-- Demon nie ma jeszcze trybów losowo/powtarzaj: przyciski czekają nieaktywne. -->
+                        <child>
+                          <object class="GtkToggleButton" id="shuffle_button">
+                            <property name="icon-name">media-playlist-shuffle-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Losowo — wkrótce</property>
+                            <property name="sensitive">False</property>
+                            <property name="valign">center</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Losowo</property>
+                            </accessibility>
+                            <style>
+                              <class name="toggle-icon"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="prev_button">
+                            <property name="icon-name">media-skip-backward-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Poprzedni (Ctrl+←)</property>
+                            <property name="valign">center</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Poprzedni</property>
+                            </accessibility>
+                            <style>
+                              <class name="icon-button"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="play_button">
+                            <property name="icon-name">media-playback-start-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Odtwórz (spacja)</property>
+                            <property name="valign">center</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Odtwórz</property>
+                            </accessibility>
+                            <style>
+                              <class name="play-button"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="next_button">
+                            <property name="icon-name">media-skip-forward-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Następny (Ctrl+→)</property>
+                            <property name="valign">center</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Następny</property>
+                            </accessibility>
+                            <style>
+                              <class name="icon-button"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkToggleButton" id="repeat_button">
+                            <property name="icon-name">media-playlist-repeat-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Powtarzaj — wkrótce</property>
+                            <property name="sensitive">False</property>
+                            <property name="valign">center</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Powtarzaj</property>
+                            </accessibility>
+                            <style>
+                              <class name="toggle-icon"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <style>
+                          <class name="timeline"/>
+                        </style>
+                        <child>
+                          <object class="GtkLabel" id="time_label">
+                            <property name="label">0:00</property>
+                            <property name="xalign">1</property>
+                            <style>
+                              <class name="caption"/>
+                              <class name="time-start"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkScale" id="progress_scale">
+                            <property name="hexpand">True</property>
+                            <property name="adjustment">
+                              <object class="GtkAdjustment" id="progress_adjustment">
+                                <property name="upper">1</property>
+                                <property name="step-increment">5000</property>
+                                <property name="page-increment">30000</property>
+                              </object>
+                            </property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Pozycja w utworze</property>
+                            </accessibility>
+                            <style>
+                              <class name="progress"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="duration_label">
+                            <property name="label">0:00</property>
+                            <property name="xalign">0</property>
+                            <style>
+                              <class name="caption"/>
+                              <class name="time-end"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+                <property name="end-widget">
+                  <object class="GtkBox">
+                    <property name="valign">center</property>
+                    <style>
+                      <class name="side-zone"/>
+                    </style>
+                    <child>
+                      <object class="GtkLabel" id="format_badge">
+                        <property name="valign">center</property>
+                        <property name="visible">False</property>
+                        <style>
+                          <class name="format-badge"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="mute_button">
+                        <property name="icon-name">audio-volume-high-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Wycisz</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Wycisz</property>
+                        </accessibility>
+                        <style>
+                          <class name="icon-button"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkScale" id="volume_scale">
+                        <property name="valign">center</property>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="volume_adjustment">
+                            <property name="upper">100</property>
+                            <property name="value">100</property>
+                            <property name="step-increment">5</property>
+                            <property name="page-increment">10</property>
+                          </object>
+                        </property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Głośność</property>
+                        </accessibility>
+                        <style>
+                          <class name="volume"/>
+                        </style>
+                      </object>
+                    </child>
+                    <!-- Kolejka: widok dojdzie w M4.6. -->
+                    <child>
+                      <object class="GtkButton" id="queue_button">
+                        <property name="icon-name">view-list-bullet-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Kolejka — wkrótce</property>
+                        <property name="sensitive">False</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Kolejka</property>
+                        </accessibility>
+                        <style>
+                          <class name="icon-button"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

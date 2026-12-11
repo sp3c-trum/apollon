@@ -259,6 +259,7 @@ static int test_lists(const char *base)
     int no_album = 0;
     for (size_t i = 0; i < nall; i++) {
         CHECK(i == 0 || all[i - 1].id < all[i].id);
+        CHECK(all[i].bitrate_kbps == 900);
         if (all[i].album_id == 0) {
             no_album++;
             CHECK(strcmp(all[i].title, "Singiel") == 0 && all[i].album == NULL);

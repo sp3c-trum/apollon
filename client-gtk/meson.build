@@ -30,6 +30,7 @@ gui_c_args = ['-DGETTEXT_PACKAGE="apollon"']
 apollon_gui_text = static_library(
   'apollon-gui-text',
   'album_player.c',
+  'bar_logic.c',
   'gui_settings.c',
   'library_model.c',
   'now_playing.c',
@@ -61,6 +62,7 @@ apollon_gui_core = static_library(
   'cover_cache.c',
   'fonts.c',
   'glow.c',
+  'player_bar.c',
   'theme.c',
   'track_row.c',
   'tracks_view.c',

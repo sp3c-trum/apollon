@@ -508,7 +508,7 @@ struct _ApollonTrackItem {
     int64_t id;
     char *uri, *title, *artist, *album, *cover;
     int64_t album_id, duration_ms, added_at, artist_id, album_artist_id;
-    int year, disc_no, track_no;
+    int year, disc_no, track_no, bitrate_kbps;
     char *title_key, *artist_key, *album_key;
     char *folded; /* tytuł\nwykonawca\nalbum po search_fold() */
 };
@@ -617,6 +617,10 @@ int apollon_track_item_get_track_no(ApollonTrackItem *t)
 {
     return t->track_no;
 }
+int apollon_track_item_get_bitrate_kbps(ApollonTrackItem *t)
+{
+    return t->bitrate_kbps;
+}
 const char *apollon_track_item_get_folded(ApollonTrackItem *t)
 {
     return t->folded;
@@ -663,6 +667,7 @@ static guint track_update(gpointer item, const void *row)
     SET_NUM(year, r->year, TRUE)
     SET_NUM(disc_no, r->disc_no, TRUE)
     SET_NUM(track_no, r->track_no, TRUE)
+    SET_NUM(bitrate_kbps, r->bitrate_kbps, FALSE)
 #undef SET_NUM
     if (text) {
         char *ft = fold_or_empty(t->title), *fa = fold_or_empty(t->artist),

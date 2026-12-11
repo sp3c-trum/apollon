@@ -17,6 +17,7 @@
 
 #include <glib.h>
 
+#include "gain.h"
 #include "logfile.h"
 #include "player.h"
 #include "queue.h"
@@ -106,13 +107,6 @@ static int64_t frames_to_ms(int64_t frames, int64_t rate)
     if (frames <= 0 || rate <= 0)
         return 0;
     return frames / rate * 1000 + frames % rate * 1000 / rate;
-}
-
-/* Skala kwadratowa: suwak brzmi równomierniej niż przy liniowej. */
-static float volume_gain(int volume)
-{
-    const float v = (float)volume / (float)PROTOCOL_VOLUME_MAX;
-    return v * v;
 }
 
 static void fail(protocol_response *resp, protocol_error_code code, const char *message)
@@ -376,7 +370,7 @@ static int open_current(controller *c, bool playing)
     player_status st;
     rc = player_get_status(pl, &st);
     if (rc == PLAYER_OK)
-        rc = player_set_volume(pl, volume_gain(c->volume));
+        rc = player_set_volume(pl, gain_from_volume(c->volume));
     if (rc == PLAYER_OK && playing) {
         rc = player_play(pl);
         /* Utracone urządzenie odtwarzacz otworzy sam i wtedy ruszy. */
@@ -647,7 +641,7 @@ static void cmd_set_volume(controller *c, const protocol_command *cmd, protocol_
     }
     c->volume = cmd->volume;
     if (c->pl != NULL)
-        player_set_volume(c->pl, volume_gain(c->volume));
+        player_set_volume(c->pl, gain_from_volume(c->volume));
 }
 
 /* Czy wszystkie uri to istniejące pliki local:; przy błędzie wypełnia resp. */

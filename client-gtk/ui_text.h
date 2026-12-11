@@ -62,6 +62,24 @@ char *ui_text_library(int64_t folders, const char *first_folder, int64_t tracks,
 /* Czas utworu: "m:ss", od godziny "h:mm:ss". Ujemne jak 0. g_free(). */
 char *ui_text_time(int64_t ms);
 
+/* Długość na pasku: jak ui_text_time, nieznana (< 0) to "–:––". g_free(). */
+char *ui_text_duration(int64_t ms);
+
+/* Opis suwaka pozycji dla czytnika ekranu: "2:14 z 4:38". g_free(). */
+char *ui_text_position_value(int64_t position_ms, int64_t duration_ms);
+
+/*
+ * Podtytuł paska: "wykonawca · album"; bez albumu sam wykonawca, bez
+ * wykonawcy sam album, bez obu pusty. g_free().
+ */
+char *ui_text_now_subtitle(const char *artist, const char *album);
+
+/*
+ * Tytuł utworu spoza biblioteki: nazwa pliku z uri ("local:C:/x/Żółw.flac"
+ * → "Żółw") bez rozszerzenia. g_free().
+ */
+char *ui_text_title_from_uri(const char *uri);
+
 /* Łączny czas albumu: "47 min", "1 godz. 12 min" (zaokrąglone do minuty). g_free(). */
 char *ui_text_total(int64_t ms);
 

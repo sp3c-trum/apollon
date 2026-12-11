@@ -83,7 +83,8 @@ typedef struct {
     int disc_no, track_no;
     int64_t duration_ms;
     int64_t added_at;
-    char *cover; /* hash okładki utworu */
+    char *cover;      /* hash okładki utworu */
+    int bitrate_kbps; /* 0 = nieznany (plakietka „MP3 320” na pasku) */
 } library_query_track;
 
 typedef struct {

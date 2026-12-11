@@ -49,23 +49,29 @@ static char *khz(int rate)
     return s;
 }
 
-static char *badge_of(const library_query_album_track *t)
+char *track_logic_badge_one(const char *codec_name, int sample_rate, int bits_per_sample,
+                            int bitrate_kbps)
 {
-    if (t->codec == NULL || t->codec[0] == '\0')
+    if (codec_name == NULL || codec_name[0] == '\0')
         return NULL;
-    char *codec = g_ascii_strup(t->codec, -1);
+    char *codec = g_ascii_strup(codec_name, -1);
     char *out;
-    if (t->bits_per_sample > 0 && t->sample_rate > 0) {
-        char *k = khz(t->sample_rate);
-        out = g_strdup_printf("%s %d/%s", codec, t->bits_per_sample, k);
+    if (bits_per_sample > 0 && sample_rate > 0) {
+        char *k = khz(sample_rate);
+        out = g_strdup_printf("%s %d/%s", codec, bits_per_sample, k);
         g_free(k);
-    } else if (t->bits_per_sample <= 0 && t->bitrate_kbps > 0) {
-        out = g_strdup_printf("%s %d", codec, t->bitrate_kbps);
+    } else if (bits_per_sample <= 0 && bitrate_kbps > 0) {
+        out = g_strdup_printf("%s %d", codec, bitrate_kbps);
     } else {
         out = g_strdup(codec);
     }
     g_free(codec);
     return out;
+}
+
+static char *badge_of(const library_query_album_track *t)
+{
+    return track_logic_badge_one(t->codec, t->sample_rate, t->bits_per_sample, t->bitrate_kbps);
 }
 
 char *track_logic_format_badge(const library_query_album_track *t, size_t n)

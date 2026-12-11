@@ -1,5 +1,15 @@
 #include "gain.h"
 
+float gain_from_volume(int volume)
+{
+    if (volume <= 0)
+        return 0.0f;
+    if (volume >= 100)
+        return 1.0f;
+    const float v = (float)volume / 100.0f;
+    return v * v * v;
+}
+
 void gain_apply_ramp(float *buf, size_t frames, size_t channels, float from, float to)
 {
     if (buf == NULL || frames == 0 || channels == 0)

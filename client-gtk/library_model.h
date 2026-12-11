@@ -107,6 +107,7 @@ int64_t apollon_track_item_get_added_at(ApollonTrackItem *t);
 const char *apollon_track_item_get_cover(ApollonTrackItem *t);
 int apollon_track_item_get_disc_no(ApollonTrackItem *t);
 int apollon_track_item_get_track_no(ApollonTrackItem *t);
+int apollon_track_item_get_bitrate_kbps(ApollonTrackItem *t); /* 0 = nieznany */
 /* Tytuł, wykonawca i album po search_fold(), rozdzielone '\n' (filtr). */
 const char *apollon_track_item_get_folded(ApollonTrackItem *t);
 

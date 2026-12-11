@@ -493,6 +493,14 @@ test_track_logic = executable(
 )
 test('track-logic', test_track_logic)
 
+# Pasek odtwarzania bez widżetów: suwak pozycji, ogranicznik, wyciszenie.
+test_bar_logic = executable(
+  'test_bar_logic',
+  'test_bar_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('bar-logic', test_bar_logic)
+
 # Główne okno z szablonu: widoki, pasek, poświata, gui.ini, punkt przełamania.
 # Otwiera prawdziwe okno, więc nie równolegle z innymi testami GUI.
 test_gui_window = executable(
@@ -521,6 +529,15 @@ test('library-views', test_library_views, env: gui_test_env, timeout: 180, is_pa
   depends: po_targets[0])
 test('library-views-perf', test_library_views, args: ['--perf'], env: gui_test_env, suite: 'perf',
   timeout: 300, is_parallel: false, depends: po_targets[0])
+
+# Pasek odtwarzania, skróty okna i przenikanie poświaty w prawdziwym oknie.
+test_player_bar = executable(
+  'test_player_bar',
+  'test_player_bar.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('player-bar', test_player_bar, env: gui_test_env, timeout: 120, is_parallel: false,
+  depends: po_targets[0])
 
 # Narzędzie (nie test): baza z N albumami i miniaturami do ręcznej próby
 # przewijania — build/tests/gen_library.exe <plik bazy> [albumy] [utwory].

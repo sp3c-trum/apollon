@@ -260,6 +260,49 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Wykonawcy „Najczęściej słuchani”: kolejność to klucz z
   apollon_library_commit_plays(), przyjmowany przy wejściu do widoku (map)
   i po library_scan_finished (refresh_order), nigdy po track_changed.
+- Pasek odtwarzania: client-gtk/player_bar.c + data/player_bar.ui (osobny
+  szablon; punkty przełamania w window.ui ustawiają jego właściwość
+  compact). Stan wyłącznie z danych demona (app.c: status po połączeniu,
+  state/track/position/volume_changed) — bez optymistycznego ustawiania.
+  Logika bez widżetów w bar_logic.c (test bar-logic): suwak pozycji nie
+  słucha position w trakcie przeciągania, a po seek trzyma cel, dopóki
+  position nie przyjdzie ≤ 1 s od niego albo nie minie 1 s (inaczej stare
+  zdarzenie cofa suwak); set_volume najwyżej co 50 ms, seek z klawiatury
+  co 100 ms, ostatnia wartość zawsze. Początek/koniec przeciągania widzi
+  GtkEventControllerLegacy w fazie capture (gesty GtkRange zjadają
+  sekwencję). Wycisz: [player] volume_before_mute w gui.ini, bez
+  zapamiętanej → 30.
+- Animacje CSS w wierszach list: `transform` w @keyframes wymusza w GTK 4
+  rozmieszczenie widżetu, a GtkColumnView rozmieszcza wtedy wszystkie wiersze —
+  słupki „gra teraz” na transform: ~14,9 s CPU na 8 s grania (release), na
+  min-height ~0,25 s, na opacity ~0,1 s. Zmianę animacji mierz (CPU procesu
+  w release, widok Utwory z grającym wierszem), nie zakładaj.
+- Suwaki paska mają stały rozmiar: najechanie zmienia ramkę toru, cień
+  wypełnienia i tło gałki (tylko rysowanie). Zmiana wysokości toru przesuwała
+  wyśrodkowane przyciski o 1 px. Ikony w pasku 16 px (siatka ikon Adwaita).
+- Odpowiedź na status liczy wątek kontrolera, a wysyła wątek sesji, więc
+  nowsze zdarzenia mogą ją wyprzedzić (spóźniona odpowiedź cofała pasek
+  na „Nic nie gra”). app.c: zdarzenie stanu/utworu/głośności między
+  pytaniem a odpowiedzią → status jeszcze raz (najwyżej 5 razy).
+- Głośność: demon mapuje volume 0–100 na wzmocnienie (volume/100)³
+  (gain_from_volume w daemon/gain.c, test gain, PROTOCOL.md); GUI wysyła
+  wartość suwaka bez przeliczania.
+- Skróty okna (window.c): GtkShortcutController w fazie capture — spacja
+  dociera do odtwarzania przed listami i przyciskami; przy fokusie
+  w GtkEditable skrót zwraca FALSE i klawisz idzie do pola. GTK 4 nie
+  ma API do wstrzyknięcia klawisza: test player-bar woła akcje skrótów
+  (gtk_shortcut_action_activate) z danym fokusem.
+- GTK 4 CSS nie zna `cursor` (ostrzeżenie = fatalne w testach): kursor
+  przez gtk_widget_set_cursor_from_name. gtk_widget_activate na GtkButton
+  emituje clicked z opóźnieniem i tylko na pokazanym przycisku — w testach
+  g_signal_emit_by_name(…, "clicked").
+- Poświata przy zmianie utworu: dwie warstwy plam i AdwTimedAnimation
+  600 ms na ich kryciu (glow.c); AdwAnimation sama pomija się przy
+  gtk-enable-animations = false i na niepokazanym widżecie. W M4 kolory
+  warstw są te same (przenikanie niewidoczne) — M7 zamrozi kolory starej.
+- Testy GUI z ASan: pętla g_main_context_iteration(…, FALSE) potrafi
+  opóźnić g_timeout_add(100) do ~0,5 s — czekaj na warunek (spin_until),
+  nie stały czas.
 - Katalog dziennika demona: paths_log_dir() w common/paths.c — tę samą
   regułę pokazuje GUI na ekranie „apollond nie może wystartować”.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
