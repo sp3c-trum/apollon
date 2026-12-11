@@ -66,7 +66,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Wygląd GUI: docs/DESIGN.md (rozstrzyga) + docs/mockups/*.png.
 
 ## Pułapki (nie widać ich w kodzie)
-- Stan projektu, API modułów i znane ograniczenia: docs/M3 cycle.md (M3:
+- Stan projektu, API modułów i znane ograniczenia: docs/M5 cycle.md (M5:
+  SMTC, miniodtwarzacz, powiadomienia), docs/M4 cycle.md (M4: GUI), docs/M3 cycle.md (M3:
   baza, skaner, okładki, wyszukiwanie, historia), docs/M2 cycle.md (M2)
   i docs/M0 cycle.md (M0–M1: dekodery, ring buffer, wyjście).
 - Baza biblioteki: docs/DATABASE.md to kontrakt z GUI (czyta SQLite samo,
