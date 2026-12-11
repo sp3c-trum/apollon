@@ -343,14 +343,24 @@ static int test_lists(const char *base)
     library_query_detail det;
     CHECK(library_query_track_detail(q, "local:C:/M/z1.flac", &det) == LIBRARY_QUERY_OK);
     CHECK(det.found && det.disc_tracks == 2 && isnan(det.rg_track_gain));
+    /* Tagi; okładka: z1 nie ma własnej, więc okładka albumu (z2). */
+    CHECK(det.title != NULL && strcmp(det.title, "Pierwszy") == 0 && det.artist != NULL &&
+          strcmp(det.artist, "Zespół Łąka") == 0 && det.album != NULL &&
+          strcmp(det.album, "Żółta płyta") == 0 && det.cover != NULL &&
+          strcmp(det.cover, "aaaa") == 0);
+    library_query_detail_clear(&det);
     CHECK(library_query_track_detail(q, "local:C:/M/z3.flac", &det) == LIBRARY_QUERY_OK);
     CHECK(det.found && det.disc_tracks == 1);
+    CHECK(det.cover != NULL && strcmp(det.cover, "bbbb") == 0); /* własna okładka utworu */
+    library_query_detail_clear(&det);
     CHECK(library_query_track_detail(q, "local:C:/M/z4.flac", &det) == LIBRARY_QUERY_OK);
     CHECK(det.found && det.disc_tracks == 1); /* bez numeru płyty: tylko on */
+    library_query_detail_clear(&det);
     CHECK(library_query_track_detail(q, "local:C:/M/n1.flac", &det) == LIBRARY_QUERY_OK);
-    CHECK(det.found && det.disc_tracks == 0); /* bez albumu */
+    CHECK(det.found && det.disc_tracks == 0 && det.cover == NULL); /* bez albumu i okładki */
+    library_query_detail_clear(&det);
     CHECK(library_query_track_detail(q, "local:C:/M/brak.flac", &det) == LIBRARY_QUERY_OK);
-    CHECK(!det.found && det.disc_tracks == 0 && isnan(det.rg_track_gain));
+    CHECK(!det.found && det.disc_tracks == 0 && isnan(det.rg_track_gain) && det.title == NULL);
     CHECK(library_query_track_detail(q, NULL, &det) == LIBRARY_QUERY_ERR_INVAL);
     {
         db_track rg;
@@ -365,6 +375,7 @@ static int test_lists(const char *base)
     }
     CHECK(library_query_track_detail(q, "local:C:/M/rg.flac", &det) == LIBRARY_QUERY_OK);
     CHECK(det.found && fabs(det.rg_track_gain + 6.5) < 1e-9);
+    library_query_detail_clear(&det);
 
     library_query_album *none = NULL;
     size_t nnone = 0;

@@ -9,6 +9,11 @@
  *   [artists] sort — sortowanie wykonawców ("name", "plays", "albums")
  *   [tracks]  sort — kolumna tabeli Utwory ("title", "artist", ...), descending
  *   [player]  volume_before_mute — głośność sprzed wyciszenia (1–100)
+ *   [mini]    x, y (piksele ekranu; tylko gdy mini_has_position), on_top —
+ *             miniodtwarzacz
+ *
+ * Dwa okna piszą ten sam plik: każde zmienia tylko swoje pola
+ * (gui_settings_save_main, gui_settings_save_mini), resztę bierze z pliku.
  *
  * Brak pliku, uszkodzony plik albo brakujący klucz = wartość „brak”
  * (0/false/NULL): okno zostaje wtedy przy rozmiarze z window.ui.
@@ -29,6 +34,11 @@ typedef struct {
     char *tracks_sort;  /* NULL = brak */
     bool tracks_descending;
     int volume_before_mute; /* 0 = brak */
+
+    /* Miniodtwarzacz. */
+    bool mini_has_position;
+    int mini_x, mini_y;
+    bool mini_on_top;
 } gui_settings;
 
 /* Ścieżka pliku: <paths_config_dir()>/gui.ini. g_free(); NULL, gdy brak katalogu. */
@@ -43,6 +53,12 @@ void gui_settings_load(const char *path, gui_settings *out);
  * 0 = OK, < 0 = błąd.
  */
 int gui_settings_save(const char *path, const gui_settings *s);
+
+/* Pola głównego okna z `s`, pola mini z pliku. 0 = OK. */
+int gui_settings_save_main(const char *path, const gui_settings *s);
+
+/* Pola mini z `s`, pola głównego okna z pliku. 0 = OK. */
+int gui_settings_save_mini(const char *path, const gui_settings *s);
 
 void gui_settings_clear(gui_settings *s); /* NULL dozwolony */
 

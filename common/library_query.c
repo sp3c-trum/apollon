@@ -401,16 +401,22 @@ int library_query_stats_get(library_query *q, library_query_stats *out)
 }
 
 /*
- * Utwór po uri: ReplayGain i liczba utworów na jego płycie (ta sama płyta
- * albumu; brak numeru płyty liczy się jak płyta bez numeru). COUNT idzie po
- * indeksie tracks(album_id, disc_no, track_no).
+ * Utwór po uri: ReplayGain, liczba utworów na jego płycie (ta sama płyta
+ * albumu; brak numeru płyty liczy się jak płyta bez numeru), tagi i okładka
+ * (utworu, a bez niej albumu). COUNT idzie po indeksie
+ * tracks(album_id, disc_no, track_no).
  */
 #define SQL_TRACK_DETAIL                                                                           \
     "SELECT t.rg_track_gain,"                                                                      \
     " CASE WHEN t.album_id IS NULL THEN 0 ELSE"                                                    \
     "  (SELECT COUNT(*) FROM tracks u WHERE u.album_id = t.album_id"                               \
-    "   AND u.disc_no IS t.disc_no) END"                                                           \
-    " FROM tracks t WHERE t.uri = ?1"
+    "   AND u.disc_no IS t.disc_no) END,"                                                          \
+    " t.title, t.artist, t.album, COALESCE(tc.hash, ac.hash)"                                      \
+    " FROM tracks t"                                                                               \
+    " LEFT JOIN covers tc ON tc.id = t.cover_id"                                                   \
+    " LEFT JOIN albums a ON a.id = t.album_id"                                                     \
+    " LEFT JOIN covers ac ON ac.id = a.cover_id"                                                   \
+    " WHERE t.uri = ?1"
 
 int library_query_track_detail(library_query *q, const char *uri, library_query_detail *out)
 {
@@ -431,12 +437,28 @@ int library_query_track_detail(library_query *q, const char *uri, library_query_
             if (sqlite3_column_type(st, 0) != SQLITE_NULL)
                 out->rg_track_gain = sqlite3_column_double(st, 0);
             out->disc_tracks = sqlite3_column_int64(st, 1);
+            out->title = col_text(st, 2);
+            out->artist = col_text(st, 3);
+            out->album = col_text(st, 4);
+            out->cover = col_text(st, 5);
         } else if (step != SQLITE_DONE) {
             rc = db_read_map(step);
         }
     }
     sqlite3_finalize(st);
     return rc;
+}
+
+void library_query_detail_clear(library_query_detail *d)
+{
+    if (d == NULL)
+        return;
+    g_free(d->title);
+    g_free(d->artist);
+    g_free(d->album);
+    g_free(d->cover);
+    memset(d, 0, sizeof(*d));
+    d->rg_track_gain = NAN;
 }
 
 void library_query_stats_clear(library_query_stats *s)

@@ -574,6 +574,24 @@ test_player_bar = executable(
 test('player-bar', test_player_bar, env: gui_test_env, timeout: 120, is_parallel: false,
   depends: po_targets[0])
 
+# Miniodtwarzacz w całej aplikacji z prawdziwym demonem: --mini bez biblioteki,
+# stan w mini i pasku, przełączanie, zamknięcie głównego przy mini (IPC zostaje),
+# zamknięcie ostatniego okna kończy demona (reguła 2). Prawdziwe okna.
+test_mini_window = executable(
+  'test_mini_window',
+  'test_mini_window.c',
+  dependencies: [apollon_gui_core_dep, platform_dep],
+)
+if have_flac_files
+  mini_env = environment(gui_test_env)
+  mini_env.set('APOLLON_TEST_APOLLOND', apollond.full_path())
+  mini_env.set('APOLLON_TEST_AUDIO', sine_long_flac.full_path())
+  test('mini-window', test_mini_window, env: mini_env, timeout: 120, is_parallel: false,
+    depends: [po_targets[0], apollond, sine_long_flac])
+else
+  test('mini-window', test_mini_window, args: ['--skip'])
+endif
+
 # „Teraz odtwarzane”: otwieranie i zwijanie, etykiety, kolejka (wspólny
 # początek bez podmiany obiektów, przewinięcie), wąskie okno. Prawdziwe okno.
 test_now_view = executable(

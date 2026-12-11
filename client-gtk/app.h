@@ -1,11 +1,19 @@
 /*
  * ApollonApp — aplikacja GUI: jedna kopia na użytkownika, połączenie
- * z apollond (klient persistent z autostartem demona), okno.
+ * z apollond (klient persistent z autostartem demona), okna: główne
+ * (ApollonWindow) i miniodtwarzacz (ApollonMiniWindow, --mini, Ctrl+M).
+ *
+ * Akcje: app.toggle-mini (Ctrl+M: główne → mini, mini → główne),
+ * app.show-main („Otwórz pełne okno”), app.quit, app.retry.
+ * Połączenie z demonem należy do aplikacji: trwa, dopóki jest którekolwiek okno.
  */
 #ifndef APOLLON_GUI_APP_H
 #define APOLLON_GUI_APP_H
 
 #include <adwaita.h>
+
+#include "mini_window.h"
+#include "window.h"
 
 G_BEGIN_DECLS
 
@@ -15,6 +23,21 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE(ApollonApp, apollon_app, APOLLON, APP, AdwApplication)
 
 ApollonApp *apollon_app_new(void);
+
+/*
+ * Do testów: opcje jak z wiersza poleceń (--ipc-name, --apollond,
+ * --instance-name, --mini), przed g_application_run. Na Windowsie
+ * g_application_run czyta wiersz poleceń procesu sam, nie argv.
+ */
+void apollon_app_set_options(ApollonApp *app, const char *ipc_name, const char *apollond,
+                             const char *instance_name, gboolean mini);
+
+/* Do testów: okna (NULL = nie ma), połączenie z demonem, udane połączenia, odczyt biblioteki. */
+ApollonWindow *apollon_app_get_main_window(ApollonApp *app);
+ApollonMiniWindow *apollon_app_get_mini_window(ApollonApp *app);
+gboolean apollon_app_is_connected(ApollonApp *app);
+guint apollon_app_get_connections(ApollonApp *app);
+gboolean apollon_app_library_loaded(ApollonApp *app);
 
 G_END_DECLS
 

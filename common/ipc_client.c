@@ -33,7 +33,11 @@ struct ipc_client {
     size_t off; /* ile z nich framer już dostał */
 };
 
-/* Ścieżka demona: podana, obok bieżącego programu albo z PATH. g_free(); NULL, gdy brak. */
+/*
+ * Ścieżka demona: podana; obok bieżącego programu (instalacja); w katalogu
+ * build ../daemon/ (apollon.exe leży w client-gtk/, apollonctl.exe
+ * w client-cli/); na końcu z PATH. g_free(); NULL, gdy brak.
+ */
 static char *find_apollond(const char *given)
 {
     if (given != NULL)
@@ -43,14 +47,17 @@ static char *find_apollond(const char *given)
     if (platform_self_path(&self) == PLATFORM_OK) {
         char *dir = g_path_get_dirname(self);
         g_free(self);
+        static const char *const subdirs[] = {".", "../daemon"};
         static const char *const names[] = {"apollond.exe", "apollond"};
-        for (size_t i = 0; i < G_N_ELEMENTS(names); i++) {
-            char *candidate = g_build_filename(dir, names[i], NULL);
-            if (g_file_test(candidate, G_FILE_TEST_IS_REGULAR)) {
-                g_free(dir);
-                return candidate;
+        for (size_t d = 0; d < G_N_ELEMENTS(subdirs); d++) {
+            for (size_t i = 0; i < G_N_ELEMENTS(names); i++) {
+                char *candidate = g_build_filename(dir, subdirs[d], names[i], NULL);
+                if (g_file_test(candidate, G_FILE_TEST_IS_REGULAR)) {
+                    g_free(dir);
+                    return candidate;
+                }
+                g_free(candidate);
             }
-            g_free(candidate);
         }
         g_free(dir);
     }

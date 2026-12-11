@@ -28,7 +28,10 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE(ApollonPlaybackControls, apollon_playback_controls, APOLLON, PLAYBACK_CONTROLS,
                      GObject)
 
-/* Widżety właściciela; każdy wymagany. */
+/*
+ * Widżety właściciela. mute_button, volume_scale i duration_label mogą być
+ * NULL (miniodtwarzacz nie ma głośności ani długości); reszta wymagana.
+ */
 typedef struct {
     GtkWidget *prev_button, *play_button, *next_button, *mute_button;
     GtkRange *progress_scale, *volume_scale;

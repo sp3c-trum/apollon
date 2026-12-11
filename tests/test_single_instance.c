@@ -4,9 +4,9 @@
  *
  *   test_single_instance                 — test
  *   test_single_instance hold <nazwa> <ms>
- *       zdobywa instancję, wypisuje "ready", czeka na activate najwyżej <ms>;
- *       kod 0 — dostał activate, 1 — nie dostał, 3 — nazwa zajęta
- *   test_single_instance second <nazwa>
+ *       zdobywa instancję, wypisuje "ready", czeka na prośbę najwyżej <ms>;
+ *       kod 0 — dostał activate, 7 — dostał mini, 1 — nic, 3 — nazwa zajęta
+ *   test_single_instance second <nazwa> [mini]
  *       jak druga kopia GUI: BUSY -> signal -> kod 0; 4 — był pierwszy
  */
 #include <stdio.h>
@@ -33,11 +33,13 @@
 static GMutex lock;
 static GCond cond;
 static int activations;
+static platform_instance_request last_request;
 
-static void on_activate(void *user)
+static void on_activate(void *user, platform_instance_request request)
 {
     (void)user;
     g_mutex_lock(&lock);
+    last_request = request;
     activations++;
     g_cond_broadcast(&cond);
     g_mutex_unlock(&lock);
@@ -59,12 +61,15 @@ static int run_hold(const char *name, int ms)
     while (activations == 0 && g_cond_wait_until(&cond, &lock, deadline)) {
     }
     const int got = activations;
+    const platform_instance_request request = last_request;
     g_mutex_unlock(&lock);
     platform_single_instance_free(s);
-    return got > 0 ? 0 : 1;
+    if (got == 0)
+        return 1;
+    return request == PLATFORM_INSTANCE_MINI ? 7 : 0;
 }
 
-static int run_second(const char *name)
+static int run_second(const char *name, platform_instance_request request)
 {
     platform_single_instance *s = NULL;
     const int rc = platform_single_instance_acquire(name, on_activate, NULL, &s);
@@ -74,7 +79,7 @@ static int run_second(const char *name)
     }
     if (rc != PLATFORM_ERR_BUSY)
         return 5;
-    return platform_single_instance_signal(name) == PLATFORM_OK ? 0 : 6;
+    return platform_single_instance_signal(name, request) == PLATFORM_OK ? 0 : 6;
 }
 
 /* Uruchamia pomocnika i czeka na koniec; kod wyjścia albo -1. */
@@ -124,8 +129,24 @@ static int run_test(const char *self)
     const char *again[] = {self, "hold", name, "200", NULL};
     CHECK(run_helper(self, again) == 1);
 
+    /* D: apollon --mini przy działającej kopii — prośba „mini”, nie „activate”. */
+    g_free(line);
+    line = NULL;
+    g_clear_object(&in);
+    g_clear_object(&first);
+    first = g_subprocess_newv(hold, G_SUBPROCESS_FLAGS_STDOUT_PIPE, &error);
+    CHECK(first != NULL);
+    in = g_data_input_stream_new(g_subprocess_get_stdout_pipe(first));
+    line = g_data_input_stream_read_line_utf8(in, NULL, NULL, NULL);
+    CHECK(line != NULL && g_str_has_prefix(line, "ready"));
+    const char *second_mini[] = {self, "second", name, "mini", NULL};
+    CHECK(run_helper(self, second_mini) == 0);
+    CHECK(g_subprocess_wait(first, NULL, NULL));
+    CHECK(g_subprocess_get_if_exited(first) && g_subprocess_get_exit_status(first) == 7);
+
     /* Bez pierwszej kopii sygnał nie ma dokąd iść. */
-    CHECK(platform_single_instance_signal(name) == PLATFORM_ERR_NOT_FOUND);
+    CHECK(platform_single_instance_signal(name, PLATFORM_INSTANCE_ACTIVATE) ==
+          PLATFORM_ERR_NOT_FOUND);
 
 out:
     if (error != NULL)
@@ -151,8 +172,9 @@ int main(int argc, char **argv)
     int code = 2;
     if (argc == 4 && strcmp(args[1], "hold") == 0) {
         code = run_hold(args[2], atoi(args[3]));
-    } else if (argc == 3 && strcmp(args[1], "second") == 0) {
-        code = run_second(args[2]);
+    } else if ((argc == 3 || argc == 4) && strcmp(args[1], "second") == 0) {
+        const bool mini = argc == 4 && strcmp(args[3], "mini") == 0;
+        code = run_second(args[2], mini ? PLATFORM_INSTANCE_MINI : PLATFORM_INSTANCE_ACTIVATE);
     } else if (argc == 1) {
         platform_single_instance *probe = NULL;
         char *name = test_unique_name("probe");

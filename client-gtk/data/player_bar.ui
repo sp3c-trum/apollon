@@ -301,6 +301,21 @@
                         </style>
                       </object>
                     </child>
+                    <!-- Miniodtwarzacz: główne okno się chowa (app.toggle-mini, Ctrl+M). -->
+                    <child>
+                      <object class="GtkButton" id="mini_button">
+                        <property name="icon-name">apollon-mini-symbolic</property>
+                        <property name="action-name">app.toggle-mini</property>
+                        <property name="tooltip-text" translatable="yes">Miniodtwarzacz (Ctrl+M)</property>
+                        <property name="valign">center</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Miniodtwarzacz</property>
+                        </accessibility>
+                        <style>
+                          <class name="icon-button"/>
+                        </style>
+                      </object>
+                    </child>
                     <!-- Kolejka: „Teraz odtwarzane” z panelem kolejki. -->
                     <child>
                       <object class="GtkButton" id="queue_button">

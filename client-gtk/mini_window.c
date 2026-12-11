@@ -1,0 +1,588 @@
+#include "mini_window.h"
+
+#include <glib/gi18n.h>
+
+#include "gui_settings.h"
+#include "library_query.h"
+#include "platform/window.h"
+#include "playback_controls.h"
+#include "ui_text.h"
+
+struct _ApollonMiniWindow {
+    AdwApplicationWindow parent;
+
+    GtkOverlay *glow_overlay;
+    GtkWidget *body, *glow;
+    GtkImage *cover_image, *cover_placeholder;
+    GtkLabel *title_label, *artist_label, *time_label;
+    GtkWidget *prev_button, *play_button, *next_button;
+    GtkWidget *pin_button, *expand_button, *close_button;
+    GtkRange *progress_scale;
+
+    ApollonPlaybackControls *controls;
+    char *settings_path, *db_path;
+    cover_cache *covers; /* aplikacji, bez referencji */
+    GtkWindow *ref;      /* słaba referencja: monitor dla pierwszego położenia */
+
+    gboolean connected;
+    protocol_state state;
+    char *uri;
+    /* Opis utworu z bazy (jedno zlecenie naraz; starsze wyniki są wyrzucane). */
+    GCancellable *detail_cancel;
+    guint detail_serial, detail_reads;
+    char *cover_hash;
+    guint cover_request;
+    int held_size; /* cover_cache_hold z tym rozmiarem; 0 = bez */
+
+    /* Położenie z gui.ini, ustawiane przy map. */
+    gboolean restore_position;
+    int restore_x, restore_y;
+};
+
+enum { SIGNAL_PLAY_PAUSE, SIGNAL_NEXT, SIGNAL_PREV, SIGNAL_SEEK, SIGNAL_SET_VOLUME, N_SIGNALS };
+static guint signals[N_SIGNALS];
+
+G_DEFINE_FINAL_TYPE(ApollonMiniWindow, apollon_mini_window, ADW_TYPE_APPLICATION_WINDOW)
+
+/* ---- okładka ------------------------------------------------------------------ */
+
+static int cover_size(ApollonMiniWindow *self)
+{
+    return cover_cache_size_for_scale(gtk_widget_get_scale_factor(GTK_WIDGET(self)));
+}
+
+static void show_cover(ApollonMiniWindow *self, GdkTexture *texture)
+{
+    gtk_image_set_from_paintable(self->cover_image, GDK_PAINTABLE(texture));
+    gtk_widget_set_visible(GTK_WIDGET(self->cover_image), texture != NULL);
+    gtk_widget_set_visible(GTK_WIDGET(self->cover_placeholder), texture == NULL);
+}
+
+static void on_cover(GdkTexture *texture, gpointer user)
+{
+    ApollonMiniWindow *self = user;
+    self->cover_request = 0;
+    show_cover(self, texture);
+}
+
+static void set_cover(ApollonMiniWindow *self, const char *hash)
+{
+    if (g_strcmp0(self->cover_hash, hash) == 0)
+        return;
+    g_free(self->cover_hash);
+    self->cover_hash = g_strdup(hash);
+    if (self->cover_request != 0 && self->covers != NULL)
+        cover_cache_cancel(self->covers, self->cover_request);
+    self->cover_request = 0;
+    show_cover(self, NULL);
+    if (hash == NULL || self->covers == NULL)
+        return;
+    const int size = cover_size(self);
+    GdkTexture *hit = cover_cache_lookup(self->covers, hash, size);
+    if (hit != NULL) {
+        show_cover(self, hit);
+        g_object_unref(hit);
+    } else {
+        self->cover_request = cover_cache_request(self->covers, hash, size, on_cover, self);
+    }
+}
+
+/* ---- opis utworu z bazy -------------------------------------------------------- */
+
+typedef struct {
+    char *db_path, *uri;
+    library_query_detail detail;
+    int rc;
+} detail_job;
+
+static void detail_job_free(gpointer data)
+{
+    detail_job *j = data;
+    library_query_detail_clear(&j->detail);
+    g_free(j->db_path);
+    g_free(j->uri);
+    g_free(j);
+}
+
+static void detail_thread(GTask *task, gpointer source, gpointer data, GCancellable *cancel)
+{
+    (void)source;
+    (void)cancel;
+    detail_job *j = data;
+    library_query *q = NULL;
+    j->rc = library_query_open(j->db_path, &q);
+    if (j->rc == LIBRARY_QUERY_OK)
+        j->rc = library_query_track_detail(q, j->uri, &j->detail);
+    library_query_close(q);
+    g_task_return_boolean(task, TRUE);
+}
+
+static void set_texts(ApollonMiniWindow *self, const char *title, const char *artist)
+{
+    gtk_label_set_text(self->title_label, title != NULL ? title : "");
+    gtk_label_set_text(self->artist_label, artist != NULL ? artist : "");
+}
+
+/* Tytuł z nazwy pliku, bez wykonawcy i okładki: przed odczytem i dla plików spoza biblioteki. */
+static void show_uri_only(ApollonMiniWindow *self)
+{
+    char *title = ui_text_title_from_uri(self->uri);
+    set_texts(self, title, NULL);
+    g_free(title);
+    set_cover(self, NULL);
+}
+
+static void on_detail(GObject *source, GAsyncResult *res, gpointer user)
+{
+    (void)source;
+    GTask *task = G_TASK(res);
+    if (g_cancellable_is_cancelled(g_task_get_cancellable(task)))
+        return; /* okno mogło już zniknąć: user nieważny */
+    ApollonMiniWindow *self = user;
+    const guint serial = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(task), "serial"));
+    if (serial != self->detail_serial)
+        return;
+    g_clear_object(&self->detail_cancel);
+    self->detail_reads++;
+    const detail_job *j = g_task_get_task_data(task);
+    if (j->rc != LIBRARY_QUERY_OK || !j->detail.found) {
+        show_uri_only(self);
+        return;
+    }
+    const char *title = j->detail.title;
+    char *fallback = title == NULL || title[0] == '\0' ? ui_text_title_from_uri(self->uri) : NULL;
+    set_texts(self, fallback != NULL ? fallback : title, j->detail.artist);
+    g_free(fallback);
+    set_cover(self, j->detail.cover);
+}
+
+static void cancel_detail(ApollonMiniWindow *self)
+{
+    if (self->detail_cancel != NULL)
+        g_cancellable_cancel(self->detail_cancel);
+    g_clear_object(&self->detail_cancel);
+    self->detail_serial++;
+}
+
+static void load_detail(ApollonMiniWindow *self)
+{
+    cancel_detail(self);
+    if (self->uri == NULL || self->db_path == NULL)
+        return;
+    detail_job *j = g_new0(detail_job, 1);
+    j->db_path = g_strdup(self->db_path);
+    j->uri = g_strdup(self->uri);
+    self->detail_cancel = g_cancellable_new();
+    GTask *task = g_task_new(NULL, self->detail_cancel, on_detail, self);
+    g_object_set_data(G_OBJECT(task), "serial", GUINT_TO_POINTER(self->detail_serial));
+    g_task_set_task_data(task, j, detail_job_free);
+    g_task_run_in_thread(task, detail_thread);
+    g_object_unref(task);
+}
+
+/* ---- wygląd ze stanu --------------------------------------------------------- */
+
+/* Bez utworu (albo bez demona): napis zamiast tytułu, bez okładki i poświaty. */
+static void update_idle(ApollonMiniWindow *self)
+{
+    const gboolean active =
+        self->connected && self->uri != NULL &&
+        (self->state == PROTOCOL_STATE_PLAYING || self->state == PROTOCOL_STATE_PAUSED);
+    if (active)
+        gtk_widget_add_css_class(self->glow, "active");
+    else
+        gtk_widget_remove_css_class(self->glow, "active");
+    if (!self->connected) {
+        set_texts(self, _("Brak połączenia z apollond"), NULL);
+        set_cover(self, NULL);
+    } else if (self->uri == NULL) {
+        set_texts(self, _("Nic nie gra"), NULL);
+        set_cover(self, NULL);
+    }
+}
+
+/* ---- położenie i „zawsze na wierzchu” ------------------------------------------ */
+
+void apollon_mini_window_save_settings(ApollonMiniWindow *win)
+{
+    g_return_if_fail(APOLLON_IS_MINI_WINDOW(win));
+    if (win->settings_path == NULL)
+        return;
+    gui_settings s = {0};
+    s.mini_has_position = platform_window_get_position(GTK_WINDOW(win), &s.mini_x, &s.mini_y);
+    if (!s.mini_has_position && win->restore_position) {
+        /* Okno jeszcze niepokazane: zostaje położenie z pliku. */
+        s.mini_has_position = TRUE;
+        s.mini_x = win->restore_x;
+        s.mini_y = win->restore_y;
+    }
+    s.mini_on_top = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(win->pin_button));
+    /* Ten sam plik pisze główne okno: jego pola zostają z pliku. */
+    if (gui_settings_save_mini(win->settings_path, &s) != 0)
+        g_warning("apollon: nie da się zapisać %s", win->settings_path);
+}
+
+static void load_settings(ApollonMiniWindow *win)
+{
+    if (win->settings_path == NULL)
+        return;
+    gui_settings s;
+    gui_settings_load(win->settings_path, &s);
+    win->restore_position = s.mini_has_position;
+    win->restore_x = s.mini_x;
+    win->restore_y = s.mini_y;
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(win->pin_button), s.mini_on_top);
+    gui_settings_clear(&s);
+}
+
+static void apply_on_top(ApollonMiniWindow *self)
+{
+    platform_window_set_topmost(GTK_WINDOW(self),
+                                gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(self->pin_button)));
+}
+
+/*
+ * Przy map, nie realize: GDK pokazując okno sam ustawia jego położenie.
+ * Położenie spoza monitorów (odłączony ekran) — jak bez zapisu: róg ekranu.
+ */
+static void on_map(GtkWidget *widget, gpointer user)
+{
+    (void)user;
+    ApollonMiniWindow *self = APOLLON_MINI_WINDOW(widget);
+    gboolean placed = FALSE;
+    if (self->restore_position)
+        placed = platform_window_set_position(GTK_WINDOW(self), self->restore_x, self->restore_y);
+    if (!placed)
+        platform_window_place_corner(GTK_WINDOW(self), self->ref, PLATFORM_WINDOW_CORNER_MARGIN);
+    self->restore_position = FALSE;
+    apply_on_top(self);
+}
+
+static void on_pin_toggled(GtkToggleButton *button, gpointer user)
+{
+    (void)button;
+    ApollonMiniWindow *self = user;
+    if (gtk_widget_get_mapped(GTK_WIDGET(self))) {
+        apply_on_top(self);
+        apollon_mini_window_save_settings(self);
+    }
+}
+
+static void on_close_clicked(GtkButton *button, gpointer user)
+{
+    (void)button;
+    gtk_window_close(GTK_WINDOW(user));
+}
+
+static gboolean apollon_mini_window_close_request(GtkWindow *window)
+{
+    apollon_mini_window_save_settings(APOLLON_MINI_WINDOW(window));
+    return GTK_WINDOW_CLASS(apollon_mini_window_parent_class)->close_request(window);
+}
+
+/* ---- skróty ----------------------------------------------------------------- */
+
+static gboolean shortcut_play_pause(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    apollon_playback_controls_play_pause(APOLLON_MINI_WINDOW(widget)->controls);
+    return TRUE;
+}
+
+static gboolean shortcut_next(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    apollon_playback_controls_next(APOLLON_MINI_WINDOW(widget)->controls);
+    return TRUE;
+}
+
+static gboolean shortcut_prev(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    apollon_playback_controls_prev(APOLLON_MINI_WINDOW(widget)->controls);
+    return TRUE;
+}
+
+static void add_shortcut(GtkShortcutController *c, const char *trigger, GtkShortcutFunc fn)
+{
+    gtk_shortcut_controller_add_shortcut(
+        c, gtk_shortcut_new(gtk_shortcut_trigger_parse_string(trigger),
+                            gtk_callback_action_new(fn, NULL, NULL)));
+}
+
+/* Jak w głównym oknie: capture, więc spacja nie wciska przycisku z fokusem. */
+static void install_shortcuts(ApollonMiniWindow *self)
+{
+    GtkEventController *c = gtk_shortcut_controller_new();
+    gtk_event_controller_set_propagation_phase(c, GTK_PHASE_CAPTURE);
+    GtkShortcutController *sc = GTK_SHORTCUT_CONTROLLER(c);
+    add_shortcut(sc, "space", shortcut_play_pause);
+    add_shortcut(sc, "<Control>Right", shortcut_next);
+    add_shortcut(sc, "<Control>Left", shortcut_prev);
+    gtk_widget_add_controller(GTK_WIDGET(self), c);
+}
+
+/* ---- sygnały sterowania --------------------------------------------------------- */
+
+static void forward_play_pause(ApollonPlaybackControls *c, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_PLAY_PAUSE], 0);
+}
+
+static void forward_next(ApollonPlaybackControls *c, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_NEXT], 0);
+}
+
+static void forward_prev(ApollonPlaybackControls *c, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_PREV], 0);
+}
+
+static void forward_seek(ApollonPlaybackControls *c, gint64 ms, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_SEEK], 0, ms);
+}
+
+static void forward_volume(ApollonPlaybackControls *c, int volume, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_SET_VOLUME], 0, volume);
+}
+
+/* ---- API ---------------------------------------------------------------------- */
+
+ApollonMiniWindow *apollon_mini_window_new(GtkApplication *app, const char *settings_path,
+                                           const char *db_path, cover_cache *covers, GtkWindow *ref)
+{
+    ApollonMiniWindow *self = g_object_new(APOLLON_TYPE_MINI_WINDOW, "application", app, NULL);
+    self->settings_path = g_strdup(settings_path);
+    self->db_path = g_strdup(db_path);
+    self->covers = covers;
+    if (covers != NULL) {
+        self->held_size = cover_size(self);
+        cover_cache_hold(covers, self->held_size);
+    }
+    if (ref != NULL)
+        g_set_weak_pointer(&self->ref, ref);
+    load_settings(self);
+    return self;
+}
+
+void apollon_mini_window_set_connected(ApollonMiniWindow *win, gboolean connected)
+{
+    g_return_if_fail(APOLLON_IS_MINI_WINDOW(win));
+    const gboolean was = win->connected;
+    win->connected = !!connected;
+    apollon_playback_controls_set_connected(win->controls, win->connected);
+    update_idle(win);
+    /* Po (ponownym) połączeniu napis „bez połączenia” zastępuje opis utworu. */
+    if (!was && win->connected && win->uri != NULL) {
+        show_uri_only(win);
+        load_detail(win);
+    }
+}
+
+void apollon_mini_window_set_state(ApollonMiniWindow *win, protocol_state state)
+{
+    g_return_if_fail(APOLLON_IS_MINI_WINDOW(win));
+    win->state = state;
+    apollon_playback_controls_set_state(win->controls, state);
+    update_idle(win);
+}
+
+void apollon_mini_window_set_track(ApollonMiniWindow *win, const protocol_track *track)
+{
+    g_return_if_fail(APOLLON_IS_MINI_WINDOW(win));
+    const char *uri = track != NULL ? track->uri : NULL;
+    if (g_strcmp0(uri, win->uri) == 0)
+        return;
+    g_free(win->uri);
+    win->uri = g_strdup(uri);
+    apollon_playback_controls_reset_track(win->controls, track != NULL ? track->duration_ms : -1);
+    if (win->uri != NULL && win->connected) {
+        show_uri_only(win); /* do czasu odczytu z bazy */
+        load_detail(win);
+    } else {
+        cancel_detail(win);
+    }
+    update_idle(win);
+}
+
+void apollon_mini_window_set_position(ApollonMiniWindow *win, int64_t position_ms,
+                                      int64_t duration_ms)
+{
+    g_return_if_fail(APOLLON_IS_MINI_WINDOW(win));
+    apollon_playback_controls_set_position(win->controls, position_ms, duration_ms);
+}
+
+void apollon_mini_window_set_main_visible(ApollonMiniWindow *win, gboolean visible)
+{
+    g_return_if_fail(APOLLON_IS_MINI_WINDOW(win));
+    const char *text = visible ? _("Zamknij miniodtwarzacz") : _("Zamknij apollon");
+    gtk_widget_set_tooltip_text(win->close_button, text);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(win->close_button), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   text, -1);
+}
+
+GtkWidget *apollon_mini_window_get_play_button(ApollonMiniWindow *win)
+{
+    return win->play_button;
+}
+
+GtkWidget *apollon_mini_window_get_prev_button(ApollonMiniWindow *win)
+{
+    return win->prev_button;
+}
+
+GtkWidget *apollon_mini_window_get_next_button(ApollonMiniWindow *win)
+{
+    return win->next_button;
+}
+
+GtkWidget *apollon_mini_window_get_expand_button(ApollonMiniWindow *win)
+{
+    return win->expand_button;
+}
+
+GtkWidget *apollon_mini_window_get_pin_button(ApollonMiniWindow *win)
+{
+    return win->pin_button;
+}
+
+GtkWidget *apollon_mini_window_get_close_button(ApollonMiniWindow *win)
+{
+    return win->close_button;
+}
+
+GtkRange *apollon_mini_window_get_progress(ApollonMiniWindow *win)
+{
+    return win->progress_scale;
+}
+
+const char *apollon_mini_window_get_title(ApollonMiniWindow *win)
+{
+    return gtk_label_get_text(win->title_label);
+}
+
+const char *apollon_mini_window_get_artist(ApollonMiniWindow *win)
+{
+    return gtk_label_get_text(win->artist_label);
+}
+
+const char *apollon_mini_window_get_time(ApollonMiniWindow *win)
+{
+    return gtk_label_get_text(win->time_label);
+}
+
+guint apollon_mini_window_get_detail_reads(ApollonMiniWindow *win)
+{
+    return win->detail_reads;
+}
+
+/* ---- klasa -------------------------------------------------------------------- */
+
+static void apollon_mini_window_dispose(GObject *object)
+{
+    ApollonMiniWindow *self = APOLLON_MINI_WINDOW(object);
+    cancel_detail(self);
+    if (self->cover_request != 0 && self->covers != NULL)
+        cover_cache_cancel(self->covers, self->cover_request);
+    self->cover_request = 0;
+    if (self->held_size != 0) {
+        cover_cache_release(self->covers, self->held_size); /* ten sam rozmiar co hold */
+        self->held_size = 0;
+    }
+    g_clear_weak_pointer(&self->ref);
+    g_clear_object(&self->controls);
+    gtk_widget_dispose_template(GTK_WIDGET(self), APOLLON_TYPE_MINI_WINDOW);
+    G_OBJECT_CLASS(apollon_mini_window_parent_class)->dispose(object);
+}
+
+static void apollon_mini_window_finalize(GObject *object)
+{
+    ApollonMiniWindow *self = APOLLON_MINI_WINDOW(object);
+    g_free(self->settings_path);
+    g_free(self->db_path);
+    g_free(self->uri);
+    g_free(self->cover_hash);
+    G_OBJECT_CLASS(apollon_mini_window_parent_class)->finalize(object);
+}
+
+static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
+{
+    GObjectClass *object_class = G_OBJECT_CLASS(klass);
+    GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
+    object_class->dispose = apollon_mini_window_dispose;
+    object_class->finalize = apollon_mini_window_finalize;
+    GTK_WINDOW_CLASS(klass)->close_request = apollon_mini_window_close_request;
+
+    signals[SIGNAL_PLAY_PAUSE] =
+        g_signal_new("play-pause", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                     G_TYPE_NONE, 0);
+    signals[SIGNAL_NEXT] = g_signal_new("next", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+                                        NULL, NULL, NULL, G_TYPE_NONE, 0);
+    signals[SIGNAL_PREV] = g_signal_new("prev", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+                                        NULL, NULL, NULL, G_TYPE_NONE, 0);
+    signals[SIGNAL_SEEK] = g_signal_new("seek", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+                                        NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
+    signals[SIGNAL_SET_VOLUME] =
+        g_signal_new("set-volume", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                     G_TYPE_NONE, 1, G_TYPE_INT);
+
+    gtk_widget_class_set_template_from_resource(widget_class,
+                                                "/io/github/sp3c_trum/Apollon/mini_window.ui");
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, glow_overlay);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, body);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, glow);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, cover_image);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, cover_placeholder);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, title_label);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, artist_label);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, time_label);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, prev_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, play_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, next_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, pin_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, expand_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, close_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, progress_scale);
+}
+
+static void apollon_mini_window_init(ApollonMiniWindow *self)
+{
+    gtk_widget_init_template(GTK_WIDGET(self));
+    self->state = PROTOCOL_STATE_STOPPED;
+    /* Treść wyznacza rozmiar; poświata pod nią dostaje ten sam prostokąt. */
+    gtk_overlay_set_measure_overlay(self->glow_overlay, self->body, TRUE);
+
+    const ApollonPlaybackWidgets w = {
+        .prev_button = self->prev_button,
+        .play_button = self->play_button,
+        .next_button = self->next_button,
+        .progress_scale = self->progress_scale,
+        .time_label = self->time_label,
+    };
+    self->controls = apollon_playback_controls_new(&w);
+    g_signal_connect(self->controls, "play-pause", G_CALLBACK(forward_play_pause), self);
+    g_signal_connect(self->controls, "next", G_CALLBACK(forward_next), self);
+    g_signal_connect(self->controls, "prev", G_CALLBACK(forward_prev), self);
+    g_signal_connect(self->controls, "seek", G_CALLBACK(forward_seek), self);
+    g_signal_connect(self->controls, "set-volume", G_CALLBACK(forward_volume), self);
+
+    g_signal_connect(self->pin_button, "toggled", G_CALLBACK(on_pin_toggled), self);
+    g_signal_connect(self->close_button, "clicked", G_CALLBACK(on_close_clicked), self);
+    g_signal_connect(self, "map", G_CALLBACK(on_map), NULL);
+    install_shortcuts(self);
+    /* Czarny margines CSD na Windowsie z GL (platform/window.h). */
+    platform_window_hide_csd_margin(GTK_WINDOW(self));
+    apollon_mini_window_set_main_visible(self, TRUE);
+    update_idle(self);
+}

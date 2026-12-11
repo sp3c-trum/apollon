@@ -79,6 +79,41 @@ bool platform_window_post_wheel(GtkWindow *window, double x, double y, int notch
                         MAKELPARAM((WORD)(SHORT)p.x, (WORD)(SHORT)p.y)) != 0;
 }
 
+bool platform_window_place_corner(GtkWindow *window, GtkWindow *ref, int margin)
+{
+    HWND hwnd = hwnd_of(window);
+    if (hwnd == NULL)
+        return false;
+    HWND ref_hwnd = hwnd_of(ref);
+    HMONITOR mon = ref_hwnd != NULL ? MonitorFromWindow(ref_hwnd, MONITOR_DEFAULTTOPRIMARY)
+                                    : MonitorFromPoint((POINT){0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi = {.cbSize = sizeof(mi)};
+    RECT wr;
+    if (!GetMonitorInfoW(mon, &mi) || !GetWindowRect(hwnd, &wr))
+        return false;
+
+    /*
+     * Okno systemu obejmuje przezroczysty margines CSD; treść GTK leży
+     * w nim przesunięta o transformację powierzchni (piksele logiczne).
+     */
+    GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+    const double scale = gdk_surface_get_scale(surface);
+    double tx = 0, ty = 0;
+    gtk_native_get_surface_transform(GTK_NATIVE(window), &tx, &ty);
+    const int content_w = gtk_widget_get_width(GTK_WIDGET(window));
+    const int content_h = gtk_widget_get_height(GTK_WIDGET(window));
+    const LONG off_x = (LONG)lround(tx * scale), off_y = (LONG)lround(ty * scale);
+    LONG vis_w = (LONG)lround(content_w * scale), vis_h = (LONG)lround(content_h * scale);
+    if (vis_w <= 0 || vis_h <= 0) { /* jeszcze bez alokacji: całe okno systemu */
+        vis_w = wr.right - wr.left - 2 * off_x;
+        vis_h = wr.bottom - wr.top - 2 * off_y;
+    }
+    const LONG gap = (LONG)lround(margin * scale);
+    const LONG x = mi.rcWork.right - gap - vis_w - off_x;
+    const LONG y = mi.rcWork.bottom - gap - vis_h - off_y;
+    return SetWindowPos(hwnd, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) != 0;
+}
+
 bool platform_window_set_topmost(GtkWindow *window, bool topmost)
 {
     HWND hwnd = hwnd_of(window);

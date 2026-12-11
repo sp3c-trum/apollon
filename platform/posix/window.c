@@ -29,6 +29,14 @@ bool platform_window_post_wheel(GtkWindow *window, double x, double y, int notch
     return false;
 }
 
+bool platform_window_place_corner(GtkWindow *window, GtkWindow *ref, int margin)
+{
+    (void)window;
+    (void)ref;
+    (void)margin;
+    return false;
+}
+
 bool platform_window_set_topmost(GtkWindow *window, bool topmost)
 {
     (void)window;

@@ -28,6 +28,18 @@ bool platform_window_get_position(GtkWindow *window, int *x, int *y);
  */
 bool platform_window_set_position(GtkWindow *window, int x, int y);
 
+/* Odstęp okna od rogu obszaru roboczego w platform_window_place_corner (piksele logiczne). */
+#define PLATFORM_WINDOW_CORNER_MARGIN 16
+
+/*
+ * Stawia widoczną część okna (bez przezroczystego marginesu CSD) w prawym
+ * dolnym rogu obszaru roboczego monitora — nad paskiem zadań — z odstępem
+ * margin pikseli logicznych (× skala okna). Monitor: ten, na którym leży
+ * `ref` (np. główne okno); bez ref albo bez jego powierzchni — główny.
+ * Wołać z sygnału map (jak set_position). false, gdy się nie da (posix).
+ */
+bool platform_window_place_corner(GtkWindow *window, GtkWindow *ref, int margin);
+
 /*
  * Ukrywa przezroczysty margines okna CSD. GTK 4 zostawia wokół okna co
  * najmniej 12 px przezroczystego marginesu na uchwyty zmiany rozmiaru
@@ -52,8 +64,10 @@ void platform_window_hide_csd_margin(GtkWindow *window);
 bool platform_window_post_wheel(GtkWindow *window, double x, double y, int notches);
 
 /*
- * Testy: okno nad wszystkimi innymi (bez odbierania fokusu), żeby kółko
- * z platform_window_post_wheel trafiło w nie, a nie w okno, które je zasłania.
+ * Okno nad wszystkimi innymi („zawsze na wierzchu”, bez odbierania fokusu):
+ * miniodtwarzacz i testy (kółko z platform_window_post_wheel trafia w okno,
+ * a nie w to, które je zasłania). GTK 4 nie ma takiego API. Okno musi mieć
+ * powierzchnię (po realize); inaczej false.
  */
 bool platform_window_set_topmost(GtkWindow *window, bool topmost);
 

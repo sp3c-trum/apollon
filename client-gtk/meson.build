@@ -72,6 +72,7 @@ apollon_gui_core = static_library(
   'now_view.c',
   'playback_controls.c',
   'player_bar.c',
+  'mini_window.c',
   'smooth_scroll.c',
   'theme.c',
   'track_row.c',

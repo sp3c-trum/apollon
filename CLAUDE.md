@@ -12,15 +12,17 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Pomiary czasu: meson test -C build --suite perf (domyślny przebieg je pomija)
 - Build do używania i oceny płynności GUI (ASan jest 2–4× wolniejszy):
   meson setup build-rel --buildtype=release -Db_ndebug=if-release, potem
-  ./build-rel/client-gtk/apollon.exe --apollond build-rel/daemon/apollond.exe
+  ./build-rel/client-gtk/apollon.exe
 - Płynność: meson test -C build-rel --suite perf gui-frames-perf albo
   ./build-rel/tests/test_gui_frames.exe [--only albums|artists|tracks|wheel|play|trans];
   w działającym GUI APOLLON_FRAME_STATS=1 (statystyki klatek co 5 s w dzienniku)
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
-- GUI z katalogu build: ASAN_OPTIONS=malloc_context_size=0 ./build/client-gtk/apollon.exe --apollond build/daemon/apollond.exe
+- GUI z katalogu build: ASAN_OPTIONS=malloc_context_size=0 ./build/client-gtk/apollon.exe
   (bez tej opcji start trwa minuty: ASan na Windowsie wolno rozwija stos przy
   każdym malloc, a libadwaita parsuje duży arkusz CSS). Zmienne GTK niepotrzebne.
+- Sam miniodtwarzacz: te same komendy GUI z --mini (przy działającym apollon
+  przekazuje prośbę pierwszej kopii)
 - Po zmianie napisów w GUI: meson compile -C build apollon-update-po
 - Nakładka multimediów bez demona (próba ręczna, nie meson test):
   ./build-rel/tools/smtc_smoke.exe [okładka.jpg] [--seconds N] — utwór „Test”
@@ -235,8 +237,9 @@ bieżącym krokiem i odhacz go po skończeniu.
   kursora, WindowFromPoint), więc okno testu jest topmost; zasłonięte innym
   topmost — „kółko nie dotarło” (to nie błąd kodu). Wyniki skaczą ±30 % między
   przebiegami — porównuj kilka.
-- GUI z build nie znajdzie apollond (inny katalog): --apollond
-  build/daemon/apollond.exe. Stan biblioteki w panelu idzie ze statystyk
+- Klient szuka apollond (find_apollond w common/ipc_client.c): --apollond,
+  obok siebie (instalacja), ../daemon/ (katalog build: client-gtk/ i
+  client-cli/ obok daemon/), PATH. Testy zawsze podają --apollond. Stan biblioteki w panelu idzie ze statystyk
   ApollonLibrary (library_query_stats_get), nie z search_summary().
 - Biblioteka w GUI: common/library_query.c (listy, jedno zapytanie na
   listę, migawka begin/end) na wspólnym common/db_read.c (reguły „Jak
@@ -393,6 +396,25 @@ bieżącym krokiem i odhacz go po skończeniu.
   #pragma code_page pomija) — proces nie ustawia AppUserModelID. Sesje SMTC
   systemu da się odczytać i sterować nimi z PowerShella
   (Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager).
+- Miniodtwarzacz (M5.2): client-gtk/mini_window.c + data/mini_window.ui, drugie
+  okno procesu apollon. app.c trzyma słabe wskaźniki main_win i mini; akcje
+  app.toggle-mini (Ctrl+M, przycisk paska; kierunek wg aktywnego okna) i
+  app.show-main. Główne → mini: główne zapisuje gui.ini i się CHOWA (nie
+  niszczy); zamknięcie mini przy schowanym głównym niszczy też główne (inaczej
+  GtkApplication żyłaby z ukrytym oknem). Połączenie IPC należy do aplikacji:
+  zamknięcie głównego przy mini go nie rusza. Biblioteka (ApollonLibrary)
+  czytana dopiero przy pierwszym głównym oknie (library_loaded) — mini czyta
+  opis jednego utworu sam (library_query_track_detail: tytuł, wykonawca,
+  okładka utworu albo albumu). gui.ini piszą dwa okna: gui_settings_save_main
+  / gui_settings_save_mini (load → swoje pola → save); samo gui_settings_save
+  nadpisuje całość. AdwApplicationWindow ma domyślnie size request 360×200
+  i default size 360×200 — mini zeruje oba w .ui. :focus-within nie nadaje się
+  do „pokaż na fokusie”: fokus startowy okna (bez klawiatury) go włącza —
+  krycie na przyciskach z :focus-visible. Druga kopia: single_instance niesie
+  prośbę ("activate\n" / "mini\n"). Na Windowsie g_application_run czyta wiersz
+  poleceń procesu sam (argv ignoruje), więc test mini-window daje ścieżki
+  zmiennymi APOLLON_TEST_* i opcje przez apollon_app_set_options. Podgląd
+  wyglądu bez zrzutu ekranu: APOLLON_TEST_MINI_PNG=<plik> meson test mini-window.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

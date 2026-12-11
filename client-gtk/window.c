@@ -63,8 +63,9 @@ G_DEFINE_FINAL_TYPE(ApollonWindow, apollon_window, ADW_TYPE_APPLICATION_WINDOW)
 
 /* ---- zapamiętywanie okna -------------------------------------------------- */
 
-static void save_settings(ApollonWindow *win)
+void apollon_window_save_settings(ApollonWindow *win)
 {
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
     if (win->settings_path == NULL)
         return;
     gui_settings s = {0};
@@ -82,7 +83,8 @@ static void save_settings(ApollonWindow *win)
         g_strdup(apollon_track_sort_name(apollon_tracks_view_get_sort(win->tracks_view)));
     s.tracks_descending = apollon_tracks_view_get_descending(win->tracks_view);
     s.volume_before_mute = apollon_player_bar_get_volume_before_mute(win->player_bar);
-    if (gui_settings_save(win->settings_path, &s) != 0)
+    /* Ten sam plik pisze miniodtwarzacz: [mini] zostaje z pliku. */
+    if (gui_settings_save_main(win->settings_path, &s) != 0)
         g_warning("apollon: nie da się zapisać %s", win->settings_path);
     gui_settings_clear(&s);
 }
@@ -129,7 +131,7 @@ static void on_map(GtkWidget *widget, gpointer user)
 
 static gboolean apollon_window_close_request(GtkWindow *window)
 {
-    save_settings(APOLLON_WINDOW(window));
+    apollon_window_save_settings(APOLLON_WINDOW(window));
     return GTK_WINDOW_CLASS(apollon_window_parent_class)->close_request(window);
 }
 
@@ -149,7 +151,7 @@ static void on_nav_selected(GtkListBox *list, GtkListBoxRow *row, gpointer user)
     if (adw_overlay_split_view_get_collapsed(win->split_view))
         adw_overlay_split_view_set_show_sidebar(win->split_view, FALSE);
     if (gtk_widget_get_realized(GTK_WIDGET(win)))
-        save_settings(win);
+        apollon_window_save_settings(win);
 }
 
 static GtkListBoxRow *row_for_view(ApollonWindow *win, const char *name)
@@ -456,7 +458,7 @@ static void on_sort_changed(GObject *object, GParamSpec *pspec, gpointer user)
     (void)pspec;
     ApollonWindow *win = user;
     if (gtk_widget_get_realized(GTK_WIDGET(win)))
-        save_settings(win);
+        apollon_window_save_settings(win);
 }
 
 static void on_bar_open_album(ApollonPlayerBar *bar, gint64 album_id, gpointer user)

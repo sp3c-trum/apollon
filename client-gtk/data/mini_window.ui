@@ -1,0 +1,242 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Miniodtwarzacz — docs/DESIGN.md §7, makieta mini.png (ApollonMiniWindow,
+  mini_window.c). Okno bez paska tytułu: całość w GtkWindowHandle (przeciąganie),
+  pod treścią poświata w akcencie, nad nią przyciski okna pokazywane na
+  najechaniu. Rozmiar okna wynika z CSS (.mini-body), wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <requires lib="libadwaita" version="1.0"/>
+  <template class="ApollonMiniWindow" parent="AdwApplicationWindow">
+    <property name="title" translatable="yes">apollon — miniodtwarzacz</property>
+    <property name="resizable">False</property>
+    <!-- DESIGN.md §7: 380×140 (treść z CSS ma tyle samo). libadwaita daje oknu
+         minimum 360×200 (size request; -1 = z treści) i takie samo domyślne. -->
+    <property name="width-request">-1</property>
+    <property name="height-request">-1</property>
+    <property name="default-width">380</property>
+    <property name="default-height">140</property>
+    <style>
+      <class name="mini"/>
+    </style>
+    <property name="content">
+      <object class="GtkOverlay" id="root_overlay">
+        <property name="child">
+          <object class="GtkWindowHandle">
+            <property name="child">
+              <object class="GtkOverlay" id="glow_overlay">
+                <!-- Poświata: tło pod treścią; sama ma rozmiar 0, mierzy się treść. -->
+                <property name="child">
+                  <object class="GtkBox" id="glow">
+                    <property name="can-target">False</property>
+                    <property name="accessible-role">presentation</property>
+                    <style>
+                      <class name="mini-glow"/>
+                    </style>
+                  </object>
+                </property>
+                <child type="overlay">
+                  <object class="GtkBox" id="body">
+                    <style>
+                      <class name="mini-body"/>
+                    </style>
+                    <child>
+                      <object class="GtkOverlay">
+                        <property name="valign">center</property>
+                        <property name="overflow">hidden</property>
+                        <style>
+                          <class name="mini-cover"/>
+                        </style>
+                        <child>
+                          <object class="GtkImage" id="cover_placeholder">
+                            <property name="icon-name">apollon-tracks-symbolic</property>
+                            <property name="halign">center</property>
+                            <property name="valign">center</property>
+                            <property name="accessible-role">presentation</property>
+                          </object>
+                        </child>
+                        <child type="overlay">
+                          <object class="GtkImage" id="cover_image">
+                            <property name="visible">False</property>
+                            <property name="accessible-role">presentation</property>
+                            <style>
+                              <class name="mini-cover-art"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="hexpand">True</property>
+                        <property name="valign">center</property>
+                        <style>
+                          <class name="mini-info"/>
+                        </style>
+                        <child>
+                          <object class="GtkLabel" id="title_label">
+                            <property name="xalign">0</property>
+                            <property name="ellipsize">end</property>
+                            <property name="single-line-mode">True</property>
+                            <property name="width-chars">1</property>
+                            <style>
+                              <class name="mini-title"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="artist_label">
+                            <property name="xalign">0</property>
+                            <property name="ellipsize">end</property>
+                            <property name="single-line-mode">True</property>
+                            <property name="width-chars">1</property>
+                            <style>
+                              <class name="mini-artist"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <style>
+                              <class name="mini-controls"/>
+                            </style>
+                            <child>
+                              <object class="GtkButton" id="prev_button">
+                                <property name="icon-name">media-skip-backward-symbolic</property>
+                                <property name="tooltip-text" translatable="yes">Poprzedni (Ctrl+←)</property>
+                                <property name="valign">center</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Poprzedni</property>
+                                </accessibility>
+                                <style>
+                                  <class name="icon-button"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="play_button">
+                                <property name="icon-name">media-playback-start-symbolic</property>
+                                <property name="tooltip-text" translatable="yes">Odtwórz (spacja)</property>
+                                <property name="valign">center</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Odtwórz</property>
+                                </accessibility>
+                                <style>
+                                  <class name="play-button"/>
+                                  <class name="mini-play"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="next_button">
+                                <property name="icon-name">media-skip-forward-symbolic</property>
+                                <property name="tooltip-text" translatable="yes">Następny (Ctrl+→)</property>
+                                <property name="valign">center</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Następny</property>
+                                </accessibility>
+                                <style>
+                                  <class name="icon-button"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <style>
+                              <class name="mini-timeline"/>
+                            </style>
+                            <child>
+                              <object class="GtkScale" id="progress_scale">
+                                <property name="hexpand">True</property>
+                                <property name="valign">center</property>
+                                <property name="adjustment">
+                                  <object class="GtkAdjustment">
+                                    <property name="upper">1</property>
+                                    <property name="step-increment">5000</property>
+                                    <property name="page-increment">30000</property>
+                                  </object>
+                                </property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Pozycja w utworze</property>
+                                </accessibility>
+                                <style>
+                                  <class name="progress"/>
+                                  <class name="mini-progress"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="time_label">
+                                <property name="label">0:00</property>
+                                <property name="xalign">1</property>
+                                <style>
+                                  <class name="caption"/>
+                                  <class name="mini-time"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </property>
+        <!-- Przyciski okna: widoczne na najechaniu albo z fokusem (krycie w CSS). -->
+        <child type="overlay">
+          <object class="GtkBox">
+            <property name="halign">end</property>
+            <property name="valign">start</property>
+            <style>
+              <class name="mini-actions"/>
+            </style>
+            <child>
+              <object class="GtkToggleButton" id="pin_button">
+                <property name="icon-name">view-pin-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Zawsze na wierzchu</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Zawsze na wierzchu</property>
+                </accessibility>
+                <style>
+                  <class name="mini-action"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton" id="expand_button">
+                <property name="icon-name">view-fullscreen-symbolic</property>
+                <property name="action-name">app.show-main</property>
+                <property name="tooltip-text" translatable="yes">Otwórz pełne okno (Ctrl+M)</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Otwórz pełne okno</property>
+                </accessibility>
+                <style>
+                  <class name="mini-action"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton" id="close_button">
+                <property name="icon-name">window-close-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Zamknij miniodtwarzacz</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Zamknij miniodtwarzacz</property>
+                </accessibility>
+                <style>
+                  <class name="mini-action"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </property>
+  </template>
+</interface>

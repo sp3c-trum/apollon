@@ -1537,3 +1537,161 @@ listview.queue-list .item-title {
 .connection-failed .failed-box > * + * {
   margin-top: 16px;
 }
+
+/* ======================================================================
+ * Miniodtwarzacz — DESIGN.md §7, makieta mini.png (mini_window.c)
+ * Okno 380×140 na surface: rozmiar wyznacza .mini-body (treść + padding).
+ * ====================================================================== */
+
+window.mini,
+window.mini > contents {
+  background-color: var(--surface);
+}
+
+.mini-body {
+  padding: 16px;
+  min-width: 348px;
+  min-height: 108px;
+  border-spacing: 16px;
+}
+
+/* Mała poświata w akcencie za okładką; pojawia się i gaśnie jak główna (600 ms, krycie). */
+.mini-glow {
+  background-image: radial-gradient(circle 190px at 70px 50%, var(--accent), color-mix(in srgb, var(--accent) 30%, transparent) 45%, transparent);
+  opacity: 0;
+  transition: opacity 600ms ease-out;
+}
+
+.mini-glow.active {
+  opacity: 0.3;
+}
+
+.mini-cover {
+  min-width: 108px;
+  min-height: 108px;
+  border-radius: 10px;
+  background-color: var(--field-bg);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 45%);
+}
+
+.mini-cover image {
+  color: var(--text-muted);
+  -gtk-icon-size: 32px;
+}
+
+/* GtkImage rysuje teksturę w rozmiarze ikony: 108 px niezależnie od miniatury. */
+.mini-cover image.mini-cover-art {
+  -gtk-icon-size: 108px;
+}
+
+.mini-info {
+  border-spacing: 2px;
+}
+
+.mini-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.mini-artist {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.mini-controls {
+  margin-top: 2px;
+  border-spacing: 8px;
+}
+
+.mini-controls button.icon-button {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.mini-controls button.play-button.mini-play {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+/* Ikony symboliczne Adwaita: siatka 16 px (jak w pasku). */
+.mini-controls button image {
+  -gtk-icon-size: 16px;
+}
+
+/* Pod torem jest niewidoczny padding suwaka (obszar kliknięcia): wciągamy go pod przyciski. */
+.mini-timeline {
+  margin-top: -4px;
+  border-spacing: 10px;
+}
+
+/*
+ * Pasek postępu: tor wizualnie 3 px, ale obszar kliknięcia i przeciągania
+ * 17 px (padding suwaka). Gałka niewidoczna; na najechaniu, przy przeciąganiu
+ * i z fokusem pojawia się jak na pasku (wspólne reguły scale.progress).
+ */
+scale.progress.mini-progress {
+  padding: 7px 0;
+}
+
+scale.progress.mini-progress > trough {
+  min-height: 3px;
+  border: none;
+}
+
+scale.progress.mini-progress > trough > slider {
+  min-width: 11px;
+  min-height: 11px;
+  margin: -4px;
+}
+
+.mini-time {
+  min-width: 32px;
+}
+
+/*
+ * Przyciski okna: tylko na najechaniu okna albo z fokusem klawiatury (krycie,
+ * bez zmiany układu). Krycie na przyciskach, nie na pudełku: fokus startowy
+ * okna (bez klawiatury) nie może ich pokazać, a :focus-visible ma tylko
+ * sam przycisk. Tło pudełka zasłania koniec tytułu pod przyciskami.
+ */
+.mini-actions {
+  margin: 6px;
+  border-spacing: 2px;
+  border-radius: 999px;
+  background-color: transparent;
+  transition: background-color 150ms ease-out;
+}
+
+window.mini:hover .mini-actions {
+  background-color: var(--surface);
+}
+
+.mini-actions button.mini-action {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  opacity: 0;
+  transition: opacity 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out;
+}
+
+window.mini:hover .mini-actions button.mini-action,
+.mini-actions button.mini-action:focus-visible {
+  opacity: 1;
+}
+
+.mini-actions button.mini-action image {
+  -gtk-icon-size: 16px;
+}
+
+.mini-actions button.mini-action:hover {
+  background-color: var(--raised);
+  color: var(--text);
+}
+
+.mini-actions button.mini-action:checked {
+  color: var(--accent);
+}

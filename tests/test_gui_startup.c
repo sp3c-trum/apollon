@@ -4,8 +4,10 @@
  *
  *   test_gui_startup <apollon.exe> <apollond.exe> [przebiegi]
  *
- * Dwa warianty: „zimny” (demon nie działa — GUI uruchamia go samo) i „ciepły”
- * (demon już działa). Wypisuje medianę każdego znacznika. Bez progów:
+ * Warianty: „zimny” (demon nie działa — GUI uruchamia go samo) i „ciepły”
+ * (demon już działa), każdy dla głównego okna i dla samego miniodtwarzacza
+ * (--mini: bez biblioteki; „gotowe” = mini narysowane, demon połączony,
+ * stan odtwarzania znany). Wypisuje medianę każdego znacznika. Bez progów:
  * pomiar do porównań przed/po (suite perf).
  */
 #include <gio/gio.h>
@@ -23,7 +25,7 @@ typedef struct {
     GArray *ms; /* double */
 } mark;
 
-static GPtrArray *marks_cold, *marks_warm;
+static GPtrArray *marks_cold, *marks_warm, *marks_mini_cold, *marks_mini_warm;
 
 static void mark_free(gpointer p)
 {
@@ -98,10 +100,13 @@ static GSubprocessLauncher *launcher(const char *db, const char *cfg, const char
 }
 
 static bool run_once(const char *gui, const char *daemon, const char *db, const char *cfg,
-                     const char *logs, bool warm, int run)
+                     const char *logs, bool warm, bool mini, int run)
 {
+    GPtrArray *marks =
+        mini ? (warm ? marks_mini_warm : marks_mini_cold) : (warm ? marks_warm : marks_cold);
     char ipc[64], inst[64];
-    g_snprintf(ipc, sizeof(ipc), "apollon-start-%u-%d-%d", (unsigned)g_random_int(), run, warm);
+    g_snprintf(ipc, sizeof(ipc), "apollon-start-%u-%d-%d%d", (unsigned)g_random_int(), run, warm,
+               mini);
     g_snprintf(inst, sizeof(inst), "%s-gui", ipc);
     GSubprocessLauncher *l = launcher(db, cfg, logs);
     GError *error = NULL;
@@ -117,8 +122,9 @@ static bool run_once(const char *gui, const char *daemon, const char *db, const 
         }
         g_usleep(1500 * 1000); /* demon gotowy (otwarcie bazy zajmuje ułamek sekundy) */
     }
-    GSubprocess *p = g_subprocess_launcher_spawn(
-        l, &error, gui, "--ipc-name", ipc, "--instance-name", inst, "--apollond", daemon, NULL);
+    GSubprocess *p =
+        g_subprocess_launcher_spawn(l, &error, gui, "--ipc-name", ipc, "--instance-name", inst,
+                                    "--apollond", daemon, mini ? "--mini" : NULL, NULL);
     g_object_unref(l);
     if (p == NULL) {
         fprintf(stderr, "GUI: %s\n", error->message);
@@ -130,10 +136,10 @@ static bool run_once(const char *gui, const char *daemon, const char *db, const 
     char *out = NULL;
     g_file_get_contents(trace, &out, NULL, NULL);
     g_remove(trace);
-    const bool ok = parse(out, warm ? marks_warm : marks_cold);
+    const bool ok = parse(out, marks);
     if (!ok)
-        fprintf(stderr, "przebieg %d (%s) bez „gotowe”:\n%s\n", run, warm ? "ciepły" : "zimny",
-                out != NULL ? out : "");
+        fprintf(stderr, "przebieg %d (%s%s) bez „gotowe”:\n%s\n", run, warm ? "ciepły" : "zimny",
+                mini ? ", --mini" : "", out != NULL ? out : "");
     g_free(out);
     g_object_unref(p);
     /* GUI było klientem persistent: demon kończy się po jego rozłączeniu (reguła 2). */
@@ -200,18 +206,26 @@ int main(int argc, char **argv)
     }
     marks_cold = g_ptr_array_new_with_free_func(mark_free);
     marks_warm = g_ptr_array_new_with_free_func(mark_free);
+    marks_mini_cold = g_ptr_array_new_with_free_func(mark_free);
+    marks_mini_warm = g_ptr_array_new_with_free_func(mark_free);
     for (int r = 0; r < runs && !failed; r++) {
-        if (!run_once(args[1], args[2], db, cfg, logs, false, r))
-            failed = 1;
-        if (!run_once(args[1], args[2], db, cfg, logs, true, r))
-            failed = 1;
+        for (int mini = 0; mini < 2 && !failed; mini++) {
+            if (!run_once(args[1], args[2], db, cfg, logs, false, mini, r))
+                failed = 1;
+            if (!run_once(args[1], args[2], db, cfg, logs, true, mini, r))
+                failed = 1;
+        }
     }
     if (!failed) {
         report("Zimny start (GUI uruchamia demona)", marks_cold);
         report("Ciepły start (demon już działa)", marks_warm);
+        report("Zimny start --mini", marks_mini_cold);
+        report("Ciepły start --mini", marks_mini_warm);
     }
     g_ptr_array_unref(marks_cold);
     g_ptr_array_unref(marks_warm);
+    g_ptr_array_unref(marks_mini_cold);
+    g_ptr_array_unref(marks_mini_warm);
     g_free(db);
     g_free(cfg);
     g_free(logs);

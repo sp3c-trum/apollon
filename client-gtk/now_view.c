@@ -405,6 +405,7 @@ typedef struct {
 static void detail_job_free(gpointer data)
 {
     detail_job *j = data;
+    library_query_detail_clear(&j->detail);
     g_free(j->db_path);
     g_free(j->uri);
     g_free(j);

@@ -13,7 +13,7 @@ struct _ApollonPlayerBar {
     GtkWidget *now_box, *cover_button;
     GtkImage *cover_image, *cover_placeholder;
     GtkLabel *title_label, *subtitle_label, *time_label, *duration_label, *format_badge;
-    GtkWidget *shuffle_button, *repeat_button, *queue_button;
+    GtkWidget *shuffle_button, *repeat_button, *queue_button, *mini_button;
     GtkWidget *prev_button, *play_button, *next_button, *mute_button;
     GtkRange *progress_scale, *volume_scale;
 
@@ -435,6 +435,7 @@ static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, shuffle_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, repeat_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, queue_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, mini_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, prev_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, play_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, next_button);

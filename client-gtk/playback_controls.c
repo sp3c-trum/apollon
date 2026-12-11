@@ -50,8 +50,10 @@ static void update_sensitive(ApollonPlaybackControls *self)
     gtk_widget_set_sensitive(self->w.prev_button, self->connected);
     gtk_widget_set_sensitive(self->w.play_button, self->connected);
     gtk_widget_set_sensitive(self->w.next_button, self->connected);
-    gtk_widget_set_sensitive(self->w.mute_button, self->connected);
-    gtk_widget_set_sensitive(GTK_WIDGET(self->w.volume_scale), self->connected);
+    if (self->w.mute_button != NULL)
+        gtk_widget_set_sensitive(self->w.mute_button, self->connected);
+    if (self->w.volume_scale != NULL)
+        gtk_widget_set_sensitive(GTK_WIDGET(self->w.volume_scale), self->connected);
     gtk_widget_set_sensitive(GTK_WIDGET(self->w.progress_scale),
                              self->connected && bar_seek_enabled(&self->seek));
 }
@@ -71,6 +73,8 @@ static void update_play_button(ApollonPlaybackControls *self)
 
 static void update_mute_button(ApollonPlaybackControls *self, int volume)
 {
+    if (self->w.mute_button == NULL)
+        return;
     gtk_button_set_icon_name(GTK_BUTTON(self->w.mute_button), bar_volume_icon(volume));
     const char *text = volume > 0 ? _("Wycisz") : _("Przywróć dźwięk");
     gtk_widget_set_tooltip_text(self->w.mute_button, text);
@@ -90,7 +94,7 @@ static void update_times(ApollonPlaybackControls *self)
     const gboolean dur_changed = dur != self->shown_duration;
     if (dur_changed) {
         self->shown_duration = dur;
-        if (!self->w.remaining) {
+        if (!self->w.remaining && self->w.duration_label != NULL) {
             char *total = ui_text_duration(dur);
             gtk_label_set_text(self->w.duration_label, total);
             g_free(total);
@@ -104,7 +108,7 @@ static void update_times(ApollonPlaybackControls *self)
         char *pos = ui_text_time(self->seek.shown_ms);
         gtk_label_set_text(self->w.time_label, pos);
         g_free(pos);
-        if (self->w.remaining) {
+        if (self->w.remaining && self->w.duration_label != NULL) {
             char *left = ui_text_remaining(self->seek.shown_ms, dur);
             gtk_label_set_text(self->w.duration_label, left);
             g_free(left);
@@ -345,24 +349,33 @@ ApollonPlaybackControls *apollon_playback_controls_new(const ApollonPlaybackWidg
     g_object_ref(self->w.prev_button);
     g_object_ref(self->w.play_button);
     g_object_ref(self->w.next_button);
-    g_object_ref(self->w.mute_button);
+    if (self->w.mute_button != NULL)
+        g_object_ref(self->w.mute_button);
     g_object_ref(self->w.progress_scale);
-    g_object_ref(self->w.volume_scale);
+    if (self->w.volume_scale != NULL)
+        g_object_ref(self->w.volume_scale);
     g_object_ref(self->w.time_label);
-    g_object_ref(self->w.duration_label);
+    if (self->w.duration_label != NULL)
+        g_object_ref(self->w.duration_label);
     self->progress_adjustment = g_object_ref(gtk_range_get_adjustment(self->w.progress_scale));
-    self->volume_adjustment = g_object_ref(gtk_range_get_adjustment(self->w.volume_scale));
+    /* Bez suwaka głośności: własne niewidoczne dopasowanie, logika ta sama. */
+    self->volume_adjustment = self->w.volume_scale != NULL
+                                  ? g_object_ref(gtk_range_get_adjustment(self->w.volume_scale))
+                                  : g_object_ref_sink(gtk_adjustment_new(0, 0, 100, 1, 10, 0));
 
     g_signal_connect_object(self->w.play_button, "clicked", G_CALLBACK(on_play), self, 0);
     g_signal_connect_object(self->w.next_button, "clicked", G_CALLBACK(on_next), self, 0);
     g_signal_connect_object(self->w.prev_button, "clicked", G_CALLBACK(on_prev), self, 0);
-    g_signal_connect_object(self->w.mute_button, "clicked", G_CALLBACK(on_mute), self, 0);
+    if (self->w.mute_button != NULL)
+        g_signal_connect_object(self->w.mute_button, "clicked", G_CALLBACK(on_mute), self, 0);
     g_signal_connect_object(self->w.progress_scale, "change-value", G_CALLBACK(on_progress_change),
                             self, 0);
-    g_signal_connect_object(self->w.volume_scale, "change-value", G_CALLBACK(on_volume_change),
-                            self, 0);
     add_press_watch(self, self->w.progress_scale, G_CALLBACK(on_progress_event));
-    add_press_watch(self, self->w.volume_scale, G_CALLBACK(on_volume_event));
+    if (self->w.volume_scale != NULL) {
+        g_signal_connect_object(self->w.volume_scale, "change-value", G_CALLBACK(on_volume_change),
+                                self, 0);
+        add_press_watch(self, self->w.volume_scale, G_CALLBACK(on_volume_event));
+    }
 
     update_play_button(self);
     update_mute_button(self, self->volume);

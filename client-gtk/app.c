@@ -11,6 +11,7 @@
 #include "gui_settings.h"
 #include "ipc_client_async.h"
 #include "library_model.h"
+#include "mini_window.h"
 #include "now_playing.h"
 #include "paths.h"
 #include "platform/single_instance.h"
@@ -27,6 +28,7 @@ struct _ApollonApp {
     char *ipc_name;
     char *apollond;
     char *instance_name;
+    gboolean start_mini; /* --mini: pierwsze activate pokazuje miniodtwarzacz */
 
     platform_single_instance *instance;
     ipc_async *ipc;
@@ -48,6 +50,8 @@ struct _ApollonApp {
     guint connections;         /* udane połączenia z demonem */
     gboolean check_first_read; /* po połączeniu: odczyt ze startu jeszcze trwał */
     gboolean trace_connected, trace_frame, trace_data_frame, trace_ready;
+    gboolean trace_mini_frame;
+    gboolean status_received; /* pierwsza odpowiedź na status po połączeniu */
     /* Bieżący utwór (status, track_changed); has_track FALSE = żaden. Napisy własne. */
     gboolean has_track;
     protocol_track track;
@@ -67,8 +71,17 @@ struct _ApollonApp {
     queue_fetch *queue;
     uint64_t queue_token; /* zlecenie w drodze (jedno naraz) */
 
-    /* Biblioteka czytana z bazy (widoki, napis na dole panelu). */
+    /*
+     * Okna (słabe referencje): główne i miniodtwarzacz. Połączenie z demonem
+     * należy do aplikacji, więc trwa, dopóki żyje którekolwiek okno.
+     */
+    ApollonWindow *main_win;
+    ApollonMiniWindow *mini;
+
+    /* Biblioteka czytana z bazy (widoki, napis na dole panelu). Czytana dopiero
+     * z głównym oknem: samo --mini jej nie potrzebuje (szybki start). */
     ApollonLibrary *library;
+    gboolean library_loaded;
     char *library_text; /* NULL, dopóki nie przeczytana */
     album_player *player;
     /* Okładki wspólne dla wszystkich widoków i bieżący utwór dla nich. */
@@ -99,6 +112,7 @@ static const GOptionEntry options[] = {
     {"apollond", 0, 0, G_OPTION_ARG_STRING, NULL, N_("Ścieżka programu apollond"), N_("ŚCIEŻKA")},
     {"instance-name", 0, 0, G_OPTION_ARG_STRING, NULL, N_("Nazwa kanału jednej kopii okna"),
      N_("NAZWA")},
+    {"mini", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Pokaż miniodtwarzacz zamiast głównego okna"), NULL},
     G_OPTION_ENTRY_NULL,
 };
 
@@ -164,6 +178,19 @@ static void update_now_playing(ApollonApp *self)
                             t != NULL ? apollon_track_item_get_album_artist_id(t) : 0);
 }
 
+/* Miniodtwarzacz z bieżącego stanu (stan, utwór, pozycja); opis utworu czyta sam. */
+static void sync_mini(ApollonApp *self)
+{
+    if (self->mini == NULL)
+        return;
+    const gboolean connected = self->state == IPC_ASYNC_CONNECTED;
+    apollon_mini_window_set_connected(self->mini, connected);
+    apollon_mini_window_set_state(self->mini,
+                                  connected ? self->play_state : PROTOCOL_STATE_STOPPED);
+    apollon_mini_window_set_track(self->mini, self->has_track ? &self->track : NULL);
+    apollon_mini_window_set_position(self->mini, self->position_ms, self->duration_ms);
+}
+
 static void sync_windows(ApollonApp *self)
 {
     update_now_playing(self);
@@ -171,6 +198,7 @@ static void sync_windows(ApollonApp *self)
         if (APOLLON_IS_WINDOW(l->data))
             sync_window(self, l->data);
     }
+    sync_mini(self);
 }
 
 /* ---- biblioteka ------------------------------------------------------------ */
@@ -232,7 +260,7 @@ static void on_library_changed(ApollonLibrary *lib, gpointer user)
 static gboolean scan_tick(gpointer data)
 {
     ApollonApp *self = data;
-    if (self->changed > self->refreshed_changed) {
+    if (self->library_loaded && self->changed > self->refreshed_changed) {
         self->refreshed_changed = self->changed;
         apollon_library_refresh(self->library);
     }
@@ -570,6 +598,7 @@ static void set_track(ApollonApp *self, bool has_track, const protocol_track *t)
 }
 
 static void on_status_reply(int rc, const protocol_message *reply, void *user);
+static void trace_check_mini_ready(ApollonApp *self);
 
 static void request_status(ApollonApp *self)
 {
@@ -596,7 +625,9 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
         if (!r->has_track)
             self->duration_ms = -1;
         self->volume = r->volume;
+        self->status_received = TRUE;
         set_playing(self, r->state);
+        trace_check_mini_ready(self);
     }
 }
 
@@ -633,7 +664,11 @@ static void player_volume(ApollonWindow *win, ApollonApp *self)
  */
 static void refresh_after_connect(ApollonApp *self)
 {
-    if (self->connections++ > 0) {
+    const gboolean first = self->connections++ == 0;
+    /* Bez głównego okna biblioteki nie czytamy; przeczyta ją pierwsze jego otwarcie. */
+    if (!self->library_loaded)
+        return;
+    if (!first) {
         apollon_library_refresh(self->library);
         return;
     }
@@ -656,6 +691,7 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     g_free(self->detail);
     self->detail = g_strdup(st->detail);
     if (st->state != IPC_ASYNC_CONNECTED) {
+        self->status_received = FALSE;
         self->playing = FALSE;
         self->play_state = PROTOCOL_STATE_STOPPED;
         /* Bez połączenia nie przyjdzie koniec skanu: karta znika, wróci z postępem. */
@@ -703,6 +739,8 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->position_ms = ev->position_ms;
         self->duration_ms = ev->duration_ms;
         each_player(self, player_position);
+        if (self->mini != NULL)
+            apollon_mini_window_set_position(self->mini, self->position_ms, self->duration_ms);
         break;
     case PROTOCOL_EVENT_VOLUME_CHANGED:
         self->state_events++;
@@ -726,7 +764,8 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
         self->last_finished_scan = MAX(self->last_finished_scan, ev->scan.scan_id);
         set_scanning(self, FALSE);
-        apollon_library_refresh(self->library);
+        if (self->library_loaded)
+            apollon_library_refresh(self->library);
         /* „Najczęściej słuchani”: nowa kolejność po skanie, nie w trakcie oglądania. */
         for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL;
              l = l->next) {
@@ -747,10 +786,20 @@ static gboolean activate_idle(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-static void on_instance_activate(void *user)
+static void show_mini(ApollonApp *self);
+
+static gboolean mini_idle(gpointer data)
+{
+    show_mini(APOLLON_APP(data));
+    return G_SOURCE_REMOVE;
+}
+
+static void on_instance_request(void *user, platform_instance_request request)
 {
     /* g_idle_add zawsze kolejkuje w domyślnym kontekście (wątek GTK). */
-    g_idle_add_full(G_PRIORITY_DEFAULT, activate_idle, g_object_ref(user), g_object_unref);
+    g_idle_add_full(G_PRIORITY_DEFAULT,
+                    request == PLATFORM_INSTANCE_MINI ? mini_idle : activate_idle,
+                    g_object_ref(user), g_object_unref);
 }
 
 static void start_ipc(ApollonApp *self)
@@ -770,18 +819,32 @@ static void start_ipc(ApollonApp *self)
         g_critical("apollon: nie da się uruchomić klienta IPC");
 }
 
+/* Opcja z wiersza poleceń zastępuje wartość z apollon_app_set_options. */
+static void take_option(GVariantDict *opts, const char *name, char **field)
+{
+    char *v = NULL;
+    if (g_variant_dict_lookup(opts, name, "s", &v)) {
+        g_free(*field);
+        *field = v;
+    }
+}
+
 static gint apollon_app_handle_local_options(GApplication *app, GVariantDict *opts)
 {
     ApollonApp *self = APOLLON_APP(app);
-    g_variant_dict_lookup(opts, "ipc-name", "s", &self->ipc_name);
-    g_variant_dict_lookup(opts, "apollond", "s", &self->apollond);
-    g_variant_dict_lookup(opts, "instance-name", "s", &self->instance_name);
+    take_option(opts, "ipc-name", &self->ipc_name);
+    take_option(opts, "apollond", &self->apollond);
+    take_option(opts, "instance-name", &self->instance_name);
+    if (g_variant_dict_contains(opts, "mini"))
+        self->start_mini = TRUE;
 
-    const int rc = platform_single_instance_acquire(self->instance_name, on_instance_activate, self,
+    const int rc = platform_single_instance_acquire(self->instance_name, on_instance_request, self,
                                                     &self->instance);
     if (rc == PLATFORM_ERR_BUSY) {
-        /* Inna kopia już działa: niech pokaże okno, a my kończymy. */
-        if (platform_single_instance_signal(self->instance_name) != PLATFORM_OK)
+        /* Inna kopia już działa: niech pokaże okno (albo mini), a my kończymy. */
+        const platform_instance_request req =
+            self->start_mini ? PLATFORM_INSTANCE_MINI : PLATFORM_INSTANCE_ACTIVATE;
+        if (platform_single_instance_signal(self->instance_name, req) != PLATFORM_OK)
             g_warning("apollon: nie da się przywołać działającego okna");
         return 0;
     }
@@ -814,9 +877,43 @@ static void on_quit(GSimpleAction *action, GVariant *param, gpointer user)
     g_application_quit(G_APPLICATION(user));
 }
 
+static void show_main(ApollonApp *self, gboolean close_mini);
+
+/* Ctrl+M i przycisk paska: z głównego okna do mini, z mini do głównego. */
+static void on_toggle_mini(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    ApollonApp *self = user;
+    GtkWindow *active = gtk_application_get_active_window(GTK_APPLICATION(self));
+    gboolean to_mini;
+    if (active != NULL && self->mini != NULL && active == GTK_WINDOW(self->mini) &&
+        gtk_widget_get_visible(GTK_WIDGET(self->mini)))
+        to_mini = FALSE;
+    else if (active != NULL && self->main_win != NULL && active == GTK_WINDOW(self->main_win) &&
+             gtk_widget_get_visible(GTK_WIDGET(self->main_win)))
+        to_mini = TRUE;
+    else /* fokus nieznany: według tego, co widać */
+        to_mini = self->main_win != NULL && gtk_widget_get_visible(GTK_WIDGET(self->main_win));
+    if (to_mini)
+        show_mini(self);
+    else
+        show_main(self, TRUE);
+}
+
+/* „Otwórz pełne okno” w mini. */
+static void on_show_main(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    show_main(APOLLON_APP(user), TRUE);
+}
+
 static const GActionEntry app_actions[] = {
     {.name = "retry", .activate = on_retry},
     {.name = "quit", .activate = on_quit},
+    {.name = "toggle-mini", .activate = on_toggle_mini},
+    {.name = "show-main", .activate = on_show_main},
 };
 
 static void apollon_app_startup(GApplication *app)
@@ -835,6 +932,8 @@ static void apollon_app_startup(GApplication *app)
     g_action_map_add_action_entries(G_ACTION_MAP(app), app_actions, G_N_ELEMENTS(app_actions), app);
     gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.quit",
                                           (const char *const[]){"<Control>q", NULL});
+    gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.toggle-mini",
+                                          (const char *const[]){"<Control>m", NULL});
 
     self->library = apollon_library_new(NULL);
     g_signal_connect(self->library, "changed", G_CALLBACK(on_library_changed), self);
@@ -846,8 +945,7 @@ static void apollon_app_startup(GApplication *app)
     g_free(covers_dir);
     g_free(db_dir);
     self->np = apollon_now_playing_new();
-    /* Baza nie wymaga demona: biblioteka pokazuje się, zanim połączenie się uda. */
-    apollon_library_refresh(self->library);
+    /* Bibliotekę czyta dopiero pierwsze główne okno (ensure_library): --mini jej nie potrzebuje. */
 
     startup_trace_mark("startup: koniec");
 }
@@ -893,36 +991,171 @@ static void trace_realize(GtkWidget *win, gpointer user)
                             G_CALLBACK(trace_after_paint), user, 0);
 }
 
+/* Samo mini gotowe: narysowane, demon połączony, stan odtwarzania znany. */
+static void trace_check_mini_ready(ApollonApp *self)
+{
+    if (self->trace_ready || !self->trace_mini_frame || !self->trace_connected ||
+        !self->status_received)
+        return;
+    self->trace_ready = TRUE;
+    startup_trace_mark("gotowe");
+    if (startup_trace_exit_when_ready())
+        g_idle_add(trace_quit, self);
+}
+
+static void trace_mini_after_paint(GdkFrameClock *clock, gpointer user)
+{
+    (void)clock;
+    ApollonApp *self = user;
+    if (!self->trace_mini_frame) {
+        self->trace_mini_frame = TRUE;
+        startup_trace_mark("mini: pierwsza klatka");
+    }
+    trace_check_mini_ready(self);
+}
+
+static void trace_mini_realize(GtkWidget *win, gpointer user)
+{
+    g_signal_connect_object(gtk_widget_get_frame_clock(win), "after-paint",
+                            G_CALLBACK(trace_mini_after_paint), user, 0);
+}
+
+/* ---- okna: główne i miniodtwarzacz -------------------------------------- */
+
+static void ensure_library(ApollonApp *self)
+{
+    if (self->library_loaded)
+        return;
+    self->library_loaded = TRUE;
+    /* Baza nie wymaga demona: biblioteka pokazuje się, zanim połączenie się uda. */
+    apollon_library_refresh(self->library);
+}
+
+static void update_mini_close(ApollonApp *self)
+{
+    if (self->mini != NULL)
+        apollon_mini_window_set_main_visible(
+            self->mini,
+            self->main_win != NULL && gtk_widget_get_visible(GTK_WIDGET(self->main_win)));
+}
+
+static void on_main_visible(GObject *win, GParamSpec *pspec, gpointer user)
+{
+    (void)win;
+    (void)pspec;
+    update_mini_close(user);
+}
+
+static void on_main_destroy(GtkWidget *win, gpointer user)
+{
+    ApollonApp *self = user;
+    if (self->main_win == APOLLON_WINDOW(win))
+        g_clear_weak_pointer(&self->main_win);
+    update_mini_close(self);
+}
+
+static void on_mini_destroy(GtkWidget *win, gpointer user)
+{
+    ApollonApp *self = user;
+    if (self->mini == APOLLON_MINI_WINDOW(win))
+        g_clear_weak_pointer(&self->mini);
+}
+
+/*
+ * Zamknięcie mini przy schowanym głównym oknie = zamknięcie ostatniego
+ * widocznego okna: schowane też znika, aplikacja kończy się jak dziś
+ * (GtkApplication trzyma się, dopóki ma choć jedno okno, także schowane).
+ */
+static gboolean on_mini_close_request(GtkWindow *win, gpointer user)
+{
+    (void)win;
+    ApollonApp *self = user;
+    if (self->main_win != NULL && !gtk_widget_get_visible(GTK_WIDGET(self->main_win)))
+        gtk_window_destroy(GTK_WINDOW(self->main_win));
+    return FALSE;
+}
+
+static ApollonWindow *ensure_main(ApollonApp *self)
+{
+    if (self->main_win != NULL)
+        return self->main_win;
+    ensure_library(self);
+    char *settings = gui_settings_path();
+    GtkWindow *win = GTK_WINDOW(apollon_window_new(GTK_APPLICATION(self), settings));
+    g_free(settings);
+    g_set_weak_pointer(&self->main_win, APOLLON_WINDOW(win));
+    startup_trace_mark("okno zbudowane");
+    if (startup_trace_enabled())
+        g_signal_connect(win, "realize", G_CALLBACK(trace_realize), self);
+    ApollonAlbumsView *albums = apollon_window_get_albums_view(APOLLON_WINDOW(win));
+    apollon_window_set_library(APOLLON_WINDOW(win), self->library, self->covers, self->np);
+    g_signal_connect(albums, "cancel-scan", G_CALLBACK(on_cancel_scan), self);
+    g_signal_connect(win, "play-album", G_CALLBACK(on_play_album), self);
+    g_signal_connect(win, "shuffle-album", G_CALLBACK(on_shuffle_album), self);
+    g_signal_connect(win, "enqueue-album", G_CALLBACK(on_enqueue_album), self);
+    g_signal_connect(win, "play-track", G_CALLBACK(on_play_track), self);
+    g_signal_connect(win, "add-folders", G_CALLBACK(on_add_folders), self);
+    connect_player(G_OBJECT(apollon_window_get_player_bar(APOLLON_WINDOW(win))), self);
+    ApollonNowView *now = apollon_window_get_now_view(APOLLON_WINDOW(win));
+    connect_player(G_OBJECT(now), self);
+    g_signal_connect(now, "play-index", G_CALLBACK(on_play_index), self);
+    g_signal_connect(win, "notify::now-open", G_CALLBACK(on_now_open), self);
+    g_signal_connect(win, "notify::visible", G_CALLBACK(on_main_visible), self);
+    g_signal_connect(win, "destroy", G_CALLBACK(on_main_destroy), self);
+    sync_window(self, APOLLON_WINDOW(win));
+    if (self->frames == NULL)
+        self->frames = frame_monitor_from_env(GTK_WIDGET(win));
+    return self->main_win;
+}
+
+/* Główne okno na wierzch (tworzone przy pierwszym razie); close_mini: mini znika. */
+static void show_main(ApollonApp *self, gboolean close_mini)
+{
+    ApollonWindow *win = ensure_main(self);
+    gtk_window_present(GTK_WINDOW(win));
+    startup_trace_mark("present");
+    if (close_mini && self->mini != NULL)
+        gtk_window_close(GTK_WINDOW(self->mini));
+    update_mini_close(self);
+}
+
+/* Miniodtwarzacz na wierzch; widoczne główne okno zapisuje stan i się chowa. */
+static void show_mini(ApollonApp *self)
+{
+    if (self->mini == NULL) {
+        char *settings = gui_settings_path();
+        ApollonMiniWindow *mini = apollon_mini_window_new(
+            GTK_APPLICATION(self), settings, apollon_library_get_db_path(self->library),
+            self->covers, self->main_win != NULL ? GTK_WINDOW(self->main_win) : NULL);
+        g_free(settings);
+        g_set_weak_pointer(&self->mini, mini);
+        startup_trace_mark("mini zbudowane");
+        if (startup_trace_enabled())
+            g_signal_connect(mini, "realize", G_CALLBACK(trace_mini_realize), self);
+        connect_player(G_OBJECT(mini), self);
+        g_signal_connect(mini, "close-request", G_CALLBACK(on_mini_close_request), self);
+        g_signal_connect(mini, "destroy", G_CALLBACK(on_mini_destroy), self);
+        sync_mini(self);
+    }
+    if (self->main_win != NULL && gtk_widget_get_visible(GTK_WIDGET(self->main_win))) {
+        apollon_window_save_settings(self->main_win);
+        gtk_widget_set_visible(GTK_WIDGET(self->main_win), FALSE);
+    }
+    update_mini_close(self);
+    gtk_window_present(GTK_WINDOW(self->mini));
+    startup_trace_mark("mini: present");
+}
+
+/* Zwykłe uruchomienie (i druga kopia bez --mini): główne okno; otwarte mini zostaje. */
 static void apollon_app_activate(GApplication *app)
 {
     ApollonApp *self = APOLLON_APP(app);
-    GtkWindow *win = gtk_application_get_active_window(GTK_APPLICATION(app));
-    if (win == NULL) {
-        char *settings = gui_settings_path();
-        win = GTK_WINDOW(apollon_window_new(GTK_APPLICATION(app), settings));
-        g_free(settings);
-        startup_trace_mark("okno zbudowane");
-        if (startup_trace_enabled())
-            g_signal_connect(win, "realize", G_CALLBACK(trace_realize), self);
-        ApollonAlbumsView *albums = apollon_window_get_albums_view(APOLLON_WINDOW(win));
-        apollon_window_set_library(APOLLON_WINDOW(win), self->library, self->covers, self->np);
-        g_signal_connect(albums, "cancel-scan", G_CALLBACK(on_cancel_scan), self);
-        g_signal_connect(win, "play-album", G_CALLBACK(on_play_album), self);
-        g_signal_connect(win, "shuffle-album", G_CALLBACK(on_shuffle_album), self);
-        g_signal_connect(win, "enqueue-album", G_CALLBACK(on_enqueue_album), self);
-        g_signal_connect(win, "play-track", G_CALLBACK(on_play_track), self);
-        g_signal_connect(win, "add-folders", G_CALLBACK(on_add_folders), self);
-        connect_player(G_OBJECT(apollon_window_get_player_bar(APOLLON_WINDOW(win))), self);
-        ApollonNowView *now = apollon_window_get_now_view(APOLLON_WINDOW(win));
-        connect_player(G_OBJECT(now), self);
-        g_signal_connect(now, "play-index", G_CALLBACK(on_play_index), self);
-        g_signal_connect(win, "notify::now-open", G_CALLBACK(on_now_open), self);
-        sync_window(self, APOLLON_WINDOW(win));
-        if (self->frames == NULL)
-            self->frames = frame_monitor_from_env(GTK_WIDGET(win));
+    if (self->start_mini) {
+        self->start_mini = FALSE;
+        show_mini(self);
+        return;
     }
-    gtk_window_present(win);
-    startup_trace_mark("present");
+    show_main(self, FALSE);
 }
 
 static void apollon_app_shutdown(GApplication *app)
@@ -944,6 +1177,8 @@ static void apollon_app_shutdown(GApplication *app)
 static void apollon_app_finalize(GObject *object)
 {
     ApollonApp *self = APOLLON_APP(object);
+    g_clear_weak_pointer(&self->main_win);
+    g_clear_weak_pointer(&self->mini);
     ipc_async_free(self->ipc);
     platform_single_instance_free(self->instance);
     g_free(self->ipc_name);
@@ -981,6 +1216,49 @@ static void apollon_app_init(ApollonApp *self)
     self->queue_index = -1;
     self->queue = queue_fetch_new();
     g_application_add_main_option_entries(G_APPLICATION(self), options);
+}
+
+void apollon_app_set_options(ApollonApp *app, const char *ipc_name, const char *apollond,
+                             const char *instance_name, gboolean mini)
+{
+    g_return_if_fail(APOLLON_IS_APP(app));
+    g_free(app->ipc_name);
+    app->ipc_name = g_strdup(ipc_name);
+    g_free(app->apollond);
+    app->apollond = g_strdup(apollond);
+    g_free(app->instance_name);
+    app->instance_name = g_strdup(instance_name);
+    app->start_mini = mini;
+}
+
+ApollonWindow *apollon_app_get_main_window(ApollonApp *app)
+{
+    g_return_val_if_fail(APOLLON_IS_APP(app), NULL);
+    return app->main_win;
+}
+
+ApollonMiniWindow *apollon_app_get_mini_window(ApollonApp *app)
+{
+    g_return_val_if_fail(APOLLON_IS_APP(app), NULL);
+    return app->mini;
+}
+
+gboolean apollon_app_is_connected(ApollonApp *app)
+{
+    g_return_val_if_fail(APOLLON_IS_APP(app), FALSE);
+    return app->state == IPC_ASYNC_CONNECTED;
+}
+
+guint apollon_app_get_connections(ApollonApp *app)
+{
+    g_return_val_if_fail(APOLLON_IS_APP(app), 0);
+    return app->connections;
+}
+
+gboolean apollon_app_library_loaded(ApollonApp *app)
+{
+    g_return_val_if_fail(APOLLON_IS_APP(app), FALSE);
+    return app->library_loaded;
 }
 
 ApollonApp *apollon_app_new(void)

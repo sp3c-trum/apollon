@@ -189,6 +189,15 @@ Okno 380×140 px na `surface`: okładka 108 px z cieniem, tytuł, wykonawca, prz
 poprzedni / play / następny, cienki pasek postępu 3 px z czasem. W prawym górnym rogu
 „Otwórz pełne okno”. Mała poświata w akcencie za okładką.
 
+Bez paska tytułu systemu: okno przeciąga się za całą powierzchnię. W prawym górnym
+rogu trzy przyciski 28 px — „Zawsze na wierzchu” (przełącznik, włączony w akcencie),
+„Otwórz pełne okno”, „Zamknij” — widoczne tylko na najechaniu okna albo z fokusem
+klawiatury (krycie 150 ms, bez zmiany układu); na najechaniu dostają tło `surface`,
+które zasłania koniec tytułu. Pasek postępu ma tor 3 px, ale obszar kliknięcia ≥ 16 px;
+gałka jak na pasku odtwarzania — tylko na najechaniu. Pierwsze otwarcie: prawy dolny
+róg obszaru roboczego ekranu (nad paskiem zadań). Na pasku odtwarzania przycisk
+„Miniodtwarzacz” (Ctrl+M) przed „Kolejką”.
+
 ## 8. Poświata z okładki
 
 - Własny widżet tła (np. `ApollonGlow`) pod treścią okna. Rysuje miniaturę okładki

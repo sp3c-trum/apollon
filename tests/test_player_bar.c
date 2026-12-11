@@ -451,8 +451,8 @@ static void test_button_labels(void)
             g_free(block);
         }
     }
-    /* 7 przycisków sterowania i okładka (przycisk z obrazkiem zastępczym). */
-    CHECK(buttons == 8);
+    /* 8 przycisków sterowania (z miniodtwarzaczem) i okładka (przycisk z obrazkiem zastępczym). */
+    CHECK(buttons == 9);
 out:
     g_free(text);
 }

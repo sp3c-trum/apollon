@@ -26,7 +26,8 @@ static bool is_empty(const gui_settings *s)
 {
     return s->width == 0 && s->height == 0 && !s->maximized && !s->has_position &&
            s->view == NULL && s->albums_sort == NULL && s->artists_sort == NULL &&
-           s->tracks_sort == NULL && !s->tracks_descending && s->volume_before_mute == 0;
+           s->tracks_sort == NULL && !s->tracks_descending && s->volume_before_mute == 0 &&
+           !s->mini_has_position && !s->mini_on_top;
 }
 
 static void write_file(const char *path, const char *text)
@@ -112,6 +113,34 @@ int main(int argc, char **argv)
     CHECK(s.width == 0 && s.height == 0 && s.has_position && s.x == 10 && s.y == 20 &&
           s.view != NULL && strcmp(s.view, "albums") == 0);
     gui_settings_clear(&s);
+
+    /* Dwa okna w jednym pliku: zapis głównego zostawia [mini], zapis mini — resztę. */
+    const gui_settings mini = {.mini_has_position = true,
+                               .mini_x = -300,
+                               .mini_y = 1500,
+                               .mini_on_top = true,
+                               .width = 1, /* pole głównego: save_mini go nie bierze */
+                               .view = "nie"};
+    CHECK(gui_settings_save(path, &want) == 0);
+    CHECK(gui_settings_save_mini(path, &mini) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.mini_has_position && s.mini_x == -300 && s.mini_y == 1500 && s.mini_on_top);
+    CHECK(s.width == 1280 && s.view != NULL && strcmp(s.view, "tracks") == 0 &&
+          s.volume_before_mute == 45);
+    gui_settings_clear(&s);
+    CHECK(gui_settings_save_main(path, &second) == 0); /* second nie ma pól mini */
+    gui_settings_load(path, &s);
+    CHECK(s.width == 900 && s.view == NULL && s.mini_has_position && s.mini_x == -300 &&
+          s.mini_on_top);
+    gui_settings_clear(&s);
+    const gui_settings mini_off = {.mini_has_position = false, .mini_on_top = false};
+    CHECK(gui_settings_save_mini(path, &mini_off) == 0);
+    gui_settings_load(path, &s);
+    CHECK(!s.mini_has_position && !s.mini_on_top && s.width == 900);
+    gui_settings_clear(&s);
+    write_file(path, "[mini]\nx=5\n"); /* bez y: bez położenia */
+    gui_settings_load(path, &s);
+    CHECK(!s.mini_has_position);
 
     /* Domyślna ścieżka: APOLLON_CONFIG_DIR. */
     g_setenv("APOLLON_CONFIG_DIR", dir, TRUE);

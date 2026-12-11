@@ -14,6 +14,7 @@
 #define GROUP_ARTISTS "artists"
 #define GROUP_TRACKS "tracks"
 #define GROUP_PLAYER "player"
+#define GROUP_MINI "mini"
 
 char *gui_settings_path(void)
 {
@@ -82,6 +83,12 @@ void gui_settings_load(const char *path, gui_settings *out)
         int v = 0;
         if (get_int(kf, GROUP_PLAYER, "volume_before_mute", &v) && v > 0 && v <= 100)
             out->volume_before_mute = v;
+        if (get_int(kf, GROUP_MINI, "x", &x) && get_int(kf, GROUP_MINI, "y", &y)) {
+            out->mini_has_position = true;
+            out->mini_x = x;
+            out->mini_y = y;
+        }
+        out->mini_on_top = g_key_file_get_boolean(kf, GROUP_MINI, "on_top", NULL);
     }
     g_key_file_free(kf);
     g_free(own);
@@ -118,6 +125,12 @@ int gui_settings_save(const char *path, const gui_settings *s)
     }
     if (s->volume_before_mute > 0)
         g_key_file_set_integer(kf, GROUP_PLAYER, "volume_before_mute", s->volume_before_mute);
+    if (s->mini_has_position) {
+        g_key_file_set_integer(kf, GROUP_MINI, "x", s->mini_x);
+        g_key_file_set_integer(kf, GROUP_MINI, "y", s->mini_y);
+    }
+    if (s->mini_on_top)
+        g_key_file_set_boolean(kf, GROUP_MINI, "on_top", true);
 
     gsize len = 0;
     char *data = g_key_file_to_data(kf, &len, NULL);
@@ -143,6 +156,36 @@ int gui_settings_save(const char *path, const gui_settings *s)
     g_free(dir);
     g_free(data);
     g_free(own);
+    return rc;
+}
+
+int gui_settings_save_main(const char *path, const gui_settings *s)
+{
+    if (s == NULL)
+        return -1;
+    gui_settings old;
+    gui_settings_load(path, &old);
+    gui_settings merged = *s; /* napisy należą do `s` */
+    merged.mini_has_position = old.mini_has_position;
+    merged.mini_x = old.mini_x;
+    merged.mini_y = old.mini_y;
+    merged.mini_on_top = old.mini_on_top;
+    gui_settings_clear(&old);
+    return gui_settings_save(path, &merged);
+}
+
+int gui_settings_save_mini(const char *path, const gui_settings *s)
+{
+    if (s == NULL)
+        return -1;
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    merged.mini_has_position = s->mini_has_position;
+    merged.mini_x = s->mini_x;
+    merged.mini_y = s->mini_y;
+    merged.mini_on_top = s->mini_on_top;
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
     return rc;
 }
 

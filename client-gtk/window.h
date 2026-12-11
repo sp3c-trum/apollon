@@ -46,6 +46,9 @@ G_DECLARE_FINAL_TYPE(ApollonWindow, apollon_window, APOLLON, WINDOW, AdwApplicat
  */
 ApollonWindow *apollon_window_new(GtkApplication *app, const char *settings_path);
 
+/* Stan okna do gui.ini (także przy close-request i przed schowaniem przy przejściu do mini). */
+void apollon_window_save_settings(ApollonWindow *win);
+
 /* Pokazuje stan połączenia; log_dir — katalog dziennika demona (ekran FAILED). */
 void apollon_window_show_status(ApollonWindow *win, const ipc_async_status *st,
                                 const char *log_dir);

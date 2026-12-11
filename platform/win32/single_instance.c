@@ -1,7 +1,7 @@
 /*
  * Jedna kopia GUI na Windowsie: serwer named pipe z platform/ipc.h (dostęp
  * tylko dla bieżącego użytkownika). Druga kopia łączy się, wysyła
- * "activate\n" i kończy się.
+ * "activate\n" albo "mini\n" i kończy się.
  */
 #include "platform/single_instance.h"
 
@@ -18,12 +18,13 @@
 #define SINGLE_INSTANCE_PREFIX "apollon-gui-"
 #define DEFAULT_PREFIX "apollon-"
 #define ACTIVATE_LINE "activate\n"
+#define MINI_LINE "mini\n"
 #define SIGNAL_TIMEOUT_MS 2000
 
 struct platform_single_instance {
     platform_ipc_server *server;
     GThread *thread;
-    void (*on_activate)(void *user);
+    void (*on_request)(void *user, platform_instance_request request);
     void *user;
 };
 
@@ -69,17 +70,21 @@ static gpointer listen_main(gpointer data)
         }
         platform_ipc_conn_free(conn);
         if (have == strlen(ACTIVATE_LINE) && memcmp(buf, ACTIVATE_LINE, have) == 0)
-            s->on_activate(s->user);
+            s->on_request(s->user, PLATFORM_INSTANCE_ACTIVATE);
+        else if (have == strlen(MINI_LINE) && memcmp(buf, MINI_LINE, have) == 0)
+            s->on_request(s->user, PLATFORM_INSTANCE_MINI);
     }
 }
 
-int platform_single_instance_acquire(const char *name, void (*on_activate)(void *user), void *user,
-                                     platform_single_instance **out)
+int platform_single_instance_acquire(const char *name,
+                                     void (*on_request)(void *user,
+                                                        platform_instance_request request),
+                                     void *user, platform_single_instance **out)
 {
     if (out == NULL)
         return PLATFORM_ERR_INVAL;
     *out = NULL;
-    if (on_activate == NULL)
+    if (on_request == NULL)
         return PLATFORM_ERR_INVAL;
 
     char *full = NULL;
@@ -88,7 +93,7 @@ int platform_single_instance_acquire(const char *name, void (*on_activate)(void 
         return rc;
 
     platform_single_instance *s = g_new0(platform_single_instance, 1);
-    s->on_activate = on_activate;
+    s->on_request = on_request;
     s->user = user;
     rc = platform_ipc_server_new(full, &s->server);
     g_free(full);
@@ -106,8 +111,9 @@ int platform_single_instance_acquire(const char *name, void (*on_activate)(void 
     return PLATFORM_OK;
 }
 
-int platform_single_instance_signal(const char *name)
+int platform_single_instance_signal(const char *name, platform_instance_request request)
 {
+    const char *line = request == PLATFORM_INSTANCE_MINI ? MINI_LINE : ACTIVATE_LINE;
     char *full = NULL;
     int rc = resolve_name(name, &full);
     if (rc != PLATFORM_OK)
@@ -128,7 +134,7 @@ int platform_single_instance_signal(const char *name)
     if (GetNamedPipeServerProcessId(platform_ipc_conn_win32_handle(conn), &pid))
         AllowSetForegroundWindow(pid);
 
-    rc = platform_ipc_conn_write(conn, ACTIVATE_LINE, strlen(ACTIVATE_LINE), SIGNAL_TIMEOUT_MS);
+    rc = platform_ipc_conn_write(conn, line, strlen(line), SIGNAL_TIMEOUT_MS);
     platform_ipc_conn_free(conn);
     return rc;
 }
