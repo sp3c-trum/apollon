@@ -1107,8 +1107,18 @@ window.apollon-main {
   -gtk-icon-size: 56px;
 }
 
-/* Utwór z albumem: klik w okładkę i tytuł otwiera album (kursor ustawia player_bar.c). */
-.player-bar .now-zone.clickable:hover .item-title {
+/* Okładka to przycisk do „Teraz odtwarzane”: bez własnego tła i odstępów. */
+.player-bar button.cover-button {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+}
+
+/* Utwór z albumem: klik w tytuł otwiera album (kursor ustawia player_bar.c). */
+.player-bar .now-text.clickable:hover .item-title {
   text-decoration: underline;
 }
 
@@ -1199,6 +1209,282 @@ glow.active > .glow-accent {
 
 glow.active > .glow-second {
   opacity: 0.2;
+}
+
+/* „Teraz odtwarzane”: krycie 30–35% (§8); to samo przejście 600 ms na opacity. */
+glow.active.strong > .glow-accent {
+  opacity: 0.34;
+}
+
+glow.active.strong > .glow-second {
+  opacity: 0.3;
+}
+
+/* ======================================================================
+ * Teraz odtwarzane — DESIGN.md §7, makieta teraz.png (now_view.c)
+ * Tylko krycie i kolory w przejściach: zmiana rozmiaru przeliczałaby układ.
+ * ====================================================================== */
+
+nowview {
+  background-color: var(--scrim);
+}
+
+.now-header {
+  padding: 24px 24px 0 24px;
+}
+
+button.collapse-button {
+  padding: 8px 16px 8px 12px;
+  border-radius: 999px;
+  background-color: var(--raised);
+  color: var(--text);
+  font-weight: 600;
+  transition: background-color 150ms ease-out;
+}
+
+button.collapse-button:hover {
+  background-color: var(--control);
+}
+
+.now-from {
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.now-header .segmented > button > box > * + * {
+  margin-left: 8px;
+}
+
+.now-body {
+  padding: 32px;
+}
+
+nowview.compact .now-body {
+  padding: 16px;
+}
+
+.now-stage-scroller {
+  background: none;
+  margin-right: 32px;
+}
+
+/* Wąskie okno: panel kolejki sam, bez odstępu po środku. */
+nowview.compact .now-stage-scroller {
+  margin-right: 0;
+}
+
+.now-stage {
+  padding: 8px;
+}
+
+.now-stage > * + * {
+  margin-left: 40px;
+}
+
+nowview.compact .now-stage > * + * {
+  margin-left: 0;
+  margin-top: 24px;
+}
+
+/* Okładka 400 px (280 px w wąskim oknie), promień 18, duży cień. */
+.now-cover {
+  min-width: 400px;
+  min-height: 400px;
+  border-radius: 18px;
+  background-color: var(--field-bg);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 55%);
+}
+
+nowview.compact .now-cover {
+  min-width: 280px;
+  min-height: 280px;
+}
+
+.now-cover > image {
+  color: var(--text-muted);
+  -gtk-icon-size: 64px;
+}
+
+.now-info > .now-title {
+  margin-top: 8px;
+}
+
+.now-meta {
+  margin-top: 8px;
+  font-size: 20px;
+  color: var(--text-2);
+}
+
+.now-meta > * + * {
+  margin-left: 6px;
+}
+
+/* Nie „.link”: tę klasę ma Adwaita (podkreślenie i kolor akcentu na stałe). */
+button.now-link {
+  padding: 0;
+  min-height: 0;
+  min-width: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 20px;
+  font-weight: 400;
+}
+
+button.now-link.now-artist {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+button.now-link:hover label {
+  text-decoration: underline;
+}
+
+button.now-link:disabled {
+  opacity: 1;
+}
+
+button.now-link:disabled:hover label {
+  text-decoration: none;
+}
+
+.now-badges {
+  margin-top: 20px;
+}
+
+/* Odstęp po prawej i pod spodem: ten sam przy zawinięciu do drugiego rzędu. */
+.now-badge {
+  margin: 0 6px 6px 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: var(--raised);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.now-badge.muted {
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.now-info > scale.progress.large {
+  margin-top: 26px;
+}
+
+/* Duży suwak: tor 6 px, gałka 18 px widoczna zawsze (makieta); rozmiar stały. */
+scale.progress.large > trough {
+  min-height: 6px;
+}
+
+scale.progress.large > trough > slider {
+  min-width: 18px;
+  min-height: 18px;
+  margin: -7px;
+  background-color: var(--text-strong);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 45%);
+}
+
+.now-times {
+  margin-top: 4px;
+}
+
+.now-controls {
+  margin-top: 16px;
+}
+
+.now-controls > * + * {
+  margin-left: 24px;
+}
+
+.now-controls button.play-button.large {
+  box-shadow: 0 0 32px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.now-volume {
+  margin-top: 16px;
+}
+
+.now-volume > * + * {
+  margin-left: 8px;
+}
+
+.now-volume scale.volume {
+  min-width: 140px;
+}
+
+/* Panel kolejki 300 px na półprzezroczystym tle. */
+.queue-panel {
+  min-width: 300px;
+  padding: 24px 20px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background-color: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+
+.queue-heading {
+  margin: 0 0 12px 0;
+}
+
+.queue-panel > .queue-row.current {
+  margin-bottom: 24px;
+}
+
+.queue-row {
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 12px;
+}
+
+.queue-row > * + * {
+  margin-left: 12px;
+}
+
+.queue-row.current {
+  background-color: var(--accent-tint);
+}
+
+.queue-row.current .item-title {
+  color: var(--accent);
+}
+
+.queue-cover {
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 6px;
+  background-color: var(--field-bg);
+}
+
+.queue-cover image {
+  color: var(--text-muted);
+  -gtk-icon-size: 20px;
+}
+
+.queue-cover image.queue-cover-art {
+  -gtk-icon-size: 48px;
+}
+
+listview.queue-list {
+  background: none;
+}
+
+listview.queue-list > row {
+  padding: 0;
+  border-radius: 12px;
+  transition: background-color 150ms ease-out;
+}
+
+listview.queue-list > row:hover {
+  background-color: var(--raised);
+}
+
+listview.queue-list .item-title {
+  font-weight: 400;
+  font-size: 15px;
+}
+
+.queue-empty {
+  margin: 8px 12px;
 }
 
 /* ======================================================================

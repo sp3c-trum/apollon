@@ -290,6 +290,26 @@ int library_command(library *lib, const protocol_command *cmd, protocol_response
     return LIBRARY_OK;
 }
 
+void library_fill_queue(library *lib, protocol_response *resp)
+{
+    if (lib == NULL || resp == NULL || !resp->ok || resp->result != PROTOCOL_RESULT_QUEUE_LIST)
+        return;
+    g_mutex_lock(&lib->db_lock);
+    for (size_t i = 0; i < resp->item_count; i++) {
+        protocol_queue_item *it = &resp->items[i];
+        db_track_info info;
+        if (db_track_by_uri(lib->d, it->uri, &info) != DB_OK || info.id == 0)
+            continue;
+        it->title = info.title;
+        it->artist = info.artist;
+        it->album = info.album;
+        it->duration_ms = info.duration_ms;
+        info.title = info.artist = info.album = NULL;
+        db_track_info_clear(&info);
+    }
+    g_mutex_unlock(&lib->db_lock);
+}
+
 void library_free(library *lib)
 {
     if (lib == NULL)

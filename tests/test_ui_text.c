@@ -176,6 +176,38 @@ int main(int argc, char **argv)
     expect(ui_text_disc(1), "PŁYTA 1", "płyta");
     expect(ui_text_disc(0), "PŁYTA 1", "płyta");
     expect(ui_text_disc(2), "PŁYTA 2", "płyta");
+
+    /* M4.6: „Teraz odtwarzane”. */
+    expect(ui_text_remaining(134000, 278000), "−2:24", "pozostało");
+    expect(ui_text_remaining(300000, 278000), "−0:00", "pozostało");
+    expect(ui_text_remaining(5000, -1), "–:––", "pozostało bez długości");
+    expect(ui_text_track_position(4, 8, 1, false), "UTWÓR 4 Z 8", "pozycja utworu");
+    expect(ui_text_track_position(4, 8, 2, true), "UTWÓR 4 Z 8 · PŁYTA 2", "pozycja utworu");
+    expect(ui_text_track_position(4, 0, 0, false), "UTWÓR 4", "pozycja utworu");
+    char *none = ui_text_track_position(0, 8, 1, true);
+    if (none != NULL) {
+        fprintf(stderr, "pozycja utworu bez numeru: %s\n", none);
+        failed = 1;
+    }
+    g_free(none);
+    expect(ui_text_sample_format(24, 96000, 0), "24 bit / 96 kHz", "próbkowanie");
+    expect(ui_text_sample_format(16, 44100, 900), "16 bit / 44,1 kHz", "próbkowanie");
+    expect(ui_text_sample_format(0, 44100, 320), "320 kbps / 44,1 kHz", "próbkowanie");
+    expect(ui_text_sample_format(0, 48000, 0), "48 kHz", "próbkowanie");
+    expect(ui_text_channels(1), "Mono", "kanały");
+    expect(ui_text_channels(2), "Stereo", "kanały");
+    expect(ui_text_channels(4), "4 kanały", "kanały");
+    expect(ui_text_channels(6), "6 kanałów", "kanały");
+    expect(ui_text_replaygain(-6.5), "ReplayGain −6,5 dB", "replaygain");
+    expect(ui_text_replaygain(1.0), "ReplayGain +1,0 dB", "replaygain");
+    expect(ui_text_replaygain(-0.04), "ReplayGain −0,0 dB", "replaygain");
+    expect(ui_text_queue_next(1), "DALEJ · 1 UTWÓR", "kolejka");
+    expect(ui_text_queue_next(2), "DALEJ · 2 UTWORY", "kolejka");
+    expect(ui_text_queue_next(5), "DALEJ · 5 UTWORÓW", "kolejka");
+    expect(ui_text_queue_next(22), "DALEJ · 22 UTWORY", "kolejka");
+    expect(ui_text_now_from_album_markup("Pola & łąki"),
+           "Teraz odtwarzane · z albumu <b>Pola &amp; łąki</b>", "nagłówek widoku");
+    expect(ui_text_now_from_album_markup(NULL), "Teraz odtwarzane", "nagłówek widoku");
     {
         /* Daty w strefie lokalnej: liczone z GDateTime, nie ze stałych sekund. */
         GDateTime *now = g_date_time_new_local(2026, 12, 10, 12, 0, 0);

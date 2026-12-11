@@ -14,6 +14,7 @@
 #include "now_playing.h"
 #include "paths.h"
 #include "platform/single_instance.h"
+#include "queue_fetch.h"
 #include "theme.h"
 #include "ui_text.h"
 #include "window.h"
@@ -53,6 +54,12 @@ struct _ApollonApp {
      * między pytaniem a odpowiedzią = odpowiedź mogła się zestarzeć, pytamy ponownie. */
     unsigned state_events, status_mark;
     int status_retries;
+    int64_t queue_index; /* status, track_changed; -1 = brak */
+
+    /* Kolejka dla „Teraz odtwarzane”: pobierana tylko przy otwartym widoku,
+     * najwyżej jedno queue_list naraz (queue_fetch.h). */
+    queue_fetch *queue;
+    uint64_t queue_token; /* zlecenie w drodze (jedno naraz) */
 
     /* Biblioteka czytana z bazy (widoki, napis na dole panelu). */
     ApollonLibrary *library;
@@ -99,20 +106,29 @@ static ipc_async_status current_status(ApollonApp *self)
     return st;
 }
 
-/* Cały stan aplikacji do jednego okna (także nowo otwartego). */
-/* Pasek jednego okna z bieżącego stanu (także nowo otwartego okna). */
-static void sync_bar(ApollonApp *self, ApollonWindow *win)
+/* Pasek i „Teraz odtwarzane” jednego okna z bieżącego stanu (także nowo otwartego okna). */
+static void sync_players(ApollonApp *self, ApollonWindow *win)
 {
     ApollonPlayerBar *bar = apollon_window_get_player_bar(win);
+    ApollonNowView *view = apollon_window_get_now_view(win);
     const gboolean connected = self->state == IPC_ASYNC_CONNECTED;
-    apollon_player_bar_set_connected(bar, connected);
-    apollon_player_bar_set_state(bar, connected ? self->play_state : PROTOCOL_STATE_STOPPED);
+    const protocol_state state = connected ? self->play_state : PROTOCOL_STATE_STOPPED;
     ApollonTrackItem *item = self->current_uri != NULL
                                  ? apollon_library_find_track(self->library, self->current_uri)
                                  : NULL;
+    const protocol_track *track = self->has_track && connected ? &self->track : NULL;
+    apollon_player_bar_set_connected(bar, connected);
+    apollon_player_bar_set_state(bar, state);
     apollon_player_bar_set_track(bar, self->has_track ? &self->track : NULL, item);
     apollon_player_bar_set_position(bar, self->position_ms, self->duration_ms);
     apollon_player_bar_set_volume(bar, self->volume);
+    apollon_now_view_set_connected(view, connected);
+    apollon_now_view_set_state(view, state);
+    apollon_now_view_set_queue_index(view, self->queue_index);
+    /* Bez połączenia albo po końcu kolejki widok sam się zwija. */
+    apollon_now_view_set_track(view, track, item);
+    apollon_now_view_set_position(view, self->position_ms, self->duration_ms);
+    apollon_now_view_set_volume(view, self->volume);
 }
 
 static void sync_window(ApollonApp *self, ApollonWindow *win)
@@ -122,7 +138,7 @@ static void sync_window(ApollonApp *self, ApollonWindow *win)
     apollon_window_set_playing(win, self->state == IPC_ASYNC_CONNECTED && self->playing,
                                self->current_uri);
     apollon_window_set_library_text(win, self->library_text);
-    sync_bar(self, win);
+    sync_players(self, win);
 
     ApollonAlbumsView *albums = apollon_window_get_albums_view(win);
     apollon_albums_view_set_scan(albums, self->scanning, self->scanned, self->total, self->changed);
@@ -362,7 +378,7 @@ static void on_play_track(ApollonWindow *win, const char *uri, gpointer user)
     }
 }
 
-/* ---- pasek: polecenia ----------------------------------------------------- */
+/* ---- pasek i „Teraz odtwarzane”: polecenia ---------------------------------- */
 
 static void on_command_reply(int rc, const protocol_message *reply, void *user)
 {
@@ -380,9 +396,9 @@ static void send_simple(ApollonApp *self, protocol_cmd command)
 }
 
 /* Bez zgadywania: ikona zmieni się dopiero po state_changed z demona. */
-static void on_bar_play_pause(ApollonPlayerBar *bar, gpointer user)
+static void on_bar_play_pause(gpointer source, gpointer user)
 {
-    (void)bar;
+    (void)source;
     ApollonApp *self = user;
     switch (self->play_state) {
     case PROTOCOL_STATE_PLAYING:
@@ -397,30 +413,107 @@ static void on_bar_play_pause(ApollonPlayerBar *bar, gpointer user)
     }
 }
 
-static void on_bar_next(ApollonPlayerBar *bar, gpointer user)
+static void on_bar_next(gpointer source, gpointer user)
 {
-    (void)bar;
+    (void)source;
     send_simple(user, PROTOCOL_CMD_NEXT);
 }
 
-static void on_bar_prev(ApollonPlayerBar *bar, gpointer user)
+static void on_bar_prev(gpointer source, gpointer user)
 {
-    (void)bar;
+    (void)source;
     send_simple(user, PROTOCOL_CMD_PREV);
 }
 
-static void on_bar_seek(ApollonPlayerBar *bar, gint64 ms, gpointer user)
+static void on_bar_seek(gpointer source, gint64 ms, gpointer user)
 {
-    (void)bar;
+    (void)source;
     protocol_command cmd = {.cmd = PROTOCOL_CMD_SEEK, .position_ms = ms};
     ipc_async_request(APOLLON_APP(user)->ipc, &cmd, on_command_reply, user);
 }
 
-static void on_bar_volume(ApollonPlayerBar *bar, int volume, gpointer user)
+static void on_bar_volume(gpointer source, int volume, gpointer user)
 {
-    (void)bar;
+    (void)source;
     protocol_command cmd = {.cmd = PROTOCOL_CMD_SET_VOLUME, .volume = volume};
     ipc_async_request(APOLLON_APP(user)->ipc, &cmd, on_command_reply, user);
+}
+
+/* Wiersz kolejki: play {index}. */
+static void on_play_index(ApollonNowView *view, gint64 index, gpointer user)
+{
+    (void)view;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_PLAY, .has_index = true, .index = index};
+    ipc_async_request(APOLLON_APP(user)->ipc, &cmd, on_command_reply, user);
+}
+
+static void connect_player(GObject *player, ApollonApp *self)
+{
+    g_signal_connect(player, "play-pause", G_CALLBACK(on_bar_play_pause), self);
+    g_signal_connect(player, "next", G_CALLBACK(on_bar_next), self);
+    g_signal_connect(player, "prev", G_CALLBACK(on_bar_prev), self);
+    g_signal_connect(player, "seek", G_CALLBACK(on_bar_seek), self);
+    g_signal_connect(player, "set-volume", G_CALLBACK(on_bar_volume), self);
+}
+
+/* ---- kolejka ----------------------------------------------------------------- */
+
+static void pump_queue(ApollonApp *self);
+
+static void each_now_view(ApollonApp *self, const protocol_queue_item *items, size_t count)
+{
+    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
+        if (APOLLON_IS_WINDOW(l->data))
+            apollon_now_view_set_queue(apollon_window_get_now_view(l->data), items, count);
+    }
+}
+
+static void on_queue_reply(int rc, const protocol_message *reply, void *user)
+{
+    ApollonApp *self = user;
+    /* Jedno zlecenie naraz: odpowiedź dotyczy queue_token. Po zerwaniu połączenia
+     * queue_fetch_reset zmienił numer zlecenia, więc stara odpowiedź jest ignorowana. */
+    if (rc != IPC_CLIENT_OK || !reply->u.response.ok ||
+        reply->u.response.result != PROTOCOL_RESULT_QUEUE_LIST) {
+        queue_fetch_failed(self->queue, self->queue_token);
+        return;
+    }
+    if (queue_fetch_page(self->queue, self->queue_token, &reply->u.response) == QUEUE_FETCH_DONE) {
+        protocol_queue_item *items = NULL;
+        size_t count = 0;
+        /* Indeks z queue_list bywa starszy od track_changed: liczy się ten ze zdarzeń. */
+        queue_fetch_take(self->queue, &items, &count, NULL, NULL);
+        each_now_view(self, items, count);
+        queue_fetch_items_free(items, count);
+    }
+    pump_queue(self);
+}
+
+static void pump_queue(ApollonApp *self)
+{
+    if (self->state != IPC_ASYNC_CONNECTED || self->ipc == NULL)
+        return;
+    int64_t offset = 0;
+    if (!queue_fetch_next(self->queue, &offset, &self->queue_token))
+        return;
+    protocol_command cmd = {
+        .cmd = PROTOCOL_CMD_QUEUE_LIST, .offset = offset, .limit = QUEUE_FETCH_PAGE};
+    ipc_async_request(self->ipc, &cmd, on_queue_reply, self);
+}
+
+/* Kolejka potrzebna, gdy któreś okno pokazuje „Teraz odtwarzane”. */
+static void on_now_open(GObject *win, GParamSpec *pspec, gpointer user)
+{
+    (void)win;
+    (void)pspec;
+    ApollonApp *self = user;
+    gboolean wanted = FALSE;
+    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
+        if (APOLLON_IS_WINDOW(l->data) && apollon_window_get_now_open(l->data))
+            wanted = TRUE;
+    }
+    queue_fetch_set_wanted(self->queue, wanted);
+    pump_queue(self);
 }
 
 /* ---- połączenie z demonem -------------------------------------------------- */
@@ -478,6 +571,7 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
         reply->u.response.result == PROTOCOL_RESULT_STATUS) {
         const protocol_response *r = &reply->u.response;
         set_track(self, r->has_track, &r->track);
+        self->queue_index = r->queue_index;
         self->position_ms = r->position_ms;
         if (!r->has_track)
             self->duration_ms = -1;
@@ -486,22 +580,27 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
     }
 }
 
-static void each_bar(ApollonApp *self, void (*fn)(ApollonPlayerBar *, ApollonApp *))
+/* Pasek i „Teraz odtwarzane” każdego okna. */
+static void each_player(ApollonApp *self, void (*fn)(ApollonWindow *, ApollonApp *))
 {
     for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
         if (APOLLON_IS_WINDOW(l->data))
-            fn(apollon_window_get_player_bar(l->data), self);
+            fn(l->data, self);
     }
 }
 
-static void bar_position(ApollonPlayerBar *bar, ApollonApp *self)
+static void player_position(ApollonWindow *win, ApollonApp *self)
 {
-    apollon_player_bar_set_position(bar, self->position_ms, self->duration_ms);
+    apollon_player_bar_set_position(apollon_window_get_player_bar(win), self->position_ms,
+                                    self->duration_ms);
+    apollon_now_view_set_position(apollon_window_get_now_view(win), self->position_ms,
+                                  self->duration_ms);
 }
 
-static void bar_volume(ApollonPlayerBar *bar, ApollonApp *self)
+static void player_volume(ApollonWindow *win, ApollonApp *self)
 {
-    apollon_player_bar_set_volume(bar, self->volume);
+    apollon_player_bar_set_volume(apollon_window_get_player_bar(win), self->volume);
+    apollon_now_view_set_volume(apollon_window_get_now_view(win), self->volume);
 }
 
 static void on_ipc_state(const ipc_async_status *st, void *user)
@@ -520,6 +619,10 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
         /* Bez połączenia nie przyjdzie koniec skanu: karta znika, wróci z postępem. */
         set_scanning(self, FALSE);
     }
+    /* Każde (ponowne) połączenie: queue_version liczy się od nowa z demonem,
+     * więc kolejka jest nieważna bez względu na numer (PROTOCOL.md). */
+    queue_fetch_reset(self->queue);
+    each_now_view(self, NULL, 0);
     sync_windows(self);
 
     if (st->state == IPC_ASYNC_CONNECTED) {
@@ -527,6 +630,7 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
         self->status_retries = 0;
         request_status(self);
         apollon_library_refresh(self->library);
+        pump_queue(self);
     }
 }
 
@@ -542,6 +646,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_TRACK_CHANGED:
         self->state_events++;
         set_track(self, ev->has_track, &ev->track);
+        self->queue_index = ev->queue_index;
         self->position_ms = 0;
         if (!ev->has_track)
             self->duration_ms = -1;
@@ -551,12 +656,17 @@ static void on_ipc_event(const protocol_message *event, void *user)
         /* Co 250 ms: tylko suwak i czasy, bez przeliczania reszty okna. */
         self->position_ms = ev->position_ms;
         self->duration_ms = ev->duration_ms;
-        each_bar(self, bar_position);
+        each_player(self, player_position);
         break;
     case PROTOCOL_EVENT_VOLUME_CHANGED:
         self->state_events++;
         self->volume = ev->volume;
-        each_bar(self, bar_volume);
+        each_player(self, player_volume);
+        break;
+    case PROTOCOL_EVENT_QUEUE_CHANGED:
+        /* Przy zamkniętym widoku tylko „nieaktualne”; pobranie przy otwarciu. */
+        queue_fetch_changed(self->queue, ev->queue_version);
+        pump_queue(self);
         break;
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
         if (ev->scan.scan_id <= self->last_finished_scan)
@@ -698,12 +808,11 @@ static void apollon_app_activate(GApplication *app)
         g_signal_connect(win, "enqueue-album", G_CALLBACK(on_enqueue_album), self);
         g_signal_connect(win, "play-track", G_CALLBACK(on_play_track), self);
         g_signal_connect(win, "add-folders", G_CALLBACK(on_add_folders), self);
-        ApollonPlayerBar *bar = apollon_window_get_player_bar(APOLLON_WINDOW(win));
-        g_signal_connect(bar, "play-pause", G_CALLBACK(on_bar_play_pause), self);
-        g_signal_connect(bar, "next", G_CALLBACK(on_bar_next), self);
-        g_signal_connect(bar, "prev", G_CALLBACK(on_bar_prev), self);
-        g_signal_connect(bar, "seek", G_CALLBACK(on_bar_seek), self);
-        g_signal_connect(bar, "set-volume", G_CALLBACK(on_bar_volume), self);
+        connect_player(G_OBJECT(apollon_window_get_player_bar(APOLLON_WINDOW(win))), self);
+        ApollonNowView *now = apollon_window_get_now_view(APOLLON_WINDOW(win));
+        connect_player(G_OBJECT(now), self);
+        g_signal_connect(now, "play-index", G_CALLBACK(on_play_index), self);
+        g_signal_connect(win, "notify::now-open", G_CALLBACK(on_now_open), self);
         sync_window(self, APOLLON_WINDOW(win));
     }
     gtk_window_present(win);
@@ -742,6 +851,7 @@ static void apollon_app_finalize(GObject *object)
     /* Okna (i karty z żądaniami okładek) zniknęły przed finalize aplikacji. */
     g_clear_pointer(&self->covers, cover_cache_free);
     g_clear_object(&self->library);
+    g_clear_pointer(&self->queue, queue_fetch_free);
     G_OBJECT_CLASS(apollon_app_parent_class)->finalize(object);
 }
 
@@ -760,6 +870,8 @@ static void apollon_app_init(ApollonApp *self)
     self->play_state = PROTOCOL_STATE_STOPPED;
     self->duration_ms = -1;
     self->volume = 100;
+    self->queue_index = -1;
+    self->queue = queue_fetch_new();
     g_application_add_main_option_entries(G_APPLICATION(self), options);
 }
 

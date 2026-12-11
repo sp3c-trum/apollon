@@ -335,6 +335,23 @@ static bool expect_track(recorder *r, int64_t index, const char *path, int64_t d
     return ok;
 }
 
+/* Następne zdarzenie (poza position) musi być queue_changed z daną wersją i długością. */
+static bool expect_queue(recorder *r, int64_t version, int64_t length)
+{
+    bool closed = false;
+    protocol_message *m = next_event(r, EVENT_TIMEOUT_MS, true, &closed);
+    const bool ok = m != NULL && m->u.event.type == PROTOCOL_EVENT_QUEUE_CHANGED &&
+                    m->u.event.queue_version == version && m->u.event.queue_length == length;
+    if (!ok) {
+        fprintf(stderr, "oczekiwane queue_changed %lld/%lld\n", (long long)version,
+                (long long)length);
+        if (m != NULL)
+            describe(m);
+    }
+    protocol_message_free(m);
+    return ok;
+}
+
 static bool expect_volume(recorder *r, int volume)
 {
     bool closed = false;
@@ -471,6 +488,7 @@ static int test_session(const char *tmp_dir)
 
     /* play z plikami: nowa kolejka, gra pierwszy. Utwór przed stanem. */
     CHECK(OK(name, "play", audio_long, second, audio_tiny));
+    CHECK(expect_queue(rec, 1, 3)); /* zawartość kolejki przed utworem */
     CHECK(expect_track(rec, 0, audio_long, 5000, 44100, 2));
     CHECK(expect_state(rec, PROTOCOL_STATE_PLAYING));
     CHECK(expect_position(rec, 500, 1500)); /* pozycja naprawdę rośnie */

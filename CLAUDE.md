@@ -303,6 +303,25 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Testy GUI z ASan: pętla g_main_context_iteration(…, FALSE) potrafi
   opóźnić g_timeout_add(100) do ~0,5 s — czekaj na warunek (spin_until),
   nie stały czas.
+- Kolejka w protokole (M4.6): kontroler daje w queue_list same uri; tytuły
+  i czas dokleja main.c (library_fill_queue pod db_lock), potem
+  protocol_queue_trim tnie stronę do PROTOCOL_QUEUE_PAGE_BYTES (768 KiB) —
+  klient bierze następny offset z liczby faktycznie zwróconych items.
+  queue_version (daemon/queue.c) rośnie tylko przy zmianie zawartości;
+  publish() rozgłasza queue_changed przed track_changed. Testy zdarzeń
+  (controller, apollond-ipc, integracja) muszą ten event oczekiwać albo
+  pominąć. Licznik startuje od nowa z demonem: po każdym połączeniu GUI
+  unieważnia kolejkę (queue_fetch_reset).
+- „Teraz odtwarzane” (client-gtk/now_view.c, data/now_view.ui): strona "now"
+  w main_stack okna (biblioteka z paskiem to "library", nie jest niszczona).
+  Przyciski i suwaki paska i widoku to ApollonPlaybackControls
+  (playback_controls.c) — poprawki sterowania tylko tam. Okładka 1024 px
+  i szczegóły z bazy (library_query_track_detail) dopiero przy pokazaniu;
+  kolejkę pobiera app.c przez queue_fetch.c (jedno queue_list naraz, tylko
+  przy otwartym widoku). DALEJ to własny model ApollonQueueTail, nie
+  GtkSliceListModel: set_offset slice'a zgłasza items_changed całości
+  (przebudowa wszystkich wierszy) i GTK 4.18 padał na tym przy przewiniętej
+  liście. Odświeżenie kolejki zostawia wspólny początek (te same obiekty).
 - Katalog dziennika demona: paths_log_dir() w common/paths.c — tę samą
   regułę pokazuje GUI na ekranie „apollond nie może wystartować”.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".

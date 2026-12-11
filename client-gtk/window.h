@@ -31,6 +31,7 @@
 #include "ipc_client_async.h"
 #include "library_model.h"
 #include "now_playing.h"
+#include "now_view.h"
 #include "player_bar.h"
 #include "tracks_view.h"
 
@@ -61,6 +62,17 @@ void apollon_window_set_playing(ApollonWindow *win, gboolean playing, const char
 
 /* Pasek odtwarzania (własność okna). */
 ApollonPlayerBar *apollon_window_get_player_bar(ApollonWindow *win);
+
+/*
+ * „Teraz odtwarzane” (własność okna): pełny widok zamiast biblioteki i paska.
+ * Otwiera się tylko z utworem; queue = przycisk kolejki (panel kolejki
+ * włączony). Zamknięcie (Esc, „Zwiń”, koniec kolejki) wraca do biblioteki
+ * w tym samym miejscu. Właściwość "now-open" (tylko odczyt, notify).
+ */
+ApollonNowView *apollon_window_get_now_view(ApollonWindow *win);
+void apollon_window_open_now_playing(ApollonWindow *win, gboolean queue);
+void apollon_window_close_now_playing(ApollonWindow *win);
+gboolean apollon_window_get_now_open(ApollonWindow *win);
 
 /* Bieżący widok: "albums", "artists", "tracks", "playlists", "stats". */
 const char *apollon_window_get_view(ApollonWindow *win);

@@ -53,6 +53,7 @@ typedef struct {
     controller *ctl;
     GAsyncQueue *records;
     GAsyncQueue *plays; /* played: kopie controller_play */
+    gint record_queue;  /* atomowo: czy zapisywać queue_changed (domyślnie pomijane) */
 } harness;
 
 static void play_free(gpointer data)
@@ -77,6 +78,9 @@ static void record_free(gpointer data)
 static void on_event(void *user, const protocol_message *msg)
 {
     harness *h = user;
+    /* Większość testów sprawdza odtwarzanie; zawartość kolejki tylko test_queue_list. */
+    if (msg->u.event.type == PROTOCOL_EVENT_QUEUE_CHANGED && !g_atomic_int_get(&h->record_queue))
+        return;
     record *r = g_new0(record, 1);
     r->ev = msg->u.event;
     r->at = g_get_monotonic_time();
@@ -112,6 +116,7 @@ static void on_played(void *user, const controller_play *play)
 static bool harness_init(harness *h)
 {
     h->ctl = NULL;
+    h->record_queue = 0;
     h->records = g_async_queue_new_full(record_free);
     h->plays = g_async_queue_new_full(play_free);
     const controller_config config = {
@@ -193,6 +198,19 @@ static bool expect_track(harness *h, int64_t index, const char *uri, int64_t dur
               r->ev.queue_index == index && r->ev.has_track == (index >= 0);
     if (ok && index >= 0)
         ok = g_strcmp0(r->uri, uri) == 0 && r->ev.track.duration_ms == duration_ms;
+    record_free(r);
+    return ok;
+}
+
+static bool expect_queue(harness *h, int64_t version, int64_t length)
+{
+    record *r = next_record(h, false);
+    const bool ok = r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_QUEUE_CHANGED &&
+                    r->ev.queue_version == version && r->ev.queue_length == length;
+    if (!ok && r != NULL)
+        fprintf(stderr, "zamiast queue_changed %lld/%lld: %s %d\n", (long long)version,
+                (long long)length, r->is_playback ? "playback" : "zdarzenie",
+                r->is_playback ? (int)r->active : (int)r->ev.type);
     record_free(r);
     return ok;
 }
@@ -441,6 +459,96 @@ out:
 }
 
 /* Przejścia stanów i to, że polecenia bez efektu nie wysyłają zdarzeń. */
+static protocol_command cmd_list(int64_t offset, int64_t limit)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_QUEUE_LIST);
+    c.offset = offset;
+    c.limit = limit;
+    return c;
+}
+
+/* queue_list: wersja, długość, strona `count` uri od `offset`. */
+static bool list_is(controller *ctl, int64_t offset, int64_t limit, int64_t version, int64_t index,
+                    int64_t length, char **want, size_t count)
+{
+    protocol_response resp;
+    bool good = run_cmd(ctl, cmd_list(offset, limit), &resp) == CONTROLLER_OK && resp.ok &&
+                resp.result == PROTOCOL_RESULT_QUEUE_LIST && resp.queue_version == version &&
+                resp.queue_index == index && resp.queue_length == length &&
+                resp.list_offset == offset && resp.item_count == count;
+    for (size_t i = 0; good && i < count; i++) {
+        const protocol_queue_item *it = &resp.items[i];
+        /* Kontroler nie zna tagów: dokłada je dopiero main.c z biblioteki. */
+        good = strcmp(it->uri, want[i]) == 0 && it->title == NULL && it->duration_ms == -1;
+    }
+    if (!good)
+        fprintf(stderr, "queue_list: wersja %lld, pozycja %lld z %lld, %zu elementów\n",
+                (long long)resp.queue_version, (long long)resp.queue_index,
+                (long long)resp.queue_length, resp.item_count);
+    protocol_response_clear(&resp);
+    return good;
+}
+
+/*
+ * queue_changed: po każdej zmianie zawartości (przed track_changed), nigdy po
+ * samym ruchu pozycji; queue_list stronicuje bieżącą kolejkę.
+ */
+static int test_queue_list(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    g_atomic_int_set(&h.record_queue, 1);
+    controller *c = h.ctl;
+
+    CHECK(list_is(c, 0, 100, 0, -1, 0, NULL, 0));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR))); /* pusta: bez zmiany wersji */
+    char *bad[] = {"local:C:/nie/ma/takiego/pliku.flac"};
+    CHECK(fails(c, cmd_add(bad, 1), PROTOCOL_ERROR_NOT_FOUND));
+    CHECK(expect_silence(&h, 100));
+
+    char *two[] = {uri_short, uri_polish};
+    CHECK(add(c, two, 2));
+    CHECK(expect_queue(&h, 1, 2));
+    CHECK(list_is(c, 0, 100, 1, -1, 2, two, 2));
+    CHECK(list_is(c, 1, 1, 1, -1, 2, two + 1, 1));
+    CHECK(list_is(c, 0, 1, 1, -1, 2, two, 1));
+    CHECK(list_is(c, 2, 100, 1, -1, 2, NULL, 0));
+    CHECK(list_is(c, 50, 100, 1, -1, 2, NULL, 0));
+
+    /* Ruch pozycji: tylko track_changed. */
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_short, 1000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 1, uri_polish, 1000));
+    CHECK(list_is(c, 0, 100, 1, 1, 2, two, 2));
+
+    /* queue_replace: jedno zdarzenie (choć kolejka zmieniła się dwa razy), przed utworem. */
+    char *one[] = {uri_long};
+    protocol_command replace = cmd_of(PROTOCOL_CMD_QUEUE_REPLACE);
+    replace.uris = one;
+    replace.uri_count = 1;
+    CHECK(ok(c, replace));
+    CHECK(expect_queue(&h, 3, 1));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(list_is(c, 0, 500, 3, 0, 1, one, 1));
+
+    /* queue_clear w trakcie grania: kolejka, utwór, stan, koniec grania. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    CHECK(expect_queue(&h, 4, 0));
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    CHECK(expect_silence(&h, 100));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
 static int test_states(void)
 {
     int failed = 0;
@@ -1371,6 +1479,7 @@ int main(int argc, char **argv)
 
     static int (*const tests[])(void) = {
         test_queue,
+        test_queue_list,
         test_states,
         test_position_events,
         test_end_of_queue,

@@ -253,6 +253,10 @@ static int test_format_output(void)
     CHECK(text_is(ctl_format_event(&e), "skan 3: skan zakończony: plików 10, zmienionych 2, "
                                         "usuniętych 1, błędów odczytu 5"));
 
+    e.type = PROTOCOL_EVENT_QUEUE_CHANGED;
+    e.queue_length = 12;
+    CHECK(text_is(ctl_format_event(&e), "kolejka zmieniona: długość 12"));
+
     e.type = PROTOCOL_EVENT_COUNT;
     CHECK(ctl_format_event(&e) == NULL);
     CHECK(ctl_format_event(NULL) == NULL);

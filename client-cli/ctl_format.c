@@ -267,6 +267,8 @@ char *ctl_format_event(const protocol_event *e)
         g_free(summary);
         return line;
     }
+    case PROTOCOL_EVENT_QUEUE_CHANGED:
+        return g_strdup_printf("kolejka zmieniona: długość %" G_GINT64_FORMAT, e->queue_length);
     default:
         return NULL;
     }

@@ -334,7 +334,7 @@ static const char *const stmt_sql[STMT_COUNT] = {
         " duration_ms, completed, skipped, counted, title, artist, album,"
         " album_artist)"
         " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) RETURNING id",
-    [STMT_TRACK_BY_URI] = "SELECT id, title, artist, album, album_artist FROM tracks"
+    [STMT_TRACK_BY_URI] = "SELECT id, title, artist, album, album_artist, duration_ms FROM tracks"
                           " WHERE uri = ?1",
 };
 
@@ -1248,6 +1248,8 @@ int db_track_by_uri(db *d, const char *uri, db_track_info *out)
         out->artist = column_dup(stmt, 2);
         out->album = column_dup(stmt, 3);
         out->album_artist = column_dup(stmt, 4);
+        out->duration_ms =
+            sqlite3_column_type(stmt, 5) == SQLITE_NULL ? -1 : sqlite3_column_int64(stmt, 5);
         rc = SQLITE_DONE;
     }
     const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));

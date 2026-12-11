@@ -1,5 +1,6 @@
 #include "library_query.h"
 
+#include <math.h>
 #include <stdbool.h>
 #include <string.h>
 
@@ -393,6 +394,45 @@ int library_query_stats_get(library_query *q, library_query_stats *out)
             out->scanned_at = sqlite3_column_int64(st, 5);
         } else {
             rc = step == SQLITE_DONE ? LIBRARY_QUERY_ERR_SQL : db_read_map(step);
+        }
+    }
+    sqlite3_finalize(st);
+    return rc;
+}
+
+/*
+ * Utwór po uri: ReplayGain i liczba utworów na jego płycie (ta sama płyta
+ * albumu; brak numeru płyty liczy się jak płyta bez numeru). COUNT idzie po
+ * indeksie tracks(album_id, disc_no, track_no).
+ */
+#define SQL_TRACK_DETAIL                                                                           \
+    "SELECT t.rg_track_gain,"                                                                      \
+    " CASE WHEN t.album_id IS NULL THEN 0 ELSE"                                                    \
+    "  (SELECT COUNT(*) FROM tracks u WHERE u.album_id = t.album_id"                               \
+    "   AND u.disc_no IS t.disc_no) END"                                                           \
+    " FROM tracks t WHERE t.uri = ?1"
+
+int library_query_track_detail(library_query *q, const char *uri, library_query_detail *out)
+{
+    if (out == NULL)
+        return LIBRARY_QUERY_ERR_INVAL;
+    memset(out, 0, sizeof(*out));
+    out->rg_track_gain = NAN;
+    if (q == NULL || uri == NULL)
+        return LIBRARY_QUERY_ERR_INVAL;
+    sqlite3_stmt *st = NULL;
+    int rc = db_read_map(sqlite3_prepare_v2(q->conn, SQL_TRACK_DETAIL, -1, &st, NULL));
+    if (rc == LIBRARY_QUERY_OK)
+        rc = db_read_map(sqlite3_bind_text(st, 1, uri, -1, SQLITE_STATIC));
+    if (rc == LIBRARY_QUERY_OK) {
+        const int step = sqlite3_step(st);
+        if (step == SQLITE_ROW) {
+            out->found = true;
+            if (sqlite3_column_type(st, 0) != SQLITE_NULL)
+                out->rg_track_gain = sqlite3_column_double(st, 0);
+            out->disc_tracks = sqlite3_column_int64(st, 1);
+        } else if (step != SQLITE_DONE) {
+            rc = db_read_map(step);
         }
     }
     sqlite3_finalize(st);

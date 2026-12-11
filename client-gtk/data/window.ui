@@ -17,11 +17,22 @@
       <class name="apollon-main"/>
     </style>
 
-    <!-- §5: poniżej 900 px panel boczny się chowa (wysuwa go przycisk w nagłówku). -->
+    <!-- „Teraz odtwarzane”: okładka 400 px, opis i panel kolejki 300 px obok siebie
+         mieszczą się od ok. 1220 px; węziej panel kolejki zastępuje środek. -->
+    <child>
+      <object class="AdwBreakpoint">
+        <condition>max-width: 1220px</condition>
+        <setter object="now_view" property="narrow">True</setter>
+      </object>
+    </child>
+    <!-- §5: poniżej 900 px panel boczny się chowa (wysuwa go przycisk w nagłówku).
+         „Teraz odtwarzane”: okładka 280 px nad opisem. -->
     <child>
       <object class="AdwBreakpoint">
         <condition>max-width: 900px</condition>
         <setter object="split_view" property="collapsed">True</setter>
+        <setter object="now_view" property="narrow">True</setter>
+        <setter object="now_view" property="compact">True</setter>
       </object>
     </child>
     <!-- §5: poniżej 640 px pasek ukrywa losowo/powtarzaj, plakietkę i suwak głośności. -->
@@ -30,6 +41,8 @@
         <condition>max-width: 640px</condition>
         <setter object="split_view" property="collapsed">True</setter>
         <setter object="player_bar" property="compact">True</setter>
+        <setter object="now_view" property="narrow">True</setter>
+        <setter object="now_view" property="compact">True</setter>
       </object>
     </child>
 
@@ -40,11 +53,20 @@
           <object class="ApollonGlow" id="glow"/>
         </property>
         <child type="overlay">
-          <object class="GtkBox">
-            <property name="orientation">vertical</property>
+          <!-- Biblioteka z paskiem albo pełny widok „Teraz odtwarzane” (§7); strona
+               biblioteki nie jest niszczona, więc stos nawigacji i przewinięcie zostają. -->
+          <object class="GtkStack" id="main_stack">
+            <property name="transition-type">crossfade</property>
+            <property name="transition-duration">200</property>
             <layout>
               <property name="measure">True</property>
             </layout>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">library</property>
+                <property name="child">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
             <child>
               <object class="AdwOverlaySplitView" id="split_view">
                 <property name="vexpand">True</property>
@@ -505,6 +527,18 @@
             <!-- Pasek odtwarzania (§5): data/player_bar.ui. -->
             <child>
               <object class="ApollonPlayerBar" id="player_bar"/>
+            </child>
+          </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">now</property>
+                <property name="child">
+                  <object class="ApollonNowView" id="now_view"/>
+                </property>
+              </object>
             </child>
           </object>
         </child>

@@ -192,6 +192,17 @@ char *ui_text_duration(int64_t ms)
     return ms < 0 ? g_strdup("–:––") : ui_text_time(ms);
 }
 
+char *ui_text_remaining(int64_t position_ms, int64_t duration_ms)
+{
+    if (duration_ms < 0)
+        return g_strdup("–:––");
+    const int64_t left = duration_ms > position_ms ? duration_ms - position_ms : 0;
+    char *time = ui_text_time(left);
+    char *text = g_strconcat("−", time, NULL);
+    g_free(time);
+    return text;
+}
+
 char *ui_text_position_value(int64_t position_ms, int64_t duration_ms)
 {
     char *pos = ui_text_time(position_ms);
@@ -401,6 +412,108 @@ char *ui_text_disc(int disc)
     char *upper = g_utf8_strup(text, -1);
     g_free(text);
     return upper;
+}
+
+static char *upper_free(char *text)
+{
+    char *upper = g_utf8_strup(text, -1);
+    g_free(text);
+    return upper;
+}
+
+char *ui_text_track_position(int track_no, int64_t of, int disc_no, bool multi_disc)
+{
+    if (track_no <= 0)
+        return NULL;
+    char *text;
+    if (of >= track_no)
+        /* Translators: „Teraz odtwarzane”, wersalikami: "UTWÓR 4 Z 8". */
+        text = g_strdup_printf(_("Utwór %d z %d"), track_no, count_of(of));
+    else
+        /* Translators: „Teraz odtwarzane” bez liczby utworów, wersalikami: "UTWÓR 4". */
+        text = g_strdup_printf(_("Utwór %d"), track_no);
+    if (multi_disc) {
+        char *disc = g_strdup_printf(_("Płyta %d"), disc_no > 0 ? disc_no : 1);
+        char *both = g_strdup_printf("%s · %s", text, disc);
+        g_free(disc);
+        g_free(text);
+        text = both;
+    }
+    return upper_free(text);
+}
+
+/* Liczba z jednym miejscem po przecinku (polski zapis), bez zbędnego ",0" gdy `trim`. */
+static char *decimal(double value, gboolean trim)
+{
+    char buf[G_ASCII_DTOSTR_BUF_SIZE];
+    g_ascii_formatd(buf, sizeof(buf), "%.1f", value);
+    char *dot = strchr(buf, '.');
+    if (dot != NULL) {
+        if (trim && dot[1] == '0' && dot[2] == '\0')
+            *dot = '\0';
+        else
+            *dot = ',';
+    }
+    return g_strdup(buf);
+}
+
+char *ui_text_sample_format(int bits_per_sample, int sample_rate, int bitrate_kbps)
+{
+    if (sample_rate <= 0)
+        return NULL;
+    char *khz = decimal(sample_rate / 1000.0, TRUE);
+    char *text;
+    if (bits_per_sample > 0)
+        /* Translators: plakietka: "24 bit / 96 kHz". */
+        text = g_strdup_printf(_("%d bit / %s kHz"), bits_per_sample, khz);
+    else if (bitrate_kbps > 0)
+        /* Translators: plakietka kodeka stratnego: "320 kbps / 44,1 kHz". */
+        text = g_strdup_printf(_("%d kbps / %s kHz"), bitrate_kbps, khz);
+    else
+        text = g_strdup_printf(_("%s kHz"), khz);
+    g_free(khz);
+    return text;
+}
+
+char *ui_text_channels(int channels)
+{
+    if (channels <= 0)
+        return NULL;
+    if (channels == 1)
+        return g_strdup(_("Mono"));
+    if (channels == 2)
+        return g_strdup(_("Stereo"));
+    /* Translators: liczba kanałów dźwięku, np. "6 kanałów". */
+    return g_strdup_printf(ngettext("%d kanał", "%d kanałów", plural_of(channels)), channels);
+}
+
+char *ui_text_replaygain(double gain_db)
+{
+    char *value = decimal(gain_db < 0 ? -gain_db : gain_db, FALSE);
+    /* Translators: plakietka ReplayGain; %s to wartość ze znakiem, np. "−6,5". */
+    char *signed_value = g_strconcat(gain_db < 0 ? "−" : "+", value, NULL);
+    char *text = g_strdup_printf(_("ReplayGain %s dB"), signed_value);
+    g_free(signed_value);
+    g_free(value);
+    return text;
+}
+
+char *ui_text_queue_next(int64_t count)
+{
+    /* Translators: nagłówek kolejki (wersalikami): "DALEJ · 7 UTWORÓW". */
+    return upper_free(
+        with_number(ngettext("Dalej · %s utwór", "Dalej · %s utworów", plural_of(count)), count));
+}
+
+char *ui_text_now_from_album_markup(const char *album)
+{
+    if (album == NULL || album[0] == '\0')
+        return g_markup_escape_text(_("Teraz odtwarzane"), -1);
+    char *escaped = g_markup_printf_escaped("<b>%s</b>", album);
+    /* Translators: napis nad „Teraz odtwarzane”; %s to tytuł albumu (pogrubiony). */
+    char *text = g_strdup_printf(_("Teraz odtwarzane · z albumu %s"), escaped);
+    g_free(escaped);
+    return text;
 }
 
 char *ui_text_added(int64_t added_at, int64_t now)

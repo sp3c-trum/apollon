@@ -63,6 +63,7 @@ typedef struct {
     int64_t index;
     bool info_valid;
     int volume;
+    uint64_t queue_version;
 } snapshot;
 
 struct controller {
@@ -123,6 +124,7 @@ static snapshot take_snapshot(const controller *c)
         .index = queue_index(c->q),
         .info_valid = c->info_valid,
         .volume = c->volume,
+        .queue_version = queue_version(c->q),
     };
 }
 
@@ -178,6 +180,14 @@ static void publish(controller *c, const snapshot *before)
     protocol_event ev;
     const int64_t index = queue_index(c->q);
 
+    /* Najpierw zawartość kolejki: klient zobaczy nowy indeks już na nowej liście. */
+    if (queue_version(c->q) != before->queue_version) {
+        memset(&ev, 0, sizeof(ev));
+        ev.type = PROTOCOL_EVENT_QUEUE_CHANGED;
+        ev.queue_version = (int64_t)queue_version(c->q);
+        ev.queue_length = (int64_t)queue_length(c->q);
+        emit(c, &ev);
+    }
     if (index != before->index || c->info_valid != before->info_valid) {
         memset(&ev, 0, sizeof(ev));
         ev.type = PROTOCOL_EVENT_TRACK_CHANGED;
@@ -736,6 +746,29 @@ static void cmd_status(controller *c, protocol_response *resp)
     }
 }
 
+/*
+ * Strona kolejki: same uri (tagi uzupełnia main.c z biblioteki). Odpowiedź
+ * przeżyje zmianę kolejki, więc dostaje kopie napisów.
+ */
+static void cmd_queue_list(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    const int64_t length = (int64_t)queue_length(c->q);
+    resp->result = PROTOCOL_RESULT_QUEUE_LIST;
+    resp->queue_version = (int64_t)queue_version(c->q);
+    resp->queue_length = length;
+    resp->queue_index = queue_index(c->q);
+    resp->list_offset = cmd->offset;
+    if (cmd->offset >= length)
+        return;
+    const int64_t count = MIN(cmd->limit, length - cmd->offset);
+    resp->items = g_new0(protocol_queue_item, (gsize)count);
+    for (int64_t i = 0; i < count; i++) {
+        resp->items[i].uri = g_strdup(queue_at(c->q, cmd->offset + i));
+        resp->items[i].duration_ms = -1;
+    }
+    resp->item_count = (size_t)count;
+}
+
 static void execute(controller *c, const protocol_command *cmd, protocol_response *resp)
 {
     switch (cmd->cmd) {
@@ -774,6 +807,9 @@ static void execute(controller *c, const protocol_command *cmd, protocol_respons
         break;
     case PROTOCOL_CMD_STATUS:
         cmd_status(c, resp);
+        break;
+    case PROTOCOL_CMD_QUEUE_LIST:
+        cmd_queue_list(c, cmd, resp);
         break;
     default:
         /* hello i quit obsługuje serwer IPC. */

@@ -6,8 +6,9 @@
 #include <glib.h>
 
 struct queue {
-    GPtrArray *uris; /* char*, własność kolejki */
-    int64_t index;   /* -1 = brak bieżącego */
+    GPtrArray *uris;  /* char*, własność kolejki */
+    int64_t index;    /* -1 = brak bieżącego */
+    uint64_t version; /* rośnie przy każdej zmianie zawartości */
 };
 
 int queue_new(queue **out)
@@ -54,6 +55,8 @@ int queue_add(queue *q, char *const *uris, size_t count)
         strcpy(copy, uris[i]);
         g_ptr_array_add(q->uris, copy);
     }
+    if (count > 0)
+        q->version++;
     return QUEUE_OK;
 }
 
@@ -61,6 +64,8 @@ void queue_clear(queue *q)
 {
     if (q == NULL)
         return;
+    if (q->uris->len > 0)
+        q->version++;
     g_ptr_array_set_size(q->uris, 0);
     q->index = -1;
 }
@@ -68,6 +73,11 @@ void queue_clear(queue *q)
 size_t queue_length(const queue *q)
 {
     return q != NULL ? q->uris->len : 0;
+}
+
+uint64_t queue_version(const queue *q)
+{
+    return q != NULL ? q->version : 0;
 }
 
 int64_t queue_index(const queue *q)

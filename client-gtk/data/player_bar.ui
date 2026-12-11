@@ -49,42 +49,57 @@
               <object class="GtkCenterBox">
                 <property name="shrink-center-last">False</property>
                 <property name="start-widget">
-                  <object class="GtkBox" id="now_box">
-                    <property name="tooltip-text" translatable="yes">Pokaż album</property>
+                  <object class="GtkBox">
                     <style>
                       <class name="now-zone"/>
                     </style>
                     <child>
-                      <object class="GtkOverlay">
+                      <!-- Okładka otwiera „Teraz odtwarzane”; tytuł i podtytuł — album. -->
+                      <object class="GtkButton" id="cover_button">
                         <property name="valign">center</property>
-                        <property name="overflow">hidden</property>
+                        <property name="tooltip-text" translatable="yes">Teraz odtwarzane</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Teraz odtwarzane</property>
+                        </accessibility>
                         <style>
-                          <class name="bar-cover"/>
+                          <class name="cover-button"/>
                         </style>
-                        <child>
-                          <object class="GtkImage" id="cover_placeholder">
-                            <property name="icon-name">apollon-tracks-symbolic</property>
-                            <!-- Bez hexpand: rozciągnąłby całą strefę utworu (kwadrat 56 px z CSS). -->
-                            <property name="halign">center</property>
-                            <property name="valign">center</property>
-                            <property name="accessible-role">presentation</property>
-                          </object>
-                        </child>
-                        <child type="overlay">
-                          <object class="GtkImage" id="cover_image">
-                            <property name="visible">False</property>
-                            <property name="accessible-role">presentation</property>
+                        <property name="child">
+                          <object class="GtkOverlay">
+                            <property name="overflow">hidden</property>
                             <style>
-                              <class name="bar-cover-art"/>
+                              <class name="bar-cover"/>
                             </style>
+                            <child>
+                              <object class="GtkImage" id="cover_placeholder">
+                                <property name="icon-name">apollon-tracks-symbolic</property>
+                                <!-- Bez hexpand: rozciągnąłby całą strefę utworu (kwadrat 56 px z CSS). -->
+                                <property name="halign">center</property>
+                                <property name="valign">center</property>
+                                <property name="accessible-role">presentation</property>
+                              </object>
+                            </child>
+                            <child type="overlay">
+                              <object class="GtkImage" id="cover_image">
+                                <property name="visible">False</property>
+                                <property name="accessible-role">presentation</property>
+                                <style>
+                                  <class name="bar-cover-art"/>
+                                </style>
+                              </object>
+                            </child>
                           </object>
-                        </child>
+                        </property>
                       </object>
                     </child>
                     <child>
-                      <object class="GtkBox">
+                      <object class="GtkBox" id="now_box">
                         <property name="orientation">vertical</property>
                         <property name="valign">center</property>
+                        <property name="tooltip-text" translatable="yes">Pokaż album</property>
+                        <style>
+                          <class name="now-text"/>
+                        </style>
                         <child>
                           <object class="GtkLabel" id="title_label">
                             <property name="xalign">0</property>
@@ -286,12 +301,11 @@
                         </style>
                       </object>
                     </child>
-                    <!-- Kolejka: widok dojdzie w M4.6. -->
+                    <!-- Kolejka: „Teraz odtwarzane” z panelem kolejki. -->
                     <child>
                       <object class="GtkButton" id="queue_button">
                         <property name="icon-name">view-list-bullet-symbolic</property>
-                        <property name="tooltip-text" translatable="yes">Kolejka — wkrótce</property>
-                        <property name="sensitive">False</property>
+                        <property name="tooltip-text" translatable="yes">Kolejka</property>
                         <property name="valign">center</property>
                         <accessibility>
                           <property name="label" translatable="yes">Kolejka</property>

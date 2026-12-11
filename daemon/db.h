@@ -186,6 +186,7 @@ typedef struct {
     char *artist;
     char *album;
     char *album_artist;
+    int64_t duration_ms; /* -1 = nieznany (NULL w bazie) */
 } db_track_info;
 
 /* Szuka utworu po uri. Brak utworu to DB_OK z out->id == 0. */

@@ -7,6 +7,8 @@ client-gtk/app.c
 client-gtk/artist_card.c
 client-gtk/artist_page.c
 client-gtk/artists_view.c
+client-gtk/now_view.c
+client-gtk/playback_controls.c
 client-gtk/player_bar.c
 client-gtk/track_row.c
 client-gtk/tracks_view.c
@@ -15,6 +17,7 @@ client-gtk/window.c
 client-gtk/data/album_view.ui
 client-gtk/data/albums_view.ui
 client-gtk/data/artists_view.ui
+client-gtk/data/now_view.ui
 client-gtk/data/player_bar.ui
 client-gtk/data/tracks_view.ui
 client-gtk/data/window.ui

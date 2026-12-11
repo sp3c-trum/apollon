@@ -274,10 +274,10 @@ static void test_bar(ApollonLibrary *lib, cover_cache *covers)
     CHECK(g_strcmp0(page_of(bar), "empty") == 0);
     CHECK(!gtk_widget_has_css_class(GTK_WIDGET(bar), "offline"));
     CHECK(gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "play_button"))));
-    /* Losowo, powtarzaj i kolejka czekają na demona / M4.6. */
+    /* Losowo i powtarzaj czekają na demona; kolejka otwiera „Teraz odtwarzane”. */
     CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "shuffle_button"))));
     CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "repeat_button"))));
-    CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "queue_button"))));
+    CHECK(gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "queue_button"))));
 
     /* Utwór z biblioteki. */
     const protocol_track t = {.uri = "local:C:/M/a1.flac",
@@ -451,7 +451,8 @@ static void test_button_labels(void)
             g_free(block);
         }
     }
-    CHECK(buttons == 7);
+    /* 7 przycisków sterowania i okładka (przycisk z obrazkiem zastępczym). */
+    CHECK(buttons == 8);
 out:
     g_free(text);
 }

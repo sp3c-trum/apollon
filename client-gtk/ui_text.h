@@ -8,6 +8,7 @@
 #ifndef APOLLON_UI_TEXT_H
 #define APOLLON_UI_TEXT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /*
@@ -64,6 +65,9 @@ char *ui_text_time(int64_t ms);
 
 /* Długość na pasku: jak ui_text_time, nieznana (< 0) to "–:––". g_free(). */
 char *ui_text_duration(int64_t ms);
+
+/* Czas pozostały ze znakiem minus (U+2212): "−2:24"; nieznana długość "–:––". g_free(). */
+char *ui_text_remaining(int64_t position_ms, int64_t duration_ms);
 
 /* Opis suwaka pozycji dla czytnika ekranu: "2:14 z 4:38". g_free(). */
 char *ui_text_position_value(int64_t position_ms, int64_t duration_ms);
@@ -129,6 +133,35 @@ char *ui_text_album_meta(int year, int64_t tracks, int discs, int64_t ms);
 
 /* Nagłówek płyty wersalikami: "PŁYTA 2". g_free(). */
 char *ui_text_disc(int disc);
+
+/*
+ * Etykieta w „Teraz odtwarzane”, wersalikami: "UTWÓR 4 Z 8", przy albumie
+ * wielopłytowym "UTWÓR 4 Z 8 · PŁYTA 1"; bez liczby utworów "UTWÓR 4".
+ * track_no <= 0 → NULL. g_free().
+ */
+char *ui_text_track_position(int track_no, int64_t of, int disc_no, bool multi_disc);
+
+/*
+ * Plakietka próbkowania: "24 bit / 96 kHz", "44,1 kHz" (bez głębi), przy
+ * kodeku stratnym z bitrate "320 kbps / 44,1 kHz". Bez częstotliwości NULL.
+ * g_free().
+ */
+char *ui_text_sample_format(int bits_per_sample, int sample_rate, int bitrate_kbps);
+
+/* "Mono", "Stereo", "6 kanałów"; channels <= 0 → NULL. g_free(). */
+char *ui_text_channels(int channels);
+
+/* "ReplayGain −6,5 dB" (znak U+2212, przecinek), "ReplayGain +1,0 dB". g_free(). */
+char *ui_text_replaygain(double gain_db);
+
+/* Nagłówek kolejki wersalikami: "DALEJ · 7 UTWORÓW". g_free(). */
+char *ui_text_queue_next(int64_t count);
+
+/*
+ * Napis nad widokiem jako markup Pango: "Teraz odtwarzane · z albumu <b>X</b>"
+ * (tytuł albumu ucieczkowany); bez albumu samo "Teraz odtwarzane". g_free().
+ */
+char *ui_text_now_from_album_markup(const char *album);
 
 /*
  * Data dodania w tabeli Utwory: "12 sty" w roku `now`, "12 sty 2023"

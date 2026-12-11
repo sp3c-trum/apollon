@@ -54,6 +54,13 @@ bool library_handles(protocol_cmd cmd);
  */
 int library_command(library *lib, const protocol_command *cmd, protocol_response *resp);
 
+/*
+ * Uzupełnia elementy wyniku queue_list (od kontrolera: same uri) o tytuł,
+ * wykonawcę, album i czas z bazy. Utwory spoza biblioteki i błędy bazy
+ * zostawiają null / -1. Bezpieczna wątkowo (bierze db_lock).
+ */
+void library_fill_queue(library *lib, protocol_response *resp);
+
 /* Przerywa skan, zamyka bazę i zwalnia. NULL dozwolony. */
 void library_free(library *lib);
 

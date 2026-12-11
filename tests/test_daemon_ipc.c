@@ -6,6 +6,7 @@
  * Demon dostaje wyjście "null". Bez plików audio (brak ffmpeg) przypadek
  * z odtwarzaniem jest pomijany.
  */
+#include <math.h>
 #include <stdio.h>
 
 #include <gio/gio.h>
@@ -530,10 +531,20 @@ static protocol_message *next_event(test_client *tc, int *positions)
     }
 }
 
+/* Następne zdarzenie odtwarzania: pomija position i queue_changed. */
+static protocol_message *next_playback_event(test_client *tc, int *positions)
+{
+    protocol_message *msg;
+    while ((msg = next_event(tc, positions)) != NULL &&
+           msg->u.event.type == PROTOCOL_EVENT_QUEUE_CHANGED)
+        protocol_message_free(msg);
+    return msg;
+}
+
 static bool expect_track_event(test_client *tc, int *positions, int64_t index, const char *uri,
                                int64_t duration_ms)
 {
-    protocol_message *msg = next_event(tc, positions);
+    protocol_message *msg = next_playback_event(tc, positions);
     bool ok = msg != NULL && msg->u.event.type == PROTOCOL_EVENT_TRACK_CHANGED &&
               msg->u.event.queue_index == index && msg->u.event.has_track == (index >= 0);
     if (ok && index >= 0)
@@ -546,7 +557,7 @@ static bool expect_track_event(test_client *tc, int *positions, int64_t index, c
 
 static bool expect_state_event(test_client *tc, int *positions, protocol_state state)
 {
-    protocol_message *msg = next_event(tc, positions);
+    protocol_message *msg = next_playback_event(tc, positions);
     const bool ok = msg != NULL && msg->u.event.type == PROTOCOL_EVENT_STATE_CHANGED &&
                     msg->u.event.state == state;
     protocol_message_free(msg);
@@ -594,6 +605,12 @@ static int test_playback(void)
     msg = client_recv_response(ctl, 2);
     CHECK(msg != NULL && msg->u.response.ok);
     CHECK(msg->u.response.result == PROTOCOL_RESULT_QUEUE_ADD && msg->u.response.added == 2);
+    protocol_message_free(msg);
+    msg = NULL;
+    /* Słuchacz dostaje zmianę zawartości kolejki. */
+    msg = next_event(listener, &positions);
+    CHECK(msg != NULL && msg->u.event.type == PROTOCOL_EVENT_QUEUE_CHANGED);
+    CHECK(msg->u.event.queue_length == 2 && msg->u.event.queue_version == 1);
     protocol_message_free(msg);
     msg = NULL;
 
@@ -1024,6 +1041,205 @@ out:
     return failed;
 }
 
+#define QUEUE_TRACKS 500
+#define QUEUE_TITLE_BYTES 4096
+
+/* queue_list o stronę: offset, limit; sprawdza też długość linii po serializacji. */
+static protocol_message *list_page(test_client *tc, int64_t id, int64_t offset, int64_t limit)
+{
+    char *json = g_strdup_printf(
+        "{\"id\":%lld,\"cmd\":\"queue_list\",\"args\":{\"offset\":%lld,\"limit\":%lld}}",
+        (long long)id, (long long)offset, (long long)limit);
+    const bool sent = client_send(tc, json);
+    g_free(json);
+    protocol_message *msg = sent ? client_recv_response(tc, id) : NULL;
+    if (msg == NULL || !msg->u.response.ok ||
+        msg->u.response.result != PROTOCOL_RESULT_QUEUE_LIST) {
+        protocol_message_free(msg);
+        return NULL;
+    }
+    char *line = NULL;
+    size_t len = 0;
+    const bool fits =
+        protocol_serialize(msg, &line, &len) == PROTOCOL_OK && len + 1 <= PROTOCOL_MAX_LINE;
+    g_free(line);
+    if (!fits) {
+        fprintf(stderr, "queue_list: linia %zu bajtów\n", len);
+        protocol_message_free(msg);
+        return NULL;
+    }
+    return msg;
+}
+
+/*
+ * queue_list z prawdziwego demona: tytuły i czas z bazy biblioteki, plik spoza
+ * niej z null / -1; przy tytułach po 4 KB demon dzieli wynik na krótsze strony
+ * (żadna linia ponad limit), a składanie od offset + liczby elementów daje komplet.
+ */
+static int test_queue_list(void)
+{
+    if (audio_tiny == NULL) {
+        fprintf(stderr, "test_daemon_ipc: queue_list pominięte, brak plików testowych\n");
+        return 0;
+    }
+
+    int failed = 0;
+    char *name = test_unique_name("kolejka");
+    char *base = g_dir_make_tmp("apollond-kolejka-XXXXXX", NULL);
+    char *db_path = base != NULL ? g_build_filename(base, "library.db", NULL) : NULL;
+    char *music = base != NULL ? g_build_filename(base, "Muzyka żółw", NULL) : NULL;
+    char *uris[QUEUE_TRACKS + 2] = {NULL};
+    char *titles[QUEUE_TRACKS] = {NULL};
+    char *data = NULL;
+    char *add_line = NULL;
+    db *d = NULL;
+    test_client *tc = NULL;
+    protocol_message *msg = NULL;
+    GSubprocess *proc = NULL;
+    CHECK(base != NULL);
+    CHECK(g_mkdir_with_parents(music, 0700) == 0);
+
+    gsize len = 0;
+    CHECK(g_file_get_contents(audio_tiny, &data, &len, NULL));
+    int64_t folder = 0;
+    CHECK(db_open(db_path, DB_READ_WRITE, &d) == DB_OK);
+    char *music_slash = g_strdelimit(g_strdup(music), "\\", '/');
+    const bool folder_ok = db_folder_add(d, music_slash, &folder) == DB_OK;
+    g_free(music_slash);
+    CHECK(folder_ok);
+    /* QUEUE_TRACKS utworów biblioteki z długimi tytułami i jeden plik spoza niej. */
+    for (int i = 0; i <= QUEUE_TRACKS; i++) {
+        char *path = g_strdup_printf("%s/%03d.flac", music, i);
+        const bool written = write_bytes(path, data, (size_t)len);
+        uris[i] = uri_of(path);
+        char *slash = g_strdelimit(g_strdup(path), "\\", '/');
+        g_free(path);
+        if (!written || uris[i] == NULL) {
+            g_free(slash);
+            CHECK(false);
+        }
+        if (i < QUEUE_TRACKS) {
+            titles[i] = g_strnfill(QUEUE_TITLE_BYTES, 'a' + i % 26);
+            memcpy(titles[i], "Żółw ", strlen("Żółw "));
+            const db_track t = {
+                .uri = uris[i],
+                .path = slash,
+                .folder_id = folder,
+                .title = titles[i],
+                .artist = "Pasmo",
+                .album = "Łąka",
+                .duration_ms = 1000 + i,
+                .rg_track_gain = NAN,
+                .rg_track_peak = NAN,
+                .rg_album_gain = NAN,
+                .rg_album_peak = NAN,
+            };
+            const int rc = db_track_put(d, &t, NULL);
+            g_free(slash);
+            CHECK(rc == DB_OK);
+        } else {
+            g_free(slash);
+        }
+    }
+    db_close(d);
+    d = NULL;
+
+    const char *argv[] = {apollond_exe, "--output", "null",  "--ipc-name",
+                          name,         "--db",     db_path, NULL};
+    GError *error = NULL;
+    proc = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_NONE, &error);
+    if (proc == NULL) {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", apollond_exe, error->message);
+        g_error_free(error);
+    }
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+
+    /* Pusta kolejka. */
+    msg = list_page(tc, 2, 0, 100);
+    CHECK(msg != NULL && msg->u.response.queue_length == 0 && msg->u.response.item_count == 0);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    protocol_message add = {.kind = PROTOCOL_MSG_COMMAND};
+    add.u.command.id = 3;
+    add.u.command.cmd = PROTOCOL_CMD_QUEUE_ADD;
+    add.u.command.uris = uris;
+    add.u.command.uri_count = QUEUE_TRACKS + 1;
+    CHECK(protocol_serialize(&add, &add_line, NULL) == PROTOCOL_OK);
+    CHECK(client_send_raw(tc, add_line, strlen(add_line)));
+    msg = client_recv_response(tc, 3);
+    CHECK(msg != NULL && msg->u.response.ok && msg->u.response.added == QUEUE_TRACKS + 1);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    /* Składanie stron. */
+    int64_t offset = 0, version = -1;
+    int pages = 0, id = 10;
+    const int64_t total = QUEUE_TRACKS + 1;
+    while (offset < total) {
+        msg = list_page(tc, id++, offset, PROTOCOL_QUEUE_LIST_MAX);
+        CHECK(msg != NULL);
+        const protocol_response *r = &msg->u.response;
+        CHECK(r->queue_length == total && r->list_offset == offset && r->queue_index == -1);
+        CHECK(r->item_count > 0 && offset + (int64_t)r->item_count <= total);
+        CHECK(version < 0 || r->queue_version == version);
+        version = r->queue_version;
+        for (size_t i = 0; i < r->item_count; i++) {
+            const int64_t at = offset + (int64_t)i;
+            const protocol_queue_item *it = &r->items[i];
+            CHECK(strcmp(it->uri, uris[at]) == 0);
+            if (at < QUEUE_TRACKS) {
+                CHECK(it->title != NULL && strcmp(it->title, titles[at]) == 0);
+                CHECK(g_strcmp0(it->artist, "Pasmo") == 0 && g_strcmp0(it->album, "Łąka") == 0);
+                CHECK(it->duration_ms == 1000 + at);
+            } else {
+                CHECK(it->title == NULL && it->artist == NULL && it->album == NULL);
+                CHECK(it->duration_ms == -1);
+            }
+        }
+        offset += (int64_t)r->item_count;
+        pages++;
+        protocol_message_free(msg);
+        msg = NULL;
+    }
+    /* 4 KB na tytuł: strona mieści się w ~768 KiB, więc jest krótsza niż 500. */
+    CHECK(pages >= 3);
+
+    /* Strona poza kolejką jest pusta, limit spoza zakresu to bad_args. */
+    msg = list_page(tc, id++, total, 10);
+    CHECK(msg != NULL && msg->u.response.item_count == 0);
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(client_command_fails(tc, 99,
+                               "{\"id\":99,\"cmd\":\"queue_list\",\"args\":{\"limit\":501}}",
+                               PROTOCOL_ERROR_BAD_ARGS));
+
+    CHECK(client_command_ok(tc, 100, "{\"id\":100,\"cmd\":\"queue_clear\"}"));
+    CHECK(quit_daemon(name, proc));
+    g_clear_object(&proc);
+
+out:
+    protocol_message_free(msg);
+    client_close(tc);
+    kill_daemon(proc);
+    db_close(d);
+    if (base != NULL)
+        remove_tree(base);
+    for (size_t i = 0; i < G_N_ELEMENTS(uris); i++)
+        g_free(uris[i]);
+    for (size_t i = 0; i < G_N_ELEMENTS(titles); i++)
+        g_free(titles[i]);
+    g_free(add_line);
+    g_free(data);
+    g_free(music);
+    g_free(db_path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -1060,6 +1276,7 @@ int main(int argc, char **argv)
         test_log,
         test_library,
         test_replace_and_cancel,
+        test_queue_list,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

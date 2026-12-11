@@ -12,6 +12,7 @@
 #ifndef APOLLON_LIBRARY_QUERY_H
 #define APOLLON_LIBRARY_QUERY_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -121,6 +122,16 @@ void library_query_tracks_free(library_query_track *t, size_t count);
 
 /* Id albumów (rosnąco), których wykonawca jest wykonawcą albumu albo któregoś utworu. */
 int library_query_artist_albums(library_query *q, int64_t artist_id, int64_t **out, size_t *count);
+
+/* Szczegóły jednego utworu do „Teraz odtwarzane”. */
+typedef struct {
+    bool found;           /* false: uri spoza biblioteki (reszta pól pusta) */
+    double rg_track_gain; /* dB; NAN = brak tagu */
+    int64_t disc_tracks;  /* utwory na tej samej płycie albumu; 0 bez albumu */
+} library_query_detail;
+
+/* Utwór po uri. Brak utworu to LIBRARY_QUERY_OK z found == false. */
+int library_query_track_detail(library_query *q, const char *uri, library_query_detail *out);
 
 int library_query_stats_get(library_query *q, library_query_stats *out);
 void library_query_stats_clear(library_query_stats *s); /* NULL dozwolony */

@@ -205,7 +205,14 @@ static int on_command(void *user, const protocol_command *cmd, protocol_response
         }
         return library_command(ctx->lib, cmd, resp);
     }
-    return controller_command(ctx->ctl, cmd, resp);
+    const int rc = controller_command(ctx->ctl, cmd, resp);
+    if (rc == 0 && cmd->cmd == PROTOCOL_CMD_QUEUE_LIST) {
+        /* Kontroler nie ma bazy: tagi dokłada biblioteka, poza wątkiem kontrolera.
+         * Potem strona kończy się przed limitem linii (długie tytuły). */
+        library_fill_queue(ctx->lib, resp);
+        protocol_queue_trim(resp, PROTOCOL_QUEUE_PAGE_BYTES);
+    }
+    return rc;
 }
 
 static void on_busy(void *user, bool active)

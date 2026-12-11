@@ -25,6 +25,9 @@ struct _ApollonWindow {
     AdwStatusPage *failed_page;
     GtkLabel *log_label;
     ApollonPlayerBar *player_bar;
+    GtkStack *main_stack;
+    ApollonNowView *now_view;
+    gboolean now_open;
     GtkWidget *search_entry;
     AdwToastOverlay *toast_overlay;
     ApollonAlbumsView *albums_view;
@@ -43,7 +46,7 @@ struct _ApollonWindow {
     int restore_x, restore_y;
 };
 
-enum { PROP_0, PROP_SETTINGS_PATH, N_PROPS };
+enum { PROP_0, PROP_SETTINGS_PATH, PROP_NOW_OPEN, N_PROPS };
 static GParamSpec *props[N_PROPS];
 
 enum {
@@ -288,6 +291,7 @@ void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_c
     apollon_tracks_view_set_library(win->tracks_view, lib, covers);
     apollon_tracks_view_set_now_playing(win->tracks_view, np);
     apollon_player_bar_set_covers(win->player_bar, covers);
+    apollon_now_view_set_library(win->now_view, lib, covers);
 }
 
 ApollonArtistsView *apollon_window_get_artists_view(ApollonWindow *win)
@@ -418,6 +422,82 @@ static void on_bar_open_album(ApollonPlayerBar *bar, gint64 album_id, gpointer u
     apollon_window_open_album(user, album_id);
 }
 
+/* ---- „Teraz odtwarzane” ------------------------------------------------------ */
+
+static void set_now_open(ApollonWindow *win, gboolean open)
+{
+    if (win->now_open == open)
+        return;
+    win->now_open = open;
+    gtk_stack_set_visible_child_name(win->main_stack, open ? "now" : "library");
+    apollon_glow_set_strong(win->glow, open);
+    apollon_now_view_set_active(win->now_view, open);
+    g_object_notify_by_pspec(G_OBJECT(win), props[PROP_NOW_OPEN]);
+}
+
+void apollon_window_open_now_playing(ApollonWindow *win, gboolean queue)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    if (!apollon_now_view_has_track(win->now_view))
+        return;
+    gboolean narrow = FALSE;
+    g_object_get(win->now_view, "narrow", &narrow, NULL);
+    /* Przycisk kolejki: panel kolejki. Okładka w wąskim oknie: środek, nie panel. */
+    if (queue)
+        apollon_now_view_show_queue(win->now_view, TRUE);
+    else if (narrow)
+        apollon_now_view_show_queue(win->now_view, FALSE);
+    set_now_open(win, TRUE);
+    gtk_widget_grab_focus(apollon_now_view_get_child(win->now_view, "play_button"));
+}
+
+void apollon_window_close_now_playing(ApollonWindow *win)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    if (!win->now_open)
+        return;
+    set_now_open(win, FALSE);
+    apollon_player_bar_focus_cover(win->player_bar);
+}
+
+gboolean apollon_window_get_now_open(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), FALSE);
+    return win->now_open;
+}
+
+ApollonNowView *apollon_window_get_now_view(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->now_view;
+}
+
+static void on_bar_open_now(ApollonPlayerBar *bar, gboolean queue, gpointer user)
+{
+    (void)bar;
+    apollon_window_open_now_playing(user, queue);
+}
+
+static void on_now_collapse(ApollonNowView *view, gpointer user)
+{
+    (void)view;
+    apollon_window_close_now_playing(user);
+}
+
+static void on_now_open_album(ApollonNowView *view, gint64 album_id, gpointer user)
+{
+    (void)view;
+    apollon_window_close_now_playing(user);
+    apollon_window_open_album(user, album_id);
+}
+
+static void on_now_show_artist(ApollonNowView *view, gint64 artist_id, gpointer user)
+{
+    (void)view;
+    apollon_window_close_now_playing(user);
+    apollon_window_show_artist(user, artist_id);
+}
+
 /* ---- skróty ------------------------------------------------------------------ */
 
 /* Fokus w polu tekstowym (wyszukiwanie, filtr Utworów): klawisz należy do pola. */
@@ -470,10 +550,25 @@ static gboolean shortcut_find(GtkWidget *widget, GVariant *args, gpointer user)
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
+    /* Pole wyszukiwania jest w bibliotece: najpierw zwinąć „Teraz odtwarzane”. */
+    if (win->now_open)
+        set_now_open(win, FALSE);
     /* Wąskie okno: panel z polem wyszukiwania jest schowany. */
     if (adw_overlay_split_view_get_collapsed(win->split_view))
         adw_overlay_split_view_set_show_sidebar(win->split_view, TRUE);
     gtk_widget_grab_focus(win->search_entry);
+    return TRUE;
+}
+
+/* Esc tylko w „Teraz odtwarzane”; gdzie indziej należy do list, pól i okien dialogowych. */
+static gboolean shortcut_escape(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (!win->now_open)
+        return FALSE;
+    apollon_window_close_now_playing(win);
     return TRUE;
 }
 
@@ -498,6 +593,7 @@ static void install_shortcuts(ApollonWindow *win)
     add_shortcut(sc, "<Control>Right", shortcut_next);
     add_shortcut(sc, "<Control>Left", shortcut_prev);
     add_shortcut(sc, "<Control>f", shortcut_find);
+    add_shortcut(sc, "Escape", shortcut_escape);
     gtk_widget_add_controller(GTK_WIDGET(win), c);
 }
 
@@ -511,6 +607,18 @@ static void apollon_window_set_property(GObject *object, guint id, const GValue 
     case PROP_SETTINGS_PATH:
         g_free(win->settings_path);
         win->settings_path = g_value_dup_string(value);
+        break;
+    default:
+        G_OBJECT_WARN_INVALID_PROPERTY_ID(object, id, pspec);
+    }
+}
+
+static void apollon_window_get_property(GObject *object, guint id, GValue *value, GParamSpec *pspec)
+{
+    ApollonWindow *win = APOLLON_WINDOW(object);
+    switch (id) {
+    case PROP_NOW_OPEN:
+        g_value_set_boolean(value, win->now_open);
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID(object, id, pspec);
@@ -544,6 +652,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
 {
     GObjectClass *object_class = G_OBJECT_CLASS(klass);
     object_class->set_property = apollon_window_set_property;
+    object_class->get_property = apollon_window_get_property;
     object_class->constructed = apollon_window_constructed;
     object_class->dispose = apollon_window_dispose;
     object_class->finalize = apollon_window_finalize;
@@ -552,6 +661,8 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     props[PROP_SETTINGS_PATH] =
         g_param_spec_string("settings-path", NULL, NULL, NULL,
                             G_PARAM_WRITABLE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
+    props[PROP_NOW_OPEN] = g_param_spec_boolean("now-open", NULL, NULL, FALSE,
+                                                G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
     g_object_class_install_properties(object_class, N_PROPS, props);
 
     signals[SIGNAL_ADD_FOLDERS] =
@@ -572,6 +683,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
 
     g_type_ensure(APOLLON_TYPE_GLOW);
     g_type_ensure(APOLLON_TYPE_PLAYER_BAR);
+    g_type_ensure(APOLLON_TYPE_NOW_VIEW);
     g_type_ensure(APOLLON_TYPE_ALBUMS_VIEW);
     g_type_ensure(APOLLON_TYPE_ARTISTS_VIEW);
     g_type_ensure(APOLLON_TYPE_TRACKS_VIEW);
@@ -588,6 +700,8 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, failed_page);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, log_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, player_bar);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, main_stack);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, now_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, search_entry);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, toast_overlay);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, albums_view);
@@ -614,6 +728,13 @@ static void apollon_window_init(ApollonWindow *win)
     g_signal_connect(win->player_bar, "open-album", G_CALLBACK(on_bar_open_album), win);
     g_signal_connect(win->player_bar, "notify::volume-before-mute", G_CALLBACK(on_sort_changed),
                      win);
+    g_signal_connect(win->player_bar, "open-now-playing", G_CALLBACK(on_bar_open_now), win);
+    g_signal_connect(win->now_view, "collapse", G_CALLBACK(on_now_collapse), win);
+    g_signal_connect(win->now_view, "open-album", G_CALLBACK(on_now_open_album), win);
+    g_signal_connect(win->now_view, "show-artist", G_CALLBACK(on_now_show_artist), win);
+    /* Wyciszenie wspólne: pasek zapisuje je w gui.ini, widok odczytuje to samo. */
+    g_object_bind_property(win->player_bar, "volume-before-mute", win->now_view,
+                           "volume-before-mute", G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
     install_shortcuts(win);
 
     /* Folder przeciągnięty na okno = „Dodaj folder z muzyką”. */

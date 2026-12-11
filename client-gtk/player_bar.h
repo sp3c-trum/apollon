@@ -11,10 +11,14 @@
  *       najwyżej co BAR_SEEK_THROTTLE_MS;
  *   "set-volume" (gint 0–100) — najwyżej co BAR_VOLUME_THROTTLE_MS, ostatnia
  *       wartość zawsze;
- *   "open-album" (gint64) — klik w okładkę albo tytuł utworu z albumem.
+ *   "open-album" (gint64) — klik w tytuł utworu z albumem;
+ *   "open-now-playing" (gboolean queue) — klik w okładkę (FALSE) albo
+ *       w przycisk kolejki (TRUE): widok „Teraz odtwarzane”.
  *
- * Suwak pozycji nie słucha zdarzeń position w trakcie przeciągania, a po
- * seek trzyma cel do potwierdzenia (bar_logic.h). Właściwość
+ * Przyciski i suwaki obsługuje ApollonPlaybackControls (playback_controls.h),
+ * wspólne z widokiem „Teraz odtwarzane”: suwak pozycji nie słucha zdarzeń
+ * position w trakcie przeciągania, a po seek trzyma cel do potwierdzenia
+ * (bar_logic.h). Właściwość
  * "volume-before-mute" (głośność sprzed wyciszenia, 0 = brak) zapisuje okno
  * w gui.ini. "compact" (wąskie okno) chowa losowo/powtarzaj, plakietkę
  * i suwak głośności.
@@ -26,6 +30,7 @@
 
 #include "cover_cache.h"
 #include "library_model.h"
+#include "playback_controls.h"
 #include "protocol.h"
 
 G_BEGIN_DECLS
@@ -58,6 +63,12 @@ int apollon_player_bar_get_volume_before_mute(ApollonPlayerBar *bar);
 void apollon_player_bar_set_volume_before_mute(ApollonPlayerBar *bar, int volume);
 
 void apollon_player_bar_set_compact(ApollonPlayerBar *bar, gboolean compact);
+
+/* Fokus na okładce (powrót z „Teraz odtwarzane”); FALSE, gdy jej nie widać. */
+gboolean apollon_player_bar_focus_cover(ApollonPlayerBar *bar);
+
+/* Sterowanie paska (bez własności). */
+ApollonPlaybackControls *apollon_player_bar_get_controls(ApollonPlayerBar *bar);
 
 /* Skróty okna: te same sygnały co przyciski; bez połączenia nic. */
 void apollon_player_bar_play_pause(ApollonPlayerBar *bar);

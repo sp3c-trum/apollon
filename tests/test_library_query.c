@@ -339,6 +339,33 @@ static int test_lists(const char *base)
     CHECK(library_query_albums(q, &albums, &na) == LIBRARY_QUERY_OK && na == 1);
     CHECK(strcmp(albums[0].title, "Żółta płyta") == 0);
 
+    /* Szczegóły utworu: liczba utworów na jego płycie i ReplayGain. */
+    library_query_detail det;
+    CHECK(library_query_track_detail(q, "local:C:/M/z1.flac", &det) == LIBRARY_QUERY_OK);
+    CHECK(det.found && det.disc_tracks == 2 && isnan(det.rg_track_gain));
+    CHECK(library_query_track_detail(q, "local:C:/M/z3.flac", &det) == LIBRARY_QUERY_OK);
+    CHECK(det.found && det.disc_tracks == 1);
+    CHECK(library_query_track_detail(q, "local:C:/M/z4.flac", &det) == LIBRARY_QUERY_OK);
+    CHECK(det.found && det.disc_tracks == 1); /* bez numeru płyty: tylko on */
+    CHECK(library_query_track_detail(q, "local:C:/M/n1.flac", &det) == LIBRARY_QUERY_OK);
+    CHECK(det.found && det.disc_tracks == 0); /* bez albumu */
+    CHECK(library_query_track_detail(q, "local:C:/M/brak.flac", &det) == LIBRARY_QUERY_OK);
+    CHECK(!det.found && det.disc_tracks == 0 && isnan(det.rg_track_gain));
+    CHECK(library_query_track_detail(q, NULL, &det) == LIBRARY_QUERY_ERR_INVAL);
+    {
+        db_track rg;
+        memset(&rg, 0, sizeof(rg));
+        rg.uri = "local:C:/M/rg.flac";
+        rg.path = "C:/M/rg.flac";
+        rg.folder_id = folder;
+        rg.title = "Głośny";
+        rg.rg_track_gain = -6.5;
+        rg.rg_track_peak = rg.rg_album_gain = rg.rg_album_peak = NAN;
+        CHECK(db_track_put(d, &rg, NULL) == DB_OK);
+    }
+    CHECK(library_query_track_detail(q, "local:C:/M/rg.flac", &det) == LIBRARY_QUERY_OK);
+    CHECK(det.found && fabs(det.rg_track_gain + 6.5) < 1e-9);
+
     library_query_album *none = NULL;
     size_t nnone = 0;
     CHECK(library_query_albums(NULL, &none, &nnone) == LIBRARY_QUERY_ERR_INVAL && none == NULL);

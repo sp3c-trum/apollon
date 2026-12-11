@@ -64,6 +64,7 @@ typedef enum {
     PROTOCOL_CMD_LIBRARY_SCAN,
     PROTOCOL_CMD_QUEUE_REPLACE,
     PROTOCOL_CMD_LIBRARY_SCAN_CANCEL,
+    PROTOCOL_CMD_QUEUE_LIST,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -74,6 +75,7 @@ typedef enum {
     PROTOCOL_EVENT_VOLUME_CHANGED,
     PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS,
     PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED,
+    PROTOCOL_EVENT_QUEUE_CHANGED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -116,7 +118,19 @@ typedef enum {
     PROTOCOL_RESULT_FOLDER,
     PROTOCOL_RESULT_FOLDERS,
     PROTOCOL_RESULT_SCAN,
+    PROTOCOL_RESULT_QUEUE_LIST,
 } protocol_result_kind;
+
+/* queue_list: domyślna i największa liczba elementów na stronę. */
+#define PROTOCOL_QUEUE_LIST_DEFAULT 100
+#define PROTOCOL_QUEUE_LIST_MAX 500
+
+/*
+ * Ile bajtów JSON-a może zająć strona queue_list. Demon kończy stronę
+ * wcześniej, gdy następny element by ten budżet przekroczył; zapas do
+ * PROTOCOL_MAX_LINE zostaje na resztę odpowiedzi.
+ */
+#define PROTOCOL_QUEUE_PAGE_BYTES ((size_t)768 * 1024)
 
 typedef struct {
     const char *uri;
@@ -134,6 +148,15 @@ typedef struct {
     int64_t scanned_at; /* koniec ostatniego pełnego skanu, s od epoki; 0 = nigdy (null) */
     int64_t tracks;
 } protocol_folder;
+
+/* Element kolejki (wynik queue_list). Tagi NULL = null: plik spoza biblioteki. */
+typedef struct {
+    const char *uri;
+    const char *title;
+    const char *artist;
+    const char *album;
+    int64_t duration_ms; /* -1 = nieznany */
+} protocol_queue_item;
 
 /* Liczniki skanu biblioteki (zdarzenia library_scan_*). */
 typedef struct {
@@ -178,6 +201,11 @@ typedef struct {
 
     /* library_add_folder, library_remove_folder */
     const char *path;
+
+    /* queue_list: od którego elementu i najwyżej ile (1 … PROTOCOL_QUEUE_LIST_MAX);
+     * protocol_parse() wstawia 0 i PROTOCOL_QUEUE_LIST_DEFAULT, gdy ich nie podano */
+    int64_t offset;
+    int64_t limit;
 } protocol_command;
 
 typedef struct {
@@ -218,6 +246,13 @@ typedef struct {
 
     /* PROTOCOL_RESULT_SCAN */
     int64_t scan_id;
+
+    /* PROTOCOL_RESULT_QUEUE_LIST (także queue_index i queue_length wyżej):
+     * `item_count` elementów od pozycji `list_offset` (może być 0 i NULL) */
+    int64_t queue_version;
+    int64_t list_offset;
+    protocol_queue_item *items;
+    size_t item_count;
 } protocol_response;
 
 typedef struct {
@@ -240,6 +275,10 @@ typedef struct {
 
     /* library_scan_progress, library_scan_finished */
     protocol_scan scan;
+
+    /* queue_changed */
+    int64_t queue_version;
+    int64_t queue_length;
 } protocol_event;
 
 typedef struct {
@@ -288,6 +327,19 @@ void protocol_response_clear(protocol_response *r);
  * który nie jest UTF-8, daje ERR_INVAL; linia ponad limit — ERR_TOO_LONG.
  */
 int protocol_serialize(const protocol_message *msg, char **out_line, size_t *out_len);
+
+/*
+ * Górne oszacowanie, ile bajtów zajmie element kolejki w zapisie JSON
+ * (z przecinkiem). Służy do dzielenia stron queue_list.
+ */
+size_t protocol_queue_item_json_size(const protocol_queue_item *item);
+
+/*
+ * Skraca wynik queue_list tak, żeby elementy zmieściły się w `budget` bajtach
+ * (protocol_queue_item_json_size). Pierwszy element zostaje zawsze. Usunięte
+ * elementy są zwalniane jak w protocol_response_clear().
+ */
+void protocol_queue_trim(protocol_response *r, size_t budget);
 
 /*
  * Gotowa odpowiedź z błędem. `has_id == false` daje "id":null.

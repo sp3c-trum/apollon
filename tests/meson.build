@@ -501,6 +501,14 @@ test_bar_logic = executable(
 )
 test('bar-logic', test_bar_logic)
 
+# Składanie kolejki z kilku stron queue_list (bez GTK).
+test_queue_fetch = executable(
+  'test_queue_fetch',
+  'test_queue_fetch.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('queue-fetch', test_queue_fetch)
+
 # Główne okno z szablonu: widoki, pasek, poświata, gui.ini, punkt przełamania.
 # Otwiera prawdziwe okno, więc nie równolegle z innymi testami GUI.
 test_gui_window = executable(
@@ -538,6 +546,18 @@ test_player_bar = executable(
 )
 test('player-bar', test_player_bar, env: gui_test_env, timeout: 120, is_parallel: false,
   depends: po_targets[0])
+
+# „Teraz odtwarzane”: otwieranie i zwijanie, etykiety, kolejka (wspólny
+# początek bez podmiany obiektów, przewinięcie), wąskie okno. Prawdziwe okno.
+test_now_view = executable(
+  'test_now_view',
+  'test_now_view.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('now-view', test_now_view, env: gui_test_env, timeout: 120, is_parallel: false,
+  depends: po_targets[0])
+test('now-view-perf', test_now_view, args: ['--perf'], env: gui_test_env, suite: 'perf',
+  timeout: 120, is_parallel: false, depends: po_targets[0])
 
 # Narzędzie (nie test): baza z N albumami i miniaturami do ręcznej próby
 # przewijania — build/tests/gen_library.exe <plik bazy> [albumy] [utwory].

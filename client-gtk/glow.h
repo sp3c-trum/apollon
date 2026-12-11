@@ -28,6 +28,10 @@ GtkWidget *apollon_glow_new(void);
 void apollon_glow_set_active(ApollonGlow *glow, gboolean active);
 gboolean apollon_glow_get_active(ApollonGlow *glow);
 
+/* „Teraz odtwarzane”: krycie 30–35% zamiast 20–24% (klasa .strong, przejście w CSS). */
+void apollon_glow_set_strong(ApollonGlow *glow, gboolean strong);
+gboolean apollon_glow_get_strong(ApollonGlow *glow);
+
 /*
  * Bieżący utwór (uri; NULL = żaden). Inny niż dotąd przy aktywnej poświacie
  * = przenikanie warstw. Przy wyłączonych animacjach (gtk-enable-animations)

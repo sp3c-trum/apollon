@@ -153,6 +153,7 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `queue_add` | `uris` (niepusta tablica URI) | `added` |
 | `queue_clear` | — | — |
 | `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0) | `added` |
+| `queue_list` | opcjonalnie `offset` (≥ 0, domyślnie 0) i `limit` (1–500, domyślnie 100) | strona kolejki, patrz niżej |
 | `status` | — | stan, patrz niżej |
 | `quit` | — | — |
 | `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
@@ -178,6 +179,7 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
 | `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
 | `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
+| `queue_list` | Zwraca najwyżej `limit` elementów kolejki od pozycji `offset`. Strona może być krótsza niż `limit` także w środku kolejki: demon kończy ją, zanim odpowiedź zbliży się do limitu linii (np. przy bardzo długich tytułach), ale zawsze daje co najmniej jeden element, gdy `offset` jest w kolejce. Następną stronę klient zaczyna od `offset` + liczba otrzymanych `items`. `offset` poza kolejką daje pustą tablicę. | `limit` spoza 1–500, `offset` < 0 → `bad_args` |
 | `status` | Zwraca bieżący stan. | — |
 | `quit` | Kończy pracę demona, niezależnie od podłączonych klientów. Odpowiedź przychodzi przed zamknięciem połączenia. | — |
 | `library_add_folder` | Dodaje folder z muzyką do biblioteki (bez skanowania). Ścieżka jest normalizowana: ukośniki `/`, bez `.` i `..`, bez końcowego `/`, wielka litera dysku; wynik podaje ją w tej postaci. | ścieżka względna → `bad_args`; katalogu nie ma → `not_found`; folder równy już dodanemu, leżący w nim albo go zawierający (na Windowsie bez rozróżniania wielkości liter) → `conflict` z dodanym folderem w `message` |
@@ -227,7 +229,34 @@ Przykłady:
 {"id":15,"ok":true,"result":{"added":2}}
 {"id":13,"cmd":"status"}
 {"id":14,"cmd":"quit"}
+{"id":16,"cmd":"queue_list","args":{"offset":0,"limit":100}}
 ```
+
+### Wynik `queue_list`
+
+| Pole | Typ | Znaczenie |
+| --- | --- | --- |
+| `queue_version` | liczba | wersja zawartości kolejki, ta sama co w `queue_changed` |
+| `queue_length` | liczba | liczba utworów w całej kolejce |
+| `queue_index` | liczba | pozycja bieżącego utworu; −1 = brak |
+| `offset` | liczba | pozycja pierwszego elementu `items` |
+| `items` | tablica | elementy od `offset`, po kolei |
+
+Element: `uri`, `title`, `artist`, `album` (napisy albo `null`) i `duration_ms` (−1 =
+nieznany). Tagi i czas pochodzą z biblioteki; plik spoza niej (albo demon bez bazy) ma
+`null` i −1.
+
+```
+{"id":16,"ok":true,"result":{"queue_version":3,"queue_length":2,"queue_index":0,"offset":0,"items":[{"uri":"local:C:/Muzyka/Łąka/żółw.flac","title":"Żółw","artist":"Pasmo","album":"Łąka","duration_ms":215000},{"uri":"local:C:/Muzyka/b.mp3","title":null,"artist":null,"album":null,"duration_ms":-1}]}}
+```
+
+**Wersja kolejki.** `queue_version` rośnie przy każdej zmianie zawartości kolejki
+(`queue_add`, `queue_replace`, `queue_clear` niepustej kolejki), nie przy samym ruchu
+bieżącej pozycji. Klient składający listę z kilku stron zaczyna od nowa, gdy któraś
+strona albo zdarzenie `queue_changed` ma inną wersję. Licznik żyje w procesie demona
+i po jego ponownym uruchomieniu startuje od zera — dlatego po każdym (ponownym)
+połączeniu klient traktuje zapamiętaną kolejkę jako nieaktualną, bez względu na
+`queue_version`.
 
 ### Wynik `status`
 
@@ -274,8 +303,8 @@ Folder (w wyniku `library_add_folder` i w tablicy `folders`):
 ```
 
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
-`status`, `added` — wynik `queue_add` i `queue_replace`, `folder` — `library_add_folder`, `folders` —
-`library_folders`, `scan_id` — `library_scan`.
+`status`, `added` — wynik `queue_add` i `queue_replace`, `items` — wynik `queue_list`,
+`folder` — `library_add_folder`, `folders` — `library_folders`, `scan_id` — `library_scan`.
 
 ## 6. Zdarzenia
 
@@ -289,6 +318,7 @@ Dostają je klienci z `events` równym `true`.
 | `volume_changed` | `volume` | zmiana głośności |
 | `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed` | co ok. 250 ms w trakcie skanu |
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
+| `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_clear` niepustej); ruch bieżącej pozycji niesie `track_changed` |
 
 ```
 {"event":"state_changed","state":"paused"}
@@ -298,6 +328,7 @@ Dostają je klienci z `events` równym `true`.
 {"event":"volume_changed","volume":80}
 {"event":"library_scan_progress","scan_id":7,"total":10023,"scanned":4512,"changed":120,"removed":3}
 {"event":"library_scan_finished","scan_id":7,"total":10023,"scanned":10023,"changed":250,"removed":3,"failed":2,"cancelled":false}
+{"event":"queue_changed","queue_version":4,"queue_length":12}
 ```
 
 Liczniki skanu: `total` — pliki audio znalezione w folderach (0, dopóki demon przegląda
@@ -315,8 +346,8 @@ Klient ignoruje zdarzenia, których nie zna.
 
 Odpowiedzi i zdarzenia przychodzą na jednym połączeniu w kolejności, w jakiej powstały.
 Odpowiedź na `hello` zawsze wyprzedza pierwsze zdarzenie. Zdarzenia wywołane poleceniem
-wyprzedzają odpowiedź na nie; gdy zmienia się i utwór, i stan, najpierw przychodzi
-`track_changed`, potem `state_changed`.
+wyprzedzają odpowiedź na nie, w kolejności `queue_changed`, `track_changed`,
+`state_changed` (każde tylko wtedy, gdy dana rzecz się zmieniła).
 
 **Klient musi czytać.** Demon nie czeka na wolnego odbiorcę:
 

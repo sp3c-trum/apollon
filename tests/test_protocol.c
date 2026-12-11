@@ -96,6 +96,8 @@ static int test_names(void)
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_LIBRARY_SCAN), "library_scan") == 0);
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_QUEUE_REPLACE), "queue_replace") == 0);
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_LIBRARY_SCAN_CANCEL), "library_scan_cancel") == 0);
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_QUEUE_LIST), "queue_list") == 0);
+    CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_QUEUE_CHANGED), "queue_changed") == 0);
     CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED),
                  "library_scan_finished") == 0);
     CHECK(protocol_error_name(PROTOCOL_ERROR_COUNT) == NULL);
@@ -478,6 +480,126 @@ static int test_library_messages(void)
     return 0;
 }
 
+static int test_queue_list(void)
+{
+    protocol_message *got = NULL;
+    char *line = NULL;
+
+    /* Bez argumentów: domyślna strona od początku. */
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_list\"}", &got) == PROTOCOL_OK);
+    CHECK(got->u.command.cmd == PROTOCOL_CMD_QUEUE_LIST);
+    CHECK(got->u.command.offset == 0 && got->u.command.limit == PROTOCOL_QUEUE_LIST_DEFAULT);
+    protocol_message_free(got);
+    got = NULL;
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_list\",\"args\":{\"offset\":7,\"limit\":500}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.offset == 7 && got->u.command.limit == 500);
+    protocol_message_free(got);
+    got = NULL;
+
+    static const char *const bad[] = {
+        "{\"id\":1,\"cmd\":\"queue_list\",\"args\":{\"offset\":-1}}",
+        "{\"id\":1,\"cmd\":\"queue_list\",\"args\":{\"limit\":0}}",
+        "{\"id\":1,\"cmd\":\"queue_list\",\"args\":{\"limit\":501}}",
+        "{\"id\":1,\"cmd\":\"queue_list\",\"args\":{\"limit\":\"5\"}}",
+        "{\"id\":1,\"cmd\":\"queue_list\",\"args\":{\"offset\":1.5}}",
+        "{\"id\":1,\"cmd\":\"queue_list\",\"args\":{\"offset\":null}}",
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(bad); i++)
+        CHECK(parse_str(bad[i], &got) == PROTOCOL_ERR_ARGS);
+
+    /* Pusta strona. */
+    protocol_message page = {.kind = PROTOCOL_MSG_RESPONSE};
+    page.u.response.has_id = true;
+    page.u.response.id = 2;
+    page.u.response.ok = true;
+    page.u.response.result = PROTOCOL_RESULT_QUEUE_LIST;
+    page.u.response.queue_index = -1;
+    CHECK(protocol_serialize(&page, &line, NULL) == PROTOCOL_OK);
+    CHECK(strcmp(line, "{\"id\":2,\"ok\":true,\"result\":{\"queue_version\":0,\"queue_length\":0,"
+                       "\"queue_index\":-1,\"offset\":0,\"items\":[]}}\n") == 0);
+    g_free(line);
+    line = NULL;
+
+    /* Elementy z tagami i bez, w obie strony. */
+    protocol_queue_item items[2] = {
+        {.uri = URI_PL, .title = "Żółw", .artist = "Pasmo", .album = NULL, .duration_ms = 5},
+        {.uri = URI_JA, .duration_ms = -1},
+    };
+    page.u.response.items = items;
+    page.u.response.item_count = 2;
+    page.u.response.queue_length = 9;
+    page.u.response.list_offset = 7;
+    page.u.response.queue_version = 4;
+    CHECK(roundtrip(&page, &got) == 0);
+    const protocol_response *r = &got->u.response;
+    CHECK(r->result == PROTOCOL_RESULT_QUEUE_LIST && r->item_count == 2);
+    CHECK(r->queue_length == 9 && r->list_offset == 7 && r->queue_version == 4);
+    CHECK(strcmp(r->items[0].title, "Żółw") == 0 && r->items[0].album == NULL);
+    CHECK(r->items[1].title == NULL && r->items[1].duration_ms == -1);
+    CHECK(strcmp(r->items[1].uri, URI_JA) == 0);
+    protocol_message_free(got);
+    got = NULL;
+
+    /* Złe elementy nie wychodzą i nie wchodzą. */
+    items[1].uri = "bez-schematu";
+    CHECK(protocol_serialize(&page, &line, NULL) == PROTOCOL_ERR_INVAL);
+    items[1].uri = URI_JA;
+    items[1].duration_ms = -2;
+    CHECK(protocol_serialize(&page, &line, NULL) == PROTOCOL_ERR_INVAL);
+    items[1].duration_ms = -1;
+    CHECK(parse_str("{\"id\":1,\"ok\":true,\"result\":{\"queue_version\":0,\"queue_length\":1,"
+                    "\"queue_index\":0,\"offset\":0,\"items\":[{\"uri\":\"local:a\",\"title\":5,"
+                    "\"artist\":null,\"album\":null,\"duration_ms\":-1}]}}",
+                    &got) == PROTOCOL_ERR_MESSAGE);
+    CHECK(parse_str("{\"id\":1,\"ok\":true,\"result\":{\"queue_version\":0,\"queue_length\":1,"
+                    "\"queue_index\":0,\"offset\":0,\"items\":{}}}",
+                    &got) == PROTOCOL_ERR_MESSAGE);
+
+    /* Zdarzenie. */
+    protocol_message ev = {.kind = PROTOCOL_MSG_EVENT};
+    ev.u.event.type = PROTOCOL_EVENT_QUEUE_CHANGED;
+    ev.u.event.queue_version = 12;
+    ev.u.event.queue_length = 3;
+    CHECK(roundtrip(&ev, &got) == 0);
+    CHECK(got->u.event.queue_version == 12 && got->u.event.queue_length == 3);
+    protocol_message_free(got);
+    got = NULL;
+    ev.u.event.queue_length = -1;
+    CHECK(protocol_serialize(&ev, &line, NULL) == PROTOCOL_ERR_INVAL);
+    CHECK(parse_str("{\"event\":\"queue_changed\",\"queue_version\":1}", &got) ==
+          PROTOCOL_ERR_MESSAGE);
+
+    /* Przycinanie strony: oszacowanie nie jest mniejsze niż prawdziwy zapis. */
+    char *title = g_strnfill(4096, 'a');
+    title[10] = '"';
+    title[11] = '\n';
+    protocol_queue_item big[3];
+    for (int i = 0; i < 3; i++)
+        big[i] = (protocol_queue_item){
+            .uri = g_strdup(URI_PL), .title = g_strdup(title), .duration_ms = 1000};
+    protocol_message trimmed = page;
+    trimmed.u.response.items = g_memdup2(big, sizeof(big));
+    trimmed.u.response.item_count = 3;
+    const size_t one = protocol_queue_item_json_size(&big[0]);
+    CHECK(protocol_serialize(&trimmed, &line, NULL) == PROTOCOL_OK);
+    const size_t base = strlen("{\"id\":2,\"ok\":true,\"result\":{\"queue_version\":4,"
+                               "\"queue_length\":9,\"queue_index\":-1,\"offset\":7,"
+                               "\"items\":[]}}\n");
+    CHECK(strlen(line) - base <= 3 * one);
+    g_free(line);
+    line = NULL;
+    protocol_queue_trim(&trimmed.u.response, 2 * one + one / 2);
+    CHECK(trimmed.u.response.item_count == 2);
+    protocol_queue_trim(&trimmed.u.response, 1); /* pierwszy zostaje zawsze */
+    CHECK(trimmed.u.response.item_count == 1);
+    CHECK(strcmp(trimmed.u.response.items[0].title, title) == 0);
+    protocol_response_clear(&trimmed.u.response);
+    CHECK(trimmed.u.response.items == NULL && trimmed.u.response.item_count == 0);
+    g_free(title);
+    return 0;
+}
+
 /* Rola mówi o cyklu życia demona, "events" o subskrypcji — niezależnie od siebie. */
 static int test_hello_events(void)
 {
@@ -548,6 +670,11 @@ static const char *const doc_examples[] = {
     "{\"id\":15,\"ok\":true,\"result\":{\"added\":2}}",
     "{\"id\":13,\"cmd\":\"status\"}",
     "{\"id\":14,\"cmd\":\"quit\"}",
+    "{\"id\":16,\"cmd\":\"queue_list\",\"args\":{\"offset\":0,\"limit\":100}}",
+    "{\"id\":16,\"ok\":true,\"result\":{\"queue_version\":3,\"queue_length\":2,\"queue_index\":0,"
+    "\"offset\":0,\"items\":[{\"uri\":\"local:C:/Muzyka/Łąka/żółw.flac\",\"title\":\"Żółw\","
+    "\"artist\":\"Pasmo\",\"album\":\"Łąka\",\"duration_ms\":215000},{\"uri\":\"local:C:/Muzyka/"
+    "b.mp3\",\"title\":null,\"artist\":null,\"album\":null,\"duration_ms\":-1}]}}",
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"playing\",\"position_ms\":61500,\"volume\":80,"
     "\"queue_index\":0,\"queue_length\":2,\"track\":{\"uri\":\"local:C:/Muzyka/Łąka/"
     "żółw.flac\",\"duration_ms\":215000,\"sample_rate\":44100,\"channels\":2,\"bits_per_sample\":"
@@ -577,6 +704,7 @@ static const char *const doc_examples[] = {
     "\"changed\":120,\"removed\":3}",
     "{\"event\":\"library_scan_finished\",\"scan_id\":7,\"total\":10023,\"scanned\":10023,"
     "\"changed\":250,\"removed\":3,\"failed\":2,\"cancelled\":false}",
+    "{\"event\":\"queue_changed\",\"queue_version\":4,\"queue_length\":12}",
     "{\"id\":5,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"position_ms musi być "
     "liczbą >= 0\"}}",
     "{\"id\":null,\"ok\":false,\"error\":{\"code\":\"parse_error\",\"message\":\"niepoprawny "
@@ -1492,7 +1620,7 @@ int main(void)
         test_uri,        test_malicious,        test_tolerated,
         test_parse_info, test_error_response,   test_serialize_invalid,
         test_line_limit, test_deep_nesting,     test_framer,
-        test_fuzz,       test_library_messages,
+        test_fuzz,       test_library_messages, test_queue_list,
     };
 
     for (size_t i = 0; i < G_N_ELEMENTS(tests); i++) {

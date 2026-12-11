@@ -34,6 +34,7 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_LIBRARY_SCAN] = "library_scan",
     [PROTOCOL_CMD_QUEUE_REPLACE] = "queue_replace",
     [PROTOCOL_CMD_LIBRARY_SCAN_CANCEL] = "library_scan_cancel",
+    [PROTOCOL_CMD_QUEUE_LIST] = "queue_list",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -43,6 +44,7 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_VOLUME_CHANGED] = "volume_changed",
     [PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS] = "library_scan_progress",
     [PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED] = "library_scan_finished",
+    [PROTOCOL_EVENT_QUEUE_CHANGED] = "queue_changed",
 };
 
 static const char *const role_names[PROTOCOL_ROLE_COUNT] = {
@@ -238,6 +240,9 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
         return c->path != NULL && c->path[0] != '\0';
+    case PROTOCOL_CMD_QUEUE_LIST:
+        return in_range(c->offset, 0, PROTOCOL_MAX_ID) &&
+               in_range(c->limit, 1, PROTOCOL_QUEUE_LIST_MAX);
     case PROTOCOL_CMD_LIBRARY_FOLDERS:
     case PROTOCOL_CMD_LIBRARY_SCAN:
     case PROTOCOL_CMD_LIBRARY_SCAN_CANCEL:
@@ -267,6 +272,11 @@ static bool scan_valid(const protocol_scan *s)
     return in_range(s->scan_id, 1, PROTOCOL_MAX_ID) && in_range(s->total, 0, PROTOCOL_MAX_ID) &&
            in_range(s->scanned, 0, PROTOCOL_MAX_ID) && in_range(s->changed, 0, PROTOCOL_MAX_ID) &&
            in_range(s->removed, 0, PROTOCOL_MAX_ID) && in_range(s->failed, 0, PROTOCOL_MAX_ID);
+}
+
+static bool queue_item_valid(const protocol_queue_item *it)
+{
+    return protocol_uri_is_valid(it->uri) && in_range(it->duration_ms, -1, PROTOCOL_MAX_ID);
 }
 
 static bool response_valid(const protocol_response *r)
@@ -302,6 +312,18 @@ static bool response_valid(const protocol_response *r)
         return true;
     case PROTOCOL_RESULT_SCAN:
         return in_range(r->scan_id, 1, PROTOCOL_MAX_ID);
+    case PROTOCOL_RESULT_QUEUE_LIST:
+        if (!in_range(r->queue_version, 0, PROTOCOL_MAX_ID) ||
+            !in_range(r->queue_length, 0, PROTOCOL_MAX_ID) ||
+            !in_range(r->queue_index, -1, PROTOCOL_MAX_ID) ||
+            !in_range(r->list_offset, 0, PROTOCOL_MAX_ID) ||
+            (r->item_count > 0 && r->items == NULL))
+            return false;
+        for (size_t i = 0; i < r->item_count; i++) {
+            if (!queue_item_valid(&r->items[i]))
+                return false;
+        }
+        return true;
     }
     return false;
 }
@@ -322,6 +344,9 @@ static bool event_valid(const protocol_event *e)
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
         return scan_valid(&e->scan);
+    case PROTOCOL_EVENT_QUEUE_CHANGED:
+        return in_range(e->queue_version, 0, PROTOCOL_MAX_ID) &&
+               in_range(e->queue_length, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -341,10 +366,24 @@ static void track_clear(protocol_track *t)
     free_str(t->codec);
 }
 
+static void queue_item_clear(protocol_queue_item *it)
+{
+    free_str(it->uri);
+    free_str(it->title);
+    free_str(it->artist);
+    free_str(it->album);
+    memset(it, 0, sizeof(*it));
+}
+
 void protocol_response_clear(protocol_response *r)
 {
     if (r == NULL)
         return;
+    for (size_t i = 0; r->items != NULL && i < r->item_count; i++)
+        queue_item_clear(&r->items[i]);
+    g_free(r->items);
+    r->items = NULL;
+    r->item_count = 0;
     free_str(r->error_message);
     free_str(r->server);
     track_clear(&r->track);
@@ -449,6 +488,16 @@ static int json_const_str(yyjson_val *v, const char **out, int bad)
     if (rc == PROTOCOL_OK)
         *out = copy;
     return rc;
+}
+
+/* Napis albo null (*out = NULL). */
+static int json_opt_str(yyjson_val *v, const char **out, int bad)
+{
+    if (yyjson_is_null(v)) {
+        *out = NULL;
+        return PROTOCOL_OK;
+    }
+    return json_const_str(v, out, bad);
 }
 
 /* Indeks nazwy w tablicy albo -1. */
@@ -599,6 +648,16 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
         rc = json_const_str(yyjson_obj_get(args, "path"), &c->path, PROTOCOL_ERR_ARGS);
         break;
+    case PROTOCOL_CMD_QUEUE_LIST: {
+        c->offset = 0;
+        c->limit = PROTOCOL_QUEUE_LIST_DEFAULT;
+        yyjson_val *offset = yyjson_obj_get(args, "offset");
+        yyjson_val *limit = yyjson_obj_get(args, "limit");
+        if ((offset != NULL && !json_i64(offset, &c->offset)) ||
+            (limit != NULL && !json_i64(limit, &c->limit)))
+            return PROTOCOL_ERR_ARGS;
+        break;
+    }
     default:
         break;
     }
@@ -606,6 +665,21 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
         return rc;
 
     return command_valid(c) ? PROTOCOL_OK : PROTOCOL_ERR_ARGS;
+}
+
+/* Element kolejki: {"uri","title","artist","album" (napis albo null),"duration_ms"}. */
+static int parse_queue_item(yyjson_val *obj, protocol_queue_item *it)
+{
+    if (!json_i64(yyjson_obj_get(obj, "duration_ms"), &it->duration_ms))
+        return PROTOCOL_ERR_MESSAGE;
+    int rc = json_const_str(yyjson_obj_get(obj, "uri"), &it->uri, PROTOCOL_ERR_MESSAGE);
+    if (rc == PROTOCOL_OK)
+        rc = json_opt_str(yyjson_obj_get(obj, "title"), &it->title, PROTOCOL_ERR_MESSAGE);
+    if (rc == PROTOCOL_OK)
+        rc = json_opt_str(yyjson_obj_get(obj, "artist"), &it->artist, PROTOCOL_ERR_MESSAGE);
+    if (rc == PROTOCOL_OK)
+        rc = json_opt_str(yyjson_obj_get(obj, "album"), &it->album, PROTOCOL_ERR_MESSAGE);
+    return rc;
 }
 
 /* Folder: {"id","path","scanned_at" (liczba albo null),"tracks"}. */
@@ -624,6 +698,36 @@ static int parse_folder(yyjson_val *obj, protocol_folder *f)
 
 static int parse_result(yyjson_val *result, protocol_response *r)
 {
+    if (yyjson_obj_get(result, "items") != NULL) {
+        r->result = PROTOCOL_RESULT_QUEUE_LIST;
+        if (!json_i64(yyjson_obj_get(result, "queue_version"), &r->queue_version) ||
+            !json_i64(yyjson_obj_get(result, "queue_length"), &r->queue_length) ||
+            !json_i64(yyjson_obj_get(result, "queue_index"), &r->queue_index) ||
+            !json_i64(yyjson_obj_get(result, "offset"), &r->list_offset))
+            return PROTOCOL_ERR_MESSAGE;
+        yyjson_val *arr = yyjson_obj_get(result, "items");
+        if (!yyjson_is_arr(arr))
+            return PROTOCOL_ERR_MESSAGE;
+        const size_t count = yyjson_arr_size(arr);
+        if (count == 0)
+            return PROTOCOL_OK;
+        r->items = g_try_malloc0_n(count, sizeof(protocol_queue_item));
+        if (r->items == NULL)
+            return PROTOCOL_ERR_NOMEM;
+        size_t idx, max;
+        yyjson_val *item;
+        yyjson_arr_foreach(arr, idx, max, item)
+        {
+            if (!yyjson_is_obj(item))
+                return PROTOCOL_ERR_MESSAGE;
+            r->item_count = idx + 1;
+            const int rc = parse_queue_item(item, &r->items[idx]);
+            if (rc != PROTOCOL_OK)
+                return rc;
+        }
+        return PROTOCOL_OK;
+    }
+
     if (yyjson_obj_get(result, "server") != NULL) {
         r->result = PROTOCOL_RESULT_HELLO;
         yyjson_val *events = yyjson_obj_get(result, "events");
@@ -795,6 +899,11 @@ static int parse_event(yyjson_val *root, protocol_event *e)
         }
         break;
     }
+    case PROTOCOL_EVENT_QUEUE_CHANGED:
+        if (!json_i64(yyjson_obj_get(root, "queue_version"), &e->queue_version) ||
+            !json_i64(yyjson_obj_get(root, "queue_length"), &e->queue_length))
+            return PROTOCOL_ERR_MESSAGE;
+        break;
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -929,6 +1038,10 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
         chk(ok, yyjson_mut_obj_add_str(doc, args, "path", c->path));
         break;
+    case PROTOCOL_CMD_QUEUE_LIST:
+        chk(ok, yyjson_mut_obj_add_int(doc, args, "offset", c->offset));
+        chk(ok, yyjson_mut_obj_add_int(doc, args, "limit", c->limit));
+        break;
     default:
         break;
     }
@@ -947,6 +1060,27 @@ static yyjson_mut_val *build_folder(yyjson_mut_doc *doc, const protocol_folder *
     else
         chk(ok, yyjson_mut_obj_add_null(doc, obj, "scanned_at"));
     chk(ok, yyjson_mut_obj_add_int(doc, obj, "tracks", f->tracks));
+    return obj;
+}
+
+static void add_opt_str(yyjson_mut_doc *doc, yyjson_mut_val *obj, const char *key,
+                        const char *value, bool *ok)
+{
+    if (value != NULL)
+        chk(ok, yyjson_mut_obj_add_str(doc, obj, key, value));
+    else
+        chk(ok, yyjson_mut_obj_add_null(doc, obj, key));
+}
+
+static yyjson_mut_val *build_queue_item(yyjson_mut_doc *doc, const protocol_queue_item *it,
+                                        bool *ok)
+{
+    yyjson_mut_val *obj = yyjson_mut_obj(doc);
+    chk(ok, yyjson_mut_obj_add_str(doc, obj, "uri", it->uri));
+    add_opt_str(doc, obj, "title", it->title, ok);
+    add_opt_str(doc, obj, "artist", it->artist, ok);
+    add_opt_str(doc, obj, "album", it->album, ok);
+    chk(ok, yyjson_mut_obj_add_int(doc, obj, "duration_ms", it->duration_ms));
     return obj;
 }
 
@@ -1001,6 +1135,17 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
     case PROTOCOL_RESULT_SCAN:
         chk(ok, yyjson_mut_obj_add_int(doc, result, "scan_id", r->scan_id));
         break;
+    case PROTOCOL_RESULT_QUEUE_LIST: {
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "queue_version", r->queue_version));
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "queue_length", r->queue_length));
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "queue_index", r->queue_index));
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "offset", r->list_offset));
+        yyjson_mut_val *arr = yyjson_mut_arr(doc);
+        for (size_t i = 0; i < r->item_count; i++)
+            chk(ok, yyjson_mut_arr_append(arr, build_queue_item(doc, &r->items[i], ok)));
+        chk(ok, yyjson_mut_obj_add_val(doc, result, "items", arr));
+        break;
+    }
     case PROTOCOL_RESULT_NONE:
         break;
     }
@@ -1039,9 +1184,62 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
             chk(ok, yyjson_mut_obj_add_bool(doc, root, "cancelled", e->scan.cancelled));
         }
         break;
+    case PROTOCOL_EVENT_QUEUE_CHANGED:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "queue_version", e->queue_version));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "queue_length", e->queue_length));
+        break;
     case PROTOCOL_EVENT_COUNT:
         break;
     }
+}
+
+/*
+ * Górne oszacowanie zapisu napisu JSON z cudzysłowami: '"' i '\\' dają 2 bajty,
+ * znaki sterujące najwyżej 6 (\u00XX), reszta UTF-8 bez zmian (yyjson bez
+ * flag nie zamienia znaków spoza ASCII na \u).
+ */
+static size_t json_string_size(const char *s)
+{
+    if (s == NULL)
+        return 4; /* null */
+    size_t n = 2;
+    for (const unsigned char *p = (const unsigned char *)s; *p != '\0'; p++) {
+        if (*p == '"' || *p == '\\')
+            n += 2;
+        else if (*p < 0x20)
+            n += 6;
+        else
+            n += 1;
+    }
+    return n;
+}
+
+size_t protocol_queue_item_json_size(const protocol_queue_item *item)
+{
+    /* {"uri":,"title":,"artist":,"album":,"duration_ms":} + przecinek + liczba */
+    const size_t fixed = 52 + 1 + 20;
+    if (item == NULL)
+        return fixed;
+    return fixed + json_string_size(item->uri) + json_string_size(item->title) +
+           json_string_size(item->artist) + json_string_size(item->album);
+}
+
+void protocol_queue_trim(protocol_response *r, size_t budget)
+{
+    if (r == NULL || r->items == NULL)
+        return;
+    size_t used = 0;
+    size_t keep = 0;
+    while (keep < r->item_count) {
+        const size_t size = protocol_queue_item_json_size(&r->items[keep]);
+        if (keep > 0 && used + size > budget)
+            break;
+        used += size;
+        keep++;
+    }
+    for (size_t i = keep; i < r->item_count; i++)
+        queue_item_clear(&r->items[i]);
+    r->item_count = keep;
 }
 
 int protocol_serialize(const protocol_message *msg, char **out_line, size_t *out_len)

@@ -144,6 +144,21 @@ gboolean apollon_glow_get_active(ApollonGlow *glow)
     return gtk_widget_has_css_class(GTK_WIDGET(glow), "active");
 }
 
+void apollon_glow_set_strong(ApollonGlow *glow, gboolean strong)
+{
+    g_return_if_fail(APOLLON_IS_GLOW(glow));
+    if (strong)
+        gtk_widget_add_css_class(GTK_WIDGET(glow), "strong");
+    else
+        gtk_widget_remove_css_class(GTK_WIDGET(glow), "strong");
+}
+
+gboolean apollon_glow_get_strong(ApollonGlow *glow)
+{
+    g_return_val_if_fail(APOLLON_IS_GLOW(glow), FALSE);
+    return gtk_widget_has_css_class(GTK_WIDGET(glow), "strong");
+}
+
 void apollon_glow_set_track(ApollonGlow *glow, const char *key)
 {
     g_return_if_fail(APOLLON_IS_GLOW(glow));

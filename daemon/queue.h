@@ -31,6 +31,12 @@ void queue_clear(queue *q);
 
 size_t queue_length(const queue *q);
 
+/*
+ * Licznik zmian zawartości: rośnie przy każdym niepustym queue_add() i przy
+ * queue_clear() niepustej kolejki; ruch bieżącej pozycji go nie zmienia.
+ */
+uint64_t queue_version(const queue *q);
+
 /* Bieżąca pozycja; -1, gdy żaden utwór nie jest bieżący. */
 int64_t queue_index(const queue *q);
 
