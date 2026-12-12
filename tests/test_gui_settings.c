@@ -24,10 +24,11 @@ static int failed;
 
 static bool is_empty(const gui_settings *s)
 {
-    return s->width == 0 && s->height == 0 && !s->maximized && !s->has_position &&
-           s->view == NULL && s->albums_sort == NULL && s->artists_sort == NULL &&
-           s->tracks_sort == NULL && !s->tracks_descending && s->volume_before_mute == 0 &&
-           !s->mini_has_position && !s->mini_on_top && !s->notifications_off;
+    return s->width == 0 && s->height == 0 && !s->maximized && !s->queue_panel &&
+           !s->has_position && s->view == NULL && s->albums_sort == NULL &&
+           s->artists_sort == NULL && s->tracks_sort == NULL && !s->tracks_descending &&
+           s->volume_before_mute == 0 && !s->mini_has_position && !s->mini_on_top &&
+           !s->notifications_off;
 }
 
 static void write_file(const char *path, const char *text)
@@ -64,6 +65,7 @@ int main(int argc, char **argv)
     const gui_settings want = {.width = 1280,
                                .height = 800,
                                .maximized = true,
+                               .queue_panel = true,
                                .has_position = true,
                                .x = -1200,
                                .y = 40,
@@ -81,6 +83,7 @@ int main(int argc, char **argv)
     CHECK(s.artists_sort != NULL && strcmp(s.artists_sort, "plays") == 0);
     CHECK(s.tracks_sort != NULL && strcmp(s.tracks_sort, "duration") == 0 && s.tracks_descending);
     CHECK(s.volume_before_mute == 45);
+    CHECK(s.queue_panel);
     gui_settings_clear(&s);
     CHECK(is_empty(&s));
 

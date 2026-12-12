@@ -694,8 +694,8 @@ out:
 static bool queue_rows(void *data)
 {
     ctx *c = data;
-    ApollonNowView *now = apollon_window_get_now_view(c->win);
-    return g_list_model_get_n_items(apollon_now_view_get_next_model(now)) == 2;
+    return g_list_model_get_n_items(
+               G_LIST_MODEL(apollon_queue_get_next_model(apollon_window_get_queue(c->win)))) == 2;
 }
 
 static void test_queue(ctx *c)
@@ -709,18 +709,22 @@ static void test_queue(ctx *c)
     const protocol_track t = {.uri = uris[0], .duration_ms = 200000, .codec = "flac"};
     apollon_now_view_set_state(now, PROTOCOL_STATE_PLAYING);
     apollon_now_view_set_track(now, &t, apollon_library_find_track(c->lib, uris[0]));
-    apollon_now_view_set_queue(now, items, 3);
-    apollon_now_view_set_queue_index(now, 0);
+    apollon_queue_set_items(apollon_window_get_queue(c->win), items, 3, 1);
+    apollon_queue_set_index(apollon_window_get_queue(c->win), 0);
     apollon_window_open_now_playing(c->win, TRUE);
     CHECK(spin_until(queue_rows, c, 10000));
-    GtkWidget *list = apollon_now_view_get_child(now, "queue_list");
+    GtkWidget *list =
+        GTK_WIDGET(apollon_queue_panel_get_list(apollon_now_view_get_queue_panel(now)));
     CHECK(list != NULL);
     CHECK((row = wait_cell(list, GTK_TYPE_BOX, 1)) != NULL);
     CHECK(open_menu(row));
-    /* Album i wykonawca z biblioteki; bez zaznaczania wielu. */
+    /* Album i wykonawca z biblioteki; pozycja bezwzględna do „Usuń z kolejki”. */
     CHECK(target_count(c) == 1);
     CHECK(g_strcmp0(apollon_track_actions_get_target(actions(c))->uris[0], uris[2]) == 0);
-    CHECK(menu_is(c, "play-next,enqueue,playlists,go-album,go-artist,show-folder"));
+    CHECK(apollon_track_actions_get_target(actions(c))->item_count == 1 &&
+          apollon_track_actions_get_target(actions(c))->item_ids[0] == 2);
+    CHECK(
+        menu_is(c, "play-next,enqueue,playlists,go-album,go-artist,show-folder,remove-from-queue"));
     guint before = sent->len;
     act(c, "track.play-next", NULL);
     sent_cmd *s = wait_sent(before, PROTOCOL_CMD_QUEUE_PLAY_NEXT);

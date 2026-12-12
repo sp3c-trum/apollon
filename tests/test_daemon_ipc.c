@@ -1252,6 +1252,41 @@ static int test_queue_list(void)
                                "{\"id\":99,\"cmd\":\"queue_list\",\"args\":{\"limit\":501}}",
                                PROTOCOL_ERROR_BAD_ARGS));
 
+    /*
+     * „Odtwórz następne” bez bieżącego: na początek, ze znacznikiem next po drodze przez
+     * main.c (tagi z biblioteki); strażnik wersji: stara → conflict.
+     */
+    {
+        char *next_line = NULL;
+        protocol_message pn = {.kind = PROTOCOL_MSG_COMMAND};
+        pn.u.command.id = 101;
+        pn.u.command.cmd = PROTOCOL_CMD_QUEUE_PLAY_NEXT;
+        pn.u.command.uris = &uris[1];
+        pn.u.command.uri_count = 1;
+        const bool sent = protocol_serialize(&pn, &next_line, NULL) == PROTOCOL_OK &&
+                          client_send_raw(tc, next_line, strlen(next_line));
+        g_free(next_line);
+        CHECK(sent);
+    }
+    msg = client_recv_response(tc, 101);
+    CHECK(msg != NULL && msg->u.response.ok);
+    protocol_message_free(msg);
+    msg = list_page(tc, 102, 0, 3);
+    CHECK(msg != NULL && msg->u.response.item_count == 3);
+    CHECK(msg->u.response.items[0].next && strcmp(msg->u.response.items[0].uri, uris[1]) == 0);
+    CHECK(msg->u.response.items[0].title != NULL);
+    CHECK(!msg->u.response.items[1].next && !msg->u.response.items[2].next);
+    {
+        char *stale = g_strdup_printf("{\"id\":103,\"cmd\":\"queue_move\",\"args\":{\"from\":0,"
+                                      "\"count\":1,\"to\":1,\"queue_version\":%lld}}",
+                                      (long long)(msg->u.response.queue_version - 1));
+        const bool conflict = client_command_fails(tc, 103, stale, PROTOCOL_ERROR_CONFLICT);
+        g_free(stale);
+        CHECK(conflict);
+    }
+    protocol_message_free(msg);
+    msg = NULL;
+
     CHECK(client_command_ok(tc, 100, "{\"id\":100,\"cmd\":\"queue_clear\"}"));
     CHECK(quit_daemon(name, proc));
     g_clear_object(&proc);

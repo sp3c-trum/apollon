@@ -154,6 +154,11 @@ int queue_insert(queue *q, size_t position, char *const *uris, size_t count)
     return insert(q, position, uris, count, 0);
 }
 
+int queue_insert_marked(queue *q, size_t position, char *const *uris, size_t count)
+{
+    return insert(q, position, uris, count, 1);
+}
+
 /* Za bieżącym i za oznaczonymi tuż za nim; bez bieżącego od początku. */
 static size_t play_next_position(const queue *q)
 {

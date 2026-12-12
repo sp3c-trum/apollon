@@ -673,8 +673,9 @@ static const char *const doc_examples[] = {
     "{\"id\":16,\"cmd\":\"queue_list\",\"args\":{\"offset\":0,\"limit\":100}}",
     "{\"id\":16,\"ok\":true,\"result\":{\"queue_version\":3,\"queue_length\":2,\"queue_index\":0,"
     "\"offset\":0,\"items\":[{\"uri\":\"local:C:/Muzyka/Łąka/żółw.flac\",\"title\":\"Żółw\","
-    "\"artist\":\"Pasmo\",\"album\":\"Łąka\",\"duration_ms\":215000},{\"uri\":\"local:C:/Muzyka/"
-    "b.mp3\",\"title\":null,\"artist\":null,\"album\":null,\"duration_ms\":-1}]}}",
+    "\"artist\":\"Pasmo\",\"album\":\"Łąka\",\"duration_ms\":215000,\"next\":false},{\"uri\":"
+    "\"local:C:/Muzyka/b.mp3\",\"title\":null,\"artist\":null,\"album\":null,\"duration_ms\":-1,"
+    "\"next\":true}]}}",
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"playing\",\"position_ms\":61500,\"volume\":80,"
     "\"queue_index\":0,\"queue_length\":2,\"track\":{\"uri\":\"local:C:/Muzyka/Łąka/"
     "żółw.flac\",\"duration_ms\":215000,\"sample_rate\":44100,\"channels\":2,\"bits_per_sample\":"
@@ -736,6 +737,13 @@ static const char *const doc_examples[] = {
     "{\"id\":43,\"cmd\":\"queue_move\",\"args\":{\"from\":4,\"count\":2,\"to\":0}}",
     "{\"id\":43,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"blok albo cel "
     "poza kolejką\"}}",
+    "{\"id\":46,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/b.mp3\"],"
+    "\"position\":1,\"next\":true}}",
+    "{\"id\":44,\"cmd\":\"queue_remove\",\"args\":{\"from\":1,\"count\":5,\"queue_version\":7}}",
+    "{\"id\":45,\"cmd\":\"queue_move\",\"args\":{\"from\":4,\"count\":1,\"to\":2,"
+    "\"queue_version\":7}}",
+    "{\"id\":45,\"ok\":false,\"error\":{\"code\":\"conflict\",\"message\":\"kolejka się "
+    "zmieniła\"}}",
     "{\"id\":5,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"position_ms musi być "
     "liczbą >= 0\"}}",
     "{\"id\":null,\"ok\":false,\"error\":{\"code\":\"parse_error\",\"message\":\"niepoprawny "
@@ -855,6 +863,20 @@ static int test_queue_edit_messages(void)
           got->u.command.indices[0] == 0 && got->u.command.indices[1] == 7);
     protocol_message_free(got);
     got = NULL;
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"from\":2,\"count\":3,"
+                    "\"queue_version\":9}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.index_count == 0 && got->u.command.remove_from == 2 &&
+          got->u.command.remove_count == 3 && got->u.command.has_queue_version &&
+          got->u.command.queue_version == 9);
+    protocol_message_free(got);
+    got = NULL;
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/a.flac\"],"
+                    "\"position\":1,\"queue_version\":4}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.has_queue_version && got->u.command.queue_version == 4);
+    protocol_message_free(got);
+    got = NULL;
     CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":0,\"count\":1,"
                     "\"to\":0}}",
                     &got) == PROTOCOL_OK);
@@ -877,6 +899,15 @@ static int test_queue_edit_messages(void)
         "{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":-1,\"count\":1,\"to\":1}}",
         "{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":0,\"count\":1}}",
         "{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":0,\"count\":1,\"to\":-3}}",
+        // clang-format off
+        "{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":0,\"count\":1,\"to\":1,\"queue_version\":\"7\"}}",
+        // clang-format on
+        "{\"id\":1,\"cmd\":\"queue_remove\"}",
+        "{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"from\":0}}",
+        "{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"from\":0,\"count\":0}}",
+        "{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"from\":-1,\"count\":2}}",
+        "{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"indices\":[1],\"from\":0,\"count\":1}}",
+        "{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"indices\":[1],\"queue_version\":-1}}",
     };
     for (size_t i = 0; i < G_N_ELEMENTS(bad); i++) {
         if (parse_str(bad[i], &got) != PROTOCOL_ERR_ARGS) {

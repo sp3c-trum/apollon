@@ -66,6 +66,7 @@ void gui_settings_load(const char *path, gui_settings *out)
             out->height = h;
         }
         out->maximized = g_key_file_get_boolean(kf, GROUP_WINDOW, "maximized", NULL);
+        out->queue_panel = g_key_file_get_boolean(kf, GROUP_WINDOW, "queue_panel", NULL);
         int x = 0, y = 0;
         if (get_int(kf, GROUP_WINDOW, "x", &x) && get_int(kf, GROUP_WINDOW, "y", &y)) {
             out->has_position = true;
@@ -116,6 +117,7 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_integer(kf, GROUP_WINDOW, "height", s->height);
     }
     g_key_file_set_boolean(kf, GROUP_WINDOW, "maximized", s->maximized);
+    g_key_file_set_boolean(kf, GROUP_WINDOW, "queue_panel", s->queue_panel);
     if (s->has_position) {
         g_key_file_set_integer(kf, GROUP_WINDOW, "x", s->x);
         g_key_file_set_integer(kf, GROUP_WINDOW, "y", s->y);

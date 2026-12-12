@@ -434,6 +434,13 @@ char *ui_text_added_to_queue(int64_t n)
         ngettext("Dodano %s utwór do kolejki", "Dodano %s utworów do kolejki", plural_of(n)), n);
 }
 
+char *ui_text_removed_from_queue(int64_t n)
+{
+    /* Translators: toast po usunięciu z kolejki albo „Wyczyść”. */
+    return with_number(
+        ngettext("Usunięto %s utwór z kolejki", "Usunięto %s utworów z kolejki", plural_of(n)), n);
+}
+
 char *ui_text_play_next(int64_t n)
 {
     /* Translators: toast po „Odtwórz następne”. */

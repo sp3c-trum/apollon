@@ -180,6 +180,9 @@ int main(int argc, char **argv)
     expect(ui_text_added_to_queue(1), "Dodano 1 utwór do kolejki", "toast");
     expect(ui_text_added_to_queue(3), "Dodano 3 utwory do kolejki", "toast");
     expect(ui_text_added_to_queue(12), "Dodano 12 utworów do kolejki", "toast");
+    expect(ui_text_removed_from_queue(1), "Usunięto 1 utwór z kolejki", "toast");
+    expect(ui_text_removed_from_queue(4), "Usunięto 4 utwory z kolejki", "toast");
+    expect(ui_text_removed_from_queue(25), "Usunięto 25 utworów z kolejki", "toast");
     expect(ui_text_play_next(1), "1 utwór zagra jako następny", "toast");
     expect(ui_text_play_next(2), "2 utwory zagrają jako następne", "toast");
     expect(ui_text_play_next(5), "5 utworów zagra jako następne", "toast");

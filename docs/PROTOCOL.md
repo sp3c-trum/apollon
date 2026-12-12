@@ -180,10 +180,10 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `queue_clear` | — | — |
 | `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0) | `added` |
 | `queue_list` | opcjonalnie `offset` (≥ 0, domyślnie 0) i `limit` (1–500, domyślnie 100) | strona kolejki, patrz niżej |
-| `queue_insert` | `uris` (niepusta tablica URI), `position` (≥ 0) | `added` |
+| `queue_insert` | `uris` (niepusta tablica URI), `position` (≥ 0), opcjonalnie `next` (bool) i `queue_version` | `added` |
 | `queue_play_next` | `uris` (niepusta tablica URI) | `added` |
-| `queue_remove` | `indices` (niepusta tablica pozycji kolejki, od 0) | — |
-| `queue_move` | `from` (≥ 0), `count` (≥ 1), `to` (≥ 0) | — |
+| `queue_remove` | `indices` (niepusta tablica pozycji kolejki, od 0) albo zakres `from` (≥ 0) i `count` (≥ 1); opcjonalnie `queue_version` | — |
+| `queue_move` | `from` (≥ 0), `count` (≥ 1), `to` (≥ 0), opcjonalnie `queue_version` | — |
 | `status` | — | stan, patrz niżej |
 | `quit` | — | — |
 | `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
@@ -281,7 +281,26 @@ Przykłady:
 {"id":42,"cmd":"queue_remove","args":{"indices":[3,0]}}
 {"id":43,"cmd":"queue_move","args":{"from":4,"count":2,"to":0}}
 {"id":43,"ok":false,"error":{"code":"bad_args","message":"blok albo cel poza kolejką"}}
+{"id":44,"cmd":"queue_remove","args":{"from":1,"count":5,"queue_version":7}}
+{"id":46,"cmd":"queue_insert","args":{"uris":["local:C:/Muzyka/b.mp3"],"position":1,"next":true}}
+{"id":45,"cmd":"queue_move","args":{"from":4,"count":1,"to":2,"queue_version":7}}
+{"id":45,"ok":false,"error":{"code":"conflict","message":"kolejka się zmieniła"}}
 ```
+
+**Strażnik wersji.** `queue_insert`, `queue_remove` i `queue_move` przyjmują opcjonalne
+`queue_version` — wersję kolejki (`queue_list`, `queue_changed`), na której klient
+policzył pozycje. Gdy kolejka ma już inną wersję (zmieniła się, a zdarzenie mogło
+jeszcze nie dotrzeć), polecenie kończy się błędem `conflict` i nic nie zmienia. Sam
+ruch bieżącej pozycji (`track_changed`) wersji nie zmienia, więc indeksy bezwzględne
+zostają ważne. Bez `queue_version` polecenia działają jak zawsze.
+
+**`next` w `queue_insert`.** `"next":true` oznacza wstawione jak `queue_play_next`
+(znacznik z `queue_list`), ale na podanej pozycji — klient przywraca tak usunięte
+pozycje razem z ich znacznikami (GUI: „Cofnij”).
+
+**Zakres w `queue_remove`.** `{"from":F,"count":N}` usuwa pozycje F … F+N−1 — to samo
+co `indices` z tymi liczbami (także zasady usuwania bieżącego), bez długiej listy.
+Podanie `indices` razem z `from`/`count` → `bad_args`; zakres poza kolejką → `bad_args`.
 
 **Pamięć kolejki.** Demon zapamiętuje kolejkę w bazie biblioteki (`DATABASE.md`,
 `queue_items` i `queue_state`): zawartość ok. 2 s po ostatniej zmianie (seria zmian to
@@ -304,12 +323,14 @@ zawsze. Bez bazy biblioteki kolejka nie jest zapamiętywana.
 | `offset` | liczba | pozycja pierwszego elementu `items` |
 | `items` | tablica | elementy od `offset`, po kolei |
 
-Element: `uri`, `title`, `artist`, `album` (napisy albo `null`) i `duration_ms` (−1 =
-nieznany). Tagi i czas pochodzą z biblioteki; plik spoza niej (albo demon bez bazy) ma
-`null` i −1.
+Element: `uri`, `title`, `artist`, `album` (napisy albo `null`), `duration_ms` (−1 =
+nieznany) i `next` — `true`, gdy pozycję dodało `queue_play_next` i bieżący utwór jeszcze
+jej nie minął (znacznik przechodzi z pozycją przy `queue_move`; klient bez tego pola
+przyjmuje `false`). Tagi i czas pochodzą z biblioteki; plik spoza niej (albo demon bez
+bazy) ma `null` i −1.
 
 ```
-{"id":16,"ok":true,"result":{"queue_version":3,"queue_length":2,"queue_index":0,"offset":0,"items":[{"uri":"local:C:/Muzyka/Łąka/żółw.flac","title":"Żółw","artist":"Pasmo","album":"Łąka","duration_ms":215000},{"uri":"local:C:/Muzyka/b.mp3","title":null,"artist":null,"album":null,"duration_ms":-1}]}}
+{"id":16,"ok":true,"result":{"queue_version":3,"queue_length":2,"queue_index":0,"offset":0,"items":[{"uri":"local:C:/Muzyka/Łąka/żółw.flac","title":"Żółw","artist":"Pasmo","album":"Łąka","duration_ms":215000,"next":false},{"uri":"local:C:/Muzyka/b.mp3","title":null,"artist":null,"album":null,"duration_ms":-1,"next":true}]}}
 ```
 
 **Wersja kolejki.** `queue_version` rośnie przy każdej zmianie zawartości kolejki

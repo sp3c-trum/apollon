@@ -318,9 +318,10 @@
                     </child>
                     <!-- Kolejka: „Teraz odtwarzane” z panelem kolejki. -->
                     <child>
-                      <object class="GtkButton" id="queue_button">
+                      <object class="GtkToggleButton" id="queue_button">
                         <property name="icon-name">view-list-bullet-symbolic</property>
-                        <property name="tooltip-text" translatable="yes">Kolejka</property>
+                        <property name="tooltip-text" translatable="yes">Kolejka (Ctrl+Q)</property>
+                        <property name="action-name">win.show-queue</property>
                         <property name="valign">center</property>
                         <accessibility>
                           <property name="label" translatable="yes">Kolejka</property>

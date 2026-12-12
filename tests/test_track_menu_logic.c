@@ -63,9 +63,14 @@ static void test_items(void)
     CHECK(c->item_count == 2 && c->uris != t->uris && g_strcmp0(c->uris[1], t->uris[1]) == 0);
     track_target_free(c);
     track_target_free(t);
-    /* Kolejka: jak Utwory, bez usuwania z playlisty. */
+    /* Kolejka: jak Utwory, bez usuwania z playlisty; z pozycjami — „Usuń z kolejki”. */
     t = tracks(TRACK_PLACE_QUEUE, 1, 5, 0);
     CHECK(track_menu_items(t) == (BASE | TRACK_MENU_GO_ALBUM | TRACK_MENU_SHOW_FOLDER));
+    t->item_ids = g_new0(int64_t, 1);
+    t->item_ids[0] = 4;
+    t->item_count = 1;
+    CHECK(track_menu_items(t) ==
+          (BASE | TRACK_MENU_GO_ALBUM | TRACK_MENU_SHOW_FOLDER | TRACK_MENU_REMOVE_FROM_QUEUE));
     track_target_free(t);
     /* Album w siatce: przejście do albumu i wykonawcy, folder. */
     t = track_target_new(TRACK_PLACE_GRID);

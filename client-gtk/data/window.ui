@@ -25,12 +25,22 @@
         <setter object="now_view" property="narrow">True</setter>
       </object>
     </child>
+    <!-- Panel kolejki (§7, M6.5): lewy panel 240 + kolejka 340 + treść ≥ 600 px
+         mieszczą się od 1180 px; węziej kolejka jest nakładką nad treścią. -->
+    <child>
+      <object class="AdwBreakpoint">
+        <condition>max-width: 1180px</condition>
+        <setter object="queue_split" property="collapsed">True</setter>
+        <setter object="now_view" property="narrow">True</setter>
+      </object>
+    </child>
     <!-- §5: poniżej 900 px panel boczny się chowa (wysuwa go przycisk w nagłówku).
          „Teraz odtwarzane”: okładka 280 px nad opisem. -->
     <child>
       <object class="AdwBreakpoint">
         <condition>max-width: 900px</condition>
         <setter object="split_view" property="collapsed">True</setter>
+        <setter object="queue_split" property="collapsed">True</setter>
         <setter object="now_view" property="narrow">True</setter>
         <setter object="now_view" property="compact">True</setter>
       </object>
@@ -40,6 +50,7 @@
       <object class="AdwBreakpoint">
         <condition>max-width: 640px</condition>
         <setter object="split_view" property="collapsed">True</setter>
+        <setter object="queue_split" property="collapsed">True</setter>
         <setter object="player_bar" property="compact">True</setter>
         <setter object="now_view" property="narrow">True</setter>
         <setter object="now_view" property="compact">True</setter>
@@ -320,6 +331,51 @@
                   </object>
                 </property>
                 <property name="content">
+                  <!-- Panel kolejki po prawej (§7, win.show-queue; Ctrl+Q). -->
+                  <object class="AdwOverlaySplitView" id="queue_split">
+                    <property name="sidebar-position">end</property>
+                    <property name="pin-sidebar">True</property>
+                    <property name="show-sidebar">False</property>
+                    <property name="min-sidebar-width">340</property>
+                    <property name="max-sidebar-width">340</property>
+                    <property name="sidebar">
+                      <object class="AdwToolbarView">
+                        <style>
+                          <class name="queue-side"/>
+                        </style>
+                        <child type="top">
+                          <object class="AdwHeaderBar">
+                            <property name="show-title">False</property>
+                            <child type="start">
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Kolejka</property>
+                                <property name="accessible-role">heading</property>
+                                <style>
+                                  <class name="queue-side-title"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child type="end">
+                              <object class="GtkButton" id="queue_close_button">
+                                <property name="icon-name">window-close-symbolic</property>
+                                <property name="tooltip-text" translatable="yes">Zamknij kolejkę</property>
+                                <property name="action-name">win.show-queue</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Zamknij kolejkę</property>
+                                </accessibility>
+                                <style>
+                                  <class name="flat"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <property name="content">
+                          <object class="ApollonQueuePanel" id="queue_panel"/>
+                        </property>
+                      </object>
+                    </property>
+                    <property name="content">
                   <object class="AdwToolbarView">
                     <style>
                       <class name="content-area"/>
@@ -524,6 +580,8 @@
                       </object>
                         </property>
                       </object>
+                    </property>
+                  </object>
                     </property>
                   </object>
                 </property>

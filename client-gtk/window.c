@@ -16,6 +16,7 @@
 #include "playlist_logic.h"
 #include "playlist_view.h"
 #include "playlists_view.h"
+#include "queue_panel.h"
 #include "track_actions.h"
 #include "tracks_view.h"
 
@@ -45,6 +46,10 @@ struct _ApollonWindow {
     ApollonPlaylistsView *playlists_view;
     GtkListBox *playlist_list;
     GtkButton *new_playlist_button;
+    AdwOverlaySplitView *queue_split;
+    ApollonQueuePanel *queue_panel;
+    /* Kolejka (wspólna dla panelu i „Teraz odtwarzane”); domyślnie własna — app.c podmienia. */
+    ApollonQueue *queue;
 
     /* Playlisty: model (bez własności — należy do aplikacji) i wysyłka poleceń. */
     ApollonPlaylists *playlists;
@@ -64,7 +69,7 @@ struct _ApollonWindow {
     int restore_x, restore_y;
 };
 
-enum { PROP_0, PROP_SETTINGS_PATH, PROP_NOW_OPEN, N_PROPS };
+enum { PROP_0, PROP_SETTINGS_PATH, PROP_NOW_OPEN, PROP_QUEUE_SHOWN, N_PROPS };
 static GParamSpec *props[N_PROPS];
 
 enum {
@@ -92,6 +97,7 @@ void apollon_window_save_settings(ApollonWindow *win)
     /* default-size w GTK 4 śledzi rozmiar okna niezmaksymalizowanego. */
     gtk_window_get_default_size(w, &s.width, &s.height);
     s.maximized = gtk_window_is_maximized(w);
+    s.queue_panel = adw_overlay_split_view_get_show_sidebar(win->queue_split);
     s.has_position = platform_window_get_position(w, &s.x, &s.y);
     s.view = g_strdup(apollon_window_get_view(win));
     s.albums_sort =
@@ -118,6 +124,7 @@ static void load_settings(ApollonWindow *win)
         gtk_window_set_default_size(GTK_WINDOW(win), s.width, s.height);
     if (s.maximized)
         gtk_window_maximize(GTK_WINDOW(win));
+    adw_overlay_split_view_set_show_sidebar(win->queue_split, s.queue_panel);
     if (s.view != NULL)
         apollon_window_set_view(win, s.view);
     if (s.albums_sort != NULL)
@@ -352,6 +359,7 @@ void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_c
     apollon_tracks_view_set_now_playing(win->tracks_view, np);
     apollon_player_bar_set_covers(win->player_bar, covers);
     apollon_now_view_set_library(win->now_view, lib, covers);
+    apollon_queue_panel_set_library(win->queue_panel, lib, covers);
     adw_navigation_view_pop_to_tag(win->playlists_nav, "root");
     bind_playlists(win);
 }
@@ -837,6 +845,122 @@ static void on_bar_open_album(ApollonPlayerBar *bar, gint64 album_id, gpointer u
     apollon_window_open_album(user, album_id);
 }
 
+/* ---- panel kolejki ------------------------------------------------------------ */
+
+gboolean apollon_window_get_queue_shown(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), FALSE);
+    return adw_overlay_split_view_get_show_sidebar(win->queue_split);
+}
+
+void apollon_window_set_queue_shown(ApollonWindow *win, gboolean shown)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    adw_overlay_split_view_set_show_sidebar(win->queue_split, shown);
+}
+
+static void on_queue_shown(GObject *split, GParamSpec *pspec, gpointer user)
+{
+    (void)split;
+    (void)pspec;
+    ApollonWindow *win = user;
+    g_object_notify_by_pspec(G_OBJECT(win), props[PROP_QUEUE_SHOWN]);
+    if (gtk_widget_get_realized(GTK_WIDGET(win)))
+        apollon_window_save_settings(win);
+}
+
+typedef struct {
+    GWeakRef queue;
+    guint serial;
+} undo_ref;
+
+static void undo_ref_free(gpointer data, GClosure *closure)
+{
+    (void)closure;
+    undo_ref *u = data;
+    g_weak_ref_clear(&u->queue);
+    g_free(u);
+}
+
+static void on_undo_clicked(AdwToast *toast, gpointer user)
+{
+    (void)toast;
+    undo_ref *u = user;
+    ApollonQueue *q = g_weak_ref_get(&u->queue);
+    if (q != NULL)
+        apollon_queue_undo(q, u->serial);
+    g_clear_object(&q);
+}
+
+/* Toast kolejki; undo_serial > 0 = przycisk „Cofnij” (apollon_queue_undo). */
+static void queue_toast(const char *text, ApollonQueue *q, guint undo_serial, gpointer user)
+{
+    ApollonWindow *win = user;
+    g_free(win->last_toast);
+    win->last_toast = g_strdup(text);
+    AdwToast *toast = adw_toast_new(text != NULL ? text : "");
+    adw_toast_set_use_markup(toast, FALSE);
+    adw_toast_set_timeout(toast, 5);
+    if (undo_serial > 0) {
+        adw_toast_set_button_label(toast, _("Cofnij"));
+        /* Od razu, nie w kolejce za wcześniejszymi toastami (cofnąć można tylko teraz). */
+        adw_toast_set_priority(toast, ADW_TOAST_PRIORITY_HIGH);
+        undo_ref *u = g_new0(undo_ref, 1);
+        g_weak_ref_init(&u->queue, q);
+        u->serial = undo_serial;
+        g_signal_connect_data(toast, "button-clicked", G_CALLBACK(on_undo_clicked), u,
+                              undo_ref_free, 0);
+    }
+    adw_toast_overlay_add_toast(win->toast_overlay, toast);
+}
+
+static void release_queue(ApollonWindow *win)
+{
+    if (win->queue == NULL)
+        return;
+    apollon_queue_set_toast(win->queue, NULL, NULL);
+    g_clear_object(&win->queue);
+}
+
+void apollon_window_set_queue(ApollonWindow *win, ApollonQueue *queue)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    g_return_if_fail(APOLLON_IS_QUEUE(queue));
+    if (win->queue == queue)
+        return;
+    release_queue(win);
+    win->queue = g_object_ref(queue);
+    apollon_queue_set_toast(queue, queue_toast, win);
+    apollon_queue_panel_set_queue(win->queue_panel, queue);
+    apollon_queue_panel_set_queue(apollon_now_view_get_queue_panel(win->now_view), queue);
+}
+
+ApollonQueue *apollon_window_get_queue(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->queue;
+}
+
+ApollonQueuePanel *apollon_window_get_queue_panel(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->queue_panel;
+}
+
+static void actions_remove_from_queue(gpointer user, const int64_t *positions, size_t count,
+                                      int64_t queue_version)
+{
+    ApollonWindow *win = user;
+    if (win->queue == NULL)
+        return;
+    /* Menu otwarte na starszej kolejce: pozycje mogą wskazywać co innego. */
+    if (queue_version != apollon_queue_get_version(win->queue)) {
+        apollon_window_toast(win, _("Kolejka zmieniła się — spróbuj jeszcze raz"));
+        return;
+    }
+    apollon_queue_remove(win->queue, positions, count);
+}
+
 /* ---- „Teraz odtwarzane” ------------------------------------------------------ */
 
 static void set_now_open(ApollonWindow *win, gboolean open)
@@ -1048,6 +1172,9 @@ static void apollon_window_get_property(GObject *object, guint id, GValue *value
     case PROP_NOW_OPEN:
         g_value_set_boolean(value, win->now_open);
         break;
+    case PROP_QUEUE_SHOWN:
+        g_value_set_boolean(value, adw_overlay_split_view_get_show_sidebar(win->queue_split));
+        break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID(object, id, pspec);
     }
@@ -1070,6 +1197,7 @@ static void apollon_window_dispose(GObject *object)
         apollon_track_actions_detach(win->track_actions);
         g_clear_object(&win->track_actions);
     }
+    release_queue(win);
     gtk_widget_dispose_template(GTK_WIDGET(win), APOLLON_TYPE_WINDOW);
     g_clear_object(&win->library);
     g_clear_object(&win->np);
@@ -1099,6 +1227,8 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
                             G_PARAM_WRITABLE | G_PARAM_CONSTRUCT_ONLY | G_PARAM_STATIC_STRINGS);
     props[PROP_NOW_OPEN] = g_param_spec_boolean("now-open", NULL, NULL, FALSE,
                                                 G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
+    props[PROP_QUEUE_SHOWN] = g_param_spec_boolean("queue-shown", NULL, NULL, FALSE,
+                                                   G_PARAM_READABLE | G_PARAM_STATIC_STRINGS);
     g_object_class_install_properties(object_class, N_PROPS, props);
 
     signals[SIGNAL_ADD_FOLDERS] =
@@ -1121,6 +1251,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     g_type_ensure(APOLLON_TYPE_ARTISTS_VIEW);
     g_type_ensure(APOLLON_TYPE_TRACKS_VIEW);
     g_type_ensure(APOLLON_TYPE_PLAYLISTS_VIEW);
+    g_type_ensure(APOLLON_TYPE_QUEUE_PANEL);
     signals[SIGNAL_PLAY_URIS] =
         g_signal_new("play-uris", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 2, G_TYPE_STRV, G_TYPE_INT);
@@ -1153,6 +1284,8 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, playlists_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, playlist_list);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, new_playlist_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, queue_split);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, queue_panel);
 }
 
 static void apollon_window_init(ApollonWindow *win)
@@ -1182,8 +1315,10 @@ static void apollon_window_init(ApollonWindow *win)
     g_object_bind_property(win->player_bar, "volume-before-mute", win->now_view,
                            "volume-before-mute", G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
     install_shortcuts(win);
-    static const track_actions_ops ops = {
-        .toast = actions_toast, .go_album = actions_go_album, .go_artist = actions_go_artist};
+    static const track_actions_ops ops = {.toast = actions_toast,
+                                          .go_album = actions_go_album,
+                                          .go_artist = actions_go_artist,
+                                          .remove_from_queue = actions_remove_from_queue};
     win->track_actions = apollon_track_actions_new(GTK_WIDGET(win), &ops, win);
     g_signal_connect(win->new_playlist_button, "clicked", G_CALLBACK(on_new_playlist), win);
     gtk_widget_set_sensitive(GTK_WIDGET(win->new_playlist_button), FALSE);
@@ -1194,6 +1329,16 @@ static void apollon_window_init(ApollonWindow *win)
                      win);
     g_signal_connect_swapped(win->view_stack, "notify::visible-child-name",
                              G_CALLBACK(sync_sidebar_selection), win);
+
+    /* Panel kolejki: win.show-queue (przycisk paska, Ctrl+Q w app.c) = show-sidebar. */
+    GPropertyAction *show_queue =
+        g_property_action_new("show-queue", win->queue_split, "show-sidebar");
+    g_action_map_add_action(G_ACTION_MAP(win), G_ACTION(show_queue));
+    g_object_unref(show_queue);
+    g_signal_connect(win->queue_split, "notify::show-sidebar", G_CALLBACK(on_queue_shown), win);
+    ApollonQueue *queue = apollon_queue_new();
+    apollon_window_set_queue(win, queue);
+    g_object_unref(queue);
 
     /* Folder przeciągnięty na okno = „Dodaj folder z muzyką”. */
     GtkDropTarget *drop = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);

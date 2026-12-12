@@ -3,7 +3,8 @@
  * (%APPDATA%\apollon\gui.ini). Bez GTK, żeby dało się to testować bez okna.
  *
  *   [window]  width, height (rozmiar niezmaksymalizowany, piksele GTK),
- *             maximized, x, y (piksele ekranu; tylko gdy has_position)
+ *             maximized, x, y (piksele ekranu; tylko gdy has_position),
+ *             queue_panel — panel kolejki otwarty (M6.5)
  *   [view]    current — nazwa ostatniego widoku ("albums", ...)
  *   [albums]  sort — sortowanie siatki albumów ("artist", "title", "year", "added")
  *   [artists] sort — sortowanie wykonawców ("name", "plays", "albums")
@@ -26,6 +27,7 @@
 typedef struct {
     int width, height; /* 0 = brak */
     bool maximized;
+    bool queue_panel;
     bool has_position;
     int x, y;
     char *view;         /* NULL = brak */

@@ -185,9 +185,13 @@ static void play(ctx *c, const char *name)
     g_free(uri);
 }
 
+/* Element widoku albo jego listy kolejki (ApollonQueuePanel, M6.5). */
 static GtkWidget *child(ApollonWindow *win, const char *name)
 {
-    return apollon_now_view_get_child(apollon_window_get_now_view(win), name);
+    ApollonNowView *view = apollon_window_get_now_view(win);
+    GtkWidget *w = apollon_now_view_get_child(view, name);
+    return w != NULL ? w
+                     : apollon_queue_panel_get_child(apollon_now_view_get_queue_panel(view), name);
 }
 
 static const char *text_of(ApollonWindow *win, const char *name)
@@ -374,10 +378,10 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
 
     /* Kolejka: 30 utworów, bieżący 0 → DALEJ 29. */
     items = make_queue(40, &strings);
-    apollon_now_view_set_queue(view, items, 30);
-    apollon_now_view_set_queue_index(view, 0);
-    GListModel *all = apollon_now_view_get_queue_model(view);
-    GListModel *next = apollon_now_view_get_next_model(view);
+    apollon_queue_set_items(apollon_window_get_queue(win), items, 30, 1);
+    apollon_queue_set_index(apollon_window_get_queue(win), 0);
+    GListModel *all = apollon_queue_get_store(apollon_window_get_queue(win));
+    GListModel *next = G_LIST_MODEL(apollon_queue_get_next_model(apollon_window_get_queue(win)));
     CHECK(g_list_model_get_n_items(all) == 30 && g_list_model_get_n_items(next) == 29);
     CHECK(strcmp(text_of(win, "next_label"), "DALEJ · 29 UTWORÓW") == 0);
 
@@ -393,7 +397,7 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     kept = g_new0(GObject *, 30);
     for (guint i = 0; i < 30; i++)
         kept[i] = g_list_model_get_item(all, i);
-    apollon_now_view_set_queue(view, items, 40);
+    apollon_queue_set_items(apollon_window_get_queue(win), items, 40, 1);
     spin_for(50);
     CHECK(g_list_model_get_n_items(all) == 40 && g_list_model_get_n_items(next) == 39);
     for (guint i = 0; i < 30; i++) {
@@ -406,7 +410,7 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     CHECK(strcmp(text_of(win, "next_label"), "DALEJ · 39 UTWORÓW") == 0);
 
     /* Zmiana utworu przesuwa tylko wycinek; activate → indeks w całej kolejce. */
-    apollon_now_view_set_queue_index(view, 5);
+    apollon_queue_set_index(apollon_window_get_queue(win), 5);
     CHECK(g_list_model_get_n_items(next) == 34);
     {
         GObject *first = g_list_model_get_item(next, 0);
@@ -417,7 +421,7 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     g_signal_emit_by_name(child(win, "queue_list"), "activate", 2u);
     CHECK(played == 8);
     /* Wstecz (poprzedni utwór): początek wraca. */
-    apollon_now_view_set_queue_index(view, 2);
+    apollon_queue_set_index(apollon_window_get_queue(win), 2);
     CHECK(g_list_model_get_n_items(next) == 37);
     {
         GObject *first = g_list_model_get_item(next, 0);
@@ -425,11 +429,11 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
         g_object_unref(first);
         CHECK(ok);
     }
-    apollon_now_view_set_queue_index(view, 5);
+    apollon_queue_set_index(apollon_window_get_queue(win), 5);
 
     /* Zmieniony środek (inna kolejka od pozycji 10): początek zostaje. */
     items[10].title = "Inny";
-    apollon_now_view_set_queue(view, items, 40);
+    apollon_queue_set_items(apollon_window_get_queue(win), items, 40, 1);
     {
         GObject *o9 = g_list_model_get_item(all, 9);
         GObject *o10 = g_list_model_get_item(all, 10);
@@ -441,7 +445,7 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     CHECK(g_list_model_get_n_items(next) == 34);
     /* Zmiana przed bieżącym utworem (pozycja 1, bieżący 5): ogon dalej spójny. */
     items[1].title = "Też inny";
-    apollon_now_view_set_queue(view, items, 38);
+    apollon_queue_set_items(apollon_window_get_queue(win), items, 38, 1);
     CHECK(g_list_model_get_n_items(all) == 38 && g_list_model_get_n_items(next) == 32);
     {
         GObject *first = g_list_model_get_item(next, 0);
@@ -579,12 +583,12 @@ static void test_perf(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     gint64 t0 = 0;
     double ms = 0;
     for (int round = 0; round < PERF_ROUNDS; round++) {
-        apollon_now_view_set_queue(view, NULL, 0);
+        apollon_queue_set_items(apollon_window_get_queue(win), NULL, 0, 1);
         frame_ms(GTK_WIDGET(win), &paints, g_get_monotonic_time());
         spin_for(50);
         t0 = g_get_monotonic_time();
-        apollon_now_view_set_queue(view, items, PERF_QUEUE);
-        apollon_now_view_set_queue_index(view, 0);
+        apollon_queue_set_items(apollon_window_get_queue(win), items, PERF_QUEUE, 1);
+        apollon_queue_set_index(apollon_window_get_queue(win), 0);
         loads[round] = frame_ms(GTK_WIDGET(win), &paints, t0);
     }
     qsort(loads, PERF_ROUNDS, sizeof(double), cmp_double);
@@ -595,7 +599,7 @@ static void test_perf(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     spin_for(200);
 
     t0 = g_get_monotonic_time();
-    apollon_now_view_set_queue(view, items, PERF_QUEUE + 12);
+    apollon_queue_set_items(apollon_window_get_queue(win), items, PERF_QUEUE + 12, 1);
     ms = frame_ms(GTK_WIDGET(win), &paints, t0);
     fprintf(stderr, "  dopisanie albumu (12): %.1f ms\n", ms);
     CHECK(ms < PERF_STEP_MS);
@@ -603,7 +607,7 @@ static void test_perf(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     double worst = 0;
     for (int i = 1; i <= 10; i++) {
         t0 = g_get_monotonic_time();
-        apollon_now_view_set_queue_index(view, i);
+        apollon_queue_set_index(apollon_window_get_queue(win), i);
         ms = frame_ms(GTK_WIDGET(win), &paints, t0);
         worst = MAX(worst, ms);
     }
@@ -611,7 +615,7 @@ static void test_perf(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     CHECK(worst < PERF_STEP_MS);
 
     t0 = g_get_monotonic_time();
-    apollon_now_view_set_queue(view, items, PERF_QUEUE + 12);
+    apollon_queue_set_items(apollon_window_get_queue(win), items, PERF_QUEUE + 12, 1);
     ms = (double)(g_get_monotonic_time() - t0) / 1000.0;
     fprintf(stderr, "  ta sama kolejka jeszcze raz (porównanie): %.2f ms\n", ms);
     CHECK(ms < PERF_STEP_MS);

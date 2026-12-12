@@ -837,9 +837,9 @@ static int queue_list_all(ipc_client *c)
                     ? g_strdup_printf("%s – %s", it->artist != NULL ? it->artist : "?", it->title)
                     : ctl_display_uri(it->uri);
             char *time = it->duration_ms >= 0 ? ctl_format_time(it->duration_ms) : NULL;
-            printf("%s%4" G_GINT64_FORMAT ". %s%s%s%s\n", index == current ? "▶" : " ", index + 1,
+            printf("%s%4" G_GINT64_FORMAT ". %s%s%s%s%s\n", index == current ? "▶" : " ", index + 1,
                    name, time != NULL ? "  (" : "", time != NULL ? time : "",
-                   time != NULL ? ")" : "");
+                   time != NULL ? ")" : "", it->next ? "  [następne]" : "");
             g_free(time);
             g_free(name);
         }

@@ -31,6 +31,17 @@ ApollonTrackDrag *apollon_track_drag_new_reorder(int64_t playlist_id, const int6
     return d;
 }
 
+ApollonTrackDrag *apollon_track_drag_new_queue(int64_t version, int64_t from, int64_t count,
+                                               char *const *uris)
+{
+    ApollonTrackDrag *d = apollon_track_drag_new_tracks(uris);
+    d->kind = TRACK_DRAG_QUEUE;
+    d->queue_version = version;
+    d->queue_from = from;
+    d->queue_count = count;
+    return d;
+}
+
 ApollonTrackDrag *apollon_track_drag_copy(const ApollonTrackDrag *d)
 {
     if (d == NULL)

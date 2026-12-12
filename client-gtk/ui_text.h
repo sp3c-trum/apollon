@@ -146,6 +146,7 @@ char *ui_text_playlists(int64_t n);
  */
 char *ui_text_added_to_playlist(int64_t n, const char *name);
 char *ui_text_added_to_queue(int64_t n);
+char *ui_text_removed_from_queue(int64_t n);
 char *ui_text_play_next(int64_t n);
 char *ui_text_removed_from_playlist(int64_t n, const char *name);
 char *ui_text_duplicates(int64_t n, const char *name);

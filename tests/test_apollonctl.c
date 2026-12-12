@@ -678,7 +678,7 @@ out:
 }
 
 /*
- * `apollonctl queue`: wiersze "▶   1. <ścieżka>" (▶ = bieżący). Czy kolejka to
+ * `apollonctl queue`: wiersze "▶   1. <ścieżka>[  [następne]]" (▶ = bieżący). Czy kolejka to
  * dokładnie pliki o nazwach `names` (w tej kolejności), z bieżącym `current` (-1: brak).
  */
 static bool queue_is(const char *name, const char *const *names, size_t count, int current)
@@ -691,6 +691,9 @@ static bool queue_is(const char *name, const char *const *names, size_t count, i
         ok = strcmp(g_strchomp(lines[0]), "kolejka jest pusta") == 0;
     for (size_t i = 0; ok && i < count; i++) {
         g_strchomp(lines[i]); /* \r z trybu tekstowego stdout */
+        /* Znacznik „odtwórz następne” (queue_list.next) na końcu wiersza. */
+        if (g_str_has_suffix(lines[i], "  [następne]"))
+            lines[i][strlen(lines[i]) - strlen("  [następne]")] = '\0';
         char *head = g_strdup_printf("%s%4zu. ", (int)i == current ? "▶" : " ", i + 1);
         ok = g_str_has_prefix(lines[i], head) && g_str_has_suffix(lines[i], names[i]);
         g_free(head);
@@ -745,6 +748,17 @@ static int test_queue(const char *tmp_dir)
     CHECK(OK(name, "queue", "next", files[0], files[0]));
     CHECK(QUEUE_IS(name, 0, "c.flac", "d.flac", "b ż.flac", "a.flac", "a.flac", "a.flac",
                    "b ż.flac", "d.flac"));
+    {
+        /* Dodane przez „następne” mają znacznik, reszta nie. */
+        char *out = NULL;
+        const bool ran = CTL(name, &out, NULL, "queue") == 0;
+        const bool marked = ran && strstr(out, "d.flac  [następne]") != NULL &&
+                            strstr(out, "c.flac  [następne]") == NULL;
+        if (!marked)
+            fprintf(stderr, "queue:\n%s\n", out != NULL ? out : "(brak)");
+        g_free(out);
+        CHECK(marked);
+    }
 
     /* rm (także bieżącego: następny staje bieżącym) i mv bloku. */
     CHECK(OK(name, "queue", "rm", "8", "1", "3"));

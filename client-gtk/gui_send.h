@@ -40,6 +40,8 @@ typedef void (*gui_uris_done_fn)(size_t added, size_t total, const char *error, 
  * testami). Kolejność wyniku jest taka, jakby poszło jedno polecenie:
  *  - playlist_add: kolejne części na pozycji tmpl->position + już wysłane
  *    (bez has_position: każda na koniec);
+ *  - queue_insert: kolejne części na tmpl->position + już wysłane (z next jak
+ *    w tmpl); queue_version (strażnik) tylko na pierwszej części;
  *  - queue_add, queue_play_next: kolejno (play_next zachowuje kolejność
  *    dzięki znacznikowi „odtwórz następne” w demonie);
  *  - queue_replace: najpierw queue_replace z częścią zawierającą

@@ -169,6 +169,7 @@ typedef struct {
     const char *artist;
     const char *album;
     int64_t duration_ms; /* -1 = nieznany */
+    bool next;           /* dodany przez queue_play_next i jeszcze nie minięty */
 } protocol_queue_item;
 
 /* Liczniki skanu biblioteki (zdarzenia library_scan_*). */
@@ -237,9 +238,20 @@ typedef struct {
     int64_t *item_ids;
     size_t item_id_count;
 
-    /* queue_remove: `index_count` (> 0) pozycji kolejki (>= 0) */
+    /* queue_remove: `index_count` (> 0) pozycji kolejki (>= 0) albo — gdy
+     * index_count == 0 — zakres `remove_count` (>= 1) pozycji od `remove_from` */
     int64_t *indices;
     size_t index_count;
+    int64_t remove_from;
+    int64_t remove_count;
+
+    /* queue_insert: opcjonalne "next" — wstawione dostają znacznik „odtwórz następne” */
+    bool insert_next;
+
+    /* queue_insert, queue_remove, queue_move: opcjonalny strażnik — polecenie
+     * działa tylko na tej wersji kolejki (inna → conflict) */
+    bool has_queue_version;
+    int64_t queue_version;
 
     /* queue_move: blok `move_count` (>= 1) pozycji od `move_from` (>= 0) tak,
      * że pierwsza stoi potem na `move_to` (>= 0) */

@@ -573,6 +573,14 @@ test_track_menu_logic = executable(
 )
 test('track-menu-logic', test_track_menu_logic)
 
+# Rachunki panelu kolejki (M6.5): przestawienie po zmianie utworu, wyczyść, cofnij.
+test_queue_logic = executable(
+  'test_queue_logic',
+  'test_queue_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('queue-logic', test_queue_logic)
+
 # Model playlist GUI (scalanie po id, odczyt w tle) na bazie z daemon/db.h.
 test_playlist_model = executable(
   'test_playlist_model',
@@ -653,6 +661,15 @@ test_track_menu = executable(
   dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
 )
 test('track-menu', test_track_menu, env: gui_test_env, timeout: 300, is_parallel: false,
+  depends: po_targets[0])
+
+# Panel kolejki (M6.5): przełączanie, szerokość, edycja z queue_version, Wyczyść + Cofnij.
+test_queue_panel = executable(
+  'test_queue_panel',
+  'test_queue_panel.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('queue-panel', test_queue_panel, env: gui_test_env, timeout: 300, is_parallel: false,
   depends: po_targets[0])
 
 # Pasek odtwarzania, skróty okna i przenikanie poświaty w prawdziwym oknie.

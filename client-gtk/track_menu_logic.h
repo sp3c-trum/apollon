@@ -30,10 +30,12 @@ typedef struct {
     int64_t album_id;  /* album celu albo wspólny album utworów; 0 = różne/brak */
     int64_t artist_id; /* wspólny wykonawca; 0 = różni/brak */
     char *first_uri;   /* „Pokaż w folderze”: pierwszy utwór (album: NULL = z bazy) */
-    /* strona playlisty: skąd usuwać */
+    /* strona playlisty: skąd usuwać (item_ids = id pozycji); kolejka: item_ids =
+     * pozycje bezwzględne liczone na queue_version */
     int64_t playlist_id;
     int64_t *item_ids;
     size_t item_count;
+    int64_t queue_version;
 } track_target;
 
 track_target *track_target_new(track_place place);
@@ -50,6 +52,7 @@ enum {
     TRACK_MENU_GO_ARTIST = 1 << 4,
     TRACK_MENU_SHOW_FOLDER = 1 << 5,
     TRACK_MENU_REMOVE_FROM_PLAYLIST = 1 << 6,
+    TRACK_MENU_REMOVE_FROM_QUEUE = 1 << 7,
 };
 
 /*
@@ -59,7 +62,8 @@ enum {
  *    jesteśmy; karta w siatce: tak);
  *  - Przejdź do wykonawcy — jeden wspólny wykonawca;
  *  - Pokaż w folderze — jeden utwór albo album;
- *  - Usuń z tej playlisty — tylko na playliście, z pozycjami.
+ *  - Usuń z tej playlisty — tylko na playliście, z pozycjami;
+ *  - Usuń z kolejki — tylko w panelu kolejki, z pozycjami.
  */
 unsigned track_menu_items(const track_target *t);
 

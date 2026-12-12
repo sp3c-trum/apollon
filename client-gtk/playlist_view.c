@@ -45,10 +45,7 @@ struct _ApollonPlaylistView {
     guint moves_pending;
     apollon_playlist_items *deferred; /* ostatni odłożony wynik odczytu */
 
-    /* przeciąganie */
-    GtkWidget *drop_row; /* wiersz z linią wstawienia */
-    guint scroll_tick;
-    double scroll_speed; /* px na klatkę, ze znakiem */
+    list_drop *drop; /* linia wstawienia i autoprzewijanie (list_drag.h) */
 
     GtkWidget *delete_dialog;
 };
@@ -394,23 +391,13 @@ gboolean apollon_playlist_view_drop(ApollonPlaylistView *view, int64_t item_id, 
 }
 
 /* Przeciąganie: przenoszone zapamiętane przy starcie, upuszczenie na wiersz. */
-static void stop_autoscroll(ApollonPlaylistView *view);
-
-static void clear_drop_row(ApollonPlaylistView *view)
-{
-    if (view->drop_row != NULL)
-        apollon_playlist_row_clear_drop(APOLLON_PLAYLIST_ROW(view->drop_row));
-    g_clear_weak_pointer(&view->drop_row);
-}
-
 static void on_drag_end(GtkDragSource *source, GdkDrag *drag, gboolean deleted, gpointer user)
 {
     (void)source;
     (void)drag;
     (void)deleted;
     ApollonPlaylistView *view = user;
-    clear_drop_row(view);
-    stop_autoscroll(view);
+    list_drop_stop(view->drop);
 }
 
 /* Przestawianie: przenoszone pozycje (id) tej playlisty — list_drag liczy je przy starcie. */
@@ -435,62 +422,21 @@ static ApollonTrackDrag *reorder_content(GtkBitset *moved, gpointer user)
 }
 
 /*
- * Pozycje tej playlisty z przeciągania (REORDER tej samej playlisty) albo
- * NULL — utwory z biblioteki i inne playlisty nie dają linii wstawienia.
+ * Tylko pozycje tej playlisty (REORDER tej samej playlisty) — utwory z biblioteki
+ * i inne playlisty nie dają linii wstawienia.
  */
-static const ApollonTrackDrag *ours(ApollonPlaylistView *view, const GValue *value)
+static GdkDragAction drop_accept(const ApollonTrackDrag *d, gpointer user)
 {
-    const ApollonTrackDrag *d = value != NULL && G_VALUE_HOLDS(value, APOLLON_TYPE_TRACK_DRAG)
-                                    ? g_value_get_boxed(value)
-                                    : NULL;
+    ApollonPlaylistView *view = user;
     return d != NULL && d->kind == TRACK_DRAG_REORDER && d->playlist_id == view->playlist_id &&
                    d->item_count > 0
-               ? d
-               : NULL;
+               ? GDK_ACTION_MOVE
+               : 0;
 }
 
-static GdkDragAction on_drop_motion(GtkDropTarget *target, double x, double y, gpointer user)
-{
-    (void)x;
-    ApollonPlaylistView *view = user;
-    GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
-    if (ours(view, gtk_drop_target_get_value(target)) == NULL) {
-        clear_drop_row(view);
-        return 0;
-    }
-    if (view->drop_row != row) {
-        clear_drop_row(view);
-        g_set_weak_pointer(&view->drop_row, row);
-    }
-    apollon_playlist_row_set_drop(APOLLON_PLAYLIST_ROW(row), y < gtk_widget_get_height(row) / 2.0);
-    return GDK_ACTION_MOVE;
-}
-
-static void on_drop_leave(GtkDropTarget *target, gpointer user)
+static gboolean drop_at(const ApollonTrackDrag *d, guint before, gpointer user)
 {
     ApollonPlaylistView *view = user;
-    GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
-    apollon_playlist_row_clear_drop(APOLLON_PLAYLIST_ROW(row));
-    if (view->drop_row == row)
-        g_clear_weak_pointer(&view->drop_row);
-}
-
-static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, double y,
-                        gpointer user)
-{
-    (void)x;
-    ApollonPlaylistView *view = user;
-    GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
-    clear_drop_row(view);
-    stop_autoscroll(view);
-    ApollonPlaylistEntry *e = apollon_playlist_row_get_entry(APOLLON_PLAYLIST_ROW(row));
-    const ApollonTrackDrag *d = ours(view, value);
-    if (e == NULL || d == NULL)
-        return FALSE;
-    const gint64 target_index = index_of_id(view, apollon_playlist_entry_get_item_id(e));
-    if (target_index < 0)
-        return FALSE;
-    const gboolean after = y >= gtk_widget_get_height(row) / 2.0;
     const guint n = g_list_model_get_n_items(G_LIST_MODEL(view->entries));
     bool *moved = g_new0(bool, n > 0 ? n : 1);
     for (size_t k = 0; k < d->item_count; k++) {
@@ -498,64 +444,9 @@ static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, do
         if (at >= 0)
             moved[at] = true;
     }
-    const gboolean done =
-        move_items(view, moved, n, MIN((guint)target_index + (after ? 1u : 0u), n));
+    const gboolean done = move_items(view, moved, n, MIN(before, n));
     g_free(moved);
     return done;
-}
-
-/* ---- autoprzewijanie przy krawędzi ------------------------------------------------------- */
-
-static gboolean scroll_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer user)
-{
-    (void)widget;
-    (void)clock;
-    ApollonPlaylistView *view = user;
-    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(view->scroll);
-    gtk_adjustment_set_value(adj, gtk_adjustment_get_value(adj) + view->scroll_speed);
-    return G_SOURCE_CONTINUE;
-}
-
-static void stop_autoscroll(ApollonPlaylistView *view)
-{
-    if (view->scroll_tick != 0)
-        gtk_widget_remove_tick_callback(GTK_WIDGET(view->scroll), view->scroll_tick);
-    view->scroll_tick = 0;
-    view->scroll_speed = 0;
-}
-
-/*
- * Pas przy krawędzi = wysokość jednego wiersza (z CSS, mierzona na pierwszym
- * widocznym wierszu); prędkość rośnie z głębokością w pasie, do pół wiersza
- * na klatkę.
- */
-static void on_scroll_motion(GtkDropControllerMotion *motion, double x, double y, gpointer user)
-{
-    (void)motion;
-    (void)x;
-    ApollonPlaylistView *view = user;
-    GtkWidget *first = gtk_widget_get_first_child(GTK_WIDGET(view->list));
-    const double band = first != NULL && gtk_widget_get_height(first) > 0
-                            ? gtk_widget_get_height(first)
-                            : gtk_widget_get_height(GTK_WIDGET(view->scroll)) / 8.0;
-    const double height = gtk_widget_get_height(GTK_WIDGET(view->scroll));
-    double speed = 0;
-    if (y < band)
-        speed = -(band - y) / band * band / 2.0;
-    else if (y > height - band)
-        speed = (y - (height - band)) / band * band / 2.0;
-    view->scroll_speed = speed;
-    if (speed != 0 && view->scroll_tick == 0)
-        view->scroll_tick =
-            gtk_widget_add_tick_callback(GTK_WIDGET(view->scroll), scroll_tick, view, NULL);
-    else if (speed == 0)
-        stop_autoscroll(view);
-}
-
-static void on_scroll_leave(GtkDropControllerMotion *motion, gpointer user)
-{
-    (void)motion;
-    stop_autoscroll(user);
 }
 
 /* ---- wiersze ---------------------------------------------------------------------------- */
@@ -619,12 +510,7 @@ static void row_setup(GtkSignalListItemFactory *f, GObject *object, gpointer use
                                            GDK_ACTION_MOVE, reorder_content, view);
     g_signal_connect(drag, "drag-end", G_CALLBACK(on_drag_end), view);
 
-    GtkDropTarget *drop = gtk_drop_target_new(APOLLON_TYPE_TRACK_DRAG, GDK_ACTION_MOVE);
-    gtk_drop_target_set_preload(drop, TRUE);
-    g_signal_connect(drop, "motion", G_CALLBACK(on_drop_motion), view);
-    g_signal_connect(drop, "leave", G_CALLBACK(on_drop_leave), view);
-    g_signal_connect(drop, "drop", G_CALLBACK(on_drop), view);
-    gtk_widget_add_controller(row, GTK_EVENT_CONTROLLER(drop));
+    list_drop_attach(view->drop, row, GDK_ACTION_MOVE);
 
     gtk_list_item_set_child(GTK_LIST_ITEM(object), row);
 }
@@ -643,9 +529,7 @@ static void row_unbind(GtkSignalListItemFactory *f, GObject *object, gpointer us
     (void)f;
     ApollonPlaylistView *view = user;
     GtkWidget *row = gtk_list_item_get_child(GTK_LIST_ITEM(object));
-    /* Recykling w trakcie przeciągania: linia nie może zostać na innej pozycji. */
-    if (view->drop_row == row)
-        g_clear_weak_pointer(&view->drop_row);
+    list_drop_unbind(view->drop, row);
     apollon_playlist_row_unbind(APOLLON_PLAYLIST_ROW(row));
 }
 
@@ -881,8 +765,8 @@ static void view_dispose(GObject *object)
         g_cancellable_cancel(view->reading);
     g_clear_object(&view->reading);
     view->serial++;
-    stop_autoscroll(view);
-    g_clear_weak_pointer(&view->drop_row);
+    list_drop_stop(view->drop);
+    view->drop = NULL; /* zwalnia się z listą */
     g_clear_pointer(&view->deferred, apollon_playlist_items_free);
     if (view->delete_dialog != NULL)
         adw_dialog_force_close(ADW_DIALOG(view->delete_dialog));
@@ -958,6 +842,8 @@ static void apollon_playlist_view_init(ApollonPlaylistView *view)
     view->entries = g_list_store_new(APOLLON_TYPE_PLAYLIST_ENTRY);
     view->selection = gtk_multi_selection_new(G_LIST_MODEL(g_object_ref(view->entries)));
     gtk_list_view_set_model(view->list, GTK_SELECTION_MODEL(view->selection));
+    view->drop = list_drop_new(view->scroll, GTK_WIDGET(view->list), GDK_ACTION_MOVE, drop_accept,
+                               drop_at, view);
 
     GtkListItemFactory *rows = gtk_signal_list_item_factory_new();
     g_signal_connect(rows, "setup", G_CALLBACK(row_setup), view);
@@ -973,11 +859,6 @@ static void apollon_playlist_view_init(ApollonPlaylistView *view)
     add_shortcut(view->shortcuts, "<Alt>Up", shortcut_step, view, g_variant_new_int32(-1));
     add_shortcut(view->shortcuts, "<Alt>Down", shortcut_step, view, g_variant_new_int32(+1));
     gtk_widget_add_controller(GTK_WIDGET(view->list), GTK_EVENT_CONTROLLER(view->shortcuts));
-
-    GtkEventController *motion = gtk_drop_controller_motion_new();
-    g_signal_connect(motion, "motion", G_CALLBACK(on_scroll_motion), view);
-    g_signal_connect(motion, "leave", G_CALLBACK(on_scroll_leave), view);
-    gtk_widget_add_controller(GTK_WIDGET(view->scroll), motion);
 
     g_signal_connect(view->name_label, "notify::editing", G_CALLBACK(on_editing), view);
     g_signal_connect(view->play_button, "clicked", G_CALLBACK(on_play_clicked), view);

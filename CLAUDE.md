@@ -508,6 +508,24 @@ bieżącym krokiem i odhacz go po skończeniu.
   z play_index, potem queue_insert wcześniejszych i queue_add dalszych; błąd
   w środku zatrzymuje resztę, done raz z liczbą dodanych. Widok albumu nie ma
   już sygnału "enqueue" ani akcji album.* — wszystko w track_actions.
+- Panel kolejki (M6.5): jeden ApollonQueue (client-gtk/queue_model.c, bez
+  widżetów: store, ogon DALEJ z GtkSectionModel, edycja, cofanie) tworzy app.c
+  i podaje oknu (apollon_window_set_queue); okno ma własny dla testów. Ten sam
+  ApollonQueuePanel (queue_panel.c) w panelu bocznym (queue_split w window.ui,
+  akcja win.show-queue = GPropertyAction na show-sidebar) i w now_view. Edycja
+  liczy pozycje BEZWZGLĘDNE (offset ogona + wiersz) i wysyła queue_version —
+  demon przy innej wersji odpowiada `conflict` i nic nie zmienia. Zmiana
+  utworu nie zmienia ani wersji, ani pozycji, więc przeciąganie niesie
+  (wersja, from, count) z chwili startu, a queue_logic_drop decyduje przy
+  upuszczeniu (move / nic / anuluj). Cofnięcie = queue_insert kawałków
+  rosnąco z `next` (queue_logic_undo_plan); każde usunięcie unieważnia
+  poprzednie „Cofnij”. Toast z „Cofnij” ma priorytet HIGH (zwykłe czekają
+  w kolejce AdwToastOverlay). Linia wstawienia i autoprzewijanie: list_drop
+  w list_drag.c (wspólne z playlistą). Elementy dodane nad kotwicą GtkListView
+  nie przewijają listy — testy przewijają same. Kolejkę przy panelu z gui.ini
+  app.c pobiera dopiero po pierwszej klatce (gui-startup-perf ma wariant
+  z kolejką 10 000; APOLLON_STARTUP_TRACE_QUEUE: „gotowe” czeka na kolejkę).
+  Ctrl+Q = panel, wyjście Ctrl+Shift+Q (apollon_app_install_accels).
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

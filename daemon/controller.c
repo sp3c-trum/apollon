@@ -771,8 +771,26 @@ static void resync_next(controller *c)
     prepare_next(c);
 }
 
+static void remove_positions(controller *c, const int64_t *indices, size_t count,
+                             protocol_response *resp);
+
+/*
+ * Strażnik edycji kolejki: klient podał wersję, na której liczył pozycje, a kolejka
+ * jest już inna (zdarzenie mogło jeszcze do niego nie dotrzeć) → conflict, nic się
+ * nie zmienia.
+ */
+static bool version_ok(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    if (!cmd->has_queue_version || cmd->queue_version == (int64_t)queue_version(c->q))
+        return true;
+    fail(resp, PROTOCOL_ERROR_CONFLICT, "kolejka się zmieniła");
+    return false;
+}
+
 static void cmd_queue_insert(controller *c, const protocol_command *cmd, protocol_response *resp)
 {
+    if (!version_ok(c, cmd, resp))
+        return;
     if (cmd->position < 0 || cmd->position > (int64_t)queue_length(c->q)) {
         fail(resp, PROTOCOL_ERROR_BAD_ARGS, "pozycja poza kolejką");
         return;
@@ -781,7 +799,10 @@ static void cmd_queue_insert(controller *c, const protocol_command *cmd, protoco
         return;
     /* Sprawdzanie plików trwa: przejście w tym czasie liczy się jeszcze przed zmianą. */
     sync_transition(c, END_COMPLETED);
-    if (queue_insert(c->q, (size_t)cmd->position, cmd->uris, cmd->uri_count) != QUEUE_OK) {
+    const int rc = cmd->insert_next
+                       ? queue_insert_marked(c->q, (size_t)cmd->position, cmd->uris, cmd->uri_count)
+                       : queue_insert(c->q, (size_t)cmd->position, cmd->uris, cmd->uri_count);
+    if (rc != QUEUE_OK) {
         fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
         return;
     }
@@ -810,8 +831,38 @@ static void cmd_queue_play_next(controller *c, const protocol_command *cmd, prot
  */
 static void cmd_queue_remove(controller *c, const protocol_command *cmd, protocol_response *resp)
 {
+    if (!version_ok(c, cmd, resp))
+        return;
+    /* Zakres from/count: te same pozycje co lista indeksów. */
+    const int64_t *indices = cmd->indices;
+    size_t count = cmd->index_count;
+    int64_t *range = NULL;
+    if (count == 0) {
+        const int64_t length = (int64_t)queue_length(c->q);
+        if (cmd->remove_from < 0 || cmd->remove_count < 1 || cmd->remove_from >= length ||
+            cmd->remove_count > length - cmd->remove_from) {
+            fail(resp, PROTOCOL_ERROR_BAD_ARGS, "pozycja poza kolejką");
+            return;
+        }
+        range = g_try_new(int64_t, (gsize)cmd->remove_count);
+        if (range == NULL) {
+            fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
+            return;
+        }
+        for (int64_t i = 0; i < cmd->remove_count; i++)
+            range[i] = cmd->remove_from + i;
+        indices = range;
+        count = (size_t)cmd->remove_count;
+    }
+    remove_positions(c, indices, count, resp);
+    g_free(range);
+}
+
+static void remove_positions(controller *c, const int64_t *indices, size_t count,
+                             protocol_response *resp)
+{
     bool current = false;
-    const int rc = queue_check_remove(c->q, cmd->indices, cmd->index_count, &current);
+    const int rc = queue_check_remove(c->q, indices, count, &current);
     if (rc == QUEUE_ERR_NOMEM) {
         fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
         return;
@@ -830,7 +881,7 @@ static void cmd_queue_remove(controller *c, const protocol_command *cmd, protoco
         close_track(c, END_SKIPPED);
     }
     bool removed = false;
-    if (queue_remove(c->q, cmd->indices, cmd->index_count, &removed) != QUEUE_OK) {
+    if (queue_remove(c->q, indices, count, &removed) != QUEUE_OK) {
         /* Tylko brak pamięci; utwór mógł już zostać zamknięty. */
         if (current && open)
             c->state = PROTOCOL_STATE_STOPPED;
@@ -856,6 +907,8 @@ static void cmd_queue_remove(controller *c, const protocol_command *cmd, protoco
 /* Przeniesienie bieżącego: gra dalej, zmienia się tylko jego indeks. */
 static void cmd_queue_move(controller *c, const protocol_command *cmd, protocol_response *resp)
 {
+    if (!version_ok(c, cmd, resp))
+        return;
     const int64_t length = (int64_t)queue_length(c->q);
     if (cmd->move_from < 0 || cmd->move_count < 1 || cmd->move_from >= length ||
         cmd->move_count > length - cmd->move_from || cmd->move_to < 0 ||
@@ -951,6 +1004,7 @@ static void cmd_queue_list(controller *c, const protocol_command *cmd, protocol_
     for (int64_t i = 0; i < count; i++) {
         resp->items[i].uri = g_strdup(queue_at(c->q, cmd->offset + i));
         resp->items[i].duration_ms = -1;
+        resp->items[i].next = queue_is_next(c->q, cmd->offset + i);
     }
     resp->item_count = (size_t)count;
 }

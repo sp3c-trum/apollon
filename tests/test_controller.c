@@ -538,6 +538,20 @@ static bool list_is(controller *ctl, int64_t offset, int64_t limit, int64_t vers
     return good;
 }
 
+/* Znaczniki „odtwórz następne” w queue_list od początku kolejki. */
+static bool marks_are(controller *ctl, const bool *want, size_t count)
+{
+    protocol_response resp;
+    bool good = run_cmd(ctl, cmd_list(0, 100), &resp) == CONTROLLER_OK && resp.ok &&
+                resp.item_count == count;
+    for (size_t i = 0; good && i < count; i++)
+        good = resp.items[i].next == want[i];
+    if (!good)
+        fprintf(stderr, "znaczniki next inne niż oczekiwane\n");
+    protocol_response_clear(&resp);
+    return good;
+}
+
 /*
  * queue_changed: po każdej zmianie zawartości (przed track_changed), nigdy po
  * samym ruchu pozycji; queue_list stronicuje bieżącą kolejkę.
@@ -1600,6 +1614,54 @@ static int test_queue_edit(void)
     CHECK(ok(c, cmd_play_next(three_uris, 1)));
     char *want5[] = {uri_long, uri_polish, uri_tiny, uri_short, uri_tiny, uri_long};
     CHECK(list_is(c, 0, 100, 10, -1, 6, want5, 6));
+    /* Znaczniki „następne” w queue_list: trzy pierwsze. */
+    const bool marks5[] = {true, true, true, false, false, false};
+    CHECK(marks_are(c, marks5, 6));
+    drain(&h);
+
+    /* Strażnik wersji: stara → conflict, bez zdarzeń, kolejka nietknięta; bieżąca → ok. */
+    protocol_command stale = cmd_move(0, 1, 2);
+    stale.has_queue_version = true;
+    stale.queue_version = 9;
+    CHECK(fails(c, stale, PROTOCOL_ERROR_CONFLICT));
+    int64_t first[] = {0};
+    protocol_command stale_rm = cmd_remove(first, 1);
+    stale_rm.has_queue_version = true;
+    stale_rm.queue_version = 9;
+    CHECK(fails(c, stale_rm, PROTOCOL_ERROR_CONFLICT));
+    protocol_command stale_ins = cmd_insert(pol, 1, 0);
+    stale_ins.has_queue_version = true;
+    stale_ins.queue_version = 9;
+    CHECK(fails(c, stale_ins, PROTOCOL_ERROR_CONFLICT));
+    CHECK(expect_silence(&h, 100));
+    CHECK(list_is(c, 0, 100, 10, -1, 6, want5, 6));
+    protocol_command fresh = cmd_move(0, 1, 2);
+    fresh.has_queue_version = true;
+    fresh.queue_version = 10;
+    CHECK(ok(c, fresh));
+    char *want6[] = {uri_polish, uri_tiny, uri_long, uri_short, uri_tiny, uri_long};
+    CHECK(list_is(c, 0, 100, 11, -1, 6, want6, 6));
+    /* Znacznik idzie z pozycją. */
+    CHECK(marks_are(c, marks5, 6));
+
+    /* Zakres: from/count, poza kolejką → bad_args. */
+    protocol_command range = cmd_of(PROTOCOL_CMD_QUEUE_REMOVE);
+    range.remove_from = 4;
+    range.remove_count = 3;
+    CHECK(fails(c, range, PROTOCOL_ERROR_BAD_ARGS));
+    range.remove_from = 1;
+    range.remove_count = 3;
+    range.has_queue_version = true;
+    range.queue_version = 11;
+    CHECK(ok(c, range));
+    char *want7[] = {uri_polish, uri_tiny, uri_long};
+    CHECK(list_is(c, 0, 100, 12, -1, 3, want7, 3));
+    /* insert z next: wstawione oznaczone (cofnięcie usunięcia w GUI). */
+    protocol_command marked = cmd_insert(pol, 1, 1);
+    marked.insert_next = true;
+    CHECK(ok(c, marked));
+    const bool marks8[] = {true, true, false, false};
+    CHECK(marks_are(c, marks8, 4));
 
 out:
     harness_free(&h);

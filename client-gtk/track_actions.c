@@ -498,6 +498,18 @@ static void act_remove(GSimpleAction *s, GVariant *p, gpointer user)
     a->sender.send(a->sender.user, &cmd, on_removed, c);
 }
 
+static void act_remove_from_queue(GSimpleAction *s, GVariant *p, gpointer user)
+{
+    (void)s;
+    (void)p;
+    ApollonTrackActions *a = user;
+    const track_target *t = a->target;
+    if (t == NULL || t->place != TRACK_PLACE_QUEUE || t->item_count == 0 ||
+        a->ops.remove_from_queue == NULL)
+        return;
+    a->ops.remove_from_queue(a->user, t->item_ids, t->item_count, t->queue_version);
+}
+
 static const GActionEntry entries[] = {
     {.name = "play-next", .activate = act_play_next},
     {.name = "enqueue", .activate = act_enqueue},
@@ -508,6 +520,7 @@ static const GActionEntry entries[] = {
     {.name = "go-artist", .activate = act_go_artist},
     {.name = "show-folder", .activate = act_show_folder},
     {.name = "remove-from-playlist", .activate = act_remove},
+    {.name = "remove-from-queue", .activate = act_remove_from_queue},
 };
 
 /* ===== menu =================================================================== */
@@ -588,6 +601,12 @@ static GMenu *build_menu(ApollonTrackActions *a, const track_target *t)
     if (items & TRACK_MENU_REMOVE_FROM_PLAYLIST) {
         GMenu *rm = g_menu_new();
         append(rm, _("Usuń z tej playlisty"), "track.remove-from-playlist");
+        g_menu_append_section(menu, NULL, G_MENU_MODEL(rm));
+        g_object_unref(rm);
+    }
+    if (items & TRACK_MENU_REMOVE_FROM_QUEUE) {
+        GMenu *rm = g_menu_new();
+        append(rm, _("Usuń z kolejki"), "track.remove-from-queue");
         g_menu_append_section(menu, NULL, G_MENU_MODEL(rm));
         g_object_unref(rm);
     }

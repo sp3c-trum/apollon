@@ -39,6 +39,8 @@ int queue_add(queue *q, char *const *uris, size_t count);
  * przed nim). QUEUE_ERR_RANGE: pozycja za końcem. Przy błędzie nic się nie zmienia.
  */
 int queue_insert(queue *q, size_t position, char *const *uris, size_t count);
+/* To samo, ale wstawione dostają znacznik „odtwórz następne” (cofnięcie usunięcia w GUI). */
+int queue_insert_marked(queue *q, size_t position, char *const *uris, size_t count);
 
 /*
  * „Odtwórz następne”: wstawia za bieżącym utworem i za oznaczonymi pozycjami

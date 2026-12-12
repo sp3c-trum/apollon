@@ -971,12 +971,13 @@ listview.track-list > row.unavailable .track-thumb {
   opacity: 0.5;
 }
 
-/* Linia wstawienia przy przeciąganiu: 2 px w akcencie u góry albo u dołu wiersza. */
-listview.track-list > row.drop-before {
+/* Linia wstawienia przy przeciąganiu (list_drop): 2 px w akcencie u góry albo u dołu
+ * wiersza — strona playlisty i panel kolejki. */
+listview > row.drop-before {
   box-shadow: inset 0 2px 0 0 var(--accent);
 }
 
-listview.track-list > row.drop-after {
+listview > row.drop-after {
   box-shadow: inset 0 -2px 0 0 var(--accent);
 }
 
@@ -1697,8 +1698,35 @@ scale.progress.large > trough > slider {
   margin: 0 0 12px 0;
 }
 
-.queue-panel > .queue-row.current {
+queuepanel .queue-row.current {
   margin-bottom: 24px;
+}
+
+/* DALEJ · N i „Wyczyść” w jednym wierszu (M6.5). */
+.queue-section-header {
+  margin-bottom: 8px;
+}
+
+.queue-section-header .queue-heading {
+  margin: 0;
+}
+
+button.queue-clear {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* Nagłówki sekcji listy: „Następne w kolejce” / „Dalej”. */
+listview.queue-list > header {
+  padding: 12px 12px 6px 12px;
+}
+
+listview.queue-list > row:selected {
+  background-color: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--control);
 }
 
 .queue-row {
@@ -1756,6 +1784,43 @@ listview.queue-list .item-title {
 
 .queue-empty {
   margin: 8px 12px;
+}
+
+/* Panel kolejki po prawej stronie okna (M6.5, DESIGN.md §7): 340 px (szerokość
+ * w window.ui, AdwOverlaySplitView), tło raised z krawędzią po lewej. */
+.queue-side {
+  background-color: var(--raised);
+  box-shadow: inset 1px 0 var(--control);
+}
+
+.queue-side headerbar {
+  background: none;
+  box-shadow: none;
+  min-height: 48px;
+}
+
+.queue-side-title {
+  margin-left: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.queue-side queuepanel {
+  padding: 4px 12px 12px 12px;
+}
+
+.queue-side queuepanel .queue-row.current {
+  margin-bottom: 16px;
+}
+
+.queue-side listview.queue-list > row:hover {
+  background-color: var(--control);
+}
+
+.queue-side listview.queue-list > row:selected {
+  background-color: var(--control);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 /* ======================================================================

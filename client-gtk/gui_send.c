@@ -59,6 +59,9 @@ static void send_part(uris_job *j)
     cmd.has_position = j->has_pos[k];
     cmd.position = j->pos[k];
     cmd.play_index = cmd.cmd == PROTOCOL_CMD_QUEUE_REPLACE ? j->pos[k] : 0;
+    /* Strażnik wersji tylko na pierwszej części: po niej kolejka ma już nową wersję. */
+    cmd.has_queue_version = k == 0 && j->tmpl.has_queue_version;
+    cmd.insert_next = cmd.cmd == PROTOCOL_CMD_QUEUE_INSERT && j->tmpl.insert_next;
     j->sender.send(j->sender.user, &cmd, on_part, j);
 }
 
@@ -133,7 +136,8 @@ void gui_send_uris(const gui_sender *sender, const protocol_command *tmpl, char 
             j->start[k] = g_array_index(starts, size_t, k);
             j->len[k] = g_array_index(lens, size_t, k);
             j->cmd[k] = tmpl->cmd;
-            if (tmpl->cmd == PROTOCOL_CMD_PLAYLIST_ADD && tmpl->has_position) {
+            if ((tmpl->cmd == PROTOCOL_CMD_PLAYLIST_ADD && tmpl->has_position) ||
+                tmpl->cmd == PROTOCOL_CMD_QUEUE_INSERT) {
                 j->has_pos[k] = true;
                 j->pos[k] = tmpl->position + (int64_t)j->start[k];
             }

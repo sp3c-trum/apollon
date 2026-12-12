@@ -115,7 +115,10 @@ liczbowe), mają `font-feature-settings: "tnum"`.
   „wykonawca · album”, klik → widok albumu), środek (losowo, poprzedni, play/pauza,
   następny, powtarzaj; pod spodem czas, suwak, czas całkowity), prawa (plakietka formatu,
   głośność, przycisk kolejki).
-- Punkty przełamania (`AdwBreakpoint`): poniżej 900 px panel boczny chowa się
+- Panel kolejki (M6.5) po prawej, 340 px, przełączany przyciskiem kolejki w pasku
+  i Ctrl+Q (wyjście z aplikacji: Ctrl+Shift+Q); stan w gui.ini. Opis w §7.
+- Punkty przełamania (`AdwBreakpoint`): poniżej 1180 px panel kolejki jest nakładką
+  nad treścią (240 + 340 + treść ≥ 600 px); poniżej 900 px panel boczny chowa się
   (przycisk w nagłówku go wysuwa); poniżej 640 px pasek ukrywa losowo/powtarzaj,
   plakietkę i suwak głośności.
 
@@ -222,6 +225,25 @@ Album · rok” (linki), plakietki (FLAC, 24 bit / 96 kHz, Stereo, ReplayGain), 
 z gałką, czasy (pozostały czas ze znakiem minus), przyciski (play 68 px), głośność.
 Po prawej panel kolejki 300 px na półprzezroczystym tle: „TERAZ” (wiersz w `accent_tint`)
 i „DALEJ · N UTWORÓW”.
+
+### Panel kolejki (bez makiety, M6.5)
+Prawa kolumna okna (`AdwOverlaySplitView`, `sidebar-position: end`), tło `raised`
+z krawędzią 1 px `control` po lewej, nagłówek „Kolejka” z „×”. Ten sam widżet
+(`ApollonQueuePanel`) co kolejka w „Teraz odtwarzane”, na jednym modelu:
+- „TERAZ”: bieżący utwór (okładka 48 px, wiersz w `accent_tint`);
+- „DALEJ · N UTWORÓW” z płaskim przyciskiem „Wyczyść” (aktywny przy aktualnej,
+  niepustej reszcie) — usuwa wszystko za bieżącym, toast „Usunięto N utworów
+  z kolejki” z „Cofnij”;
+- lista z sekcjami „Następne w kolejce” (dodane przez „Odtwórz następne”, tuż za
+  bieżącym) i „Dalej” — nagłówki tylko, gdy pierwsza sekcja nie jest pusta;
+- zaznaczanie wielu, dwuklik/Enter = graj od tej pozycji, menu z „Usuń z kolejki”,
+  Delete, Alt+↑/↓ (ciągły blok), przeciąganie z linią wstawienia (2 px akcentu)
+  i autoprzewijaniem; utwory i albumy z biblioteki upuszczone na panel wchodzą
+  w miejsce linii (pod listą: na koniec). Usunięcie więcej niż jednego utworu
+  też daje „Cofnij”.
+- Zmiana utworu nie przewija listy (ubywa tylko wiersz z góry); zmiana kolejki
+  w trakcie przeciągania anuluje upuszczenie z toastem.
+- Poniżej 1180 px panel wysuwa się nad treść (nakładka), zamiast ją ściskać.
 
 ### Pusta biblioteka i skan (`start.png`)
 Na środku: koło 88 px z ikoną folderu w akcencie, „Twoja biblioteka jest pusta”, opis,

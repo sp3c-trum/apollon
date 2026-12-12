@@ -135,6 +135,7 @@ static void copy_item(GArray *to, const protocol_queue_item *it)
         .artist = g_strdup(it->artist),
         .album = g_strdup(it->album),
         .duration_ms = it->duration_ms,
+        .next = it->next,
     };
     g_array_append_val(to, copy);
 }

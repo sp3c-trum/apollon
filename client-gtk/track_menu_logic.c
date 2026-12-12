@@ -52,6 +52,8 @@ unsigned track_menu_items(const track_target *t)
         items |= TRACK_MENU_SHOW_FOLDER;
     if (t->place == TRACK_PLACE_PLAYLIST && t->playlist_id > 0 && t->item_count > 0)
         items |= TRACK_MENU_REMOVE_FROM_PLAYLIST;
+    if (t->place == TRACK_PLACE_QUEUE && t->item_count > 0)
+        items |= TRACK_MENU_REMOVE_FROM_QUEUE;
     return items;
 }
 

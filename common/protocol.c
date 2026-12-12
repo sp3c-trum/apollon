@@ -266,10 +266,19 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
         return uris_valid(c);
     case PROTOCOL_CMD_QUEUE_INSERT:
+        if (c->has_queue_version && !in_range(c->queue_version, 0, PROTOCOL_MAX_ID))
+            return false;
         return uris_valid(c) && c->has_position && in_range(c->position, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_CMD_QUEUE_REMOVE:
+        if (c->has_queue_version && !in_range(c->queue_version, 0, PROTOCOL_MAX_ID))
+            return false;
+        if (c->index_count == 0)
+            return in_range(c->remove_from, 0, PROTOCOL_MAX_ID) &&
+                   in_range(c->remove_count, 1, PROTOCOL_MAX_ID);
         return ids_valid(c->indices, c->index_count, 0);
     case PROTOCOL_CMD_QUEUE_MOVE:
+        if (c->has_queue_version && !in_range(c->queue_version, 0, PROTOCOL_MAX_ID))
+            return false;
         return in_range(c->move_from, 0, PROTOCOL_MAX_ID) &&
                in_range(c->move_count, 1, PROTOCOL_MAX_ID) &&
                in_range(c->move_to, 0, PROTOCOL_MAX_ID);
@@ -666,6 +675,18 @@ static int parse_item_ids(yyjson_val *args, protocol_command *c)
 }
 
 /* Opcjonalne "position" (liczba). */
+/* Opcjonalne "queue_version" (strażnik poleceń edycji kolejki). */
+static int parse_queue_version(yyjson_val *args, protocol_command *c)
+{
+    yyjson_val *v = yyjson_obj_get(args, "queue_version");
+    if (v == NULL)
+        return PROTOCOL_OK;
+    if (!json_i64(v, &c->queue_version))
+        return PROTOCOL_ERR_ARGS;
+    c->has_queue_version = true;
+    return PROTOCOL_OK;
+}
+
 static int parse_position(yyjson_val *args, protocol_command *c)
 {
     yyjson_val *position = yyjson_obj_get(args, "position");
@@ -757,15 +778,34 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
         rc = parse_queue_add(args, c);
         if (rc == PROTOCOL_OK)
             rc = parse_position(args, c);
+        if (rc == PROTOCOL_OK)
+            rc = parse_queue_version(args, c);
+        if (rc == PROTOCOL_OK) {
+            yyjson_val *next = yyjson_obj_get(args, "next");
+            if (next != NULL && !yyjson_is_bool(next))
+                rc = PROTOCOL_ERR_ARGS;
+            c->insert_next = next != NULL && yyjson_get_bool(next);
+        }
         break;
     case PROTOCOL_CMD_QUEUE_REMOVE:
-        rc = parse_ids(args, "indices", &c->indices, &c->index_count);
+        /* Albo "indices", albo "from" i "count" — nigdy oba. */
+        if (yyjson_obj_get(args, "indices") != NULL) {
+            if (yyjson_obj_get(args, "from") != NULL || yyjson_obj_get(args, "count") != NULL)
+                return PROTOCOL_ERR_ARGS;
+            rc = parse_ids(args, "indices", &c->indices, &c->index_count);
+        } else if (!json_i64(yyjson_obj_get(args, "from"), &c->remove_from) ||
+                   !json_i64(yyjson_obj_get(args, "count"), &c->remove_count)) {
+            return PROTOCOL_ERR_ARGS;
+        }
+        if (rc == PROTOCOL_OK)
+            rc = parse_queue_version(args, c);
         break;
     case PROTOCOL_CMD_QUEUE_MOVE:
         if (!json_i64(yyjson_obj_get(args, "from"), &c->move_from) ||
             !json_i64(yyjson_obj_get(args, "count"), &c->move_count) ||
             !json_i64(yyjson_obj_get(args, "to"), &c->move_to))
             return PROTOCOL_ERR_ARGS;
+        rc = parse_queue_version(args, c);
         break;
     case PROTOCOL_CMD_QUEUE_REPLACE:
         rc = parse_queue_add(args, c);
@@ -822,7 +862,7 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
     return command_valid(c) ? PROTOCOL_OK : PROTOCOL_ERR_ARGS;
 }
 
-/* Element kolejki: {"uri","title","artist","album" (napis albo null),"duration_ms"}. */
+/* Element kolejki: {"uri","title","artist","album" (napis albo null),"duration_ms","next"}. */
 static int parse_queue_item(yyjson_val *obj, protocol_queue_item *it)
 {
     if (!json_i64(yyjson_obj_get(obj, "duration_ms"), &it->duration_ms))
@@ -834,6 +874,13 @@ static int parse_queue_item(yyjson_val *obj, protocol_queue_item *it)
         rc = json_opt_str(yyjson_obj_get(obj, "artist"), &it->artist, PROTOCOL_ERR_MESSAGE);
     if (rc == PROTOCOL_OK)
         rc = json_opt_str(yyjson_obj_get(obj, "album"), &it->album, PROTOCOL_ERR_MESSAGE);
+    /* "next" opcjonalne (brak = false). */
+    yyjson_val *next = yyjson_obj_get(obj, "next");
+    if (rc == PROTOCOL_OK && next != NULL) {
+        if (!yyjson_is_bool(next))
+            return PROTOCOL_ERR_MESSAGE;
+        it->next = yyjson_get_bool(next);
+    }
     return rc;
 }
 
@@ -1217,19 +1264,32 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             chk(ok, yyjson_mut_obj_add_int(doc, args, "play_index", c->play_index));
         if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT)
             chk(ok, yyjson_mut_obj_add_int(doc, args, "position", c->position));
+        if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT && c->insert_next)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "next", true));
+        if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT && c->has_queue_version)
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "queue_version", c->queue_version));
         break;
     }
     case PROTOCOL_CMD_QUEUE_REMOVE: {
-        yyjson_mut_val *indices = yyjson_mut_arr(doc);
-        for (size_t i = 0; i < c->index_count; i++)
-            chk(ok, yyjson_mut_arr_add_int(doc, indices, c->indices[i]));
-        chk(ok, yyjson_mut_obj_add_val(doc, args, "indices", indices));
+        if (c->index_count > 0) {
+            yyjson_mut_val *indices = yyjson_mut_arr(doc);
+            for (size_t i = 0; i < c->index_count; i++)
+                chk(ok, yyjson_mut_arr_add_int(doc, indices, c->indices[i]));
+            chk(ok, yyjson_mut_obj_add_val(doc, args, "indices", indices));
+        } else {
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "from", c->remove_from));
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "count", c->remove_count));
+        }
+        if (c->has_queue_version)
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "queue_version", c->queue_version));
         break;
     }
     case PROTOCOL_CMD_QUEUE_MOVE:
         chk(ok, yyjson_mut_obj_add_int(doc, args, "from", c->move_from));
         chk(ok, yyjson_mut_obj_add_int(doc, args, "count", c->move_count));
         chk(ok, yyjson_mut_obj_add_int(doc, args, "to", c->move_to));
+        if (c->has_queue_version)
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "queue_version", c->queue_version));
         break;
     case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
@@ -1301,6 +1361,7 @@ static yyjson_mut_val *build_queue_item(yyjson_mut_doc *doc, const protocol_queu
     add_opt_str(doc, obj, "artist", it->artist, ok);
     add_opt_str(doc, obj, "album", it->album, ok);
     chk(ok, yyjson_mut_obj_add_int(doc, obj, "duration_ms", it->duration_ms));
+    chk(ok, yyjson_mut_obj_add_bool(doc, obj, "next", it->next));
     return obj;
 }
 
@@ -1446,8 +1507,8 @@ static size_t json_string_size(const char *s)
 
 size_t protocol_queue_item_json_size(const protocol_queue_item *item)
 {
-    /* {"uri":,"title":,"artist":,"album":,"duration_ms":} + przecinek + liczba */
-    const size_t fixed = 52 + 1 + 20;
+    /* {"uri":,"title":,"artist":,"album":,"duration_ms":,"next":false} + przecinek + liczba */
+    const size_t fixed = 52 + 14 + 1 + 20;
     if (item == NULL)
         return fixed;
     return fixed + json_string_size(item->uri) + json_string_size(item->title) +

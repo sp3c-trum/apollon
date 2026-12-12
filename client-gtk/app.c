@@ -52,7 +52,7 @@ struct _ApollonApp {
     guint connections;         /* udane połączenia z demonem */
     gboolean check_first_read; /* po połączeniu: odczyt ze startu jeszcze trwał */
     gboolean trace_connected, trace_frame, trace_data_frame, trace_ready;
-    gboolean trace_mini_frame;
+    gboolean trace_mini_frame, trace_queue;
     gboolean status_received; /* pierwsza odpowiedź na status po połączeniu */
     /* Bieżący utwór (status, track_changed); has_track FALSE = żaden. Napisy własne. */
     gboolean has_track;
@@ -68,10 +68,15 @@ struct _ApollonApp {
     int status_retries;
     int64_t queue_index; /* status, track_changed; -1 = brak */
 
-    /* Kolejka dla „Teraz odtwarzane”: pobierana tylko przy otwartym widoku,
-     * najwyżej jedno queue_list naraz (queue_fetch.h). */
+    /* Kolejka dla „Teraz odtwarzane” i panelu kolejki: pobierana tylko, gdy
+     * któreś z nich jest widoczne, najwyżej jedno queue_list naraz (queue_fetch.h).
+     * queue_model: jeden ApollonQueue dla wszystkich widoków (queue_model.h). */
     queue_fetch *queue;
     uint64_t queue_token; /* zlecenie w drodze (jedno naraz) */
+    ApollonQueue *queue_model;
+    /* Panel kolejki otwarty z gui.ini pobiera dopiero po pierwszej klatce okna. */
+    gboolean main_painted;
+    gulong main_paint_id;
 
     /*
      * Okna (słabe referencje): główne i miniodtwarzacz. Połączenie z demonem
@@ -160,7 +165,6 @@ static void sync_players(ApollonApp *self, ApollonWindow *win)
     apollon_player_bar_set_volume(bar, self->volume);
     apollon_now_view_set_connected(view, connected);
     apollon_now_view_set_state(view, state);
-    apollon_now_view_set_queue_index(view, self->queue_index);
     /* Bez połączenia albo po końcu kolejki widok sam się zwija. */
     apollon_now_view_set_track(view, track, item);
     apollon_now_view_set_position(view, self->position_ms, self->duration_ms);
@@ -208,6 +212,7 @@ static void sync_mini(ApollonApp *self)
 static void sync_windows(ApollonApp *self)
 {
     update_now_playing(self);
+    apollon_queue_set_index(self->queue_model, self->queue_index);
     for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
         if (APOLLON_IS_WINDOW(l->data))
             sync_window(self, l->data);
@@ -610,7 +615,7 @@ static void on_bar_volume(gpointer source, int volume, gpointer user)
 }
 
 /* Wiersz kolejki: play {index}. */
-static void on_play_index(ApollonNowView *view, gint64 index, gpointer user)
+static void on_play_index(GtkWidget *view, gint64 index, gpointer user)
 {
     (void)view;
     protocol_command cmd = {.cmd = PROTOCOL_CMD_PLAY, .has_index = true, .index = index};
@@ -630,14 +635,6 @@ static void connect_player(GObject *player, ApollonApp *self)
 
 static void pump_queue(ApollonApp *self);
 
-static void each_now_view(ApollonApp *self, const protocol_queue_item *items, size_t count)
-{
-    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
-        if (APOLLON_IS_WINDOW(l->data))
-            apollon_now_view_set_queue(apollon_window_get_now_view(l->data), items, count);
-    }
-}
-
 static void on_queue_reply(int rc, const protocol_message *reply, void *user)
 {
     ApollonApp *self = user;
@@ -651,9 +648,16 @@ static void on_queue_reply(int rc, const protocol_message *reply, void *user)
     if (queue_fetch_page(self->queue, self->queue_token, &reply->u.response) == QUEUE_FETCH_DONE) {
         protocol_queue_item *items = NULL;
         size_t count = 0;
+        int64_t version = -1;
         /* Indeks z queue_list bywa starszy od track_changed: liczy się ten ze zdarzeń. */
-        queue_fetch_take(self->queue, &items, &count, NULL, NULL);
-        each_now_view(self, items, count);
+        queue_fetch_take(self->queue, &items, &count, NULL, &version);
+        apollon_queue_set_items(self->queue_model, items, count, version);
+        if (startup_trace_enabled() && !self->trace_queue) {
+            self->trace_queue = TRUE;
+            startup_trace_mark("kolejka pobrana");
+            trace_check_ready(self);
+        }
+        apollon_queue_set_complete(self->queue_model, queue_fetch_is_current(self->queue));
         queue_fetch_items_free(items, count);
     }
     pump_queue(self);
@@ -671,19 +675,51 @@ static void pump_queue(ApollonApp *self)
     ipc_async_request(self->ipc, &cmd, on_queue_reply, self);
 }
 
-/* Kolejka potrzebna, gdy któreś okno pokazuje „Teraz odtwarzane”. */
-static void on_now_open(GObject *win, GParamSpec *pspec, gpointer user)
+/*
+ * Kolejka potrzebna, gdy któreś okno pokazuje „Teraz odtwarzane” albo panel
+ * kolejki — panel dopiero po pierwszej klatce głównego okna (start z panelem
+ * otwartym w gui.ini nie opóźnia pierwszego obrazu) i nie przy schowanym oknie.
+ */
+static void update_queue_wanted(ApollonApp *self)
 {
-    (void)win;
-    (void)pspec;
-    ApollonApp *self = user;
     gboolean wanted = FALSE;
     for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
-        if (APOLLON_IS_WINDOW(l->data) && apollon_window_get_now_open(l->data))
+        if (!APOLLON_IS_WINDOW(l->data))
+            continue;
+        if (apollon_window_get_now_open(l->data))
+            wanted = TRUE;
+        if (self->main_painted && apollon_window_get_queue_shown(l->data) &&
+            gtk_widget_get_visible(GTK_WIDGET(l->data)))
             wanted = TRUE;
     }
     queue_fetch_set_wanted(self->queue, wanted);
     pump_queue(self);
+}
+
+static void on_now_open(GObject *win, GParamSpec *pspec, gpointer user)
+{
+    (void)win;
+    (void)pspec;
+    update_queue_wanted(user);
+}
+
+static void on_main_after_paint(GdkFrameClock *clock, gpointer user)
+{
+    ApollonApp *self = user;
+    if (self->main_paint_id != 0)
+        g_signal_handler_disconnect(clock, self->main_paint_id);
+    self->main_paint_id = 0;
+    if (self->main_painted)
+        return;
+    self->main_painted = TRUE;
+    update_queue_wanted(self);
+}
+
+static void on_main_realize(GtkWidget *win, gpointer user)
+{
+    ApollonApp *self = user;
+    self->main_paint_id = g_signal_connect_object(gtk_widget_get_frame_clock(win), "after-paint",
+                                                  G_CALLBACK(on_main_after_paint), self, 0);
 }
 
 /* ---- połączenie z demonem -------------------------------------------------- */
@@ -829,7 +865,8 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     /* Każde (ponowne) połączenie: queue_version liczy się od nowa z demonem,
      * więc kolejka jest nieważna bez względu na numer (PROTOCOL.md). */
     queue_fetch_reset(self->queue);
-    each_now_view(self, NULL, 0);
+    apollon_queue_set_items(self->queue_model, NULL, 0, -1);
+    apollon_queue_set_complete(self->queue_model, FALSE);
     sync_windows(self);
 
     if (st->state == IPC_ASYNC_CONNECTED && startup_trace_enabled() && !self->trace_connected) {
@@ -903,6 +940,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_QUEUE_CHANGED:
         /* Przy zamkniętym widoku tylko „nieaktualne”; pobranie przy otwarciu. */
         queue_fetch_changed(self->queue, ev->queue_version);
+        apollon_queue_set_complete(self->queue_model, queue_fetch_is_current(self->queue));
         pump_queue(self);
         break;
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
@@ -1116,6 +1154,17 @@ static void setup_notifications(ApollonApp *self)
                                           on_notify_activated, self);
 }
 
+void apollon_app_install_accels(GtkApplication *app)
+{
+    /* Ctrl+Q: panel kolejki (M6.5, jak w odtwarzaczach); wyjście Ctrl+Shift+Q. */
+    gtk_application_set_accels_for_action(app, "app.quit",
+                                          (const char *const[]){"<Control><Shift>q", NULL});
+    gtk_application_set_accels_for_action(app, "win.show-queue",
+                                          (const char *const[]){"<Control>q", NULL});
+    gtk_application_set_accels_for_action(app, "app.toggle-mini",
+                                          (const char *const[]){"<Control>m", NULL});
+}
+
 static void apollon_app_startup(GApplication *app)
 {
     startup_trace_mark("startup: wejście");
@@ -1130,10 +1179,7 @@ static void apollon_app_startup(GApplication *app)
     gui_theme_install(gdk_display_get_default());
 
     g_action_map_add_action_entries(G_ACTION_MAP(app), app_actions, G_N_ELEMENTS(app_actions), app);
-    gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.quit",
-                                          (const char *const[]){"<Control>q", NULL});
-    gtk_application_set_accels_for_action(GTK_APPLICATION(app), "app.toggle-mini",
-                                          (const char *const[]){"<Control>m", NULL});
+    apollon_app_install_accels(GTK_APPLICATION(app));
 
     self->library = apollon_library_new(NULL);
     g_signal_connect(self->library, "changed", G_CALLBACK(on_library_changed), self);
@@ -1165,6 +1211,9 @@ static void trace_check_ready(ApollonApp *self)
 {
     if (self->trace_ready || !self->trace_data_frame || !self->trace_connected ||
         apollon_library_is_busy(self->library) || self->check_first_read)
+        return;
+    /* Pomiar panelu kolejki (gui-startup-perf): „gotowe” dopiero z pobraną kolejką. */
+    if (!self->trace_queue && g_getenv("APOLLON_STARTUP_TRACE_QUEUE") != NULL)
         return;
     self->trace_ready = TRUE;
     startup_trace_mark("gotowe");
@@ -1247,6 +1296,7 @@ static void on_main_visible(GObject *win, GParamSpec *pspec, gpointer user)
     (void)win;
     (void)pspec;
     update_mini_close(user);
+    update_queue_wanted(user);
 }
 
 static void on_main_destroy(GtkWidget *win, gpointer user)
@@ -1314,7 +1364,15 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     ApollonNowView *now = apollon_window_get_now_view(APOLLON_WINDOW(win));
     connect_player(G_OBJECT(now), self);
     g_signal_connect(now, "play-index", G_CALLBACK(on_play_index), self);
+    apollon_window_set_queue(APOLLON_WINDOW(win), self->queue_model);
+    g_signal_connect(apollon_window_get_queue_panel(APOLLON_WINDOW(win)), "play-index",
+                     G_CALLBACK(on_play_index), self);
     g_signal_connect(win, "notify::now-open", G_CALLBACK(on_now_open), self);
+    g_signal_connect(win, "notify::queue-shown", G_CALLBACK(on_now_open), self);
+    if (self->main_painted)
+        update_queue_wanted(self);
+    else
+        g_signal_connect(win, "realize", G_CALLBACK(on_main_realize), self);
     g_signal_connect(win, "notify::visible", G_CALLBACK(on_main_visible), self);
     g_signal_connect(win, "notify::is-active", G_CALLBACK(on_window_active), self);
     g_signal_connect(win, "destroy", G_CALLBACK(on_main_destroy), self);
@@ -1418,6 +1476,7 @@ static void apollon_app_finalize(GObject *object)
     g_clear_object(&self->library);
     g_clear_object(&self->playlists);
     g_clear_pointer(&self->queue, queue_fetch_free);
+    g_clear_object(&self->queue_model);
     G_OBJECT_CLASS(apollon_app_parent_class)->finalize(object);
 }
 
@@ -1438,6 +1497,9 @@ static void apollon_app_init(ApollonApp *self)
     self->volume = 100;
     self->queue_index = -1;
     self->queue = queue_fetch_new();
+    self->queue_model = apollon_queue_new();
+    const gui_sender sender = {.send = sender_send, .user = self};
+    apollon_queue_set_sender(self->queue_model, &sender);
     notify_logic_init(&self->notify, FALSE); /* właściwe ustawienie: startup */
     g_application_add_main_option_entries(G_APPLICATION(self), options);
 }

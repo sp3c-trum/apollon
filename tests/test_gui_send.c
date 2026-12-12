@@ -28,6 +28,8 @@ typedef struct {
     char **uris;
     bool has_position;
     int64_t position, play_index, playlist_id;
+    bool has_version, next;
+    int64_t version;
 } part;
 
 static GPtrArray *parts;
@@ -52,6 +54,9 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
     x->position = cmd->position;
     x->play_index = cmd->play_index;
     x->playlist_id = cmd->playlist_id;
+    x->has_version = cmd->has_queue_version;
+    x->version = cmd->queue_version;
+    x->next = cmd->insert_next;
     g_ptr_array_add(parts, x);
     protocol_response r;
     memset(&r, 0, sizeof(r));
@@ -131,6 +136,34 @@ out:
     g_free(r.error);
 }
 
+/* queue_insert: pozycje kolejnych części, next w każdej, strażnik wersji tylko w pierwszej. */
+static void test_queue_insert(char **uris)
+{
+    result r = {0};
+    g_ptr_array_set_size(parts, 0);
+    protocol_command t = {.cmd = PROTOCOL_CMD_QUEUE_INSERT,
+                          .has_position = true,
+                          .position = 5,
+                          .insert_next = true,
+                          .has_queue_version = true,
+                          .queue_version = 12};
+    gui_send_uris(&sender, &t, uris, N, budget_for(uris, 20), on_done, &r);
+    CHECK(r.calls == 1 && r.added == N && r.error == NULL);
+    CHECK(parts->len == 3);
+    size_t at = 0;
+    for (guint k = 0; k < parts->len; k++) {
+        part *x = g_ptr_array_index(parts, k);
+        CHECK(x->cmd == PROTOCOL_CMD_QUEUE_INSERT && x->next);
+        CHECK(x->has_position && x->position == 5 + (int64_t)at);
+        CHECK(x->has_version == (k == 0) && (k > 0 || x->version == 12));
+        for (size_t i = 0; x->uris[i] != NULL; i++, at++)
+            CHECK(g_strcmp0(x->uris[i], uris[at]) == 0);
+    }
+    CHECK(at == N);
+out:
+    g_free(r.error);
+}
+
 static void test_replace(char **uris)
 {
     result r = {0};
@@ -199,6 +232,7 @@ int main(void)
     char **uris = make_uris();
     test_playlist_add(uris);
     test_replace(uris);
+    test_queue_insert(uris);
     test_error(uris);
     g_strfreev(uris);
     g_ptr_array_unref(parts);

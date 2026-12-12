@@ -24,6 +24,9 @@ G_DECLARE_FINAL_TYPE(ApollonApp, apollon_app, APOLLON, APP, AdwApplication)
 
 ApollonApp *apollon_app_new(void);
 
+/* Skróty aplikacji (Ctrl+Q panel kolejki, Ctrl+Shift+Q wyjście, Ctrl+M mini); woła startup. */
+void apollon_app_install_accels(GtkApplication *app);
+
 /*
  * Do testów: opcje jak z wiersza poleceń (--ipc-name, --apollond,
  * --instance-name, --mini), przed g_application_run. Na Windowsie

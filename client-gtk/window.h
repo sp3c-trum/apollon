@@ -38,6 +38,7 @@
 #include "playlist_model.h"
 #include "playlist_view.h"
 #include "playlists_view.h"
+#include "queue_panel.h"
 #include "track_actions.h"
 #include "tracks_view.h"
 
@@ -82,6 +83,20 @@ ApollonNowView *apollon_window_get_now_view(ApollonWindow *win);
 void apollon_window_open_now_playing(ApollonWindow *win, gboolean queue);
 void apollon_window_close_now_playing(ApollonWindow *win);
 gboolean apollon_window_get_now_open(ApollonWindow *win);
+
+/*
+ * Panel kolejki po prawej (M6.5, DESIGN.md §7): akcja okna win.show-queue
+ * (stan bool; przycisk paska, Ctrl+Q), stan w gui.ini ([window] queue_panel),
+ * właściwość "queue-shown" (tylko odczyt, notify). Poniżej 1180 px nakładka.
+ * Kolejka: jeden ApollonQueue dla panelu i „Teraz odtwarzane” — okno tworzy
+ * własny (testy), aplikacja podaje wspólny. Toasty kolejki (także z „Cofnij”)
+ * pokazuje okno.
+ */
+gboolean apollon_window_get_queue_shown(ApollonWindow *win);
+void apollon_window_set_queue_shown(ApollonWindow *win, gboolean shown);
+void apollon_window_set_queue(ApollonWindow *win, ApollonQueue *queue);
+ApollonQueue *apollon_window_get_queue(ApollonWindow *win);
+ApollonQueuePanel *apollon_window_get_queue_panel(ApollonWindow *win);
 
 /* Bieżący widok: "albums", "artists", "tracks", "playlists", "stats". */
 const char *apollon_window_get_view(ApollonWindow *win);

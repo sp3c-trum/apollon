@@ -274,10 +274,12 @@ static void test_bar(ApollonLibrary *lib, cover_cache *covers)
     CHECK(g_strcmp0(page_of(bar), "empty") == 0);
     CHECK(!gtk_widget_has_css_class(GTK_WIDGET(bar), "offline"));
     CHECK(gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "play_button"))));
-    /* Losowo i powtarzaj czekają na demona; kolejka otwiera „Teraz odtwarzane”. */
+    /* Losowo i powtarzaj czekają na demona; kolejka to przełącznik panelu okna (M6.5). */
     CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "shuffle_button"))));
     CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "repeat_button"))));
-    CHECK(gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "queue_button"))));
+    CHECK(GTK_IS_TOGGLE_BUTTON(bar_child(bar, "queue_button")));
+    CHECK(g_strcmp0(gtk_actionable_get_action_name(GTK_ACTIONABLE(bar_child(bar, "queue_button"))),
+                    "win.show-queue") == 0);
 
     /* Utwór z biblioteki. */
     const protocol_track t = {.uri = "local:C:/M/a1.flac",

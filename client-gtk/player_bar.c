@@ -63,7 +63,6 @@ static void update_page(ApollonPlayerBar *self)
         gtk_widget_remove_css_class(GTK_WIDGET(self), "offline");
     else
         gtk_widget_add_css_class(GTK_WIDGET(self), "offline");
-    gtk_widget_set_sensitive(self->queue_button, self->connected);
 }
 
 static void update_compact(ApollonPlayerBar *self)
@@ -129,12 +128,6 @@ static void on_cover_clicked(GtkButton *button, gpointer user)
     ApollonPlayerBar *self = user;
     if (self->uri != NULL)
         g_signal_emit(self, signals[SIGNAL_OPEN_NOW_PLAYING], 0, FALSE);
-}
-
-static void on_queue_clicked(GtkButton *button, gpointer user)
-{
-    (void)button;
-    g_signal_emit(user, signals[SIGNAL_OPEN_NOW_PLAYING], 0, TRUE);
 }
 
 /* Sygnały sterowania przechodzą przez pasek (aplikacja i testy słuchają paska). */
@@ -476,7 +469,6 @@ static void apollon_player_bar_init(ApollonPlayerBar *self)
     g_signal_connect(self->controls, "notify::volume-before-mute", G_CALLBACK(on_controls_notify),
                      self);
     g_signal_connect(self->cover_button, "clicked", G_CALLBACK(on_cover_clicked), self);
-    g_signal_connect(self->queue_button, "clicked", G_CALLBACK(on_queue_clicked), self);
 
     GtkGesture *click = gtk_gesture_click_new();
     g_signal_connect(click, "released", G_CALLBACK(on_now_released), self);
