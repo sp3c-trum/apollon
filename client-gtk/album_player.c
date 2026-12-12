@@ -204,6 +204,17 @@ guint64 album_player_play_uris(album_player *p, char *const *uris, int index)
     return p->serial;
 }
 
+guint64 album_player_shuffle_uris(album_player *p, char *const *uris)
+{
+    g_return_val_if_fail(p != NULL && uris != NULL && uris[0] != NULL, 0);
+    next_play(p);
+    char **copy = g_strdupv((char **)uris);
+    track_logic_shuffle(copy, p->rand);
+    p->ops.send(p->ops.user, 0, copy, 0, ALBUM_PLAYER_REPLACE);
+    g_strfreev(copy);
+    return p->serial;
+}
+
 void album_player_enqueue(album_player *p, int64_t album_id)
 {
     g_return_if_fail(p != NULL);

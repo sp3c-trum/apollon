@@ -26,6 +26,12 @@ G_BEGIN_DECLS
  */
 gboolean apollon_track_row_state(GtkWidget *cell, gboolean playing, gboolean paused);
 
+/*
+ * Klasa CSS `css_class` na wierszu listy, w którym leży `cell` (np.
+ * .unavailable, .drop-before); FALSE, gdy `cell` nie jest w wierszu.
+ */
+gboolean apollon_track_row_set_class(GtkWidget *cell, const char *css_class, gboolean on);
+
 #define APOLLON_TYPE_TRACK_ROW (apollon_track_row_get_type())
 G_DECLARE_FINAL_TYPE(ApollonTrackRow, apollon_track_row, APOLLON, TRACK_ROW, GtkWidget)
 

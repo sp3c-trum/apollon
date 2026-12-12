@@ -389,6 +389,89 @@ out:
     return failed;
 }
 
+/* Mozaika: okładki różnych albumów w kolejności pierwszego wystąpienia; cover pozycji. */
+static int test_mosaic(const char *base)
+{
+    int failed = 0;
+    char *path = db_path_in(base, "mosaic.db");
+    db *d = NULL;
+    sqlite3 *conn = NULL;
+    playlist_read_info info = {0};
+    playlist_read_item *items = NULL;
+    size_t item_count = 0;
+    playlist_read_info *list = NULL;
+    size_t count = 0;
+    bool found = false;
+    int64_t folder = 0, empty = 0, one = 0, many = 0;
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/M", &folder) == DB_OK);
+    /* Albumy 0..5; album 3 bez okładki. Po dwa utwory. */
+    char hashes[6][8];
+    char uris[6][2][32];
+    for (int a = 0; a < 6; a++) {
+        int64_t cover = 0;
+        g_snprintf(hashes[a], sizeof(hashes[a]), "h%d", a);
+        if (a != 3)
+            CHECK(db_cover_put(d, hashes[a], "image/jpeg", 10, 10, &cover) == DB_OK);
+        char album[16];
+        g_snprintf(album, sizeof(album), "Album %d", a);
+        for (int n = 0; n < 2; n++) {
+            char p[32];
+            g_snprintf(uris[a][n], sizeof(uris[a][n]), "local:C:/M/%d-%d.flac", a, n);
+            g_snprintf(p, sizeof(p), "C:/M/%d-%d.flac", a, n);
+            db_track t;
+            memset(&t, 0, sizeof(t));
+            t.uri = uris[a][n];
+            t.path = p;
+            t.folder_id = folder;
+            t.title = "t";
+            t.artist = "W";
+            t.album_artist = "W";
+            t.album = album;
+            t.duration_ms = 1000;
+            t.cover_id = cover;
+            t.rg_track_gain = t.rg_track_peak = t.rg_album_gain = t.rg_album_peak = NAN;
+            CHECK(db_track_put(d, &t, NULL) == DB_OK);
+        }
+    }
+    CHECK(db_playlist_create(d, "pusta", NULL, &empty) == DB_OK);
+    CHECK(db_playlist_create(d, "jeden", NULL, &one) == DB_OK);
+    CHECK(db_playlist_create(d, "wiele", NULL, &many) == DB_OK);
+    char *one_uris[] = {uris[2][1], uris[2][0], "local:C:/M/brak.flac", NULL};
+    CHECK(db_playlist_add(d, one, one_uris, 3, -1) == DB_OK);
+    /* Kolejność: 5, 3 (bez okładki), 5, 0, 1, 2, 4 → 5, 0, 1, 2. */
+    char *many_uris[] = {uris[5][0], uris[3][0], uris[5][1], uris[0][0],
+                         uris[1][0], uris[2][0], uris[4][0], NULL};
+    CHECK(db_playlist_add(d, many, many_uris, 7, -1) == DB_OK);
+
+    CHECK(db_read_open(path, &conn) == DB_READ_OK);
+    CHECK(playlist_read_list(conn, &list, &count) == DB_READ_OK && count == 3);
+    for (size_t i = 0; i < count; i++) {
+        if (list[i].id == empty)
+            CHECK(list[i].mosaic_count == 0);
+        else if (list[i].id == one)
+            CHECK(list[i].mosaic_count == 1 && strcmp(list[i].mosaic[0], "h2") == 0);
+        else
+            CHECK(list[i].mosaic_count == 4 && strcmp(list[i].mosaic[0], "h5") == 0 &&
+                  strcmp(list[i].mosaic[1], "h0") == 0 && strcmp(list[i].mosaic[2], "h1") == 0 &&
+                  strcmp(list[i].mosaic[3], "h2") == 0);
+    }
+    CHECK(playlist_read_get(conn, one, &found, &info, &items, &item_count) == DB_READ_OK && found);
+    CHECK(info.mosaic_count == 1 && item_count == 3);
+    CHECK(items[0].album_id > 0 && items[0].album_id == items[1].album_id &&
+          strcmp(items[0].cover, "h2") == 0);
+    CHECK(!items[2].available && items[2].album_id == 0 && items[2].cover == NULL);
+
+out:
+    playlist_read_items_free(items, item_count);
+    playlist_read_info_clear(&info);
+    playlist_read_list_free(list, count);
+    sqlite3_close(conn);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
 static bool normalized_is(const char *in, const char *want)
 {
     char *out = NULL;
@@ -478,7 +561,8 @@ int main(void)
         return 1;
     const int failed = test_metadata(base) != 0 || test_items(base) != 0 ||
                        test_foreign_keys(base) != 0 || test_in_transaction(base) != 0 ||
-                       test_read(base) != 0 || test_uri() != 0 || test_canonical(base) != 0;
+                       test_read(base) != 0 || test_mosaic(base) != 0 || test_uri() != 0 ||
+                       test_canonical(base) != 0;
     remove_tree(base);
     g_free(base);
     if (!failed)

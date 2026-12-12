@@ -241,14 +241,36 @@
                           </object>
                         </child>
                         <child>
-                          <object class="GtkLabel">
-                            <property name="label" translatable="yes">Twoje playlisty</property>
-                            <property name="xalign">0</property>
-                            <property name="accessible-role">heading</property>
+                          <object class="GtkBox">
                             <style>
-                              <class name="label-caps"/>
-                              <class name="sidebar-section-title"/>
+                              <class name="sidebar-section"/>
                             </style>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Twoje playlisty</property>
+                                <property name="xalign">0</property>
+                                <property name="hexpand">True</property>
+                                <property name="valign">center</property>
+                                <property name="accessible-role">heading</property>
+                                <style>
+                                  <class name="label-caps"/>
+                                  <class name="sidebar-section-title"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="new_playlist_button">
+                                <property name="icon-name">list-add-symbolic</property>
+                                <property name="valign">center</property>
+                                <property name="tooltip-text" translatable="yes">Nowa playlista</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Nowa playlista</property>
+                                </accessibility>
+                                <style>
+                                  <class name="sidebar-new-playlist"/>
+                                </style>
+                              </object>
+                            </child>
                           </object>
                         </child>
                         <child>
@@ -256,9 +278,9 @@
                             <property name="vexpand">True</property>
                             <property name="hscrollbar-policy">never</property>
                             <property name="child">
-                              <!-- Playlisty dojdą w M6. -->
+                              <!-- Wiersze z modelu ApollonPlaylists (window.c, bind_model). -->
                               <object class="GtkListBox" id="playlist_list">
-                                <property name="selection-mode">none</property>
+                                <property name="selection-mode">single</property>
                                 <accessibility>
                                   <property name="label" translatable="yes">Twoje playlisty</property>
                                 </accessibility>
@@ -389,35 +411,16 @@
                                 <property name="name">playlists</property>
                                 <property name="title" translatable="yes">Playlisty</property>
                                 <property name="child">
-                                  <object class="GtkScrolledWindow">
-                                    <property name="hscrollbar-policy">never</property>
-                                    <property name="child">
-                                      <object class="GtkBox">
-                                        <property name="orientation">vertical</property>
-                                        <style>
-                                          <class name="view-page"/>
-                                        </style>
-                                        <child>
-                                          <object class="GtkLabel">
-                                            <property name="label" translatable="yes">Playlisty</property>
-                                            <property name="xalign">0</property>
-                                            <property name="accessible-role">heading</property>
-                                            <style>
-                                              <class name="title-view"/>
-                                            </style>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="GtkLabel">
-                                            <property name="label" translatable="yes">Ten widok jeszcze powstaje.</property>
-                                            <property name="xalign">0</property>
-                                            <style>
-                                              <class name="view-placeholder"/>
-                                            </style>
-                                          </object>
-                                        </child>
+                                  <object class="AdwNavigationView" id="playlists_nav">
+                                    <child>
+                                      <object class="AdwNavigationPage">
+                                        <property name="title" translatable="yes">Playlisty</property>
+                                        <property name="tag">root</property>
+                                        <property name="child">
+                                          <object class="ApollonPlaylistsView" id="playlists_view"/>
+                                        </property>
                                       </object>
-                                    </property>
+                                    </child>
                                   </object>
                                 </property>
                               </object>

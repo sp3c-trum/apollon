@@ -468,6 +468,21 @@ bieżącym krokiem i odhacz go po skończeniu.
   dzielą APOLLON_DB, więc meson.build ustawia APOLLON_QUEUE_MEMORY=off; testy
   pamięci (apollond-ipc) włączają ją na własnej bazie. Kolejność końca w main:
   controller_free (oddaje ostatni stan) przed queue_store_free.
+- Playlisty w GUI (M6.3): model client-gtk/playlist_model.c (bez GTK) —
+  ApollonPlaylists (lista, GTask + jedno kolejne zlecenie) i pozycje strony
+  scalane po id (te same obiekty, notify::revision, jeden splice środka).
+  Widoki wysyłają polecenia przez gui_sender (client-gtk/gui_send.h; app.c:
+  ipc_async_request, testy: własna funkcja i ręczne odpowiedzi). Przestawienie
+  (przeciąganie, Alt+↑/↓) jest optymistyczne: licznik playlist_move bez
+  odpowiedzi; dopóki > 0, wynik odczytu jest odkładany (zostaje ostatni),
+  błąd = odczyt od nowa. Mozaika (playlist_cover.c) rysuje tekstury
+  cover_cache w snapshot — żadnych plików. GTK 4.18 zmienia zaznaczenie
+  wiersza listy przy PUSZCZENIU (gtklistfactorywidget.c), a GtkDragSource
+  przejmuje sekwencję — wielokrotne zaznaczenie przeżywa start przeciągania
+  bez obejść. GtkListView trzyma do 200 wierszy wokół kotwicy, a wiersz 0
+  zawsze (tracker „selected” staje na 0, gdy lista przestaje być pusta) —
+  test recyklingu potrzebuje > 200 pozycji i innego wiersza niż pierwszy.
+  adw_toast_new(NULL) to critical (fatalny w testach).
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

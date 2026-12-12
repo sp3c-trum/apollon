@@ -405,6 +405,32 @@ char *ui_text_album_meta(int year, int64_t tracks, int discs, int64_t ms)
     return text;
 }
 
+char *ui_text_playlists(int64_t n)
+{
+    /* Translators: liczba playlist, np. "3 playlisty". */
+    return with_number(ngettext("%s playlista", "%s playlist", plural_of(n)), n);
+}
+
+char *ui_text_playlist_meta(int64_t tracks, int64_t unavailable, int64_t ms)
+{
+    char *count = ui_text_tracks(tracks);
+    if (unavailable > 0) {
+        char *num = ui_text_number(unavailable);
+        /* Translators: pozycje playlisty bez pliku, np. "12 utworów (2 niedostępne)". */
+        char *with = g_strdup_printf(
+            ngettext("%s (%s niedostępny)", "%s (%s niedostępne)", plural_of(unavailable)), count,
+            num);
+        g_free(num);
+        g_free(count);
+        count = with;
+    }
+    char *total = ui_text_total(ms);
+    char *text = g_strdup_printf("%s · %s", count, total);
+    g_free(total);
+    g_free(count);
+    return text;
+}
+
 char *ui_text_disc(int disc)
 {
     /* Translators: nagłówek płyty w albumie wielopłytowym; wyświetlany wersalikami. */

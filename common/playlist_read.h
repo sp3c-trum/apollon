@@ -25,7 +25,16 @@ typedef struct {
     int64_t unavailable; /* pozycje bez utworu w bibliotece */
     int64_t duration_ms; /* suma znanych długości dostępnych pozycji */
     int64_t created_at, updated_at;
+    /*
+     * Okładki (hash, jak albums.cover) do PLAYLIST_READ_MOSAIC różnych albumów
+     * dostępnych pozycji, w kolejności pierwszego wystąpienia na playliście;
+     * albumy bez okładki się nie liczą. Mozaikę z nich składa GUI.
+     */
+    char *mosaic[4];
+    int mosaic_count;
 } playlist_read_info;
+
+#define PLAYLIST_READ_MOSAIC 4
 
 /*
  * Pozycja playlisty. available == false: w bibliotece nie ma utworu o tym uri
@@ -41,6 +50,8 @@ typedef struct {
     int64_t track_id; /* 0, gdy niedostępna */
     char *title, *artist, *album;
     int64_t duration_ms; /* -1 = nieznany */
+    int64_t album_id;    /* 0 = brak albumu albo niedostępna */
+    char *cover;         /* hash okładki utworu albo albumu; NULL = brak */
 } playlist_read_item;
 
 /* Wszystkie playlisty po nazwie (bez rozróżniania wielkości liter ASCII), potem id. */

@@ -855,6 +855,179 @@ row:hover .track-thumb button.track-play {
   background-color: var(--scrim);
 }
 
+/* ---- Playlisty (M6.3; DESIGN.md §7 „Playlista”) ----
+ * Mozaika (ApollonPlaylistCover, węzeł playlistcover): 1 okładka albo 2×2,
+ * rysowana z tekstur cover_cache; rozmiar i zaokrąglenie wyłącznie tutaj
+ * (overflow: hidden przycina kafle do border-radius). 0 okładek: field_bg
+ * i ikona listy. */
+
+playlistcover {
+  background-color: var(--field-bg);
+}
+
+playlistcover .cover-placeholder {
+  color: var(--text-muted);
+}
+
+.playlist-hero-cover {
+  min-width: 200px;
+  min-height: 200px;
+  margin-right: 32px;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 45%),
+              0 0 48px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.playlist-hero-cover .cover-placeholder {
+  -gtk-icon-size: 64px;
+}
+
+.playlist-card .playlist-card-cover {
+  border-radius: 10px;
+}
+
+.playlist-card .playlist-card-cover .cover-placeholder {
+  -gtk-icon-size: 40px;
+}
+
+.playlist-card .secondary {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-feature-settings: "tnum";
+}
+
+.sidebar-playlist-cover {
+  min-width: 28px;
+  min-height: 28px;
+  margin-right: 12px;
+  border-radius: 6px;
+}
+
+.sidebar-playlist-cover .cover-placeholder {
+  -gtk-icon-size: 14px;
+}
+
+/* Nagłówek strony: nazwa edytowalna w miejscu (GtkEditableLabel). */
+editablelabel.playlist-name {
+  margin-top: 8px;
+  color: var(--text-strong);
+}
+
+editablelabel.playlist-name > stack > text {
+  background-color: var(--field-bg);
+  border-radius: 8px;
+  caret-color: var(--accent);
+}
+
+.playlist-description {
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--text-2);
+}
+
+/* Nagłówek strony bez dolnego wcięcia: lista leży tuż pod kolumnami. */
+.album-page.playlist-header {
+  padding-bottom: 0;
+}
+
+/* Wiersze 44 px jak lista albumu; kolumny wyrównane do 40 px marginesu strony
+ * (28 px listy + 12 px wiersza = 40 px nagłówka + 12 px kolumn). */
+listview.playlist-list {
+  padding: 0 28px 32px 28px;
+}
+
+.playlist-row > * + * {
+  margin-left: 12px;
+}
+
+.playlist-columns > * + * {
+  margin-left: 12px;
+}
+
+/* Kolumna tytułu w nagłówku zaczyna się za miniaturą (36 px + odstęp 12 px). */
+.playlist-columns > .playlist-columns-title {
+  margin-left: 60px;
+}
+
+.playlist-number {
+  min-width: 32px;
+}
+
+.playlist-added {
+  min-width: 96px;
+}
+
+.playlist-time {
+  min-width: 52px;
+}
+
+/* Pozycja bez pliku w bibliotece: wyszarzona, bez grania (tooltip „Brak pliku”). */
+listview.track-list > row.unavailable .track-title,
+listview.track-list > row.unavailable .track-cell {
+  color: var(--text-muted);
+}
+
+listview.track-list > row.unavailable .track-thumb {
+  opacity: 0.5;
+}
+
+/* Linia wstawienia przy przeciąganiu: 2 px w akcencie u góry albo u dołu wiersza. */
+listview.track-list > row.drop-before {
+  box-shadow: inset 0 2px 0 0 var(--accent);
+}
+
+listview.track-list > row.drop-after {
+  box-shadow: inset 0 -2px 0 0 var(--accent);
+}
+
+/* ---- Panel: sekcja playlist ---- */
+
+.sidebar-section {
+  margin: 28px 0 8px 0;
+}
+
+.sidebar-section > .sidebar-section-title {
+  margin: 0 12px;
+}
+
+button.sidebar-new-playlist {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+button.sidebar-new-playlist:hover {
+  background-color: var(--field-bg);
+  color: var(--text);
+}
+
+button.sidebar-new-playlist:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--text-strong);
+}
+
+list.sidebar-playlists > row.sidebar-playlist {
+  min-height: 40px;
+  padding: 6px 12px;
+}
+
+list.sidebar-playlists > row.sidebar-playlist:selected {
+  background-color: var(--raised);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+list.sidebar-playlists > row.sidebar-playlist:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--text-strong);
+}
+
 /* ---- Wykonawcy (M4.4) ---- */
 
 .artist-card {

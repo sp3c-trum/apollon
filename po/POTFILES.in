@@ -11,7 +11,12 @@ client-gtk/mini_window.c
 client-gtk/now_view.c
 client-gtk/playback_controls.c
 client-gtk/player_bar.c
+client-gtk/playlist_logic.c
+client-gtk/playlist_row.c
+client-gtk/playlist_view.c
+client-gtk/playlists_view.c
 client-gtk/track_row.c
+client-gtk/track_thumb.c
 client-gtk/tracks_view.c
 client-gtk/ui_text.c
 client-gtk/window.c
@@ -21,5 +26,7 @@ client-gtk/data/artists_view.ui
 client-gtk/data/mini_window.ui
 client-gtk/data/now_view.ui
 client-gtk/data/player_bar.ui
+client-gtk/data/playlist_view.ui
+client-gtk/data/playlists_view.ui
 client-gtk/data/tracks_view.ui
 client-gtk/data/window.ui

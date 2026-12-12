@@ -23,6 +23,20 @@ gboolean apollon_track_row_state(GtkWidget *cell, gboolean playing, gboolean pau
     return TRUE;
 }
 
+gboolean apollon_track_row_set_class(GtkWidget *cell, const char *css_class, gboolean on)
+{
+    GtkWidget *row = cell;
+    while (row != NULL && g_strcmp0(gtk_widget_get_css_name(row), "row") != 0)
+        row = gtk_widget_get_parent(row);
+    if (row == NULL)
+        return FALSE;
+    if (on)
+        gtk_widget_add_css_class(row, css_class);
+    else
+        gtk_widget_remove_css_class(row, css_class);
+    return TRUE;
+}
+
 /* ===== wiersz listy albumu ================================================= */
 
 struct _ApollonTrackRow {

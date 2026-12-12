@@ -14,7 +14,8 @@
  * strona wykonawcy); zmiana widoku w panelu ich nie zeruje. Granie idzie do
  * aplikacji sygnałami: "play-album" (gint64 album, gchararray uri albo NULL
  * = od początku), "shuffle-album" (gint64), "enqueue-album" (gint64),
- * "play-track" (gchararray uri; Utwory).
+ * "play-track" (gchararray uri; Utwory), "play-uris" (GStrv, gint indeks
+ * startu) i "shuffle-uris" (GStrv) — playlista.
  *
  * Skróty (faza capture, poza polami tekstowymi): spacja = play/pauza,
  * Ctrl+→/← = następny/poprzedni; Ctrl+F = fokus pola wyszukiwania.
@@ -28,11 +29,15 @@
 #include "albums_view.h"
 #include "artists_view.h"
 #include "cover_cache.h"
+#include "gui_send.h"
 #include "ipc_client_async.h"
 #include "library_model.h"
 #include "now_playing.h"
 #include "now_view.h"
 #include "player_bar.h"
+#include "playlist_model.h"
+#include "playlist_view.h"
+#include "playlists_view.h"
 #include "tracks_view.h"
 
 G_BEGIN_DECLS
@@ -100,6 +105,28 @@ void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_c
 void apollon_window_open_album(ApollonWindow *win, int64_t album_id);
 /* Widok Wykonawcy: stos do korzenia, potem strona wykonawcy. */
 void apollon_window_show_artist(ApollonWindow *win, int64_t artist_id);
+
+/*
+ * Playlisty: model (bez własności; żyje dłużej niż okno) dla panelu i widoku
+ * Playlisty oraz wysyłka poleceń playlist_* (kopiowana). sender NULL = bez
+ * edycji („Nowa playlista” nieaktywna). Stos Playlist wraca do korzenia.
+ */
+void apollon_window_set_playlists(ApollonWindow *win, ApollonPlaylists *pl,
+                                  const gui_sender *sender);
+/* Widok Playlisty, stos do korzenia, strona playlisty; rename = nazwa w edycji. */
+void apollon_window_open_playlist(ApollonWindow *win, int64_t id, gboolean rename);
+/*
+ * „Nowa playlista”: playlist_create z nazwą „Nowa playlista N”; po odpowiedzi
+ * strona nowej playlisty z nazwą w edycji (błąd = toast).
+ */
+void apollon_window_new_playlist(ApollonWindow *win);
+/* playlists_changed (id 0 = null) albo zmiana biblioteki: strony czytają od nowa. */
+void apollon_window_playlists_changed(ApollonWindow *win, int64_t id);
+/* Do testów. */
+ApollonPlaylistsView *apollon_window_get_playlists_view(ApollonWindow *win);
+ApollonPlaylistView *apollon_window_get_playlist_page(ApollonWindow *win); /* NULL = brak */
+GtkListBox *apollon_window_get_playlist_list(ApollonWindow *win);
+GtkButton *apollon_window_get_new_playlist_button(ApollonWindow *win);
 
 /* Krótki komunikat na dole treści (AdwToast, zwykły tekst). */
 void apollon_window_toast(ApollonWindow *win, const char *text);

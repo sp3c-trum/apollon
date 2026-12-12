@@ -1,0 +1,314 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Strona playlisty — docs/DESIGN.md §7 „Playlista” (bez makiety; wzór:
+  album.png): „‹ Playlisty”, mozaika 200 px, PLAYLISTA, nazwa (edycja
+  w miejscu), opis, „N utworów · czas”, Odtwórz / Losowo / „…”; nagłówek
+  kolumn i lista pozycji. Nagłówek stoi, przewija się sama lista (długie
+  playlisty: GtkListView tworzy tylko widoczne wiersze).
+  Wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <menu id="more_menu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Zmień nazwę</attribute>
+        <attribute name="action">playlist.rename</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Usuń playlistę</attribute>
+        <attribute name="action">playlist.delete</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Eksportuj…</attribute>
+        <attribute name="action">playlist.export</attribute>
+      </item>
+    </section>
+  </menu>
+  <menu id="row_menu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Usuń z playlisty</attribute>
+        <attribute name="action">playlist.remove-selected</attribute>
+      </item>
+    </section>
+  </menu>
+  <template class="ApollonPlaylistView" parent="GtkWidget">
+    <property name="layout-manager">
+      <object class="GtkBoxLayout">
+        <property name="orientation">vertical</property>
+      </object>
+    </property>
+    <child>
+      <object class="GtkBox" id="header">
+        <property name="orientation">vertical</property>
+        <style>
+          <class name="album-page"/>
+          <class name="playlist-header"/>
+        </style>
+        <child>
+          <object class="GtkButton" id="back_button">
+            <property name="halign">start</property>
+            <property name="action-name">navigation.pop</property>
+            <style>
+              <class name="back-button"/>
+            </style>
+            <property name="child">
+              <object class="GtkBox">
+                <style>
+                  <class name="button-content"/>
+                </style>
+                <child>
+                  <object class="GtkImage">
+                    <property name="icon-name">go-previous-symbolic</property>
+                    <property name="accessible-role">presentation</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">Playlisty</property>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox">
+            <style>
+              <class name="album-hero"/>
+            </style>
+            <child>
+              <object class="ApollonPlaylistCover" id="cover">
+                <property name="valign">start</property>
+                <style>
+                  <class name="playlist-hero-cover"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <property name="orientation">vertical</property>
+                <property name="valign">end</property>
+                <property name="hexpand">True</property>
+                <style>
+                  <class name="album-info"/>
+                </style>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">PLAYLISTA</property>
+                    <property name="xalign">0</property>
+                    <style>
+                      <class name="label-caps"/>
+                      <class name="album-kind"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkEditableLabel" id="name_label">
+                    <property name="tooltip-text" translatable="yes">Kliknij, żeby zmienić nazwę</property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Nazwa playlisty</property>
+                    </accessibility>
+                    <style>
+                      <class name="title-album"/>
+                      <class name="playlist-name"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="description_label">
+                    <property name="xalign">0</property>
+                    <property name="wrap">True</property>
+                    <property name="visible">False</property>
+                    <style>
+                      <class name="playlist-description"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="meta_label">
+                    <property name="xalign">0</property>
+                    <property name="ellipsize">end</property>
+                    <style>
+                      <class name="album-meta"/>
+                      <class name="album-meta-text"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox">
+                    <style>
+                      <class name="album-actions"/>
+                    </style>
+                    <child>
+                      <object class="GtkButton" id="play_button">
+                        <style>
+                          <class name="pill"/>
+                          <class name="primary"/>
+                        </style>
+                        <property name="child">
+                          <object class="GtkBox">
+                            <style>
+                              <class name="button-content"/>
+                            </style>
+                            <child>
+                              <object class="GtkImage">
+                                <property name="icon-name">media-playback-start-symbolic</property>
+                                <property name="accessible-role">presentation</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Odtwórz</property>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="shuffle_button">
+                        <style>
+                          <class name="pill"/>
+                          <class name="secondary"/>
+                        </style>
+                        <property name="child">
+                          <object class="GtkBox">
+                            <style>
+                              <class name="button-content"/>
+                            </style>
+                            <child>
+                              <object class="GtkImage">
+                                <property name="icon-name">media-playlist-shuffle-symbolic</property>
+                                <property name="accessible-role">presentation</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Losowo</property>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkMenuButton" id="more_button">
+                        <property name="icon-name">view-more-symbolic</property>
+                        <property name="menu-model">more_menu</property>
+                        <property name="tooltip-text" translatable="yes">Więcej</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Więcej</property>
+                        </accessibility>
+                        <style>
+                          <class name="icon-button"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox">
+            <style>
+              <class name="track-columns"/>
+              <class name="playlist-columns"/>
+            </style>
+            <child>
+              <object class="GtkInscription">
+                <property name="text">#</property>
+                <property name="xalign">1</property>
+                <property name="text-overflow">ellipsize-end</property>
+                <style>
+                  <class name="playlist-number"/>
+                  <class name="numeric"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkInscription">
+                <property name="text" translatable="yes">Tytuł</property>
+                <property name="xalign">0</property>
+                <property name="hexpand">True</property>
+                <property name="text-overflow">ellipsize-end</property>
+                <style>
+                  <class name="playlist-columns-title"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkInscription">
+                <property name="text" translatable="yes">Wykonawca</property>
+                <property name="xalign">0</property>
+                <property name="hexpand">True</property>
+                <property name="text-overflow">ellipsize-end</property>
+                <style>
+                  <class name="playlist-columns-text"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkInscription">
+                <property name="text" translatable="yes">Album</property>
+                <property name="xalign">0</property>
+                <property name="hexpand">True</property>
+                <property name="text-overflow">ellipsize-end</property>
+                <style>
+                  <class name="playlist-columns-text"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkInscription">
+                <property name="text" translatable="yes">Dodano</property>
+                <property name="xalign">1</property>
+                <property name="text-overflow">ellipsize-end</property>
+                <style>
+                  <class name="playlist-added"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkInscription">
+                <property name="text" translatable="yes">Czas</property>
+                <property name="xalign">1</property>
+                <property name="text-overflow">ellipsize-end</property>
+                <style>
+                  <class name="playlist-time"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkScrolledWindow" id="scroll">
+        <property name="vexpand">True</property>
+        <property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="GtkListView" id="list">
+            <accessibility>
+              <property name="label" translatable="yes">Pozycje playlisty</property>
+            </accessibility>
+            <style>
+              <class name="track-list"/>
+              <class name="playlist-list"/>
+            </style>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkPopoverMenu" id="row_popover">
+        <property name="menu-model">row_menu</property>
+        <property name="has-arrow">False</property>
+        <property name="halign">start</property>
+      </object>
+    </child>
+  </template>
+</interface>

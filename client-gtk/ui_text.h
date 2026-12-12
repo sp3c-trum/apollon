@@ -131,6 +131,15 @@ char *ui_text_artist_counts(int64_t albums, int64_t tracks);
  */
 char *ui_text_album_meta(int year, int64_t tracks, int discs, int64_t ms);
 
+/* Liczba playlist: "1 playlista", "3 playlisty", "5 playlist". */
+char *ui_text_playlists(int64_t n);
+
+/*
+ * Wiersz pod nazwą playlisty: "12 utworów · 47 min"; z niedostępnymi
+ * "12 utworów (2 niedostępne) · 47 min" (czas tylko dostępnych).
+ */
+char *ui_text_playlist_meta(int64_t tracks, int64_t unavailable, int64_t ms);
+
 /* Nagłówek płyty wersalikami: "PŁYTA 2". g_free(). */
 char *ui_text_disc(int disc);
 

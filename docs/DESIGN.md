@@ -137,6 +137,8 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 | Pole wyszukiwania | `GtkSearchEntry` | `.search` | tło `field_bg`; fokus: pierścień 2 px w akcencie |
 | Nagłówek sekcji | `GtkLabel` | `.label-caps` | patrz typografia |
 | Pasek postępu skanu | `GtkProgressBar` | `.scan-progress` | tor 6 px `control`, wypełnienie akcent |
+| Mozaika playlisty | `ApollonPlaylistCover` (węzeł `playlistcover`) | `.playlist-hero-cover`, `.playlist-card-cover`, `.sidebar-playlist-cover` | okładki pierwszych różnych albumów z okładką w kolejności playlisty: ≥ 4 → 2×2 z pierwszych czterech, 1–3 → okładka pierwszego, 0 → tło `field_bg` + ikona listy w `text_muted`; rysowana z miniatur 256/512, bez plików na dysku |
+| Wiersz playlisty | wiersz `GtkListView` | `.playlist-row` | jak wiersz utworu; niedostępny (pliku nie ma w bibliotece): tekst `text_muted`, miniatura 50 %, bez play, podpowiedź „Brak pliku”; linia wstawienia przy przeciąganiu: 2 px w akcencie u góry (`.drop-before`) albo u dołu (`.drop-after`) wiersza |
 
 Fokus klawiatury na przyciskach: pierścień 2 px `text_strong` z odstępem 2 px (podwójny
 cień jak w arkuszu systemu). Fokus nie może zniknąć przez własny CSS.
@@ -161,6 +163,22 @@ po tytule tylko, gdy różni się od wykonawcy albumu (np. „feat. Wilga” w `
 Tabela: miniatura 36 px, Tytuł, Wykonawca, Album, Rok, Czas, Dodano. Aktywna kolumna
 sortowania ma nagłówek w `text` 600 i strzałkę. Wiersze 48 px. Pole filtrowania po prawej
 nad tabelą. Stany wierszy jak w sekcji 6.
+
+### Playlisty (bez makiety, M6.3)
+Panel: sekcja „TWOJE PLAYLISTY” z przyciskiem „+” (ikona 28 px, okrągła, `text_muted`,
+najechanie `field_bg`) — tworzy „Nowa playlista N” i otwiera ją z nazwą w edycji. Wiersz
+playlisty 40 px: mozaika 28 px (promień 6), nazwa; wiersz otwartej playlisty jak aktywny
+element panelu (`raised`, `text_strong` 600). Widok „Playlisty” (korzeń): „Playlisty”
+(`.title-view`), „N playlist”, „Nowa playlista” (drugorzędny) i siatka kart jak albumy
+(mozaika 1:1, promień 10, nazwa, „N utworów”); bez playlist — stan pusty jak `start.png`.
+
+Strona playlisty jak widok albumu: „‹ Playlisty”, mozaika 200 px (promień 12, cień
+i poświata jak okładka albumu), „PLAYLISTA” w akcencie, nazwa (`.title-album`, klik =
+zmiana nazwy w miejscu, Enter zatwierdza, Esc wraca), opis (`.body`, `text_2`, tylko gdy
+jest), „N utworów (K niedostępnych) · czas”, Odtwórz / Losowo / „…” (Zmień nazwę, Usuń
+playlistę — z potwierdzeniem, Eksportuj — M6.7). Lista: „# / miniatura / Tytuł / Wykonawca
+/ Album / Dodano / Czas”, wiersze 44 px. Kolejność zmienia przeciąganie (wszystkie
+zaznaczone, jeśli łapany wiersz jest zaznaczony) i Alt+↑/↓; Delete usuwa zaznaczone.
 
 ### Wykonawcy (`wykonawcy.png`)
 Siatka okrągłych awatarów (okładka pierwszego albumu wykonawcy przycięta do koła), nazwa,

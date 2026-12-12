@@ -62,6 +62,9 @@ guint64 album_player_shuffle(album_player *p, int64_t album_id);
 /* Zagraj podane utwory od pozycji `index` (bez odczytu; np. utwór bez albumu). */
 guint64 album_player_play_uris(album_player *p, char *const *uris, int index);
 
+/* Zagraj podane utwory w losowej kolejności (bez odczytu; np. playlista). */
+guint64 album_player_shuffle_uris(album_player *p, char *const *uris);
+
 /* Dopisz album na koniec kolejki (queue_add). */
 void album_player_enqueue(album_player *p, int64_t album_id);
 

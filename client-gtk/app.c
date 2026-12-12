@@ -86,6 +86,8 @@ struct _ApollonApp {
     gboolean library_loaded;
     char *library_text; /* NULL, dopóki nie przeczytana */
     album_player *player;
+    /* Playlisty (panel, widok Playlisty); czytane razem z biblioteką. */
+    ApollonPlaylists *playlists;
     /* Okładki wspólne dla wszystkich widoków i bieżący utwór dla nich. */
     cover_cache *covers;
     ApollonNowPlaying *np;
@@ -243,6 +245,40 @@ static gboolean reply_ok(int rc, const protocol_message *reply)
 }
 
 static void trace_check_ready(ApollonApp *self);
+
+/* ---- wysyłka z widoków (gui_sender) ---------------------------------------- */
+
+typedef struct {
+    gui_reply_fn done;
+    gpointer user;
+} sender_reply;
+
+static void on_sender_reply(int rc, const protocol_message *reply, void *user)
+{
+    sender_reply *r = user;
+    if (reply_ok(rc, reply)) {
+        r->done(&reply->u.response, NULL, r->user);
+    } else {
+        char *msg = reply_error(rc, reply);
+        r->done(NULL, msg, r->user);
+        g_free(msg);
+    }
+    g_free(r);
+}
+
+static void sender_send(gpointer user, protocol_command *cmd, gui_reply_fn done, gpointer done_user)
+{
+    ApollonApp *self = user;
+    sender_reply *r = g_new0(sender_reply, 1);
+    r->done = done;
+    r->user = done_user;
+    if (self->ipc == NULL ||
+        ipc_async_request(self->ipc, cmd, on_sender_reply, r) != IPC_CLIENT_OK) {
+        /* Odpowiedzi nie będzie: błąd od razu (jedno done na polecenie). */
+        g_free(r);
+        done(NULL, _("Brak połączenia z apollond"), done_user);
+    }
+}
 
 static void on_library_changed(ApollonLibrary *lib, gpointer user)
 {
@@ -471,6 +507,19 @@ static void on_play_track(ApollonWindow *win, const char *uri, gpointer user)
         char *const uris[] = {(char *)uri, NULL};
         album_player_play_uris(self->player, uris, 0);
     }
+}
+
+/* Playlista: dostępne pozycje od klikniętej (jedno queue_replace). */
+static void on_play_uris(ApollonWindow *win, char **uris, int index, gpointer user)
+{
+    (void)win;
+    album_player_play_uris(APOLLON_APP(user)->player, uris, index);
+}
+
+static void on_shuffle_uris(ApollonWindow *win, char **uris, gpointer user)
+{
+    (void)win;
+    album_player_shuffle_uris(APOLLON_APP(user)->player, uris);
 }
 
 /* ---- pasek i „Teraz odtwarzane”: polecenia ---------------------------------- */
@@ -718,6 +767,10 @@ static void refresh_after_connect(ApollonApp *self)
     /* Bez głównego okna biblioteki nie czytamy; przeczyta ją pierwsze jego otwarcie. */
     if (!self->library_loaded)
         return;
+    /* playlists_changed.version liczy się z demonem od nowa: playlisty zawsze od nowa. */
+    apollon_playlists_refresh(self->playlists);
+    if (self->main_win != NULL)
+        apollon_window_playlists_changed(self->main_win, 0);
     if (!first) {
         apollon_library_refresh(self->library);
         return;
@@ -836,11 +889,22 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->changed = ev->scan.changed;
         set_scanning(self, TRUE);
         break;
+    case PROTOCOL_EVENT_PLAYLISTS_CHANGED:
+        if (self->library_loaded)
+            apollon_playlists_refresh(self->playlists);
+        if (self->main_win != NULL)
+            apollon_window_playlists_changed(self->main_win, ev->playlist_id);
+        break;
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
         self->last_finished_scan = MAX(self->last_finished_scan, ev->scan.scan_id);
         set_scanning(self, FALSE);
-        if (self->library_loaded)
+        if (self->library_loaded) {
             apollon_library_refresh(self->library);
+            /* Dostępność pozycji i mozaiki zależą od biblioteki. */
+            apollon_playlists_refresh(self->playlists);
+        }
+        if (self->main_win != NULL)
+            apollon_window_playlists_changed(self->main_win, 0);
         /* „Najczęściej słuchani”: nowa kolejność po skanie, nie w trakcie oglądania. */
         for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL;
              l = l->next) {
@@ -1050,6 +1114,7 @@ static void apollon_app_startup(GApplication *app)
     g_signal_connect(self->library, "changed", G_CALLBACK(on_library_changed), self);
     const album_player_ops player_ops = {.send = send_album, .user = self};
     self->player = album_player_new(apollon_library_get_db_path(self->library), &player_ops);
+    self->playlists = apollon_playlists_new(apollon_library_get_db_path(self->library));
     char *db_dir = g_path_get_dirname(apollon_library_get_db_path(self->library));
     char *covers_dir = g_build_filename(db_dir, "covers", NULL);
     self->covers = cover_cache_new(covers_dir, COVER_CACHE_BUDGET_AUTO);
@@ -1141,6 +1206,7 @@ static void ensure_library(ApollonApp *self)
     self->library_loaded = TRUE;
     /* Baza nie wymaga demona: biblioteka pokazuje się, zanim połączenie się uda. */
     apollon_library_refresh(self->library);
+    apollon_playlists_refresh(self->playlists);
 }
 
 static void update_mini_close(ApollonApp *self)
@@ -1215,6 +1281,10 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_signal_connect(win, "shuffle-album", G_CALLBACK(on_shuffle_album), self);
     g_signal_connect(win, "enqueue-album", G_CALLBACK(on_enqueue_album), self);
     g_signal_connect(win, "play-track", G_CALLBACK(on_play_track), self);
+    g_signal_connect(win, "play-uris", G_CALLBACK(on_play_uris), self);
+    g_signal_connect(win, "shuffle-uris", G_CALLBACK(on_shuffle_uris), self);
+    const gui_sender sender = {.send = sender_send, .user = self};
+    apollon_window_set_playlists(APOLLON_WINDOW(win), self->playlists, &sender);
     g_signal_connect(win, "add-folders", G_CALLBACK(on_add_folders), self);
     connect_player(G_OBJECT(apollon_window_get_player_bar(APOLLON_WINDOW(win))), self);
     ApollonNowView *now = apollon_window_get_now_view(APOLLON_WINDOW(win));
@@ -1322,6 +1392,7 @@ static void apollon_app_finalize(GObject *object)
     /* Okna (i karty z żądaniami okładek) zniknęły przed finalize aplikacji. */
     g_clear_pointer(&self->covers, cover_cache_free);
     g_clear_object(&self->library);
+    g_clear_object(&self->playlists);
     g_clear_pointer(&self->queue, queue_fetch_free);
     G_OBJECT_CLASS(apollon_app_parent_class)->finalize(object);
 }

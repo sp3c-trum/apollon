@@ -163,6 +163,16 @@ int main(int argc, char **argv)
            "nagłówek utworów");
     expect(ui_text_artists_summary(126), "126 wykonawców · wykonawcy albumów i utworów",
            "nagłówek wykonawców");
+    expect(ui_text_playlists(1), "1 playlista", "playlisty");
+    expect(ui_text_playlists(3), "3 playlisty", "playlisty");
+    expect(ui_text_playlists(5), "5 playlist", "playlisty");
+    expect(ui_text_playlists(22), "22 playlisty", "playlisty");
+    expect(ui_text_playlist_meta(12, 0, 47 * 60000), "12 utworów · 47 min", "playlista");
+    expect(ui_text_playlist_meta(1, 1, 0), "1 utwór (1 niedostępny) · 0 min", "playlista");
+    expect(ui_text_playlist_meta(12, 2, 61 * 60000), "12 utworów (2 niedostępne) · 1 godz. 1 min",
+           "playlista");
+    expect(ui_text_playlist_meta(30, 5, 60000), "30 utworów (5 niedostępnych) · 1 min",
+           "playlista");
     expect(ui_text_artist_counts(1, 9), "1 album · 9 utworów", "wykonawca");
     expect(ui_text_artist_counts(3, 31), "3 albumy · 31 utworów", "wykonawca");
     expect(ui_text_artist_counts(2, 22), "2 albumy · 22 utwory", "wykonawca");

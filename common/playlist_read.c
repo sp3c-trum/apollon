@@ -19,6 +19,31 @@ static char *column_dup(sqlite3_stmt *stmt, int col)
     return text != NULL ? g_strdup((const char *)text) : NULL;
 }
 
+/* Okładki albumów do mozaiki (playlist_read_info.mosaic). */
+static int read_mosaic(sqlite3 *conn, playlist_read_info *p)
+{
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(conn,
+                                "SELECT c.hash FROM playlist_items i"
+                                " JOIN tracks t ON t.uri = i.uri"
+                                " JOIN albums a ON a.id = t.album_id"
+                                " JOIN covers c ON c.id = a.cover_id"
+                                " WHERE i.playlist_id = ?1"
+                                " GROUP BY a.id ORDER BY min(i.position), a.id LIMIT ?2",
+                                -1, &stmt, NULL);
+    if (rc != SQLITE_OK)
+        return db_read_map(rc);
+    sqlite3_bind_int64(stmt, 1, p->id);
+    sqlite3_bind_int(stmt, 2, PLAYLIST_READ_MOSAIC);
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW && p->mosaic_count < PLAYLIST_READ_MOSAIC)
+        p->mosaic[p->mosaic_count++] = column_dup(stmt, 0);
+    const int result = rc == SQLITE_DONE || rc == SQLITE_ROW
+                           ? DB_READ_OK
+                           : db_read_map(sqlite3_extended_errcode(conn));
+    sqlite3_finalize(stmt);
+    return result;
+}
+
 static void read_info(sqlite3_stmt *stmt, playlist_read_info *p)
 {
     p->id = sqlite3_column_int64(stmt, 0);
@@ -51,10 +76,12 @@ int playlist_read_list(sqlite3 *conn, playlist_read_info **out, size_t *count)
         read_info(stmt, &p);
         g_array_append_val(list, p);
     }
-    const int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
+    int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
     sqlite3_finalize(stmt);
     const size_t n = list->len;
     playlist_read_info *data = (playlist_read_info *)(void *)g_array_free(list, FALSE);
+    for (size_t i = 0; result == DB_READ_OK && i < n; i++)
+        result = read_mosaic(conn, &data[i]);
     if (result != DB_READ_OK) {
         playlist_read_list_free(data, n);
         return result;
@@ -74,6 +101,8 @@ void playlist_read_info_clear(playlist_read_info *info)
         return;
     g_free(info->name);
     g_free(info->description);
+    for (int i = 0; i < info->mosaic_count; i++)
+        g_free(info->mosaic[i]);
     memset(info, 0, sizeof(*info));
 }
 
@@ -95,6 +124,7 @@ void playlist_read_items_free(playlist_read_item *items, size_t count)
         g_free(items[i].title);
         g_free(items[i].artist);
         g_free(items[i].album);
+        g_free(items[i].cover);
     }
     g_free(items);
 }
@@ -104,8 +134,12 @@ static int read_items(sqlite3 *conn, int64_t id, playlist_read_item **items, siz
     sqlite3_stmt *stmt = NULL;
     int rc = sqlite3_prepare_v2(conn,
                                 "SELECT i.id, i.position, i.uri, i.added_at, t.id, t.title,"
-                                " t.artist, t.album, t.duration_ms"
+                                " t.artist, t.album, t.duration_ms, t.album_id,"
+                                " COALESCE(tc.hash, ac.hash)"
                                 " FROM playlist_items i LEFT JOIN tracks t ON t.uri = i.uri"
+                                " LEFT JOIN covers tc ON tc.id = t.cover_id"
+                                " LEFT JOIN albums a ON a.id = t.album_id"
+                                " LEFT JOIN covers ac ON ac.id = a.cover_id"
                                 " WHERE i.playlist_id = ?1 ORDER BY i.position, i.id",
                                 -1, &stmt, NULL);
     if (rc != SQLITE_OK)
@@ -125,6 +159,8 @@ static int read_items(sqlite3 *conn, int64_t id, playlist_read_item **items, siz
         it.album = column_dup(stmt, 7);
         it.duration_ms =
             sqlite3_column_type(stmt, 8) == SQLITE_NULL ? -1 : sqlite3_column_int64(stmt, 8);
+        it.album_id = sqlite3_column_int64(stmt, 9);
+        it.cover = column_dup(stmt, 10);
         g_array_append_val(list, it);
     }
     const int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
@@ -171,8 +207,15 @@ int playlist_read_get(sqlite3 *conn, int64_t id, bool *found, playlist_read_info
             read_info(stmt, info);
         rc = SQLITE_DONE;
     }
-    const int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
+    int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
     sqlite3_finalize(stmt);
+    if (result == DB_READ_OK && *found && info != NULL) {
+        result = read_mosaic(conn, info);
+        if (result != DB_READ_OK) {
+            playlist_read_info_clear(info);
+            *found = false;
+        }
+    }
     if (result != DB_READ_OK || !*found || items == NULL)
         return result;
     const int irc = read_items(conn, id, items, count);

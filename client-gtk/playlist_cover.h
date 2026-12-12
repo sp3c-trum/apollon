@@ -1,0 +1,37 @@
+/*
+ * ApollonPlaylistCover — mozaika playlisty (DESIGN.md §7 „Playlista”):
+ * okładki z cover_cache rysowane w snapshot — jedna na całość albo 2×2 —
+ * bez żadnych plików na dysku. Brak okładek: tło z CSS i ikona listy
+ * (.cover-placeholder). Rozmiar, tło i zaokrąglenie wyłącznie z CSS
+ * (min-width/min-height, border-radius; widżet ma overflow hidden).
+ */
+#ifndef APOLLON_GUI_PLAYLIST_COVER_H
+#define APOLLON_GUI_PLAYLIST_COVER_H
+
+#include <gtk/gtk.h>
+
+#include "cover_cache.h"
+
+G_BEGIN_DECLS
+
+#define APOLLON_TYPE_PLAYLIST_COVER (apollon_playlist_cover_get_type())
+G_DECLARE_FINAL_TYPE(ApollonPlaylistCover, apollon_playlist_cover, APOLLON, PLAYLIST_COVER,
+                     GtkWidget)
+
+/* thumb_size: miniatura do wczytania (256 albo 512, cover_cache). */
+GtkWidget *apollon_playlist_cover_new(int thumb_size);
+
+/*
+ * Okładki różnych albumów (NULL-terminated albo NULL) — z nich
+ * playlist_logic_mosaic_tiles() kafli. Te same co poprzednio = bez zmian.
+ * covers może być NULL (same kafle, bez tekstur: testy).
+ */
+void apollon_playlist_cover_set(ApollonPlaylistCover *self, cover_cache *covers,
+                                const char *const *mosaic);
+
+/* Liczba kafli: 0, 1 albo 4 (testy). */
+int apollon_playlist_cover_get_tiles(ApollonPlaylistCover *self);
+
+G_END_DECLS
+
+#endif

@@ -549,6 +549,22 @@ test_track_logic = executable(
 )
 test('track-logic', test_track_logic)
 
+# Strona playlisty bez widżetów: nazwa nowej, mozaika, granie, przestawianie.
+test_playlist_logic = executable(
+  'test_playlist_logic',
+  'test_playlist_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('playlist-logic', test_playlist_logic)
+
+# Model playlist GUI (scalanie po id, odczyt w tle) na bazie z daemon/db.h.
+test_playlist_model = executable(
+  'test_playlist_model',
+  'test_playlist_model.c',
+  dependencies: [apollond_core_dep, apollon_gui_text_dep, sqlite_dep],
+)
+test('playlist-model', test_playlist_model, timeout: 60)
+
 # Pasek odtwarzania bez widżetów: suwak pozycji, ogranicznik, wyciszenie.
 test_bar_logic = executable(
   'test_bar_logic',
@@ -601,6 +617,16 @@ test('library-views', test_library_views, env: gui_test_env, timeout: 180, is_pa
   depends: po_targets[0])
 test('library-views-perf', test_library_views, args: ['--perf'], env: gui_test_env, suite: 'perf',
   timeout: 300, is_parallel: false, depends: po_targets[0])
+
+# Playlisty w prawdziwym oknie (M6.3): panel, strona, mozaika, przestawianie
+# z odpowiedziami demona podawanymi przez test (wstrzyknięty gui_sender).
+test_playlist_view = executable(
+  'test_playlist_view',
+  'test_playlist_view.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('playlist-view', test_playlist_view, env: gui_test_env, timeout: 180, is_parallel: false,
+  depends: po_targets[0])
 
 # Pasek odtwarzania, skróty okna i przenikanie poświaty w prawdziwym oknie.
 test_player_bar = executable(
