@@ -26,13 +26,19 @@ prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
 
 - **FLAC i MP3**, do 24 bit / 192 kHz, odtwarzanie **bez przerw (gapless)**.
 - **Biblioteka**: skaner folderów, tagi, okładki w trzech rozmiarach,
-  historia odsłuchań, wyszukiwanie pełnotekstowe bez polskich znaków.
+  historia odsłuchań, wyszukiwanie pełnotekstowe.
 - **GUI** w GTK 4 + libadwaita: Albumy, Wykonawcy, Utwory, widok albumu,
-  „Teraz odtwarzane”, playlisty, panel kolejki po prawej (Ctrl+Q;
-  przeciąganie, „Wyczyść” z cofnięciem; wyjście Ctrl+Shift+Q), wyszukiwanie
-  z wynikami na żywo (Ctrl+F; „lzy” znajduje „Łzy”), import i eksport
-  playlist M3U/M3U8 (także stare .m3u w CP1250), pasek odtwarzania
-  i skróty klawiszowe.
+  „Teraz odtwarzane”, pasek odtwarzania i skróty klawiszowe.
+- **Playlisty**: mozaika okładek, zmiana kolejności przeciąganiem, menu
+  kontekstowe „Dodaj do playlisty” w każdym widoku, przeciąganie utworów
+  i albumów na playlistę w panelu. Import i eksport **M3U/M3U8** (także stare
+  .m3u w CP1250); pliki spoza biblioteki z importu też grają.
+- **Kolejka**: panel po prawej (Ctrl+Q), „Odtwórz następne”, przestawianie,
+  „Wyczyść” i usuwanie z cofnięciem. Demon pamięta kolejkę i miejsce
+  w utworze po restarcie (startuje w pauzie).
+- **Wyszukiwanie globalne** (Ctrl+F) z wynikami na żywo: najlepszy wynik,
+  utwory, albumy, wykonawcy i playlisty, bez polskich znaków („lzy” znajduje
+  „Łzy”), poniżej 50 ms na 20 000 utworów.
 - **Integracja z Windowsem**: tytuł i okładka w nakładce multimediów (Win+A,
   klawisz głośności), klawisze multimedialne bez hooków, powiadomienie przy
   zmianie utworu, gdy apollon jest w tle.
@@ -59,7 +65,7 @@ połączeniem z demonem.
                             │
                         apollond ── nakładka multimediów Windows (SMTC),
                             │       klawisze multimedialne
-   kolejka · kontroler · skaner · historia · baza SQLite
+   kolejka (z pamięcią) · playlisty · kontroler · skaner · historia · SQLite
                             │
    dekoder (FLAC / MP3) → ring buffer → miniaudio (WASAPI)
 ```
@@ -102,7 +108,7 @@ meson test -C build --print-errorlogs
 
 Testy generują pliki audio ffmpegiem przy budowaniu; bez ffmpeg są pomijane,
 a nie oblane. Pomiary czasu (`--suite perf`: płynność klatek, start GUI,
-zapytania biblioteki) są poza domyślnym przebiegiem.
+zapytania biblioteki, wyszukiwanie, zapis kolejki) są poza domyślnym przebiegiem.
 
 **Powiadomienia.** Przy pierwszym powiadomieniu apollon rejestruje swój
 identyfikator aplikacji w `HKCU\Software\Classes\AppUserModelId` (tego
@@ -119,6 +125,10 @@ Bez niego apollon używa Segoe UI Variable.
 apollonctl library add "D:/Muzyka"   # dodaj folder do biblioteki
 apollonctl scan                       # przeskanuj (tylko zmiany), z postępem
 apollonctl play --search "radiohead"  # zagraj wyniki wyszukiwania
+apollonctl queue next "D:/Muzyka/a.flac"   # odtwórz następne
+apollonctl queue mv 5 2               # przestaw pozycję 5 na miejsce 2
+apollonctl playlist create "Wieczór"  # nowa playlista; wypisuje jej id
+apollonctl playlist add 1 "D:/Muzyka/b.flac"
 apollonctl seek +30                   # przewiń o 30 s
 apollonctl volume 40
 apollonctl status
@@ -134,7 +144,7 @@ Pełna lista: `apollonctl` bez argumentów.
 | `daemon/` | apollond: dekodery, player, kolejka, kontroler, skaner, okładki, historia, baza |
 | `client-gtk/` | apollon — GUI (GTK 4 + libadwaita), style w `data/style.css` |
 | `client-cli/` | apollonctl |
-| `common/` | protokół IPC, klient IPC, odczyt biblioteki, wyszukiwanie |
+| `common/` | protokół IPC, klient IPC, odczyt biblioteki i playlist, wyszukiwanie, M3U |
 | `platform/` | jedyne miejsce na kod zależny od systemu (IPC, okna, nakładka multimediów, powiadomienia) |
 | `tools/` | ikona aplikacji, próby ręczne nakładki i powiadomień |
 | `po/` | tłumaczenia (gettext, polski z trzema formami liczebników) |
@@ -143,15 +153,16 @@ Pełna lista: `apollonctl` bez argumentów.
 
 ## Stan i plan
 
-Gotowe: **M0–M5** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
+Gotowe: **M0–M6** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
 z albumami, wykonawcami, utworami, „Teraz odtwarzane”, płynnością i szybkim
-startem, nakładka multimediów Windows, klawisze multimedialne, miniodtwarzacz
-i powiadomienia. Dalej: playlisty, przestawialna kolejka i globalne
-wyszukiwanie (M6), motywy z kolorów okładki (M7), teksty i ReplayGain (M8), serwer Subsonic (M9),
-instalator (M10), statystyki i podsumowanie roku (M11).
+startem, nakładka multimediów Windows, klawisze multimedialne, miniodtwarzacz,
+powiadomienia, playlisty z importem i eksportem M3U, przestawialna kolejka
+z pamięcią po restarcie i globalne wyszukiwanie. Dalej: motywy i kolor akcentu
+z okładki (M7), teksty i ReplayGain (M8), serwer Subsonic (M9), instalator
+(M10), statystyki i podsumowanie roku (M11).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
-raport ostatniego cyklu: [docs/M5 cycle.md](docs/M5%20cycle.md).
+raport ostatniego cyklu: [docs/M6 cycle.md](docs/M6%20cycle.md).
 
 <table>
 <tr>
