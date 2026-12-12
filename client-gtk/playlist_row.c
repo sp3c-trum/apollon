@@ -2,6 +2,7 @@
 
 #include <glib/gi18n.h>
 
+#include "context_menu.h"
 #include "track_row.h"
 #include "track_thumb.h"
 #include "ui_text.h"
@@ -187,6 +188,8 @@ static void apollon_playlist_row_init(ApollonPlaylistRow *row)
     row->cells[CELL_ALBUM] = add_cell(row, "track-cell", NULL, TRUE, 0.0f);
     row->cells[CELL_ADDED] = add_cell(row, "track-cell", "playlist-added", FALSE, 1.0f);
     row->cells[CELL_TIME] = add_cell(row, "track-cell", "playlist-time", FALSE, 1.0f);
+    /* „…”: menu wiersza (cel daje strona playlisty przez context_menu_attach). */
+    gtk_widget_set_parent(context_menu_more_button(GTK_WIDGET(row)), GTK_WIDGET(row));
 }
 
 GtkWidget *apollon_playlist_row_new(void)

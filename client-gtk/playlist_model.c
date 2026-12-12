@@ -63,6 +63,7 @@ struct _ApollonPlaylistInfo {
     int64_t id;
     char *name, *description;
     int64_t items, unavailable, duration_ms;
+    int64_t updated_at; /* bez notify: widać go tylko w kolejności menu */
     char *mosaic[PLAYLIST_READ_MOSAIC + 1];
 };
 
@@ -118,6 +119,7 @@ static void info_update(ApollonPlaylistInfo *p, const playlist_read_info *r)
     SET(p->items, r->items);
     SET(p->unavailable, r->unavailable);
     SET(p->duration_ms, r->duration_ms);
+    p->updated_at = r->updated_at;
     for (int i = 0; i < PLAYLIST_READ_MOSAIC; i++)
         changed |= set_str(&p->mosaic[i], i < r->mosaic_count ? r->mosaic[i] : NULL);
     if (changed)
@@ -131,6 +133,10 @@ int64_t apollon_playlist_info_get_id(ApollonPlaylistInfo *p)
 const char *apollon_playlist_info_get_name(ApollonPlaylistInfo *p)
 {
     return p->name;
+}
+int64_t apollon_playlist_info_get_updated_at(ApollonPlaylistInfo *p)
+{
+    return p->updated_at;
 }
 const char *apollon_playlist_info_get_description(ApollonPlaylistInfo *p)
 {

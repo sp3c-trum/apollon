@@ -3,8 +3,10 @@
 #include <glib/gi18n.h>
 
 #include "album_card.h"
+#include "context_menu.h"
 #include "library_model.h"
 #include "smooth_scroll.h"
+#include "track_drag.h"
 
 struct _ApollonAlbumGrid {
     GtkWidget parent;
@@ -58,11 +60,58 @@ static void on_card_play(ApollonAlbumCard *card, gpointer user)
         g_signal_emit(user, signals[SIGNAL_PLAY_ALBUM], 0, apollon_album_item_get_id(album));
 }
 
+/* Menu albumu na karcie (prawy klik, Shift+F10, Menu): cały album. */
+static track_target *card_target(GtkWidget *card, gpointer user)
+{
+    (void)user;
+    ApollonAlbumItem *album = apollon_album_card_get_album(APOLLON_ALBUM_CARD(card));
+    if (album == NULL)
+        return NULL;
+    track_target *t = track_target_new(TRACK_PLACE_GRID);
+    t->album = true;
+    t->album_id = apollon_album_item_get_id(album);
+    t->artist_id = apollon_album_item_get_artist_id(album);
+    return t;
+}
+
+/* Przeciągnięcie karty na playlistę w panelu: cały album (własny typ, nie tekst). */
+static GdkContentProvider *on_card_drag_prepare(GtkDragSource *source, double x, double y,
+                                                gpointer user)
+{
+    (void)x;
+    (void)y;
+    (void)user;
+    GtkWidget *card = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+    ApollonAlbumItem *album = apollon_album_card_get_album(APOLLON_ALBUM_CARD(card));
+    if (album == NULL)
+        return NULL;
+    ApollonTrackDrag *d = apollon_track_drag_new_album(apollon_album_item_get_id(album));
+    GdkContentProvider *p = gdk_content_provider_new_typed(APOLLON_TYPE_TRACK_DRAG, d);
+    apollon_track_drag_free(d);
+    return p;
+}
+
+static void on_card_drag_begin(GtkDragSource *source, GdkDrag *drag, gpointer user)
+{
+    (void)drag;
+    (void)user;
+    GtkWidget *card = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
+    GdkPaintable *icon = gtk_widget_paintable_new(card);
+    gtk_drag_source_set_icon(source, icon, 0, 0);
+    g_object_unref(icon);
+}
+
 static void factory_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
 {
     (void)f;
     GtkWidget *card = apollon_album_card_new();
     g_signal_connect(card, "play", G_CALLBACK(on_card_play), user);
+    context_menu_attach(card, card_target, user);
+    GtkDragSource *drag = gtk_drag_source_new();
+    gtk_drag_source_set_actions(drag, GDK_ACTION_COPY);
+    g_signal_connect(drag, "prepare", G_CALLBACK(on_card_drag_prepare), user);
+    g_signal_connect(drag, "drag-begin", G_CALLBACK(on_card_drag_begin), user);
+    gtk_widget_add_controller(card, GTK_EVENT_CONTROLLER(drag));
     gtk_list_item_set_child(GTK_LIST_ITEM(object), card);
 }
 

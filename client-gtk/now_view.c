@@ -6,7 +6,9 @@
 #include <adwaita.h>
 #include <glib/gi18n.h>
 
+#include "context_menu.h"
 #include "library_query.h"
+#include "list_drag.h"
 #include "smooth_scroll.h"
 #include "ui_text.h"
 
@@ -534,10 +536,27 @@ static GtkWidget *row_text(const char *css_class)
     return w;
 }
 
+/* Menu pozycji kolejki (bez zaznaczania wielu): album i wykonawca z biblioteki (track_actions). */
+static track_target *queue_target(GtkWidget *row, gpointer user)
+{
+    ApollonNowView *self = user;
+    const guint pos = list_item_position(row);
+    ApollonQueueItem *q = pos != GTK_INVALID_LIST_POSITION
+                              ? g_list_model_get_item(G_LIST_MODEL(self->next_model), pos)
+                              : NULL;
+    if (q == NULL)
+        return NULL;
+    track_target *t = track_target_new(TRACK_PLACE_QUEUE);
+    t->uris = g_new0(char *, 2);
+    t->uris[0] = g_strdup(q->uri);
+    t->first_uri = g_strdup(q->uri);
+    g_object_unref(q);
+    return t;
+}
+
 static void row_setup(GtkSignalListItemFactory *f, GtkListItem *li, gpointer user)
 {
     (void)f;
-    (void)user;
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(row, "queue-row");
     GtkWidget *texts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
@@ -551,6 +570,9 @@ static void row_setup(GtkSignalListItemFactory *f, GtkListItem *li, gpointer use
     gtk_widget_add_css_class(time, "queue-time");
     gtk_box_append(GTK_BOX(row), texts);
     gtk_box_append(GTK_BOX(row), time);
+    gtk_box_append(GTK_BOX(row), context_menu_more_button(row));
+    list_item_attach(row, li);
+    context_menu_attach(row, queue_target, user);
     gtk_list_item_set_child(li, row);
 }
 
@@ -563,7 +585,7 @@ static void row_bind(GtkSignalListItemFactory *f, GtkListItem *li, gpointer user
     GtkWidget *texts = gtk_widget_get_first_child(row);
     GtkInscription *title = GTK_INSCRIPTION(gtk_widget_get_first_child(texts));
     GtkInscription *artist = GTK_INSCRIPTION(gtk_widget_get_last_child(texts));
-    GtkLabel *time = GTK_LABEL(gtk_widget_get_last_child(row));
+    GtkLabel *time = GTK_LABEL(gtk_widget_get_next_sibling(texts));
     if (q->title != NULL && q->title[0] != '\0') {
         gtk_inscription_set_text(title, q->title);
     } else {
@@ -1059,7 +1081,7 @@ static void apollon_now_view_init(ApollonNowView *self)
     self->store = g_list_store_new(APOLLON_TYPE_QUEUE_ITEM);
     self->next_model = queue_tail_new(G_LIST_MODEL(self->store));
     GtkListItemFactory *factory = gtk_signal_list_item_factory_new();
-    g_signal_connect(factory, "setup", G_CALLBACK(row_setup), NULL);
+    g_signal_connect(factory, "setup", G_CALLBACK(row_setup), self);
     g_signal_connect(factory, "bind", G_CALLBACK(row_bind), NULL);
     gtk_list_view_set_factory(self->queue_list, factory);
     g_object_unref(factory);

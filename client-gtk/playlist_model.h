@@ -37,6 +37,8 @@ const char *apollon_playlist_info_get_description(ApollonPlaylistInfo *p); /* NU
 int64_t apollon_playlist_info_get_items(ApollonPlaylistInfo *p);
 int64_t apollon_playlist_info_get_unavailable(ApollonPlaylistInfo *p);
 int64_t apollon_playlist_info_get_duration_ms(ApollonPlaylistInfo *p);
+/* playlists.updated_at (sekundy) — kolejność podmenu „Dodaj do playlisty”; bez notify. */
+int64_t apollon_playlist_info_get_updated_at(ApollonPlaylistInfo *p);
 /* Okładki do mozaiki (playlist_read_info.mosaic): NULL-terminated, najwyżej 4. */
 const char *const *apollon_playlist_info_get_mosaic(ApollonPlaylistInfo *p);
 

@@ -7,22 +7,6 @@
 -->
 <interface domain="apollon">
   <requires lib="gtk" version="4.0"/>
-  <menu id="more_menu">
-    <section>
-      <item>
-        <attribute name="label" translatable="yes">Dodaj do kolejki</attribute>
-        <attribute name="action">album.enqueue</attribute>
-      </item>
-      <item>
-        <attribute name="label" translatable="yes">Pokaż w folderze</attribute>
-        <attribute name="action">album.folder</attribute>
-      </item>
-      <item>
-        <attribute name="label" translatable="yes">Przejdź do wykonawcy</attribute>
-        <attribute name="action">album.artist</attribute>
-      </item>
-    </section>
-  </menu>
   <template class="ApollonAlbumView" parent="GtkWidget">
     <property name="layout-manager">
       <object class="GtkBinLayout"/>
@@ -220,9 +204,8 @@
                           </object>
                         </child>
                         <child>
-                          <object class="GtkMenuButton" id="more_button">
+                          <object class="GtkButton" id="more_button">
                             <property name="icon-name">view-more-symbolic</property>
-                            <property name="menu-model">more_menu</property>
                             <property name="tooltip-text" translatable="yes">Więcej</property>
                             <accessibility>
                               <property name="label" translatable="yes">Więcej</property>

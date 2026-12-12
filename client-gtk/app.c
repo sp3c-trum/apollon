@@ -251,11 +251,14 @@ static void trace_check_ready(ApollonApp *self);
 typedef struct {
     gui_reply_fn done;
     gpointer user;
+    ApollonApp *local; /* polecenie lokalne (notify_logic „w toku”) albo NULL */
 } sender_reply;
 
 static void on_sender_reply(int rc, const protocol_message *reply, void *user)
 {
     sender_reply *r = user;
+    if (r->local != NULL)
+        notify_logic_command_done(&r->local->notify);
     if (reply_ok(rc, reply)) {
         r->done(&reply->u.response, NULL, r->user);
     } else {
@@ -266,18 +269,39 @@ static void on_sender_reply(int rc, const protocol_message *reply, void *user)
     g_free(r);
 }
 
-static void sender_send(gpointer user, protocol_command *cmd, gui_reply_fn done, gpointer done_user)
+static void send_with(ApollonApp *self, gboolean local, protocol_command *cmd, gui_reply_fn done,
+                      gpointer done_user)
 {
-    ApollonApp *self = user;
     sender_reply *r = g_new0(sender_reply, 1);
     r->done = done;
     r->user = done_user;
+    r->local = local ? self : NULL;
+    if (local)
+        notify_logic_command_sent(&self->notify);
     if (self->ipc == NULL ||
         ipc_async_request(self->ipc, cmd, on_sender_reply, r) != IPC_CLIENT_OK) {
         /* Odpowiedzi nie będzie: błąd od razu (jedno done na polecenie). */
+        if (local)
+            notify_logic_command_done(&self->notify);
         g_free(r);
         done(NULL, _("Brak połączenia z apollond"), done_user);
     }
+}
+
+static void sender_send(gpointer user, protocol_command *cmd, gui_reply_fn done, gpointer done_user)
+{
+    send_with(user, FALSE, cmd, done, done_user);
+}
+
+/*
+ * Polecenia, które mogą zmienić utwór (queue_replace z grania albumu czy
+ * playlisty): licznik „w toku” notify_logic, żeby kliknięcie w apollonie
+ * nie dało powiadomienia.
+ */
+static void sender_send_local(gpointer user, protocol_command *cmd, gui_reply_fn done,
+                              gpointer done_user)
+{
+    send_with(user, TRUE, cmd, done, done_user);
 }
 
 static void on_library_changed(ApollonLibrary *lib, gpointer user)
@@ -415,15 +439,6 @@ static void on_cancel_scan(ApollonAlbumsView *view, gpointer user)
     ipc_async_request(self->ipc, &cmd, on_cancel_reply, self);
 }
 
-static void on_replace_reply(int rc, const protocol_message *reply, void *user)
-{
-    if (!reply_ok(rc, reply)) {
-        char *msg = reply_error(rc, reply);
-        toast(user, msg);
-        g_free(msg);
-    }
-}
-
 /* ---- polecenia lokalne (zmiana utworu z GUI: bez powiadomienia) -------------- */
 
 static gboolean any_window_active(ApollonApp *self)
@@ -456,21 +471,37 @@ static void send_local(ApollonApp *self, protocol_command *cmd)
         notify_logic_command_done(&self->notify); /* odpowiedzi nie będzie */
 }
 
-/* album_player: jedno queue_replace (od play_index) albo queue_add. */
+static void on_album_sent(size_t added, size_t total, const char *error, gpointer user)
+{
+    (void)added;
+    (void)total;
+    GWeakRef *ref = user;
+    ApollonApp *self = g_weak_ref_get(ref);
+    g_weak_ref_clear(ref);
+    g_free(ref);
+    if (self != NULL && error != NULL)
+        toast(self, error);
+    g_clear_object(&self);
+}
+
+/*
+ * album_player: queue_replace (od play_index) albo queue_add — w częściach
+ * (gui_send_uris), więc długa playlista nie przekracza limitu linii.
+ */
 static void send_album(void *user, int64_t album_id, char **uris, int play_index, int action)
 {
     (void)album_id;
     ApollonApp *self = user;
-    protocol_command cmd = {
+    const protocol_command tmpl = {
         .cmd = action == ALBUM_PLAYER_ADD ? PROTOCOL_CMD_QUEUE_ADD : PROTOCOL_CMD_QUEUE_REPLACE,
-        .uris = uris,
-        .uri_count = g_strv_length(uris),
         .play_index = play_index,
     };
-    if (action == ALBUM_PLAYER_ADD)
-        ipc_async_request(self->ipc, &cmd, on_replace_reply, self);
-    else
-        send_local(self, &cmd);
+    const gui_sender sender = {.send = action == ALBUM_PLAYER_ADD ? sender_send : sender_send_local,
+                               .user = self};
+    GWeakRef *ref = g_new0(GWeakRef, 1);
+    g_weak_ref_init(ref, self);
+    gui_send_uris(&sender, &tmpl, uris, g_strv_length(uris), GUI_SEND_URI_BUDGET, on_album_sent,
+                  ref);
 }
 
 static void on_play_album(ApollonWindow *win, gint64 album_id, const char *uri, gpointer user)
@@ -487,12 +518,6 @@ static void on_shuffle_album(ApollonWindow *win, gint64 album_id, gpointer user)
 {
     (void)win;
     album_player_shuffle(APOLLON_APP(user)->player, album_id);
-}
-
-static void on_enqueue_album(ApollonWindow *win, gint64 album_id, gpointer user)
-{
-    (void)win;
-    album_player_enqueue(APOLLON_APP(user)->player, album_id);
 }
 
 /* Utwory: album utworu od niego; utwór bez albumu gra sam. */
@@ -1279,7 +1304,6 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_signal_connect(albums, "cancel-scan", G_CALLBACK(on_cancel_scan), self);
     g_signal_connect(win, "play-album", G_CALLBACK(on_play_album), self);
     g_signal_connect(win, "shuffle-album", G_CALLBACK(on_shuffle_album), self);
-    g_signal_connect(win, "enqueue-album", G_CALLBACK(on_enqueue_album), self);
     g_signal_connect(win, "play-track", G_CALLBACK(on_play_track), self);
     g_signal_connect(win, "play-uris", G_CALLBACK(on_play_uris), self);
     g_signal_connect(win, "shuffle-uris", G_CALLBACK(on_shuffle_uris), self);

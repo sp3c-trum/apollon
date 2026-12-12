@@ -23,4 +23,33 @@ typedef struct {
     gpointer user;
 } gui_sender;
 
+/* Budżet linii jednej części listy URI: limit strony kolejki z protokołu. */
+#define GUI_SEND_URI_BUDGET PROTOCOL_QUEUE_PAGE_BYTES
+
+/*
+ * Koniec gui_send_uris: `added` = ile URI demon przyjął (części, które
+ * odpowiedziały ok), `total` = ile miało pójść; error NULL = wszystko
+ * przyjęte, inaczej tekst błędu pierwszej odrzuconej części (dalsze już nie
+ * poszły).
+ */
+typedef void (*gui_uris_done_fn)(size_t added, size_t total, const char *error, gpointer user);
+
+/*
+ * Wysyła listę URI poleceniem `tmpl->cmd` w częściach, których linia mieści
+ * się w `budget` bajtach (protocol_uri_batch; GUI_SEND_URI_BUDGET poza
+ * testami). Kolejność wyniku jest taka, jakby poszło jedno polecenie:
+ *  - playlist_add: kolejne części na pozycji tmpl->position + już wysłane
+ *    (bez has_position: każda na koniec);
+ *  - queue_add, queue_play_next: kolejno (play_next zachowuje kolejność
+ *    dzięki znacznikowi „odtwórz następne” w demonie);
+ *  - queue_replace: najpierw queue_replace z częścią zawierającą
+ *    tmpl->play_index (gra od razu właściwy utwór), potem queue_insert
+ *    wcześniejszych części na pozycje 0, n0, n0 + n1…, potem queue_add
+ *    dalszych.
+ * Części idą jedna po drugiej (następna po odpowiedzi ok poprzedniej);
+ * done dokładnie raz. uris kopiowane. count 0 = done(0, 0, NULL) od razu.
+ */
+void gui_send_uris(const gui_sender *sender, const protocol_command *tmpl, char *const *uris,
+                   size_t count, size_t budget, gui_uris_done_fn done, gpointer user);
+
 #endif

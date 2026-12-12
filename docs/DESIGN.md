@@ -143,6 +143,27 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 Fokus klawiatury na przyciskach: pierścień 2 px `text_strong` z odstępem 2 px (podwójny
 cień jak w arkuszu systemu). Fokus nie może zniknąć przez własny CSS.
 
+### Menu kontekstowe (M6.4)
+Jedno menu utworu we wszystkich listach (widok albumu, Utwory, strona playlisty, kolejka
+w „Teraz odtwarzane”) i jedno menu albumu (karta siatki, „…” w nagłówku albumu).
+Otwiera je prawy klik, Shift+F10, klawisz Menu (na wierszu z fokusem) i przycisk „…”
+(`.row-more`, ikona 16 px, `view-more-symbolic`) w ostatniej kolumnie wiersza —
+niewidoczny, pokazuje się przy najechaniu na wiersz, na zaznaczonym wierszu i przy
+najechaniu na sam przycisk; nie bierze fokusu (klawiatura ma Shift+F10).
+Pozycje, w sekcjach oddzielonych kreską:
+1. Odtwórz następne · Dodaj do kolejki · Dodaj do playlisty ▸
+2. Przejdź do albumu (gdy jeden album; nie na stronie tego albumu) · Przejdź do
+   wykonawcy (gdy jeden wykonawca) · Pokaż w folderze (jeden utwór albo album)
+3. Usuń z tej playlisty (tylko na playliście)
+
+Podmenu „Dodaj do playlisty”: najwyżej 10 ostatnio zmienianych playlist, potem
+„Nowa playlista…” i — gdy playlist jest więcej — „Wszystkie playlisty…” (dialog z polem
+szukania i listą, `.playlist-picker`). Menu działa na zaznaczeniu, jeśli kliknięty wiersz
+jest zaznaczony, inaczej na samym wierszu (prawy klik zaznacza go). Ctrl+klik, Shift+klik
+i Ctrl+A zaznaczają wiele; dwuklik i Enter grają jak dotąd. Duplikaty przy dodawaniu do
+playlisty: dialog „Dodać mimo to?” (Dodaj / Pomiń duplikaty; zamknięcie = pomiń). Po
+każdym poleceniu toast z liczebnikiem („Dodano 3 utwory do „Wieczór””).
+
 ## 7. Ekrany
 
 ### Albumy (`albumy.png`)
@@ -179,6 +200,13 @@ jest), „N utworów (K niedostępnych) · czas”, Odtwórz / Losowo / „…�
 playlistę — z potwierdzeniem, Eksportuj — M6.7). Lista: „# / miniatura / Tytuł / Wykonawca
 / Album / Dodano / Czas”, wiersze 44 px. Kolejność zmienia przeciąganie (wszystkie
 zaznaczone, jeśli łapany wiersz jest zaznaczony) i Alt+↑/↓; Delete usuwa zaznaczone.
+
+Przeciąganie na panel (M6.4): utwory (wiersze albumu, Utworów, playlisty — całe
+zaznaczenie, gdy łapany wiersz jest zaznaczony) i karta albumu dają się upuścić na
+wiersz playlisty w panelu. Wiersz pod kursorem: tło `accent_tint` i wewnętrzna ramka
+1 px w akcencie (`.drop-target`); przeciągany wiersz ma 50 % krycia (`.dragging`).
+Upuszczenie robi to samo co „Dodaj do playlisty” (duplikaty, toast). Przeciąganie
+zostaje wewnątrz apollona (własny typ danych — pola tekstowe go nie przyjmują).
 
 ### Wykonawcy (`wykonawcy.png`)
 Siatka okrągłych awatarów (okładka pierwszego albumu wykonawcy przycięta do koła), nazwa,

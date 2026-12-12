@@ -8,6 +8,7 @@
 #include <glib.h>
 
 #include "ctl_format.h"
+#include "protocol.h"
 
 #define CHECK(cond)                                                                                \
     do {                                                                                           \
@@ -349,22 +350,23 @@ static int test_batches(void)
     for (int i = 0; i < 10; i++)
         uris[i] = g_strdup_printf("local:C:/Muzyka/utwór %02d.flac", i); /* 30 bajtów */
 
-    CHECK(ctl_batch_size(uris, 0, 1000) == 0);
-    CHECK(ctl_batch_size(NULL, 3, 1000) == 0);
+    CHECK(protocol_uri_batch(uris, 0, 1000) == 0);
+    CHECK(protocol_uri_batch(NULL, 3, 1000) == 0);
 
     /* Duży budżet: wszystko naraz. */
-    CHECK(ctl_batch_size(uris, 10, 1024 * 1024) == 10);
+    CHECK(protocol_uri_batch(uris, 10, 1024 * 1024) == 10);
 
     /* Mały budżet: najwyżej tyle, ile się zmieści w najgorszym przypadku (6 bajtów na bajt). */
     const size_t cost = strlen(uris[0]) * 6 + 3;
-    const size_t n = ctl_batch_size(uris, 10, 96 + 3 * cost);
+    const size_t n = protocol_uri_batch(uris, 10, PROTOCOL_URI_BATCH_OVERHEAD + 3 * cost);
     CHECK(n == 3);
 
     /* Podział całej listy na paczki pokrywa ją w całości, bez pustych paczek. */
     size_t done = 0;
     int batches = 0;
     while (done < 10) {
-        const size_t b = ctl_batch_size(uris + done, 10 - done, 96 + 3 * cost);
+        const size_t b =
+            protocol_uri_batch(uris + done, 10 - done, PROTOCOL_URI_BATCH_OVERHEAD + 3 * cost);
         CHECK(b >= 1 && b <= 3);
         done += b;
         batches++;
@@ -372,7 +374,7 @@ static int test_batches(void)
     CHECK(done == 10 && batches == 4);
 
     /* Za mały budżet nawet na jeden: i tak jeden (pojedynczy URI musi przejść). */
-    CHECK(ctl_batch_size(uris, 10, 10) == 1);
+    CHECK(protocol_uri_batch(uris, 10, 10) == 1);
 
     for (int i = 0; i < 10; i++)
         g_free(uris[i]);

@@ -433,6 +433,19 @@ int protocol_uri_from_path(const char *path, char **out_uri);
  */
 int protocol_uri_to_path(const char *uri, char **out_path);
 
+/* Zapas na resztę linii polecenia z listą URI (id, cmd, args poza listą). */
+#define PROTOCOL_URI_BATCH_OVERHEAD ((size_t)256)
+
+/*
+ * Ile pierwszych URI z `uris[0..count)` zmieści się w jednym poleceniu
+ * z listą URI (queue_add, queue_replace, queue_insert, queue_play_next,
+ * playlist_add), którego linia ma najwyżej `budget` bajtów — z zapasem na
+ * znaki zapisywane w JSON-ie jako sekwencje \uXXXX. Zawsze co najmniej 1,
+ * gdy count > 0 (pojedynczy URI i tak musi się zmieścić w protokole).
+ * Wspólne dla apollonctl i GUI.
+ */
+size_t protocol_uri_batch(char *const *uris, size_t count, size_t budget);
+
 /*
  * Framer: składa linie ze strumienia bajtów i pilnuje limitu długości.
  * Pamięć, którą trzyma, nigdy nie przekracza PROTOCOL_MAX_LINE.

@@ -411,6 +411,65 @@ char *ui_text_playlists(int64_t n)
     return with_number(ngettext("%s playlista", "%s playlist", plural_of(n)), n);
 }
 
+/* Format z liczbą (%s) i nazwą (%s) w tej kolejności. */
+static char *with_number_name(const char *fmt, int64_t n, const char *name)
+{
+    char *num = ui_text_number(n);
+    char *text = g_strdup_printf(fmt, num, name != NULL ? name : "");
+    g_free(num);
+    return text;
+}
+
+char *ui_text_added_to_playlist(int64_t n, const char *name)
+{
+    /* Translators: toast po dodaniu, %s to liczba i nazwa playlisty. */
+    return with_number_name(
+        ngettext("Dodano %s utwór do „%s”", "Dodano %s utworów do „%s”", plural_of(n)), n, name);
+}
+
+char *ui_text_added_to_queue(int64_t n)
+{
+    /* Translators: toast po „Dodaj do kolejki”. */
+    return with_number(
+        ngettext("Dodano %s utwór do kolejki", "Dodano %s utworów do kolejki", plural_of(n)), n);
+}
+
+char *ui_text_play_next(int64_t n)
+{
+    /* Translators: toast po „Odtwórz następne”. */
+    return with_number(
+        ngettext("%s utwór zagra jako następny", "%s utworów zagra jako następne", plural_of(n)),
+        n);
+}
+
+char *ui_text_removed_from_playlist(int64_t n, const char *name)
+{
+    /* Translators: toast po „Usuń z tej playlisty”. */
+    return with_number_name(
+        ngettext("Usunięto %s utwór z „%s”", "Usunięto %s utworów z „%s”", plural_of(n)), n, name);
+}
+
+char *ui_text_duplicates(int64_t n, const char *name)
+{
+    /* Translators: treść pytania o duplikaty przy dodawaniu do playlisty. */
+    return with_number_name(ngettext("%s utwór już jest na playliście „%s”.",
+                                     "%s utworów już jest na playliście „%s”.", plural_of(n)),
+                            n, name);
+}
+
+char *ui_text_partial(int64_t added, int64_t total, const char *error)
+{
+    char *a = ui_text_number(added), *t = ui_text_number(total);
+    /* „z 1 utworu”, „z 2 utworów”, „z 5 utworów” — dopełniacz bez trzech form. */
+    char *text = total == 1
+                     /* Translators: część dodana, potem błąd demona. */
+                     ? g_strdup_printf(_("Dodano %s z %s utworu — %s"), a, t, error)
+                     : g_strdup_printf(_("Dodano %s z %s utworów — %s"), a, t, error);
+    g_free(a);
+    g_free(t);
+    return text;
+}
+
 char *ui_text_playlist_meta(int64_t tracks, int64_t unavailable, int64_t ms)
 {
     char *count = ui_text_tracks(tracks);

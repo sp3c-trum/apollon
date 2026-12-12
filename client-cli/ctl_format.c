@@ -5,8 +5,6 @@
 #include <glib.h>
 
 /* Narzut polecenia queue_add poza samymi URI: {"id":..,"cmd":"queue_add","args":{"uris":[]}} */
-#define BATCH_OVERHEAD 96
-
 int ctl_parse_time(const char *text, bool *relative, int64_t *ms)
 {
     if (text == NULL || relative == NULL || ms == NULL)
@@ -321,22 +319,4 @@ char *ctl_format_folder(const protocol_folder *f)
                                  f->tracks, when != NULL ? when : "nigdy");
     g_free(when);
     return line;
-}
-
-size_t ctl_batch_size(char *const *uris, size_t count, size_t budget)
-{
-    if (uris == NULL || count == 0)
-        return 0;
-
-    size_t used = BATCH_OVERHEAD;
-    size_t n = 0;
-    while (n < count) {
-        /* Najgorszy przypadek: każdy bajt jako \u00XX, do tego cudzysłowy i przecinek. */
-        const size_t cost = strlen(uris[n]) * 6 + 3;
-        if (n > 0 && used + cost > budget)
-            break;
-        used += cost;
-        n++;
-    }
-    return n;
 }

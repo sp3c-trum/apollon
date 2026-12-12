@@ -7,14 +7,17 @@ client-gtk/app.c
 client-gtk/artist_card.c
 client-gtk/artist_page.c
 client-gtk/artists_view.c
+client-gtk/context_menu.c
 client-gtk/mini_window.c
 client-gtk/now_view.c
 client-gtk/playback_controls.c
 client-gtk/player_bar.c
 client-gtk/playlist_logic.c
+client-gtk/playlist_picker.c
 client-gtk/playlist_row.c
 client-gtk/playlist_view.c
 client-gtk/playlists_view.c
+client-gtk/track_actions.c
 client-gtk/track_row.c
 client-gtk/track_thumb.c
 client-gtk/tracks_view.c

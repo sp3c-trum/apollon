@@ -13,7 +13,7 @@
  * Albumy i Wykonawcy mają własne stosy AdwNavigationView (strona albumu,
  * strona wykonawcy); zmiana widoku w panelu ich nie zeruje. Granie idzie do
  * aplikacji sygnałami: "play-album" (gint64 album, gchararray uri albo NULL
- * = od początku), "shuffle-album" (gint64), "enqueue-album" (gint64),
+ * = od początku), "shuffle-album" (gint64),
  * "play-track" (gchararray uri; Utwory), "play-uris" (GStrv, gint indeks
  * startu) i "shuffle-uris" (GStrv) — playlista.
  *
@@ -38,6 +38,7 @@
 #include "playlist_model.h"
 #include "playlist_view.h"
 #include "playlists_view.h"
+#include "track_actions.h"
 #include "tracks_view.h"
 
 G_BEGIN_DECLS
@@ -130,6 +131,16 @@ GtkButton *apollon_window_get_new_playlist_button(ApollonWindow *win);
 
 /* Krótki komunikat na dole treści (AdwToast, zwykły tekst). */
 void apollon_window_toast(ApollonWindow *win, const char *text);
+const char *apollon_window_get_last_toast(ApollonWindow *win); /* do testów; NULL = żadnego */
+
+/*
+ * Menu utworu i albumu (track_actions.h): grupa akcji "track" okna, Shift+F10
+ * i klawisz Menu. Upuszczenie utworów albo albumu na wiersz playlisty
+ * w panelu = „Dodaj do playlisty” (duplikaty, toast); REORDER = FALSE.
+ */
+ApollonTrackActions *apollon_window_get_track_actions(ApollonWindow *win);
+gboolean apollon_window_drop_on_playlist(ApollonWindow *win, int64_t playlist_id,
+                                         const ApollonTrackDrag *drag);
 
 G_END_DECLS
 

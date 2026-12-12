@@ -218,7 +218,7 @@ static int add_uris(ipc_client *c, const char *what, char **uris, size_t count)
 {
     size_t done = 0;
     while (done < count) {
-        const size_t batch = ctl_batch_size(uris + done, count - done, QUEUE_ADD_BUDGET);
+        const size_t batch = protocol_uri_batch(uris + done, count - done, QUEUE_ADD_BUDGET);
         protocol_command cmd = command_of(PROTOCOL_CMD_QUEUE_ADD);
         cmd.uris = uris + done;
         cmd.uri_count = batch;
@@ -701,7 +701,7 @@ static int playlist_add(ipc_client *c, int64_t id, int64_t position, char **uris
 {
     size_t done = 0;
     while (done < count) {
-        const size_t batch = ctl_batch_size(uris + done, count - done, QUEUE_ADD_BUDGET);
+        const size_t batch = protocol_uri_batch(uris + done, count - done, QUEUE_ADD_BUDGET);
         protocol_command cmd = command_of(PROTOCOL_CMD_PLAYLIST_ADD);
         cmd.playlist_id = id;
         cmd.uris = uris + done;
@@ -859,7 +859,7 @@ static int queue_put(ipc_client *c, const char *what, int64_t position, char **u
 {
     size_t done = 0;
     while (done < count) {
-        const size_t batch = ctl_batch_size(uris + done, count - done, QUEUE_ADD_BUDGET);
+        const size_t batch = protocol_uri_batch(uris + done, count - done, QUEUE_ADD_BUDGET);
         protocol_command cmd =
             command_of(position >= 0 ? PROTOCOL_CMD_QUEUE_INSERT : PROTOCOL_CMD_QUEUE_PLAY_NEXT);
         cmd.uris = uris + done;

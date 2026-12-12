@@ -94,6 +94,12 @@ static void read_default(void *user, const char *db_path, int64_t album_id, GCan
     g_object_unref(task);
 }
 
+void album_player_read_album_uris(const char *db_path, int64_t album_id, GCancellable *cancel,
+                                  album_player_read_done done, void *token)
+{
+    read_default(NULL, db_path, album_id, cancel, done, token);
+}
+
 /* ---- zlecenia ------------------------------------------------------------ */
 
 static void on_read(char **uris, void *token)

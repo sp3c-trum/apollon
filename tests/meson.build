@@ -557,6 +557,22 @@ test_playlist_logic = executable(
 )
 test('playlist-logic', test_playlist_logic)
 
+# Długie listy URI w częściach (playlist_add, queue_replace/insert/add, błąd w środku).
+test_gui_send = executable(
+  'test_gui_send',
+  'test_gui_send.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('gui-send', test_gui_send)
+
+# Menu kontekstowe bez widżetów: pozycje, kolejność playlist, duplikaty.
+test_track_menu_logic = executable(
+  'test_track_menu_logic',
+  'test_track_menu_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('track-menu-logic', test_track_menu_logic)
+
 # Model playlist GUI (scalanie po id, odczyt w tle) na bazie z daemon/db.h.
 test_playlist_model = executable(
   'test_playlist_model',
@@ -626,6 +642,17 @@ test_playlist_view = executable(
   dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
 )
 test('playlist-view', test_playlist_view, env: gui_test_env, timeout: 180, is_parallel: false,
+  depends: po_targets[0])
+
+# Menu utworu i albumu (M6.4) w prawdziwym oknie: pozycje w każdym miejscu,
+# polecenia dla jednego i wielu, duplikaty, toasty, przeciąganie myszą
+# (komunikaty systemu, okno na wierzchu), 20 000 utworów w częściach.
+test_track_menu = executable(
+  'test_track_menu',
+  'test_track_menu.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('track-menu', test_track_menu, env: gui_test_env, timeout: 300, is_parallel: false,
   depends: po_targets[0])
 
 # Pasek odtwarzania, skróty okna i przenikanie poświaty w prawdziwym oknie.

@@ -2,6 +2,8 @@
 
 #include <glib/gi18n.h>
 
+#include "context_menu.h"
+#include "list_drag.h"
 #include "smooth_scroll.h"
 #include "track_logic.h"
 #include "track_row.h"
@@ -20,7 +22,7 @@ struct _ApollonAlbumView {
     GtkButton *artist_button;
     GtkLabel *artist_label;
     GtkLabel *meta_label;
-    GtkButton *play_button, *shuffle_button;
+    GtkButton *play_button, *shuffle_button, *more_button;
     GtkLabel *format_badge;
     GtkListView *list;
 
@@ -28,7 +30,6 @@ struct _ApollonAlbumView {
     gulong changed_id;
     cover_cache *covers;
     ApollonNowPlaying *np;
-    GSimpleActionGroup *actions;
 
     int64_t album_id;
     int64_t artist_id; /* wykonawca albumu z ostatniego odczytu */
@@ -37,15 +38,14 @@ struct _ApollonAlbumView {
 
     GListStore *tracks; /* ApollonTrackItem w kolejności albumu */
     GtkSortListModel *sections;
-    GtkSingleSelection *selection;
+    GtkMultiSelection *selection;
     GtkListItemFactory *header_factory;
     gboolean multi_disc;
-    char *first_path; /* plik pierwszego utworu: „Pokaż w folderze” */
     guint64 serial;
     GCancellable *reading;
 };
 
-enum { SIGNAL_PLAY, SIGNAL_SHUFFLE, SIGNAL_ENQUEUE, SIGNAL_SHOW_ARTIST, N_SIGNALS };
+enum { SIGNAL_PLAY, SIGNAL_SHUFFLE, SIGNAL_SHOW_ARTIST, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(ApollonAlbumView, apollon_album_view, GTK_TYPE_WIDGET)
@@ -109,8 +109,6 @@ static void update_header(ApollonAlbumView *view)
     gtk_label_set_text(view->artist_label, artist != NULL ? artist : _("Nieznany wykonawca"));
     view->artist_id = apollon_album_item_get_artist_id(album);
     gtk_widget_set_sensitive(GTK_WIDGET(view->artist_button), view->artist_id > 0);
-    GAction *go_artist = g_action_map_lookup_action(G_ACTION_MAP(view->actions), "artist");
-    g_simple_action_set_enabled(G_SIMPLE_ACTION(go_artist), view->artist_id > 0);
     char *meta = ui_text_album_meta(
         apollon_album_item_get_year(album), apollon_album_item_get_tracks(album),
         apollon_album_item_get_discs(album), apollon_album_item_get_duration_ms(album));
@@ -261,8 +259,6 @@ static void read_done(GObject *source, GAsyncResult *res, gpointer user)
     gtk_label_set_text(view->format_badge, badge != NULL ? badge : "");
     gtk_widget_set_visible(GTK_WIDGET(view->format_badge), badge != NULL);
     g_free(badge);
-    g_free(view->first_path);
-    view->first_path = g_strdup(r->n > 0 ? r->tracks[0].path : NULL);
     read_result_free(r);
 }
 
@@ -305,11 +301,32 @@ static void on_row_play(ApollonTrackRow *row, gpointer user)
     emit_play(user, apollon_track_row_get_track(row));
 }
 
+/* Menu wiersza: zaznaczenie, gdy wiersz jest zaznaczony, inaczej tylko on (list_drag). */
+static track_target *row_target(GtkWidget *row, gpointer user)
+{
+    ApollonAlbumView *view = user;
+    GtkSelectionModel *sel = GTK_SELECTION_MODEL(view->selection);
+    GtkBitset *set = list_select_for(sel, list_item_position(row), TRUE);
+    track_target *t = apollon_track_target_for(G_LIST_MODEL(sel), set, TRACK_PLACE_ALBUM_VIEW);
+    gtk_bitset_unref(set);
+    return t;
+}
+
+static ApollonTrackDrag *row_drag(GtkBitset *moved, gpointer user)
+{
+    ApollonAlbumView *view = user;
+    return apollon_track_drag_for(G_LIST_MODEL(view->selection), moved);
+}
+
 static void row_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
 {
     (void)f;
+    ApollonAlbumView *view = user;
     GtkWidget *row = apollon_track_row_new();
     g_signal_connect(row, "play", G_CALLBACK(on_row_play), user);
+    list_item_attach(row, GTK_LIST_ITEM(object));
+    context_menu_attach(row, row_target, view);
+    list_drag_attach(row, GTK_SELECTION_MODEL(view->selection), GDK_ACTION_COPY, row_drag, view);
     gtk_list_item_set_child(GTK_LIST_ITEM(object), row);
 }
 
@@ -364,53 +381,30 @@ static void on_artist_clicked(GtkButton *b, gpointer user)
         g_signal_emit(view, signals[SIGNAL_SHOW_ARTIST], 0, (gint64)view->artist_id);
 }
 
-static void act_enqueue(GSimpleAction *a, GVariant *p, gpointer user)
+/* „…” w nagłówku: menu całego albumu (track_actions czyta uri z bazy). */
+static track_target *album_target(GtkWidget *button, gpointer user)
 {
-    (void)a;
-    (void)p;
+    (void)button;
     ApollonAlbumView *view = user;
-    g_signal_emit(view, signals[SIGNAL_ENQUEUE], 0, (gint64)view->album_id);
+    if (view->album_id <= 0)
+        return NULL;
+    track_target *t = track_target_new(TRACK_PLACE_ALBUM_VIEW);
+    t->album = true;
+    t->album_id = view->album_id;
+    t->artist_id = view->artist_id;
+    ApollonTrackItem *first = g_list_model_get_item(G_LIST_MODEL(view->tracks), 0);
+    if (first != NULL) {
+        t->first_uri = g_strdup(apollon_track_item_get_uri(first));
+        g_object_unref(first);
+    }
+    return t;
 }
 
-static void act_artist(GSimpleAction *a, GVariant *p, gpointer user)
-{
-    (void)a;
-    (void)p;
-    on_artist_clicked(NULL, user);
-}
-
-static void folder_opened(GObject *source, GAsyncResult *res, gpointer user)
+static void on_more_clicked(GtkButton *b, gpointer user)
 {
     (void)user;
-    GError *err = NULL;
-    if (!gtk_file_launcher_open_containing_folder_finish(GTK_FILE_LAUNCHER(source), res, &err)) {
-        if (!g_error_matches(err, GTK_DIALOG_ERROR, GTK_DIALOG_ERROR_DISMISSED))
-            g_warning("apollon: nie da się pokazać folderu: %s", err->message);
-        g_error_free(err);
-    }
+    context_menu_open(GTK_WIDGET(b), NULL, -1, -1);
 }
-
-static void act_folder(GSimpleAction *a, GVariant *p, gpointer user)
-{
-    (void)a;
-    (void)p;
-    ApollonAlbumView *view = user;
-    if (view->first_path == NULL)
-        return;
-    GFile *file = g_file_new_for_path(view->first_path);
-    GtkFileLauncher *launcher = gtk_file_launcher_new(file);
-    GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(view));
-    gtk_file_launcher_open_containing_folder(
-        launcher, GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : NULL, NULL, folder_opened, NULL);
-    g_object_unref(launcher);
-    g_object_unref(file);
-}
-
-static const GActionEntry action_entries[] = {
-    {.name = "enqueue", .activate = act_enqueue},
-    {.name = "folder", .activate = act_folder},
-    {.name = "artist", .activate = act_artist},
-};
 
 /* ---- API ------------------------------------------------------------------------ */
 
@@ -433,7 +427,6 @@ void apollon_album_view_set_album(ApollonAlbumView *view, int64_t album_id)
         set_multi_disc(view, FALSE);
         g_list_store_remove_all(view->tracks);
         gtk_widget_set_visible(GTK_WIDGET(view->format_badge), FALSE);
-        g_clear_pointer(&view->first_path, g_free);
     }
     update_header(view);
     start_read(view);
@@ -465,6 +458,12 @@ GListModel *apollon_album_view_get_tracks(ApollonAlbumView *view)
 {
     g_return_val_if_fail(APOLLON_IS_ALBUM_VIEW(view), NULL);
     return G_LIST_MODEL(view->tracks);
+}
+
+GtkWidget *apollon_album_view_get_more_button(ApollonAlbumView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_ALBUM_VIEW(view), NULL);
+    return GTK_WIDGET(view->more_button);
 }
 
 GtkListView *apollon_album_view_get_list(ApollonAlbumView *view)
@@ -513,7 +512,6 @@ static void view_dispose(GObject *object)
     g_clear_object(&view->sections);
     g_clear_object(&view->tracks);
     g_clear_object(&view->header_factory);
-    g_clear_object(&view->actions);
     g_clear_object(&view->library);
     g_clear_object(&view->np);
     view->covers = NULL;
@@ -524,7 +522,6 @@ static void view_finalize(GObject *object)
 {
     ApollonAlbumView *view = APOLLON_ALBUM_VIEW(object);
     g_free(view->cover_hash);
-    g_free(view->first_path);
     G_OBJECT_CLASS(apollon_album_view_parent_class)->finalize(object);
 }
 
@@ -538,8 +535,6 @@ static void apollon_album_view_class_init(ApollonAlbumViewClass *klass)
         g_signal_new("play", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 2, G_TYPE_INT64, G_TYPE_STRING);
     signals[SIGNAL_SHUFFLE] = g_signal_new("shuffle", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
-                                           0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
-    signals[SIGNAL_ENQUEUE] = g_signal_new("enqueue", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
                                            0, NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
     signals[SIGNAL_SHOW_ARTIST] =
         g_signal_new("show-artist", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
@@ -559,6 +554,7 @@ static void apollon_album_view_class_init(ApollonAlbumViewClass *klass)
     gtk_widget_class_bind_template_child(wc, ApollonAlbumView, meta_label);
     gtk_widget_class_bind_template_child(wc, ApollonAlbumView, play_button);
     gtk_widget_class_bind_template_child(wc, ApollonAlbumView, shuffle_button);
+    gtk_widget_class_bind_template_child(wc, ApollonAlbumView, more_button);
     gtk_widget_class_bind_template_child(wc, ApollonAlbumView, format_badge);
     gtk_widget_class_bind_template_child(wc, ApollonAlbumView, list);
 }
@@ -568,17 +564,11 @@ static void apollon_album_view_init(ApollonAlbumView *view)
     gtk_widget_init_template(GTK_WIDGET(view));
     smooth_scroll_attach(view->scroll);
 
-    view->actions = g_simple_action_group_new();
-    g_action_map_add_action_entries(G_ACTION_MAP(view->actions), action_entries,
-                                    G_N_ELEMENTS(action_entries), view);
-    gtk_widget_insert_action_group(GTK_WIDGET(view), "album", G_ACTION_GROUP(view->actions));
-
     view->tracks = g_list_store_new(APOLLON_TYPE_TRACK_ITEM);
     /* Bez sortera: kolejność albumu; sekcje (płyty) dochodzą przy wielopłytowym. */
     view->sections = gtk_sort_list_model_new(G_LIST_MODEL(g_object_ref(view->tracks)), NULL);
-    view->selection = gtk_single_selection_new(G_LIST_MODEL(g_object_ref(view->sections)));
-    gtk_single_selection_set_autoselect(view->selection, FALSE);
-    gtk_single_selection_set_can_unselect(view->selection, TRUE);
+    /* Wiele zaznaczonych: Ctrl+klik, Shift+klik, Ctrl+A. */
+    view->selection = gtk_multi_selection_new(G_LIST_MODEL(g_object_ref(view->sections)));
     gtk_list_view_set_model(view->list, GTK_SELECTION_MODEL(view->selection));
 
     GtkListItemFactory *rows = gtk_signal_list_item_factory_new();
@@ -595,5 +585,7 @@ static void apollon_album_view_init(ApollonAlbumView *view)
     g_signal_connect(view->play_button, "clicked", G_CALLBACK(on_play_clicked), view);
     g_signal_connect(view->shuffle_button, "clicked", G_CALLBACK(on_shuffle_clicked), view);
     g_signal_connect(view->artist_button, "clicked", G_CALLBACK(on_artist_clicked), view);
+    context_menu_attach(GTK_WIDGET(view->more_button), album_target, view);
+    g_signal_connect(view->more_button, "clicked", G_CALLBACK(on_more_clicked), view);
     show_texture(view, NULL);
 }

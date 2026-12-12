@@ -7,6 +7,7 @@
 #include "albums_view.h"
 #include "artist_page.h"
 #include "artists_view.h"
+#include "context_menu.h"
 #include "glow.h"
 #include "gui_settings.h"
 #include "platform/window.h"
@@ -15,6 +16,7 @@
 #include "playlist_logic.h"
 #include "playlist_view.h"
 #include "playlists_view.h"
+#include "track_actions.h"
 #include "tracks_view.h"
 
 struct _ApollonWindow {
@@ -47,6 +49,9 @@ struct _ApollonWindow {
     /* Playlisty: model (bez własności — należy do aplikacji) i wysyłka poleceń. */
     ApollonPlaylists *playlists;
     gui_sender sender;
+    /* Menu utworu i albumu (context_menu → grupa akcji "track"). */
+    ApollonTrackActions *track_actions;
+    char *last_toast; /* do testów */
 
     /* Dla stron tworzonych przy nawigacji (album, wykonawca). */
     ApollonLibrary *library;
@@ -66,7 +71,6 @@ enum {
     SIGNAL_ADD_FOLDERS,
     SIGNAL_PLAY_ALBUM,
     SIGNAL_SHUFFLE_ALBUM,
-    SIGNAL_ENQUEUE_ALBUM,
     SIGNAL_PLAY_TRACK,
     SIGNAL_PLAY_URIS,
     SIGNAL_SHUFFLE_URIS,
@@ -217,12 +221,6 @@ static void on_view_shuffle(GtkWidget *view, gint64 album_id, gpointer user)
     g_signal_emit(user, signals[SIGNAL_SHUFFLE_ALBUM], 0, album_id);
 }
 
-static void on_view_enqueue(GtkWidget *view, gint64 album_id, gpointer user)
-{
-    (void)view;
-    g_signal_emit(user, signals[SIGNAL_ENQUEUE_ALBUM], 0, album_id);
-}
-
 static void on_play_track(GtkWidget *view, const char *uri, gpointer user)
 {
     (void)view;
@@ -251,7 +249,6 @@ static void push_album(ApollonWindow *win, AdwNavigationView *nav, int64_t album
                                       from != NULL ? adw_navigation_page_get_title(from) : "");
     g_signal_connect(view, "play", G_CALLBACK(on_view_play), win);
     g_signal_connect(view, "shuffle", G_CALLBACK(on_view_shuffle), win);
-    g_signal_connect(view, "enqueue", G_CALLBACK(on_view_enqueue), win);
     g_signal_connect(view, "show-artist", G_CALLBACK(on_show_artist), win);
     apollon_album_view_set_album(APOLLON_ALBUM_VIEW(view), album_id);
     ApollonAlbumItem *album =
@@ -346,6 +343,7 @@ void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_c
     g_set_object(&win->library, lib);
     g_set_object(&win->np, np);
     win->covers = covers;
+    apollon_track_actions_set_library(win->track_actions, lib);
     apollon_albums_view_set_library(win->albums_view, lib, covers);
     apollon_albums_view_set_now_playing(win->albums_view, np);
     attach_library_lazily(win, GTK_WIDGET(win->artists_view));
@@ -511,6 +509,97 @@ static void on_new_playlist(GtkWidget *source, gpointer user)
     apollon_window_new_playlist(user);
 }
 
+/* ---- menu utworu i albumu ---- */
+
+static void actions_toast(gpointer user, const char *text)
+{
+    apollon_window_toast(user, text);
+}
+
+static void actions_go_album(gpointer user, int64_t album_id)
+{
+    ApollonWindow *win = user;
+    if (win->now_open)
+        apollon_window_close_now_playing(win);
+    apollon_window_open_album(win, album_id);
+}
+
+static void actions_go_artist(gpointer user, int64_t artist_id)
+{
+    ApollonWindow *win = user;
+    if (win->now_open)
+        apollon_window_close_now_playing(win);
+    apollon_window_show_artist(win, artist_id);
+}
+
+gboolean apollon_window_drop_on_playlist(ApollonWindow *win, int64_t playlist_id,
+                                         const ApollonTrackDrag *drag)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), FALSE);
+    return win->track_actions != NULL &&
+           apollon_track_actions_drop(win->track_actions, playlist_id, drag);
+}
+
+ApollonTrackActions *apollon_window_get_track_actions(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->track_actions;
+}
+
+const char *apollon_window_get_last_toast(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->last_toast;
+}
+
+/*
+ * Upuszczenie utworów albo albumu na wiersz playlisty w panelu. Preload:
+ * motion widzi treść i przyjmuje tylko utwory i albumy (przestawianie na
+ * stronie playlisty tu nie trafia); cel podświetla .drop-target.
+ */
+static const ApollonTrackDrag *drop_value(GtkDropTarget *target)
+{
+    const GValue *v = gtk_drop_target_get_value(target);
+    return v != NULL && G_VALUE_HOLDS(v, APOLLON_TYPE_TRACK_DRAG) ? g_value_get_boxed(v) : NULL;
+}
+
+static GdkDragAction on_sidebar_drop_motion(GtkDropTarget *target, double x, double y,
+                                            gpointer user)
+{
+    (void)x;
+    (void)y;
+    (void)user;
+    const ApollonTrackDrag *d = drop_value(target);
+    GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
+    if (d == NULL || d->kind == TRACK_DRAG_REORDER) {
+        gtk_widget_remove_css_class(row, "drop-target");
+        return 0;
+    }
+    gtk_widget_add_css_class(row, "drop-target");
+    return GDK_ACTION_COPY;
+}
+
+static void on_sidebar_drop_leave(GtkDropTarget *target, gpointer user)
+{
+    (void)user;
+    gtk_widget_remove_css_class(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target)),
+                                "drop-target");
+}
+
+static gboolean on_sidebar_drop(GtkDropTarget *target, const GValue *value, double x, double y,
+                                gpointer user)
+{
+    (void)x;
+    (void)y;
+    GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(target));
+    gtk_widget_remove_css_class(row, "drop-target");
+    if (!G_VALUE_HOLDS(value, APOLLON_TYPE_TRACK_DRAG))
+        return FALSE;
+    const int64_t id =
+        (int64_t)GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(row), "apollon-playlist-id"));
+    return apollon_window_drop_on_playlist(user, id, g_value_get_boxed(value));
+}
+
 /* ---- panel: wiersze playlist ---- */
 
 static void sidebar_row_update(GtkWidget *row, ApollonPlaylistInfo *p)
@@ -555,6 +644,12 @@ static GtkWidget *create_sidebar_row(gpointer item, gpointer user)
     gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), box);
     sidebar_row_update(row, p);
     g_signal_connect_object(p, "notify::revision", G_CALLBACK(on_sidebar_revision), row, 0);
+    GtkDropTarget *drop = gtk_drop_target_new(APOLLON_TYPE_TRACK_DRAG, GDK_ACTION_COPY);
+    gtk_drop_target_set_preload(drop, TRUE);
+    g_signal_connect(drop, "motion", G_CALLBACK(on_sidebar_drop_motion), win);
+    g_signal_connect(drop, "leave", G_CALLBACK(on_sidebar_drop_leave), win);
+    g_signal_connect(drop, "drop", G_CALLBACK(on_sidebar_drop), win);
+    gtk_widget_add_controller(row, GTK_EVENT_CONTROLLER(drop));
     return row;
 }
 
@@ -609,6 +704,8 @@ void apollon_window_set_playlists(ApollonWindow *win, ApollonPlaylists *pl,
     else
         memset(&win->sender, 0, sizeof(win->sender));
     gtk_widget_set_sensitive(GTK_WIDGET(win->new_playlist_button), win->sender.send != NULL);
+    apollon_track_actions_set_sender(win->track_actions, sender);
+    apollon_track_actions_set_playlists(win->track_actions, pl);
     bind_playlists(win);
 }
 
@@ -890,6 +987,17 @@ static gboolean shortcut_escape(GtkWidget *widget, GVariant *args, gpointer user
     return TRUE;
 }
 
+/* Shift+F10 / klawisz Menu: menu wiersza (karty) z fokusem. */
+static gboolean shortcut_menu(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (focus_in_editable(win))
+        return FALSE;
+    return context_menu_open_for_focus(gtk_root_get_focus(GTK_ROOT(win)));
+}
+
 static void add_shortcut(GtkShortcutController *c, const char *trigger, GtkShortcutFunc fn)
 {
     gtk_shortcut_controller_add_shortcut(
@@ -912,6 +1020,8 @@ static void install_shortcuts(ApollonWindow *win)
     add_shortcut(sc, "<Control>Left", shortcut_prev);
     add_shortcut(sc, "<Control>f", shortcut_find);
     add_shortcut(sc, "Escape", shortcut_escape);
+    add_shortcut(sc, "<Shift>F10", shortcut_menu);
+    add_shortcut(sc, "Menu", shortcut_menu);
     gtk_widget_add_controller(GTK_WIDGET(win), c);
 }
 
@@ -956,6 +1066,10 @@ static void apollon_window_dispose(GObject *object)
     if (win->playlist_list != NULL)
         gtk_list_box_bind_model(win->playlist_list, NULL, NULL, NULL, NULL);
     win->playlists = NULL;
+    if (win->track_actions != NULL) {
+        apollon_track_actions_detach(win->track_actions);
+        g_clear_object(&win->track_actions);
+    }
     gtk_widget_dispose_template(GTK_WIDGET(win), APOLLON_TYPE_WINDOW);
     g_clear_object(&win->library);
     g_clear_object(&win->np);
@@ -966,6 +1080,7 @@ static void apollon_window_dispose(GObject *object)
 static void apollon_window_finalize(GObject *object)
 {
     g_free(APOLLON_WINDOW(object)->settings_path);
+    g_free(APOLLON_WINDOW(object)->last_toast);
     G_OBJECT_CLASS(apollon_window_parent_class)->finalize(object);
 }
 
@@ -994,9 +1109,6 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
                      G_TYPE_NONE, 2, G_TYPE_INT64, G_TYPE_STRING);
     signals[SIGNAL_SHUFFLE_ALBUM] =
         g_signal_new("shuffle-album", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
-                     NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
-    signals[SIGNAL_ENQUEUE_ALBUM] =
-        g_signal_new("enqueue-album", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                      NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
     signals[SIGNAL_PLAY_TRACK] =
         g_signal_new("play-track", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
@@ -1070,6 +1182,9 @@ static void apollon_window_init(ApollonWindow *win)
     g_object_bind_property(win->player_bar, "volume-before-mute", win->now_view,
                            "volume-before-mute", G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
     install_shortcuts(win);
+    static const track_actions_ops ops = {
+        .toast = actions_toast, .go_album = actions_go_album, .go_artist = actions_go_artist};
+    win->track_actions = apollon_track_actions_new(GTK_WIDGET(win), &ops, win);
     g_signal_connect(win->new_playlist_button, "clicked", G_CALLBACK(on_new_playlist), win);
     gtk_widget_set_sensitive(GTK_WIDGET(win->new_playlist_button), FALSE);
     g_signal_connect(win->playlists_view, "new-playlist", G_CALLBACK(on_new_playlist), win);
@@ -1171,6 +1286,8 @@ void apollon_window_toast(ApollonWindow *win, const char *text)
     g_return_if_fail(APOLLON_IS_WINDOW(win));
     /* adw_toast_new nie przyjmuje NULL. Tytuł toastu to markup; komunikat może
      * zawierać ścieżkę z '&' — markup wyłączony przed pokazaniem. */
+    g_free(win->last_toast);
+    win->last_toast = g_strdup(text);
     AdwToast *toast = adw_toast_new(text != NULL ? text : "");
     adw_toast_set_use_markup(toast, FALSE);
     adw_toast_set_timeout(toast, 5);

@@ -138,6 +138,19 @@ char *ui_text_playlists(int64_t n);
  * Wiersz pod nazwą playlisty: "12 utworów · 47 min"; z niedostępnymi
  * "12 utworów (2 niedostępne) · 47 min" (czas tylko dostępnych).
  */
+/*
+ * Toasty menu utworu (g_free): „Dodano 12 utworów do „Wieczór””,
+ * „Dodano 3 utwory do kolejki”, „5 utworów zagra jako następne”,
+ * „Usunięto 2 utwory z „X””, pytanie „4 utwory już są na playliście „X”.”
+ * i częściowe dodanie „Dodano 1 200 z 20 000 utworów — <błąd>”.
+ */
+char *ui_text_added_to_playlist(int64_t n, const char *name);
+char *ui_text_added_to_queue(int64_t n);
+char *ui_text_play_next(int64_t n);
+char *ui_text_removed_from_playlist(int64_t n, const char *name);
+char *ui_text_duplicates(int64_t n, const char *name);
+char *ui_text_partial(int64_t added, int64_t total, const char *error);
+
 char *ui_text_playlist_meta(int64_t tracks, int64_t unavailable, int64_t ms);
 
 /* Nagłówek płyty wersalikami: "PŁYTA 2". g_free(). */

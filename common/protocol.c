@@ -1696,3 +1696,20 @@ int protocol_framer_push(protocol_framer *f, const char *data, size_t len, size_
     *consumed = pos;
     return PROTOCOL_FRAMER_MORE;
 }
+
+size_t protocol_uri_batch(char *const *uris, size_t count, size_t budget)
+{
+    if (uris == NULL || count == 0)
+        return 0;
+    size_t used = PROTOCOL_URI_BATCH_OVERHEAD;
+    size_t n = 0;
+    while (n < count) {
+        /* Najgorszy przypadek: każdy bajt jako \u00XX, do tego cudzysłowy i przecinek. */
+        const size_t cost = strlen(uris[n]) * 6 + 3;
+        if (n > 0 && used + cost > budget)
+            break;
+        used += cost;
+        n++;
+    }
+    return n;
+}

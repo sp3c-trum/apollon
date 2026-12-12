@@ -81,12 +81,4 @@ char *ctl_format_scan_summary(const protocol_scan *scan);
  */
 char *ctl_format_folder(const protocol_folder *folder);
 
-/*
- * Ile pierwszych URI z `uris[0..count)` zmieści się w jednym poleceniu
- * queue_add, którego linia ma najwyżej `budget` bajtów (z zapasem na znaki
- * zapisywane w JSON-ie jako sekwencje \uXXXX). Zawsze co najmniej 1, gdy
- * count > 0 — pojedynczy URI i tak musi się zmieścić w protokole.
- */
-size_t ctl_batch_size(char *const *uris, size_t count, size_t budget);
-
 #endif

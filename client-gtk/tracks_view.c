@@ -2,6 +2,8 @@
 
 #include <glib/gi18n.h>
 
+#include "context_menu.h"
+#include "list_drag.h"
 #include "smooth_scroll.h"
 #include "track_logic.h"
 #include "track_row.h"
@@ -25,7 +27,7 @@ struct _ApollonTracksView {
     GtkSortListModel *sorted;
     GtkCustomFilter *filter;
     GtkFilterListModel *filtered;
-    GtkSingleSelection *selection;
+    GtkMultiSelection *selection;
     GtkColumnViewColumn *columns[APOLLON_TRACK_SORT_ADDED + 1];
     gulong search_id;
     char *query; /* po track_logic_fold_query */
@@ -49,6 +51,44 @@ static void emit_play(ApollonTracksView *view, ApollonTrackItem *t)
 
 /* ---- komórki ---------------------------------------------------------------- */
 
+/*
+ * Każda komórka wiersza: menu (prawy klik, Shift+F10, „…”) i przeciąganie
+ * zaznaczenia (list_drag: wiersz zaznaczony → całe zaznaczenie). GtkColumnView
+ * nie daje widżetu wiersza, więc oba siedzą na komórkach.
+ */
+static track_target *cell_target(GtkWidget *cell, gpointer user)
+{
+    ApollonTracksView *view = user;
+    GtkSelectionModel *sel = GTK_SELECTION_MODEL(view->selection);
+    GtkBitset *set = list_select_for(sel, list_item_position(cell), TRUE);
+    track_target *t = apollon_track_target_for(G_LIST_MODEL(sel), set, TRACK_PLACE_TRACKS);
+    gtk_bitset_unref(set);
+    return t;
+}
+
+static ApollonTrackDrag *cell_drag(GtkBitset *moved, gpointer user)
+{
+    ApollonTracksView *view = user;
+    return apollon_track_drag_for(G_LIST_MODEL(view->selection), moved);
+}
+
+static void cell_attach(ApollonTracksView *view, GtkWidget *cell, GtkListItem *li)
+{
+    list_item_attach(cell, li);
+    context_menu_attach(cell, cell_target, view);
+    list_drag_attach(cell, GTK_SELECTION_MODEL(view->selection), GDK_ACTION_COPY, cell_drag, view);
+}
+
+static void more_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
+{
+    (void)f;
+    GtkWidget *cell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_add_css_class(cell, "track-more");
+    gtk_box_append(GTK_BOX(cell), context_menu_more_button(cell));
+    cell_attach(user, cell, GTK_LIST_ITEM(object));
+    gtk_list_item_set_child(GTK_LIST_ITEM(object), cell);
+}
+
 static void thumb_on_play_track(ApollonTrackThumb *th, gpointer user)
 {
     const char *uri = apollon_track_thumb_get_uri(th);
@@ -61,6 +101,7 @@ static void thumb_setup(GtkSignalListItemFactory *f, GObject *object, gpointer u
     (void)f;
     GtkWidget *th = apollon_track_thumb_new();
     g_signal_connect(th, "play", G_CALLBACK(thumb_on_play_track), user);
+    cell_attach(user, th, GTK_LIST_ITEM(object));
     gtk_list_item_set_child(GTK_LIST_ITEM(object), th);
 }
 
@@ -130,8 +171,8 @@ static void text_on_revision(GObject *track, GParamSpec *pspec, gpointer user)
 
 static void text_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
 {
-    const ApollonTrackSort column = (ApollonTrackSort)GPOINTER_TO_INT(user);
-    (void)f;
+    const ApollonTrackSort column =
+        (ApollonTrackSort)GPOINTER_TO_INT(g_object_get_qdata(G_OBJECT(f), column_quark));
     /*
      * GtkInscription, nie GtkLabel: szerokość komórki nie zależy od tekstu, więc
      * dowiązanie nowych wierszy przy przewijaniu nie zmienia szerokości kolumn
@@ -159,6 +200,7 @@ static void text_setup(GtkSignalListItemFactory *f, GObject *object, gpointer us
     if (numeric)
         gtk_widget_add_css_class(label, "numeric");
     g_object_set_qdata(G_OBJECT(label), column_quark, GINT_TO_POINTER(column));
+    cell_attach(user, label, GTK_LIST_ITEM(object));
     gtk_list_item_set_child(GTK_LIST_ITEM(object), label);
 }
 
@@ -477,7 +519,8 @@ static GtkColumnViewColumn *add_column(ApollonTracksView *view, const char *titl
                                        ApollonTrackSort sort, gboolean expand, const char *css)
 {
     GtkListItemFactory *f = gtk_signal_list_item_factory_new();
-    g_signal_connect(f, "setup", G_CALLBACK(text_setup), GINT_TO_POINTER(sort));
+    g_object_set_qdata(G_OBJECT(f), column_quark, GINT_TO_POINTER(sort));
+    g_signal_connect(f, "setup", G_CALLBACK(text_setup), view);
     g_signal_connect(f, "bind", G_CALLBACK(text_bind), view);
     g_signal_connect(f, "unbind", G_CALLBACK(text_unbind), view);
     GtkColumnViewColumn *col = gtk_column_view_column_new(title, f);
@@ -518,15 +561,22 @@ static void apollon_tracks_view_init(ApollonTracksView *view)
     add_column(view, _("Czas"), APOLLON_TRACK_SORT_DURATION, FALSE, "duration");
     add_column(view, _("Dodano"), APOLLON_TRACK_SORT_ADDED, FALSE, "added");
 
+    /* „…”: menu wiersza (bez nagłówka i sortowania). */
+    GtkListItemFactory *more = gtk_signal_list_item_factory_new();
+    g_signal_connect(more, "setup", G_CALLBACK(more_setup), view);
+    GtkColumnViewColumn *more_col = gtk_column_view_column_new(NULL, more);
+    gtk_column_view_column_set_id(more_col, "more");
+    gtk_column_view_append_column(view->table, more_col);
+    g_object_unref(more_col);
+
     /* Sortowanie raz (sorter tabeli), filtr nad posortowaną listą tylko ukrywa. */
     GtkSorter *sorter = gtk_column_view_get_sorter(view->table);
     view->sorted = gtk_sort_list_model_new(NULL, g_object_ref(sorter));
     view->filter = gtk_custom_filter_new(filter_match, view, NULL);
     view->filtered = gtk_filter_list_model_new(G_LIST_MODEL(g_object_ref(view->sorted)),
                                                GTK_FILTER(view->filter));
-    view->selection = gtk_single_selection_new(G_LIST_MODEL(g_object_ref(view->filtered)));
-    gtk_single_selection_set_autoselect(view->selection, FALSE);
-    gtk_single_selection_set_can_unselect(view->selection, TRUE);
+    /* Wiele zaznaczonych: Ctrl+klik, Shift+klik, Ctrl+A (list.select-all). */
+    view->selection = gtk_multi_selection_new(G_LIST_MODEL(g_object_ref(view->filtered)));
     gtk_column_view_set_model(view->table, GTK_SELECTION_MODEL(view->selection));
     g_signal_connect(sorter, "changed", G_CALLBACK(on_sorter_changed), view);
     g_signal_connect(view->table, "activate", G_CALLBACK(on_table_activate), view);

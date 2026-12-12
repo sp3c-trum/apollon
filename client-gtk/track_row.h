@@ -17,6 +17,8 @@
 #include "eq_bars.h"
 #include "library_model.h"
 #include "now_playing.h"
+#include "track_drag.h"
+#include "track_menu_logic.h"
 
 G_BEGIN_DECLS
 
@@ -31,6 +33,14 @@ gboolean apollon_track_row_state(GtkWidget *cell, gboolean playing, gboolean pau
  * .unavailable, .drop-before); FALSE, gdy `cell` nie jest w wierszu.
  */
 gboolean apollon_track_row_set_class(GtkWidget *cell, const char *css_class, gboolean on);
+
+/*
+ * Cel menu i treść przeciągania dla pozycji `set` listy ApollonTrackItem
+ * (strona albumu, Utwory): uri w kolejności listy, wspólny album
+ * i wykonawca utworu (0, gdy różne).
+ */
+track_target *apollon_track_target_for(GListModel *tracks, GtkBitset *set, track_place place);
+ApollonTrackDrag *apollon_track_drag_for(GListModel *tracks, GtkBitset *set);
 
 #define APOLLON_TYPE_TRACK_ROW (apollon_track_row_get_type())
 G_DECLARE_FINAL_TYPE(ApollonTrackRow, apollon_track_row, APOLLON, TRACK_ROW, GtkWidget)
@@ -47,6 +57,9 @@ void apollon_track_row_bind(ApollonTrackRow *row, ApollonTrackItem *track, int64
                             ApollonNowPlaying *np);
 void apollon_track_row_unbind(ApollonTrackRow *row);
 ApollonTrackItem *apollon_track_row_get_track(ApollonTrackRow *row); /* NULL po unbind */
+
+/* Przycisk „…” wiersza (context_menu_more_button na wierszu). */
+GtkWidget *apollon_track_row_get_more(ApollonTrackRow *row);
 
 /* Do testów: kliknięcie ikony play. */
 void apollon_track_row_click_play(ApollonTrackRow *row);

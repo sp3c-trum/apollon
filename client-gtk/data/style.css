@@ -1028,6 +1028,78 @@ list.sidebar-playlists > row.sidebar-playlist:focus-visible {
   box-shadow: inset 0 0 0 2px var(--text-strong);
 }
 
+/* Cel upuszczenia utworów albo albumu (M6.4): tło w odcieniu akcentu, ramka w akcencie. */
+list.sidebar-playlists > row.sidebar-playlist.drop-target {
+  background-color: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text-strong);
+}
+
+/* ---- Menu utworu i albumu (M6.4; DESIGN.md §6 „Menu kontekstowe”) ----
+ * „…” w wierszu: widać przy najechaniu, na zaznaczonym wierszu i pod kursorem;
+ * zawsze zajmuje miejsce (krycie), więc kolumny się nie przesuwają. */
+button.row-more {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+
+button.row-more image {
+  -gtk-icon-size: 16px;
+}
+
+row:hover button.row-more,
+row:selected button.row-more,
+button.row-more:hover {
+  opacity: 1;
+}
+
+button.row-more:hover {
+  color: var(--text-strong);
+  background-color: var(--raised);
+}
+
+/* Nagłówek kolumn playlisty: miejsce na „…” wierszy. */
+.row-more-spacer {
+  min-width: 28px;
+}
+
+.track-row > button.row-more {
+  margin-left: 12px;
+}
+
+/* Przeciągany wiersz (list_drag): przygaszony, dopóki trwa przeciąganie. */
+row.dragging {
+  opacity: 0.5;
+}
+
+/* Wybór playlisty („Wszystkie playlisty…”). */
+.playlist-picker-body {
+  min-width: 320px;
+  min-height: 420px;
+  padding: 0 12px 12px 12px;
+}
+
+.playlist-picker-body > searchentry {
+  margin-bottom: 8px;
+}
+
+listview.playlist-picker-list {
+  background: none;
+}
+
+listview.playlist-picker-list > row {
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
 /* ---- Wykonawcy (M4.4) ---- */
 
 .artist-card {
@@ -1867,4 +1939,38 @@ window.mini:hover .mini-actions button.mini-action,
 
 .mini-actions button.mini-action:checked {
   color: var(--accent);
+}
+
+/* ---- Toast (AdwToast) ------------------------------------------------------------
+ * Tytuł toastu ma w libadwaita klasę .heading, którą ten arkusz ustawia na 24 px
+ * (nagłówki widoków) — tu wraca do małego tekstu. Mniejsze odstępy, ale przycisk
+ * (np. „Cofnij”) i zamknięcie zostają z obszarem kliknięcia ≥ 32 px. */
+toast {
+  margin: 8px;
+  margin-bottom: 16px;
+  padding: 4px;
+  padding-left: 14px;
+  border-spacing: 4px;
+}
+
+toast > widget {
+  margin: 0 4px;
+}
+
+toast .heading,
+toast label {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+toast button {
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+toast button.circular {
+  padding: 0;
 }

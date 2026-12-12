@@ -2,6 +2,7 @@
 
 #include <glib/gi18n.h>
 
+#include "context_menu.h"
 #include "track_logic.h"
 #include "ui_text.h"
 
@@ -37,11 +38,58 @@ gboolean apollon_track_row_set_class(GtkWidget *cell, const char *css_class, gbo
     return TRUE;
 }
 
+track_target *apollon_track_target_for(GListModel *tracks, GtkBitset *set, track_place place)
+{
+    const guint64 n = set != NULL ? gtk_bitset_get_size(set) : 0;
+    if (n == 0)
+        return NULL;
+    track_target *t = track_target_new(place);
+    t->uris = g_new0(char *, n + 1);
+    size_t k = 0;
+    GtkBitsetIter it;
+    guint pos;
+    for (gboolean ok = gtk_bitset_iter_init_first(&it, set, &pos); ok;
+         ok = gtk_bitset_iter_next(&it, &pos)) {
+        ApollonTrackItem *item = g_list_model_get_item(tracks, pos);
+        if (item == NULL)
+            continue;
+        const int64_t album = apollon_track_item_get_album_id(item);
+        const int64_t artist = apollon_track_item_get_artist_id(item);
+        if (k == 0) {
+            t->album_id = album;
+            t->artist_id = artist;
+        } else {
+            if (t->album_id != album)
+                t->album_id = 0;
+            if (t->artist_id != artist)
+                t->artist_id = 0;
+        }
+        t->uris[k++] = g_strdup(apollon_track_item_get_uri(item));
+        g_object_unref(item);
+    }
+    if (k == 0) {
+        track_target_free(t);
+        return NULL;
+    }
+    t->first_uri = g_strdup(t->uris[0]);
+    return t;
+}
+
+ApollonTrackDrag *apollon_track_drag_for(GListModel *tracks, GtkBitset *set)
+{
+    track_target *t = apollon_track_target_for(tracks, set, TRACK_PLACE_TRACKS);
+    if (t == NULL)
+        return NULL;
+    ApollonTrackDrag *d = apollon_track_drag_new_tracks(t->uris);
+    track_target_free(t);
+    return d;
+}
+
 /* ===== wiersz listy albumu ================================================= */
 
 struct _ApollonTrackRow {
     GtkWidget parent;
-    GtkWidget *number, *play;
+    GtkWidget *number, *play, *more;
     ApollonEqBars *eq;
     GtkLabel *title, *feat, *time;
     ApollonTrackItem *track;
@@ -134,6 +182,12 @@ ApollonTrackItem *apollon_track_row_get_track(ApollonTrackRow *row)
     return row->track;
 }
 
+GtkWidget *apollon_track_row_get_more(ApollonTrackRow *row)
+{
+    g_return_val_if_fail(APOLLON_IS_TRACK_ROW(row), NULL);
+    return row->more;
+}
+
 void apollon_track_row_click_play(ApollonTrackRow *row)
 {
     g_return_if_fail(APOLLON_IS_TRACK_ROW(row));
@@ -215,6 +269,10 @@ static void apollon_track_row_init(ApollonTrackRow *row)
     gtk_widget_add_css_class(GTK_WIDGET(row->time), "caption");
     gtk_widget_add_css_class(GTK_WIDGET(row->time), "track-time");
     gtk_widget_set_parent(GTK_WIDGET(row->time), self);
+
+    /* „…”: menu utworu (cel daje widok przez context_menu_attach na wierszu). */
+    row->more = context_menu_more_button(self);
+    gtk_widget_set_parent(row->more, self);
 
     row->parent_id = g_signal_connect(row, "notify::parent", G_CALLBACK(on_parent_changed), row);
 }

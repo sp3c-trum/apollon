@@ -68,4 +68,12 @@ guint64 album_player_shuffle_uris(album_player *p, char *const *uris);
 /* Dopisz album na koniec kolejki (queue_add). */
 void album_player_enqueue(album_player *p, int64_t album_id);
 
+/*
+ * Sam odczyt uri utworów albumu (w kolejności płyt i numerów) w GTask, bez
+ * grania — menu albumu (do kolejki, do playlisty). done jak w ops.read:
+ * dokładnie raz, uris NULL przy błędzie, pustym albumie albo anulowaniu.
+ */
+void album_player_read_album_uris(const char *db_path, int64_t album_id, GCancellable *cancel,
+                                  album_player_read_done done, void *token);
+
 #endif

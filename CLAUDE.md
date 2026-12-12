@@ -483,6 +483,31 @@ bieżącym krokiem i odhacz go po skończeniu.
   zawsze (tracker „selected” staje na 0, gdy lista przestaje być pusta) —
   test recyklingu potrzebuje > 200 pozycji i innego wiersza niż pierwszy.
   adw_toast_new(NULL) to critical (fatalny w testach).
+- Menu kontekstowe (M6.4): client-gtk/track_actions.c (grupa akcji `track` na
+  oknie, jedna na okno) — widoki tylko opisują cel (track_target z
+  track_menu_logic.h) funkcją podaną context_menu_attach; cel jest KOPIOWANY przy
+  otwarciu (recykling wiersza go nie rusza), menu GMenu budowane przy każdym
+  otwarciu. GtkPopoverMenu ma rodzica w oknie (pointing_to w układzie okna) i jest
+  odpinany w idle po "closed"; track_actions_detach w dispose okna odpina też te
+  czekające (inaczej „Finalizing ApollonWindow … still has children”). Shift+F10
+  i Menu to skróty okna (context_menu_open_for_focus: potomkowie fokusu, potem
+  przodkowie). W GtkColumnView fokus po scroll_to(FOCUS) dostaje komórka, nie
+  wiersz — testy robią grab_focus na wierszu. Funkcje celu dostają user_data
+  fabryki (now_view: setup z NULL dawało NULL-a w celu kolejki).
+- Przeciąganie w GUI: tylko typ boxed ApollonTrackDrag (track_drag.h; TRACKS,
+  ALBUM, REORDER) — bez G_TYPE_STRING, więc pola tekstowe i inne programy go nie
+  przyjmą. Źródła przez list_drag_attach (list_drag.c: całe zaznaczenie, gdy
+  łapany wiersz jest zaznaczony; zaznaczenie zostaje, bo GTK zmienia je przy
+  puszczeniu). Prawdziwego przeciągania myszą test nie zrobi: GTK 4.18 na
+  Windowsie prowadzi je przez OLE (DoDragDrop), które czyta fizyczny przycisk,
+  a posłane WM_*BUTTON* nawet nie startują gestu — test track-menu emituje
+  "prepare" źródła i "drop" celu (te same funkcje, które woła GTK).
+- Długie listy uri z GUI tylko przez gui_send_uris (gui_send.c): części
+  < PROTOCOL_QUEUE_PAGE_BYTES liczone protocol_uri_batch (wspólne z apollonctl),
+  playlist_add z pozycją poprzednia + dodane, queue_replace = replace części
+  z play_index, potem queue_insert wcześniejszych i queue_add dalszych; błąd
+  w środku zatrzymuje resztę, done raz z liczbą dodanych. Widok albumu nie ma
+  już sygnału "enqueue" ani akcji album.* — wszystko w track_actions.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

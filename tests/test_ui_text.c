@@ -173,6 +173,24 @@ int main(int argc, char **argv)
            "playlista");
     expect(ui_text_playlist_meta(30, 5, 60000), "30 utworów (5 niedostępnych) · 1 min",
            "playlista");
+    expect(ui_text_added_to_playlist(1, "Wieczór"), "Dodano 1 utwór do „Wieczór”", "toast");
+    expect(ui_text_added_to_playlist(2, "Wieczór"), "Dodano 2 utwory do „Wieczór”", "toast");
+    expect(ui_text_added_to_playlist(5, "Wieczór"), "Dodano 5 utworów do „Wieczór”", "toast");
+    expect(ui_text_added_to_playlist(22, "W"), "Dodano 22 utwory do „W”", "toast");
+    expect(ui_text_added_to_queue(1), "Dodano 1 utwór do kolejki", "toast");
+    expect(ui_text_added_to_queue(3), "Dodano 3 utwory do kolejki", "toast");
+    expect(ui_text_added_to_queue(12), "Dodano 12 utworów do kolejki", "toast");
+    expect(ui_text_play_next(1), "1 utwór zagra jako następny", "toast");
+    expect(ui_text_play_next(2), "2 utwory zagrają jako następne", "toast");
+    expect(ui_text_play_next(5), "5 utworów zagra jako następne", "toast");
+    expect(ui_text_removed_from_playlist(3, "X"), "Usunięto 3 utwory z „X”", "toast");
+    expect(ui_text_removed_from_playlist(1, "X"), "Usunięto 1 utwór z „X”", "toast");
+    expect(ui_text_duplicates(1, "X"), "1 utwór już jest na playliście „X”.", "toast");
+    expect(ui_text_duplicates(4, "X"), "4 utwory już są na playliście „X”.", "toast");
+    expect(ui_text_duplicates(5, "X"), "5 utworów już jest na playliście „X”.", "toast");
+    expect(ui_text_partial(1200, 20000, "błąd"), "Dodano 1\u00A0200 z 20\u00A0000 utworów — błąd",
+           "toast");
+    expect(ui_text_partial(0, 1, "błąd"), "Dodano 0 z 1 utworu — błąd", "toast");
     expect(ui_text_artist_counts(1, 9), "1 album · 9 utworów", "wykonawca");
     expect(ui_text_artist_counts(3, 31), "3 albumy · 31 utworów", "wykonawca");
     expect(ui_text_artist_counts(2, 22), "2 albumy · 22 utwory", "wykonawca");
