@@ -74,8 +74,8 @@ subsonic:serwer/id            (w przyszłości)
 `protocol_uri_from_path()` zamienia ścieżkę na URI `local:`, `protocol_uri_to_path()`
 wyciąga ścieżkę z powrotem.
 
-**Postać kanoniczna.** Demon sprowadza każdy URI `local:` z `queue_add`, `queue_replace`
-i `playlist_add` do tej samej postaci, w jakiej skaner zapisuje utwory biblioteki
+**Postać kanoniczna.** Demon sprowadza każdy URI `local:` z `queue_add`, `queue_replace`,
+`queue_insert`, `queue_play_next` i `playlist_add` do tej samej postaci, w jakiej skaner zapisuje utwory biblioteki
 (`uri_normalize()` z `common/uri.h`, tak samo jak ścieżki folderów w `DATABASE.md`):
 
 - ścieżka bezwzględna (względna → `bad_args`), separator `/`, bez `.`, `..`
@@ -180,6 +180,10 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `queue_clear` | — | — |
 | `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0) | `added` |
 | `queue_list` | opcjonalnie `offset` (≥ 0, domyślnie 0) i `limit` (1–500, domyślnie 100) | strona kolejki, patrz niżej |
+| `queue_insert` | `uris` (niepusta tablica URI), `position` (≥ 0) | `added` |
+| `queue_play_next` | `uris` (niepusta tablica URI) | `added` |
+| `queue_remove` | `indices` (niepusta tablica pozycji kolejki, od 0) | — |
+| `queue_move` | `from` (≥ 0), `count` (≥ 1), `to` (≥ 0) | — |
 | `status` | — | stan, patrz niżej |
 | `quit` | — | — |
 | `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
@@ -212,6 +216,10 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` albo ścieżka względna → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
 | `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
 | `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`; `track_changed` przychodzi zawsze, także gdy `play_index` równa się poprzedniej pozycji. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
+| `queue_insert` | Wstawia utwory przed pozycję `position` (0 = na początek, długość kolejki = na koniec), nie zaczyna odtwarzania. Bieżący utwór zostaje bieżącym — gdy wstawiono przed nim, rośnie tylko jego `queue_index` (`track_changed` z tym samym utworem). `added` jak w `queue_add`. | `position` za końcem → `bad_args`; adresy i pliki jak w `queue_add`. Przy błędzie nic się nie zmienia. |
+| `queue_play_next` | „Odtwórz następne”: wstawia utwory tuż za bieżącym i za utworami dodanymi wcześniej tym poleceniem, które jeszcze nie grały — kilka kliknięć zagra w kolejności kliknięć. Takie utwory są oznaczone, dopóki bieżący utwór ich nie minie (przejście na nie albo za nie, także `play` z `index` i `next`); `queue_replace` i `queue_clear` kasują oznaczenia razem z kolejką. Bez bieżącego utworu — na początek kolejki. | adresy i pliki jak w `queue_add` |
+| `queue_remove` | Usuwa wskazane pozycje (dowolna kolejność). Pozostałe zachowują kolejność. Usunięcie bieżącego to przejście do pierwszego zachowanego utworu za nim: grający gra dalej (od początku tamtego), wstrzymany czeka w pauzie, zatrzymany tylko zmienia bieżącą pozycję; za nim nic — koniec kolejki. `track_changed` przychodzi także wtedy, gdy nowy bieżący ma ten sam `queue_index`. | pozycja poza kolejką, powtórzona pozycja → `bad_args`; kolejka nietknięta |
+| `queue_move` | Przenosi `count` kolejnych pozycji od `from` tak, że pierwsza z nich stoi potem na `to` (0 … długość − `count`). Bieżący utwór gra dalej bez przerwy — zmienia się tylko jego `queue_index` (`track_changed`). `to` równe `from`: zwykłe `ok` bez zdarzeń. | blok albo cel poza kolejką → `bad_args`; kolejka nietknięta |
 | `queue_list` | Zwraca najwyżej `limit` elementów kolejki od pozycji `offset`. Strona może być krótsza niż `limit` także w środku kolejki: demon kończy ją, zanim odpowiedź zbliży się do limitu linii (np. przy bardzo długich tytułach), ale zawsze daje co najmniej jeden element, gdy `offset` jest w kolejce. Następną stronę klient zaczyna od `offset` + liczba otrzymanych `items`. `offset` poza kolejką daje pustą tablicę. | `limit` spoza 1–500, `offset` < 0 → `bad_args` |
 | `status` | Zwraca bieżący stan. | — |
 | `quit` | Kończy pracę demona, niezależnie od podłączonych klientów. Odpowiedź przychodzi przed zamknięciem połączenia. | — |
@@ -235,6 +243,10 @@ jest buforowany przed końcem bieżącego i gra bez ciszy na styku — także po
 Przejście daje tylko `track_changed` (i `position` od zera), bez `state_changed`;
 `track_changed` przychodzi, gdy z wyjścia rusza pierwsza próbka nowego utworu.
 Przy innym formacie przejście jest takie samo dla klienta, ale słychać krótką przerwę.
+
+Następny utwór przygotowany do grania bez przerwy jest zawsze tym, który po zmianie
+kolejki (`queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`) stoi za
+bieżącym — demon odwołuje i przygotowuje go od nowa.
 
 **Utwory, których nie da się odtworzyć** (plik uszkodzony, w nieobsługiwanym formacie
 albo usunięty po dodaniu), są pomijane: demon próbuje następnego. Gdy do końca kolejki
@@ -263,7 +275,24 @@ Przykłady:
 {"id":13,"cmd":"status"}
 {"id":14,"cmd":"quit"}
 {"id":16,"cmd":"queue_list","args":{"offset":0,"limit":100}}
+{"id":40,"cmd":"queue_insert","args":{"uris":["local:C:/Muzyka/b.mp3"],"position":1}}
+{"id":40,"ok":true,"result":{"added":1}}
+{"id":41,"cmd":"queue_play_next","args":{"uris":["local:C:/Muzyka/Łąka/żółw.flac"]}}
+{"id":42,"cmd":"queue_remove","args":{"indices":[3,0]}}
+{"id":43,"cmd":"queue_move","args":{"from":4,"count":2,"to":0}}
+{"id":43,"ok":false,"error":{"code":"bad_args","message":"blok albo cel poza kolejką"}}
 ```
+
+**Pamięć kolejki.** Demon zapamiętuje kolejkę w bazie biblioteki (`DATABASE.md`,
+`queue_items` i `queue_state`): zawartość ok. 2 s po ostatniej zmianie (seria zmian to
+jeden zapis), bieżącą pozycję i miejsce w utworze przy zmianie utworu, pauzie,
+zatrzymaniu, co 10 s w trakcie grania i przy zakończeniu pracy. Po starcie odtwarza
+ją w stanie **pauzy** na zapamiętanym miejscu — nigdy nie zaczyna grać sam; klient
+widzi ją w `status` i `queue_list` jak każdą inną. Taka pauza nie trzyma demona przy
+życiu (reguły 3 i 4 jak przy zatrzymanym), dopóki ktoś nie wznowi odtwarzania. Gdy
+zapamiętanego utworu nie da się otworzyć (plik zniknął), demon startuje zatrzymany
+z tą pozycją jako bieżącą, a kolejka zostaje cała: `play` pominie brakujący plik jak
+zawsze. Bez bazy biblioteki kolejka nie jest zapamiętywana.
 
 ### Wynik `queue_list`
 
@@ -284,8 +313,9 @@ nieznany). Tagi i czas pochodzą z biblioteki; plik spoza niej (albo demon bez b
 ```
 
 **Wersja kolejki.** `queue_version` rośnie przy każdej zmianie zawartości kolejki
-(`queue_add`, `queue_replace`, `queue_clear` niepustej kolejki), nie przy samym ruchu
-bieżącej pozycji. Klient składający listę z kilku stron zaczyna od nowa, gdy któraś
+(`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`,
+`queue_move`, `queue_clear` niepustej kolejki, odtworzenie zapamiętanej po starcie),
+nie przy samym ruchu bieżącej pozycji. Klient składający listę z kilku stron zaczyna od nowa, gdy któraś
 strona albo zdarzenie `queue_changed` ma inną wersję. Licznik żyje w procesie demona
 i po jego ponownym uruchomieniu startuje od zera — dlatego po każdym (ponownym)
 połączeniu klient traktuje zapamiętaną kolejkę jako nieaktualną, bez względu na
@@ -374,9 +404,10 @@ Udana zmiana wysyła `playlists_changed` (§6) **przed** odpowiedzią na polecen
 ```
 
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
-`status`, `added` — wynik `queue_add`, `queue_replace` i `playlist_add`, `items` — wynik
-`queue_list`, `folder` — `library_add_folder`, `folders` — `library_folders`, `scan_id` —
-`library_scan`, `playlist_id` — `playlist_create`.
+`status`, `added` — wynik `queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`
+i `playlist_add`, `items` — wynik `queue_list`, `folder` — `library_add_folder`,
+`folders` — `library_folders`, `scan_id` — `library_scan`, `playlist_id` —
+`playlist_create`.
 
 ## 6. Zdarzenia
 
@@ -390,7 +421,7 @@ Dostają je klienci z `events` równym `true`.
 | `volume_changed` | `volume` | zmiana głośności |
 | `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed` | co ok. 250 ms w trakcie skanu |
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
-| `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_clear` niepustej); ruch bieżącej pozycji niesie `track_changed` |
+| `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej); ruch bieżącej pozycji niesie `track_changed` |
 | `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename` i `playlist_set_description` (lista playlist, ich nazwy i opisy); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
 
 ```

@@ -805,6 +805,11 @@ static int test_album_cover(const char *base)
     CHECK(q_int(d, "SELECT count(*) FROM tracks") == 2);
     CHECK(q_int(d, "SELECT count(*) FROM playlists") == 0);
     CHECK(q_int(d, "SELECT count(*) FROM playlist_items") == 0);
+    /* Migracja 7 dokłada pustą zapamiętaną kolejkę. */
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 7) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM plays") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM queue_items") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM queue_state") == 0);
     db_close(d);
     d = NULL;
 

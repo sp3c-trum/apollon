@@ -40,16 +40,31 @@ typedef enum {
     REQ_COMMAND,
     REQ_LISTENED,
     REQ_UNDERRUNS,
+    REQ_GAPLESS,
+    REQ_RESTORE,
     REQ_STOP,
 } request_kind;
 
-/* Żądanie leży na stosie wołającego, który czeka na `done`. */
+/* Kopia kolejki do odtworzenia (controller_restore). */
+typedef struct {
+    char **uris;
+    uint8_t *next;
+    size_t count;
+    int64_t index;
+    int64_t position_ms;
+} restore_data;
+
+/*
+ * Żądanie leży na stosie wołającego, który czeka na `done`. Wyjątek: REQ_RESTORE
+ * leży na stercie i nikt na nie nie czeka — zwalnia je wątek kontrolera.
+ */
 typedef struct {
     request_kind kind;
     const protocol_command *cmd;
     protocol_response *resp;
     int64_t *listened_ms;
-    uint64_t *underruns;
+    uint64_t *underruns; /* także REQ_GAPLESS */
+    restore_data *restore;
 
     GMutex lock;
     GCond cond;
@@ -64,6 +79,7 @@ typedef struct {
     bool info_valid;
     int volume;
     uint64_t queue_version;
+    bool active; /* dla callbacku playback: gra albo pauza, ale nie pauza po odtworzeniu */
 } snapshot;
 
 struct controller {
@@ -97,7 +113,21 @@ struct controller {
 
     /* Gapless: następny utwór przygotowany w odtwarzaczu i licznik jego przejść. */
     bool next_prepared;
+    char *prepared_uri; /* uri przygotowanego (porównywane po zmianie kolejki) */
     uint64_t track_serial;
+    uint64_t gapless_count;
+
+    /* Pauza po controller_restore(): do pierwszego grania nie liczy się jako odtwarzanie. */
+    bool parked;
+
+    /* Zapamiętanie kolejki (config.save). */
+    uint64_t seen_version;  /* wersja kolejki, którą już zaplanowano */
+    uint64_t saved_version; /* wersja ostatnio oddana do zapisu */
+    gint64 save_first;      /* pierwsza niezapisana zmiana zawartości */
+    gint64 save_due;        /* termin zapisu zawartości; 0 = nic nie czeka */
+    int64_t saved_index;
+    protocol_state last_state;
+    gint64 next_position_save;
 
     bool position_dirty; /* pozycja skoczyła (seek, od początku): wyślij "position" */
     /* Bieżący utwór zmienił się przy tym samym indeksie (queue_replace): wyślij "track_changed". */
@@ -119,6 +149,11 @@ static void fail(protocol_response *resp, protocol_error_code code, const char *
     resp->error_message = g_strdup(message);
 }
 
+static bool is_active(const controller *c)
+{
+    return c->state != PROTOCOL_STATE_STOPPED && !c->parked;
+}
+
 static snapshot take_snapshot(const controller *c)
 {
     return (snapshot){
@@ -127,6 +162,7 @@ static snapshot take_snapshot(const controller *c)
         .info_valid = c->info_valid,
         .volume = c->volume,
         .queue_version = queue_version(c->q),
+        .active = is_active(c),
     };
 }
 
@@ -216,11 +252,13 @@ static void publish(controller *c, const snapshot *before)
     c->position_dirty = false;
     c->track_dirty = false;
 
-    /* Na końcu: po tym zgłoszeniu demon może zacząć się zamykać. */
-    const bool was_active = before->state != PROTOCOL_STATE_STOPPED;
-    const bool is_active = c->state != PROTOCOL_STATE_STOPPED;
-    if (was_active != is_active && c->config.playback != NULL)
-        c->config.playback(c->config.user, is_active);
+    /* Na końcu: po tym zgłoszeniu demon może zacząć się zamykać. Pauza po
+     * odtworzeniu kolejki staje się odtwarzaniem dopiero, gdy coś zagra. */
+    if (c->state != PROTOCOL_STATE_PAUSED)
+        c->parked = false;
+    const bool active = is_active(c);
+    if (before->active != active && c->config.playback != NULL)
+        c->config.playback(c->config.user, active);
 }
 
 /* Dolicza do przesłuchanego czasu to, co odtwarzacz oddał wyjściu od ostatniego razu. */
@@ -270,6 +308,13 @@ static void finish_play(controller *c, end_reason reason)
     c->config.played(c->config.user, &play);
 }
 
+/* Kontroler zapomina przygotowany następny (odtwarzacz już go nie ma albo go zużył). */
+static void forget_prepared(controller *c)
+{
+    c->next_prepared = false;
+    g_clear_pointer(&c->prepared_uri, g_free);
+}
+
 static void close_track(controller *c, end_reason reason)
 {
     if (c->pl == NULL)
@@ -283,6 +328,7 @@ static void close_track(controller *c, end_reason reason)
                       (unsigned long long)st.underruns);
     player_close(c->pl);
     c->pl = NULL;
+    forget_prepared(c);
 }
 
 /*
@@ -299,6 +345,8 @@ static void prepare_next(controller *c)
     if (uri == NULL || protocol_uri_to_path(uri, &path) != PROTOCOL_OK)
         return;
     c->next_prepared = player_set_next(c->pl, path) == PLAYER_OK;
+    if (c->next_prepared)
+        c->prepared_uri = g_strdup(uri);
     g_free(path);
 }
 
@@ -307,7 +355,7 @@ static void drop_next(controller *c)
 {
     if (c->pl != NULL && c->next_prepared)
         player_clear_next(c->pl);
-    c->next_prepared = false;
+    forget_prepared(c);
 }
 
 /*
@@ -322,6 +370,7 @@ static bool sync_transition(controller *c, end_reason reason)
         st.track_serial == c->track_serial)
         return false;
     c->track_serial = st.track_serial;
+    c->gapless_count++;
 
     /*
      * Stary utwór grał do miejsca przejścia: tu jego licznik jest kompletny
@@ -349,7 +398,7 @@ static bool sync_transition(controller *c, end_reason reason)
     c->listened_rate = (int)st.sample_rate;
     c->position_dirty = true;
 
-    c->next_prepared = false;
+    forget_prepared(c);
     prepare_next(c);
     return true;
 }
@@ -408,7 +457,7 @@ static int open_current(controller *c, bool playing)
     c->listened_frames = 0;
     c->listened_rate = (int)st.sample_rate;
     c->next_position_at = g_get_monotonic_time() + (gint64)CONTROLLER_POSITION_INTERVAL_MS * 1000;
-    c->next_prepared = false;
+    forget_prepared(c);
     c->track_serial = st.track_serial;
     mark_start(c);
     prepare_next(c);
@@ -575,7 +624,7 @@ static void cmd_next(controller *c, protocol_response *resp)
         /* Przejście nastąpiło samo w tej chwili: jesteśmy już na następnym. */
         if (sync_transition(c, END_COMPLETED) && queue_index(c->q) == index + 1)
             return;
-        c->next_prepared = false;
+        forget_prepared(c);
     }
     report_start(resp, start_from(c, target, c->state == PROTOCOL_STATE_PLAYING, END_SKIPPED));
 }
@@ -689,6 +738,137 @@ static void cmd_queue_add(controller *c, const protocol_command *cmd, protocol_r
     resp->added = (int64_t)cmd->uri_count;
     /* Kolejka rośnie za bieżącym: może teraz mieć następny do zagrania bez przerwy. */
     prepare_next(c);
+}
+
+/*
+ * Po zmianie kolejki pod grającym utworem: przygotowany następny (gapless) musi
+ * być tym, co teraz stoi za bieżącym — inaczej odwołany i przygotowany nowy.
+ */
+static void resync_next(controller *c)
+{
+    if (c->pl == NULL)
+        return;
+    const char *want = queue_at(c->q, queue_index(c->q) + 1);
+    if (c->next_prepared) {
+        if (want != NULL && strcmp(want, c->prepared_uri) == 0)
+            return;
+        if (player_clear_next(c->pl) == PLAYER_ERR_NEXT) {
+            /*
+             * Odtwarzacz zdążył przejść do starego następnego między
+             * sync_transition() a tą zmianą. Kolejka wygrywa: bieżący utwór
+             * jest skończony, gra to, co teraz stoi za nim (z przerwą).
+             */
+            forget_prepared(c);
+            const int64_t next = queue_index(c->q) + 1;
+            if (next >= (int64_t)queue_length(c->q))
+                end_of_queue(c, END_COMPLETED);
+            else
+                start_from(c, next, c->state == PROTOCOL_STATE_PLAYING, END_COMPLETED);
+            return;
+        }
+        forget_prepared(c);
+    }
+    prepare_next(c);
+}
+
+static void cmd_queue_insert(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    if (cmd->position < 0 || cmd->position > (int64_t)queue_length(c->q)) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS, "pozycja poza kolejką");
+        return;
+    }
+    if (!check_uris(cmd, resp))
+        return;
+    /* Sprawdzanie plików trwa: przejście w tym czasie liczy się jeszcze przed zmianą. */
+    sync_transition(c, END_COMPLETED);
+    if (queue_insert(c->q, (size_t)cmd->position, cmd->uris, cmd->uri_count) != QUEUE_OK) {
+        fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
+        return;
+    }
+    resp->result = PROTOCOL_RESULT_QUEUE_ADD;
+    resp->added = (int64_t)cmd->uri_count;
+    resync_next(c);
+}
+
+static void cmd_queue_play_next(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    if (!check_uris(cmd, resp))
+        return;
+    sync_transition(c, END_COMPLETED);
+    if (queue_play_next(c->q, cmd->uris, cmd->uri_count, NULL) != QUEUE_OK) {
+        fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
+        return;
+    }
+    resp->result = PROTOCOL_RESULT_QUEUE_ADD;
+    resp->added = (int64_t)cmd->uri_count;
+    resync_next(c);
+}
+
+/*
+ * Usunięcie bieżącego to przejście do pierwszego zachowanego za nim: gra dalej,
+ * jeśli grało (pauza zostaje pauzą); za nim nic — koniec kolejki.
+ */
+static void cmd_queue_remove(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    bool current = false;
+    const int rc = queue_check_remove(c->q, cmd->indices, cmd->index_count, &current);
+    if (rc == QUEUE_ERR_NOMEM) {
+        fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
+        return;
+    }
+    if (rc != QUEUE_OK) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS,
+             rc == QUEUE_ERR_RANGE ? "pozycja poza kolejką" : "powtórzona pozycja");
+        return;
+    }
+
+    const bool open = c->pl != NULL;
+    const bool playing = c->state == PROTOCOL_STATE_PLAYING;
+    if (current && open) {
+        /* Historia dostaje wpis, póki kolejka stoi jeszcze na tym utworze. */
+        drop_next(c);
+        close_track(c, END_SKIPPED);
+    }
+    bool removed = false;
+    if (queue_remove(c->q, cmd->indices, cmd->index_count, &removed) != QUEUE_OK) {
+        /* Tylko brak pamięci; utwór mógł już zostać zamknięty. */
+        if (current && open)
+            c->state = PROTOCOL_STATE_STOPPED;
+        fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
+        return;
+    }
+    if (!removed) {
+        resync_next(c);
+        return;
+    }
+
+    /* Inny utwór na bieżącej pozycji (może pod tym samym indeksem). */
+    c->info_valid = false;
+    c->track_dirty = true;
+    if (!open)
+        return;
+    if (queue_index(c->q) < 0)
+        end_of_queue(c, END_SKIPPED);
+    else
+        start_from(c, queue_index(c->q), playing, END_SKIPPED);
+}
+
+/* Przeniesienie bieżącego: gra dalej, zmienia się tylko jego indeks. */
+static void cmd_queue_move(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    const int64_t length = (int64_t)queue_length(c->q);
+    if (cmd->move_from < 0 || cmd->move_count < 1 || cmd->move_from >= length ||
+        cmd->move_count > length - cmd->move_from || cmd->move_to < 0 ||
+        cmd->move_to > length - cmd->move_count) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS, "blok albo cel poza kolejką");
+        return;
+    }
+    if (queue_move(c->q, (size_t)cmd->move_from, (size_t)cmd->move_count, (size_t)cmd->move_to) !=
+        QUEUE_OK) {
+        fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
+        return;
+    }
+    resync_next(c);
 }
 
 /*
@@ -817,11 +997,150 @@ static void execute(controller *c, const protocol_command *cmd, protocol_respons
     case PROTOCOL_CMD_QUEUE_LIST:
         cmd_queue_list(c, cmd, resp);
         break;
+    case PROTOCOL_CMD_QUEUE_INSERT:
+        cmd_queue_insert(c, cmd, resp);
+        break;
+    case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
+        cmd_queue_play_next(c, cmd, resp);
+        break;
+    case PROTOCOL_CMD_QUEUE_REMOVE:
+        cmd_queue_remove(c, cmd, resp);
+        break;
+    case PROTOCOL_CMD_QUEUE_MOVE:
+        cmd_queue_move(c, cmd, resp);
+        break;
     default:
         /* hello i quit obsługuje serwer IPC. */
         fail(resp, PROTOCOL_ERROR_INTERNAL, "polecenie nie należy do kontrolera");
         break;
     }
+}
+
+/* ---- zapamiętanie kolejki ---------------------------------------------- */
+
+/* Oddaje do zapisu stan (i zawartość, gdy `items`). Napisy kopiuje callback. */
+static void save_now(controller *c, bool items, gint64 now)
+{
+    const controller_saved saved = {
+        .has_items = items,
+        .uris = items ? queue_uris(c->q) : NULL,
+        .next = items ? queue_next_flags(c->q) : NULL,
+        .count = items ? queue_length(c->q) : 0,
+        .queue_index = queue_index(c->q),
+        .position_ms = current_position_ms(c),
+    };
+    c->config.save(c->config.user, &saved);
+    if (items) {
+        c->saved_version = queue_version(c->q);
+        c->save_due = 0;
+    }
+    c->saved_index = saved.queue_index;
+    c->next_position_save = now + (gint64)CONTROLLER_SAVE_POSITION_MS * 1000;
+}
+
+/*
+ * Po każdym poleceniu i każdym obrocie pętli: czy czas coś zapamiętać.
+ * Zawartość czeka CONTROLLER_SAVE_DELAY_MS od ostatniej zmiany (zbijanie
+ * serii), stan idzie od razu — chyba że czeka zawartość, która go zawiera.
+ */
+static void persist(controller *c)
+{
+    if (c->config.save == NULL)
+        return;
+    const gint64 now = g_get_monotonic_time();
+    const uint64_t version = queue_version(c->q);
+    if (version != c->seen_version) {
+        c->seen_version = version;
+        if (version != c->saved_version) {
+            if (c->save_due == 0)
+                c->save_first = now;
+            c->save_due = MIN(now + (gint64)CONTROLLER_SAVE_DELAY_MS * 1000,
+                              c->save_first + (gint64)CONTROLLER_SAVE_MAX_DELAY_MS * 1000);
+        } else {
+            c->save_due = 0;
+        }
+    }
+
+    const bool stopped_playing =
+        c->last_state == PROTOCOL_STATE_PLAYING && c->state != PROTOCOL_STATE_PLAYING;
+    c->last_state = c->state;
+    if (c->save_due != 0) {
+        if (now >= c->save_due)
+            save_now(c, true, now);
+        return;
+    }
+    if (stopped_playing || queue_index(c->q) != c->saved_index ||
+        (c->state == PROTOCOL_STATE_PLAYING && now >= c->next_position_save))
+        save_now(c, false, now);
+}
+
+/* Ile mikrosekund wątek może spać, zanim trzeba zapisać zawartość; -1 = bez limitu. */
+static gint64 save_wait_us(const controller *c)
+{
+    if (c->save_due == 0)
+        return -1;
+    const gint64 wait = c->save_due - g_get_monotonic_time();
+    return wait > 0 ? wait : 0;
+}
+
+/* Klatka odpowiadająca ms w bieżącym utworze (do końca, gdy ms poza nim). */
+static int64_t frame_of_ms(const controller *c, int64_t ms)
+{
+    const int64_t rate = c->sample_rate;
+    if (rate <= 0 || ms <= 0)
+        return 0;
+    if (c->total_frames >= 0 && ms >= c->duration_ms)
+        return c->total_frames;
+    if (ms > INT64_MAX / rate)
+        ms = INT64_MAX / rate;
+    int64_t frame = ms * rate / 1000;
+    if (c->total_frames >= 0 && frame > c->total_frames)
+        frame = c->total_frames;
+    return frame;
+}
+
+static void restore(controller *c, const restore_data *d)
+{
+    if (queue_load(c->q, d->uris, d->next, d->count, d->index) != QUEUE_OK) {
+        logfile_write(LOGFILE_ERROR, "kolejka: nie da się odtworzyć (brak pamięci)");
+        return;
+    }
+    c->info_valid = false;
+    c->track_dirty = queue_index(c->q) >= 0;
+    if (queue_index(c->q) >= 0) {
+        const int rc = open_current(c, false);
+        if (rc == PLAYER_OK) {
+            const int64_t frame = frame_of_ms(c, d->position_ms);
+            if (frame > 0 && player_seek(c->pl, frame) == PLAYER_OK)
+                c->last_pos = frame;
+            c->state = PROTOCOL_STATE_PAUSED;
+            c->parked = true;
+        } else {
+            logfile_write(LOGFILE_WARNING, "kolejka: zapamiętany utwór niedostępny: %s: %s",
+                          queue_current(c->q), player_error_text(rc));
+        }
+    }
+    logfile_write(LOGFILE_INFO, "kolejka odtworzona: %zu poz., bieżąca %lld (%s)",
+                  queue_length(c->q), (long long)queue_index(c->q) + 1,
+                  c->state == PROTOCOL_STATE_PAUSED ? "pauza" : "zatrzymana");
+
+    /* To, co właśnie wczytane, jest już zapisane. */
+    c->seen_version = c->saved_version = queue_version(c->q);
+    c->save_due = 0;
+    c->saved_index = queue_index(c->q);
+    c->last_state = c->state;
+    c->next_position_save = g_get_monotonic_time() + (gint64)CONTROLLER_SAVE_POSITION_MS * 1000;
+}
+
+static void restore_data_free(restore_data *d)
+{
+    if (d == NULL)
+        return;
+    for (size_t i = 0; i < d->count; i++)
+        g_free(d->uris[i]);
+    g_free(d->uris);
+    g_free(d->next);
+    g_free(d);
 }
 
 /* W trakcie grania: koniec utworu, błąd pliku, okresowe "position". */
@@ -876,13 +1195,31 @@ static gpointer controller_thread(gpointer data)
     controller *c = data;
 
     for (;;) {
-        /* Gdy nic nie gra, nie ma czego pilnować: śpimy do następnego żądania. */
-        request *r = c->state == PROTOCOL_STATE_PLAYING
-                         ? g_async_queue_timeout_pop(c->inbox, CONTROLLER_TICK_US)
-                         : g_async_queue_pop(c->inbox);
+        /* Gdy nic nie gra, nie ma czego pilnować: śpimy do następnego żądania
+         * albo do terminu zapisu kolejki. */
+        const gint64 save_wait = save_wait_us(c);
+        request *r;
+        if (c->state == PROTOCOL_STATE_PLAYING)
+            r = g_async_queue_timeout_pop(c->inbox, CONTROLLER_TICK_US);
+        else if (save_wait >= 0)
+            r = g_async_queue_timeout_pop(c->inbox, (guint64)MAX(save_wait, 1));
+        else
+            r = g_async_queue_pop(c->inbox);
+
+        if (r != NULL && r->kind == REQ_RESTORE) {
+            const snapshot before = take_snapshot(c);
+            restore(c, r->restore);
+            publish(c, &before);
+            restore_data_free(r->restore);
+            g_free(r);
+            continue;
+        }
 
         if (r != NULL) {
             if (r->kind == REQ_STOP) {
+                /* Kolejka i miejsce w utworze do zapamiętania, póki utwór jest otwarty. */
+                if (c->config.save != NULL)
+                    save_now(c, queue_version(c->q) != c->saved_version, g_get_monotonic_time());
                 /* Bez zdarzeń: nikt już nie słucha. Historia dostaje ostatni wpis. */
                 close_track(c, END_STOPPED);
                 c->state = PROTOCOL_STATE_STOPPED;
@@ -895,6 +1232,8 @@ static gpointer controller_thread(gpointer data)
             sync_transition(c, END_COMPLETED);
             if (r->kind == REQ_COMMAND) {
                 execute(c, r->cmd, r->resp);
+            } else if (r->kind == REQ_GAPLESS) {
+                *r->underruns = c->gapless_count;
             } else if (r->kind == REQ_UNDERRUNS) {
                 player_status st;
                 *r->underruns =
@@ -910,6 +1249,7 @@ static gpointer controller_thread(gpointer data)
 
         if (c->state == PROTOCOL_STATE_PLAYING)
             tick(c);
+        persist(c);
     }
     return NULL;
 }
@@ -962,6 +1302,7 @@ int controller_new(const controller_config *config, controller **out)
     c->volume = PROTOCOL_VOLUME_MAX;
     c->duration_ms = -1;
     c->total_frames = -1;
+    c->saved_index = -1;
     c->inbox = g_async_queue_new();
 
     if (queue_new(&c->q) != QUEUE_OK) {
@@ -975,6 +1316,43 @@ int controller_new(const controller_config *config, controller **out)
     }
 
     *out = c;
+    return CONTROLLER_OK;
+}
+
+int controller_restore(controller *c, const controller_saved *saved)
+{
+    if (c == NULL || saved == NULL || (saved->uris == NULL && saved->count > 0))
+        return CONTROLLER_ERR_INVAL;
+
+    request *r = g_new0(request, 1);
+    restore_data *d = g_new0(restore_data, 1);
+    r->kind = REQ_RESTORE;
+    r->restore = d;
+    d->uris = g_new0(char *, saved->count + 1);
+    d->next = g_new0(uint8_t, saved->count + 1);
+    for (size_t i = 0; i < saved->count; i++) {
+        if (saved->uris[i] == NULL) {
+            restore_data_free(d);
+            g_free(r);
+            return CONTROLLER_ERR_INVAL;
+        }
+        d->uris[i] = g_strdup(saved->uris[i]);
+        d->count = i + 1;
+        d->next[i] = saved->next != NULL ? saved->next[i] : 0;
+    }
+    d->index = saved->queue_index;
+    d->position_ms = saved->position_ms;
+
+    g_async_queue_lock(c->inbox);
+    const bool accepted = !c->closed;
+    if (accepted)
+        g_async_queue_push_unlocked(c->inbox, r);
+    g_async_queue_unlock(c->inbox);
+    if (!accepted) {
+        restore_data_free(d);
+        g_free(r);
+        return CONTROLLER_ERR_CLOSED;
+    }
     return CONTROLLER_OK;
 }
 
@@ -1007,6 +1385,16 @@ int controller_get_underruns(controller *c, uint64_t *underruns)
     return submit(c, &r);
 }
 
+int controller_get_gapless(controller *c, uint64_t *transitions)
+{
+    if (c == NULL || transitions == NULL)
+        return CONTROLLER_ERR_INVAL;
+
+    *transitions = 0;
+    request r = {.kind = REQ_GAPLESS, .underruns = transitions};
+    return submit(c, &r);
+}
+
 void controller_stop(controller *c)
 {
     if (c == NULL || c->thread == NULL)
@@ -1024,6 +1412,7 @@ void controller_free(controller *c)
         return;
 
     controller_stop(c);
+    g_free(c->prepared_uri);
     queue_free(c->q);
     g_async_queue_unref(c->inbox);
     g_free(c->backend);

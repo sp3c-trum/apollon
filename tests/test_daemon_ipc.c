@@ -13,6 +13,7 @@
 #include <glib.h>
 #include <glib/gstdio.h>
 
+#include "controller.h"
 #include "db.h"
 #include "db_read.h"
 #include "ipc_test_client.h"
@@ -1547,6 +1548,214 @@ out:
     return failed;
 }
 
+/* Demon z pamięcią kolejki (testy wyłączają ją zmienną) na bazie `db_path`. */
+static GSubprocess *spawn_memory_daemon(const char *name, const char *db_path,
+                                        const char *idle_seconds)
+{
+    GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE);
+    g_subprocess_launcher_setenv(l, "APOLLON_QUEUE_MEMORY", "on", TRUE);
+    const char *argv[12];
+    int n = 0;
+    argv[n++] = apollond_exe;
+    argv[n++] = "--output";
+    argv[n++] = "null";
+    argv[n++] = "--ipc-name";
+    argv[n++] = name;
+    argv[n++] = "--db";
+    argv[n++] = db_path;
+    if (idle_seconds != NULL) {
+        argv[n++] = "--idle-timeout";
+        argv[n++] = idle_seconds;
+        argv[n++] = "--start-grace";
+        argv[n++] = "0";
+    }
+    argv[n] = NULL;
+    GError *error = NULL;
+    GSubprocess *proc = g_subprocess_launcher_spawnv(l, argv, &error);
+    if (proc == NULL) {
+        fprintf(stderr, "nie da się uruchomić %s: %s\n", apollond_exe, error->message);
+        g_error_free(error);
+    }
+    g_object_unref(l);
+    return proc;
+}
+
+/* Polecenie złożone kodekiem (ścieżki z dowolnymi znakami); true = ok. */
+static bool command_ok(test_client *tc, protocol_command cmd)
+{
+    protocol_message m;
+    memset(&m, 0, sizeof(m));
+    m.kind = PROTOCOL_MSG_COMMAND;
+    m.u.command = cmd;
+    char *line = NULL;
+    bool ok = protocol_serialize(&m, &line, NULL) == PROTOCOL_OK &&
+              client_send_raw(tc, line, strlen(line));
+    g_free(line);
+    protocol_message *msg = ok ? client_recv_response(tc, cmd.id) : NULL;
+    ok = msg != NULL && msg->u.response.ok;
+    if (msg != NULL && !msg->u.response.ok)
+        fprintf(stderr, "%s: %s\n", protocol_cmd_name(cmd.cmd), msg->u.response.error_message);
+    protocol_message_free(msg);
+    return ok;
+}
+
+/* status: stan, pozycja w kolejce, długość i miejsce w utworze w [min_ms, max_ms]. */
+static bool status_is(test_client *tc, int64_t id, protocol_state state, int64_t index,
+                      int64_t length, int64_t min_ms, int64_t max_ms)
+{
+    char *json = g_strdup_printf("{\"id\":%lld,\"cmd\":\"status\"}", (long long)id);
+    const bool sent = client_send(tc, json);
+    g_free(json);
+    protocol_message *msg = sent ? client_recv_response(tc, id) : NULL;
+    const protocol_response *r = msg != NULL ? &msg->u.response : NULL;
+    const bool ok = r != NULL && r->ok && r->state == state && r->queue_index == index &&
+                    r->queue_length == length && r->position_ms >= min_ms &&
+                    r->position_ms <= max_ms;
+    if (!ok && r != NULL)
+        fprintf(stderr, "status: stan %s, pozycja %lld z %lld, %lld ms\n",
+                protocol_state_name(r->state), (long long)r->queue_index,
+                (long long)r->queue_length, (long long)r->position_ms);
+    protocol_message_free(msg);
+    return ok;
+}
+
+/* queue_list całej (krótkiej) kolejki == `want`. */
+static bool queue_is(test_client *tc, int64_t id, char **want, size_t count)
+{
+    protocol_message *msg = list_page(tc, id, 0, 100);
+    bool ok = msg != NULL && msg->u.response.item_count == count;
+    for (size_t i = 0; ok && i < count; i++)
+        ok = strcmp(msg->u.response.items[i].uri, want[i]) == 0;
+    if (!ok && msg != NULL)
+        fprintf(stderr, "queue_list: %zu elementów\n", msg->u.response.item_count);
+    protocol_message_free(msg);
+    return ok;
+}
+
+/*
+ * Pamięć kolejki z prawdziwego demona: restart odtwarza kolejkę, bieżący utwór
+ * i miejsce w nim w pauzie; taka pauza nie trzyma demona przy życiu; zapis
+ * po zmianie przeżywa ubicie procesu; zniknięty plik zostaje w kolejce.
+ */
+static int test_queue_memory(void)
+{
+    if (audio_tiny == NULL) {
+        fprintf(stderr, "test_daemon_ipc: pamięć kolejki pominięta, brak plików testowych\n");
+        return 0;
+    }
+
+    int failed = 0;
+    char *name = test_unique_name("pamiec");
+    char *base = g_dir_make_tmp("apollond-pamiec-XXXXXX", NULL);
+    char *db_path = base != NULL ? g_build_filename(base, "library.db", NULL) : NULL;
+    char *paths[3] = {NULL};
+    char *uris[3] = {NULL};
+    char *data = NULL;
+    gsize len = 0;
+    test_client *tc = NULL;
+    GSubprocess *proc = NULL;
+    int code = -1;
+    CHECK(base != NULL && g_file_get_contents(audio_short, &data, &len, NULL));
+    static const char *const names[] = {"a żółw.flac", "b łąka.flac", "c.flac"};
+    for (int i = 0; i < 3; i++) {
+        paths[i] = g_build_filename(base, names[i], NULL);
+        CHECK(write_bytes(paths[i], data, (size_t)len));
+        uris[i] = uri_of(paths[i]);
+        CHECK(uris[i] != NULL);
+    }
+
+    /* Kolejka a b c, gra b, pauza na 600 ms. */
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(status_is(tc, 2, PROTOCOL_STATE_STOPPED, -1, 0, 0, 0));
+    protocol_command add = {.id = 3, .cmd = PROTOCOL_CMD_QUEUE_ADD, .uris = uris, .uri_count = 3};
+    CHECK(command_ok(tc, add));
+    CHECK(command_ok(
+        tc, (protocol_command){.id = 4, .cmd = PROTOCOL_CMD_PLAY, .has_index = true, .index = 1}));
+    CHECK(command_ok(tc, (protocol_command){.id = 5, .cmd = PROTOCOL_CMD_PAUSE}));
+    CHECK(
+        command_ok(tc, (protocol_command){.id = 6, .cmd = PROTOCOL_CMD_SEEK, .position_ms = 600}));
+    CHECK(status_is(tc, 7, PROTOCOL_STATE_PAUSED, 1, 3, 600, 600));
+    client_close(tc);
+    tc = NULL;
+    /* Ostatni persistent odchodzi: demon kończy się sam i zapamiętuje kolejkę. */
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+    /* Restart: ta sama kolejka, bieżący i miejsce, w pauzie. */
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(status_is(tc, 2, PROTOCOL_STATE_PAUSED, 1, 3, 590, 610));
+    CHECK(queue_is(tc, 3, uris, 3));
+
+    /* Zmiana bez quit: zapis po zbiciu zmian przeżywa ubicie procesu. */
+    protocol_command move = {
+        .id = 4, .cmd = PROTOCOL_CMD_QUEUE_MOVE, .move_from = 2, .move_count = 1, .move_to = 0};
+    CHECK(command_ok(tc, move));
+    char *moved[] = {uris[2], uris[0], uris[1]};
+    CHECK(queue_is(tc, 5, moved, 3));
+    g_usleep((gulong)(CONTROLLER_SAVE_DELAY_MS + 800) * 1000);
+    client_close(tc);
+    tc = NULL;
+    kill_daemon(proc);
+    proc = NULL;
+
+    /* Bieżący plik zniknął: pozycja zostaje, stan stopped; play go pomija. */
+    CHECK(g_remove(paths[1]) == 0);
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(status_is(tc, 2, PROTOCOL_STATE_STOPPED, 2, 3, 0, 0));
+    CHECK(queue_is(tc, 3, moved, 3));
+    /* Za bieżącym nic: jak dziś — pominięty z błędem, kolejka cała. */
+    CHECK(client_command_fails(tc, 4, "{\"id\":4,\"cmd\":\"play\"}", PROTOCOL_ERROR_NOT_FOUND));
+    CHECK(status_is(tc, 5, PROTOCOL_STATE_STOPPED, -1, 3, 0, 0));
+    CHECK(command_ok(
+        tc, (protocol_command){.id = 6, .cmd = PROTOCOL_CMD_PLAY, .has_index = true, .index = 0}));
+    CHECK(command_ok(tc, (protocol_command){.id = 7, .cmd = PROTOCOL_CMD_PAUSE}));
+    CHECK(status_is(tc, 8, PROTOCOL_STATE_PAUSED, 0, 3, 0, 1000));
+    client_close(tc);
+    tc = NULL;
+    /* Ostatni persistent odchodzi: demon kończy się sam i zapamiętuje kolejkę. */
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+    /*
+     * Odtworzona pauza nie jest odtwarzaniem: demon bez klienta persistent
+     * kończy się po bezczynności (reguła 4), choć utwór czeka w pauzie.
+     */
+    proc = spawn_memory_daemon(name, db_path, "2");
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "transient", "");
+    CHECK(tc != NULL);
+    CHECK(status_is(tc, 2, PROTOCOL_STATE_PAUSED, 0, 3, 0, 1000));
+    client_close(tc);
+    tc = NULL;
+    code = -1;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+out:
+    client_close(tc);
+    kill_daemon(proc);
+    for (int i = 0; i < 3; i++) {
+        g_free(paths[i]);
+        g_free(uris[i]);
+    }
+    if (base != NULL)
+        remove_tree(base);
+    g_free(data);
+    g_free(db_path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -1585,6 +1794,7 @@ int main(int argc, char **argv)
         test_replace_and_cancel,
         test_queue_list,
         test_playlists,
+        test_queue_memory,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

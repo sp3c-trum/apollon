@@ -53,8 +53,30 @@ typedef struct {
     controller *ctl;
     GAsyncQueue *records;
     GAsyncQueue *plays; /* played: kopie controller_play */
+    GAsyncQueue *saves; /* save: kopie controller_saved (saved_copy) */
     gint record_queue;  /* atomowo: czy zapisywać queue_changed (domyślnie pomijane) */
 } harness;
+
+/* Kopia zgłoszenia save. */
+typedef struct {
+    bool has_items;
+    char **uris; /* NULL-terminated */
+    uint8_t *next;
+    size_t count;
+    int64_t queue_index;
+    int64_t position_ms;
+    gint64 at;
+} saved_copy;
+
+static void saved_free(gpointer data)
+{
+    saved_copy *s = data;
+    if (s == NULL)
+        return;
+    g_strfreev(s->uris);
+    g_free(s->next);
+    g_free(s);
+}
 
 static void play_free(gpointer data)
 {
@@ -113,20 +135,46 @@ static void on_played(void *user, const controller_play *play)
     g_async_queue_push(h->plays, copy);
 }
 
-static bool harness_init(harness *h)
+static void on_save(void *user, const controller_saved *saved)
+{
+    harness *h = user;
+    saved_copy *copy = g_new0(saved_copy, 1);
+    copy->has_items = saved->has_items;
+    copy->count = saved->count;
+    copy->uris = g_new0(char *, saved->count + 1);
+    copy->next = g_new0(uint8_t, saved->count + 1);
+    for (size_t i = 0; i < saved->count; i++) {
+        copy->uris[i] = g_strdup(saved->uris[i]);
+        copy->next[i] = saved->next != NULL ? saved->next[i] : 0;
+    }
+    copy->queue_index = saved->queue_index;
+    copy->position_ms = saved->position_ms;
+    copy->at = g_get_monotonic_time();
+    g_async_queue_push(h->saves, copy);
+}
+
+/* `save`: czy podpiąć callback zapisu kolejki (większość testów bez). */
+static bool harness_init_with(harness *h, bool save)
 {
     h->ctl = NULL;
     h->record_queue = 0;
     h->records = g_async_queue_new_full(record_free);
     h->plays = g_async_queue_new_full(play_free);
+    h->saves = g_async_queue_new_full(saved_free);
     const controller_config config = {
         .output_backend = "null",
         .emit = on_event,
         .playback = on_playback,
         .played = on_played,
+        .save = save ? on_save : NULL,
         .user = h,
     };
     return controller_new(&config, &h->ctl) == CONTROLLER_OK;
+}
+
+static bool harness_init(harness *h)
+{
+    return harness_init_with(h, false);
 }
 
 static void harness_free(harness *h)
@@ -134,6 +182,7 @@ static void harness_free(harness *h)
     controller_free(h->ctl);
     g_async_queue_unref(h->records);
     g_async_queue_unref(h->plays);
+    g_async_queue_unref(h->saves);
 }
 
 /* Następne zgłoszenie played: utwór, flagi i przesłuchany czas w zakresie. */
@@ -1440,6 +1489,503 @@ out:
     return failed;
 }
 
+static protocol_command cmd_insert(char **uris, size_t count, int64_t position)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_QUEUE_INSERT);
+    c.uris = uris;
+    c.uri_count = count;
+    c.has_position = true;
+    c.position = position;
+    return c;
+}
+
+static protocol_command cmd_play_next(char **uris, size_t count)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_QUEUE_PLAY_NEXT);
+    c.uris = uris;
+    c.uri_count = count;
+    return c;
+}
+
+static protocol_command cmd_remove(int64_t *indices, size_t count)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_QUEUE_REMOVE);
+    c.indices = indices;
+    c.index_count = count;
+    return c;
+}
+
+static protocol_command cmd_move(int64_t from, int64_t count, int64_t to)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_QUEUE_MOVE);
+    c.move_from = from;
+    c.move_count = count;
+    c.move_to = to;
+    return c;
+}
+
+static uint64_t gapless_of(controller *ctl)
+{
+    uint64_t n = 0;
+    if (controller_get_gapless(ctl, &n) != CONTROLLER_OK)
+        return UINT64_MAX;
+    return n;
+}
+
+/* Edycja kolejki bez grania: granice, złe argumenty (kolejka nietknięta), wersje. */
+static int test_queue_edit(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    g_atomic_int_set(&h.record_queue, 1);
+    controller *c = h.ctl;
+
+    char *abc[] = {uri_short, uri_tiny, uri_long};
+    CHECK(add(c, abc, 3));
+    CHECK(expect_queue(&h, 1, 3));
+
+    /* insert: początek, środek, koniec (= długość). */
+    char *pol[] = {uri_polish};
+    CHECK(ok(c, cmd_insert(pol, 1, 0)));
+    CHECK(expect_queue(&h, 2, 4));
+    char *want1[] = {uri_polish, uri_short, uri_tiny, uri_long};
+    CHECK(list_is(c, 0, 100, 2, -1, 4, want1, 4));
+    CHECK(ok(c, cmd_insert(pol, 1, 4)));
+    CHECK(ok(c, cmd_insert(pol, 1, 2)));
+    char *want2[] = {uri_polish, uri_short, uri_polish, uri_tiny, uri_long, uri_polish};
+    CHECK(list_is(c, 0, 100, 4, -1, 6, want2, 6));
+    drain(&h);
+
+    /* Złe argumenty: bad_args/not_found, bez zdarzeń, kolejka nietknięta. */
+    char *missing[] = {uri_short, "local:C:/nie/ma/takiego/pliku.flac"};
+    CHECK(fails(c, cmd_insert(pol, 1, 7), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(fails(c, cmd_insert(missing, 2, 0), PROTOCOL_ERROR_NOT_FOUND));
+    CHECK(fails(c, cmd_play_next(missing, 2), PROTOCOL_ERROR_NOT_FOUND));
+    int64_t out_of_range[] = {0, 6};
+    int64_t twice[] = {1, 1};
+    CHECK(fails(c, cmd_remove(out_of_range, 2), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(fails(c, cmd_remove(twice, 2), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(fails(c, cmd_move(5, 2, 0), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(fails(c, cmd_move(0, 2, 5), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(fails(c, cmd_move(6, 1, 0), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(fails(c, cmd_move(0, 0, 0), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(expect_silence(&h, 100));
+    CHECK(list_is(c, 0, 100, 4, -1, 6, want2, 6));
+
+    /* remove kilku w dowolnej kolejności, move bloku w dół i w górę. */
+    int64_t three[] = {5, 0, 2};
+    CHECK(ok(c, cmd_remove(three, 3)));
+    CHECK(expect_queue(&h, 5, 3));
+    char *want3[] = {uri_short, uri_tiny, uri_long};
+    CHECK(list_is(c, 0, 100, 5, -1, 3, want3, 3));
+    CHECK(ok(c, cmd_move(0, 2, 1)));
+    CHECK(expect_queue(&h, 6, 3));
+    char *want4[] = {uri_long, uri_short, uri_tiny};
+    CHECK(list_is(c, 0, 100, 6, -1, 3, want4, 3));
+    CHECK(ok(c, cmd_move(1, 2, 0)));
+    CHECK(list_is(c, 0, 100, 7, -1, 3, want3, 3));
+    drain(&h);
+    /* Przeniesienie w to samo miejsce: ok, bez zdarzenia i bez nowej wersji. */
+    CHECK(ok(c, cmd_move(1, 1, 1)));
+    CHECK(expect_silence(&h, 100));
+    CHECK(list_is(c, 0, 100, 7, -1, 3, want3, 3));
+
+    /* Trzy razy „odtwórz następne” bez bieżącego: na początek, w kolejności kliknięć. */
+    char *one[] = {uri_long};
+    char *two[] = {uri_polish};
+    char *three_uris[] = {uri_tiny};
+    CHECK(ok(c, cmd_play_next(one, 1)));
+    CHECK(ok(c, cmd_play_next(two, 1)));
+    CHECK(ok(c, cmd_play_next(three_uris, 1)));
+    char *want5[] = {uri_long, uri_polish, uri_tiny, uri_short, uri_tiny, uri_long};
+    CHECK(list_is(c, 0, 100, 10, -1, 6, want5, 6));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* „Odtwórz następne” w trakcie grania: za bieżącym, kolejne kliknięcia w kolejności. */
+static int test_play_next_playing(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *base[] = {uri_long, uri_short};
+    CHECK(add(c, base, 2));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    char *a[] = {uri_tiny};
+    char *b[] = {uri_polish};
+    char *cc[] = {uri_gap_a};
+    CHECK(ok(c, cmd_play_next(a, 1)));
+    CHECK(ok(c, cmd_play_next(b, 1)));
+    CHECK(ok(c, cmd_play_next(cc, 1)));
+    char *want[] = {uri_long, uri_tiny, uri_polish, uri_gap_a, uri_short};
+    CHECK(list_is(c, 0, 100, 4, 0, 5, want, 5));
+
+    /* Grany przechodzi na pierwszy z „następnych”: kolejne kliknięcie idzie za
+     * resztą jeszcze nie granych. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 1, uri_tiny, 250));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE))); /* tiny trwa 0,25 s: niech nie zdąży przejść */
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    char *d[] = {uri_long};
+    CHECK(ok(c, cmd_play_next(d, 1)));
+    char *want2[] = {uri_long, uri_tiny, uri_polish, uri_gap_a, uri_long, uri_short};
+    CHECK(list_is(c, 0, 100, 5, 1, 6, want2, 6));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Usunięcie grającego utworu: gra następny; w pauzie pauza; ostatni — koniec kolejki. */
+static int test_remove_current(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_long, uri_short, uri_long, uri_polish};
+    CHECK(add(c, uris, 4));
+    CHECK(ok(c, cmd_play_index(1)));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(200);
+
+    /* Bieżący (1) razem z pozycją przed nim: następny (long) pod indeksem 0. */
+    int64_t cur[] = {1, 0};
+    CHECK(ok(c, cmd_remove(cur, 2)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 2));
+    CHECK(expect_played(&h, uri_short, false, true, 100, 400));
+
+    /* Pod tym samym indeksem: track_changed mimo tego samego queue_index. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    int64_t first[] = {0};
+    CHECK(ok(c, cmd_remove(first, 1)));
+    CHECK(expect_track(&h, 0, uri_polish, 1000));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 0, 1));
+    CHECK(position_of(c) == 0);
+
+    /* Ostatni: koniec kolejki. */
+    CHECK(ok(c, cmd_remove(first, 1)));
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 0));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Przesunięcie grającego: gra dalej bez przerwy, zmienia się tylko queue_index. */
+static int test_move_current(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_long, uri_short, uri_tiny};
+    CHECK(add(c, uris, 3));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(400);
+    const int64_t before = position_of(c);
+
+    CHECK(ok(c, cmd_move(0, 1, 2)));
+    CHECK(expect_track(&h, 2, uri_long, 5000));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 2, 3));
+    CHECK(position_of(c) >= before);
+    CHECK(g_async_queue_try_pop(h.plays) == NULL); /* to samo odtworzenie trwa */
+
+    /* Blok przed nim: dalej ten sam utwór; koniec kolejki po nim. */
+    CHECK(ok(c, cmd_move(0, 2, 1)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    char *want[] = {uri_long, uri_short, uri_tiny};
+    CHECK(list_is(c, 0, 100, 3, 0, 3, want, 3));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_played(&h, uri_long, false, false, 300, 2000));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/*
+ * Gapless po zmianach kolejki: przygotowany następny zawsze zgodny z kolejką.
+ * gap_a i gap_b mają ten sam format (przejście bez przerwy), tiny inny.
+ */
+static int test_gapless_edits(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    /* move: gap_b (przygotowany) odjeżdża, tiny staje za bieżącym. */
+    char *uris[] = {uri_gap_a, uri_gap_b, uri_tiny};
+    CHECK(add(c, uris, 3));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(300);
+    CHECK(ok(c, cmd_move(2, 1, 1)));
+    CHECK(expect_track(&h, 1, uri_tiny, 250));
+    CHECK(gapless_of(c) == 0);
+    CHECK(expect_track(&h, 2, uri_gap_b, GAP_B_MS));
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+
+    /* move w drugą stronę: gap_b przyjeżdża za bieżący — bez przerwy. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    char *uris2[] = {uri_gap_a, uri_tiny, uri_gap_b};
+    CHECK(add(c, uris2, 3));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(300);
+    CHECK(ok(c, cmd_move(2, 1, 1)));
+    CHECK(expect_track(&h, 1, uri_gap_b, GAP_B_MS));
+    CHECK(gapless_of(c) == 1);
+    uint64_t underruns = 1;
+    CHECK(controller_get_underruns(c, &underruns) == CONTROLLER_OK && underruns == 0);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+
+    /* remove przygotowanego: następny to tiny. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    drain(&h);
+    CHECK(add(c, uris, 3));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(300);
+    int64_t second[] = {1};
+    CHECK(ok(c, cmd_remove(second, 1)));
+    CHECK(expect_track(&h, 1, uri_tiny, 250));
+    CHECK(gapless_of(c) == 1);
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+
+    /* insert i „odtwórz następne” przed przygotowanym: gra wstawiony. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    char *pair[] = {uri_gap_a, uri_gap_b};
+    CHECK(add(c, pair, 2));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(300);
+    char *tiny[] = {uri_tiny};
+    CHECK(ok(c, cmd_insert(tiny, 1, 1)));
+    CHECK(expect_track(&h, 1, uri_tiny, 250));
+    CHECK(gapless_of(c) == 1);
+    CHECK(expect_track(&h, 2, uri_gap_b, GAP_B_MS));
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    char *gap_a_tiny[] = {uri_gap_a, uri_tiny};
+    CHECK(add(c, gap_a_tiny, 2));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(300);
+    char *gap_b[] = {uri_gap_b};
+    CHECK(ok(c, cmd_play_next(gap_b, 1)));
+    CHECK(expect_track(&h, 1, uri_gap_b, GAP_B_MS));
+    CHECK(gapless_of(c) == 2);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+static controller_saved saved_of(char **uris, const uint8_t *next, size_t count, int64_t index,
+                                 int64_t position_ms)
+{
+    return (controller_saved){
+        .has_items = true,
+        .uris = uris,
+        .next = next,
+        .count = count,
+        .queue_index = index,
+        .position_ms = position_ms,
+    };
+}
+
+/* Odtworzenie po starcie: pauza na zapamiętanym miejscu, bez „trwa odtwarzanie”. */
+static int test_restore(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_short, uri_long, uri_tiny};
+    const uint8_t next[] = {0, 0, 1};
+    const controller_saved saved = saved_of(uris, next, 3, 1, 2500);
+    CHECK(controller_restore(c, &saved) == CONTROLLER_OK);
+    CHECK(expect_track(&h, 1, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 1, 3));
+    const int64_t pos = position_of(c);
+    CHECK(pos >= 2450 && pos <= 2550);
+    /* Pauza po odtworzeniu nie trzyma demona przy życiu. */
+    CHECK(expect_silence(&h, 200));
+    CHECK(list_is(c, 0, 100, 1, 1, 3, uris, 3));
+
+    /* Znacznik „odtwórz następne” przetrwał: tiny (oznaczony, tuż za bieżącym)
+     * zostaje przed nowym. */
+    char *pol[] = {uri_polish};
+    CHECK(ok(c, cmd_play_next(pol, 1)));
+    char *want_after[] = {uri_short, uri_long, uri_tiny, uri_polish};
+    CHECK(list_is(c, 0, 100, 2, 1, 4, want_after, 4));
+
+    /* Wznowienie: od zapamiętanego miejsca, teraz już „trwa odtwarzanie”. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(position_of(c) >= 2450);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(expect_silence(&h, 100)); /* zwykła pauza: bez playback(false) */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    harness_free(&h);
+
+    /* Bieżący plik zniknął: kolejka zostaje, stan stopped; play go pomija. */
+    CHECK(harness_init(&h));
+    c = h.ctl;
+    char *gone[] = {uri_short, "local:C:/nie/ma/takiego/pliku.flac", uri_tiny};
+    const controller_saved missing = saved_of(gone, NULL, 3, 1, 1000);
+    CHECK(controller_restore(c, &missing) == CONTROLLER_OK);
+    CHECK(expect_track(&h, 1, gone[1], -1));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, 1, 3));
+    CHECK(list_is(c, 0, 100, 1, 1, 3, gone, 3));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_track(&h, 2, uri_tiny, 250));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(list_is(c, 0, 100, 1, 2, 3, gone, 3));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+
+    /* Pusta kolejka i bez bieżącego: nic do otwarcia. */
+    harness_free(&h);
+    CHECK(harness_init(&h));
+    c = h.ctl;
+    const controller_saved none = saved_of(uris, NULL, 3, -1, 0);
+    CHECK(controller_restore(c, &none) == CONTROLLER_OK);
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 3));
+    CHECK(expect_silence(&h, 100));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Następne zgłoszenie save w czasie `timeout_ms`; NULL, gdy nie przyszło. */
+static saved_copy *next_save(harness *h, unsigned timeout_ms)
+{
+    return g_async_queue_timeout_pop(h->saves, (guint64)timeout_ms * 1000);
+}
+
+/* Terminy zapisu: zbijanie zmian, pozycja przy pauzie, stan przy zmianie utworu, koniec. */
+static int test_save(void)
+{
+    int failed = 0;
+    saved_copy *sv = NULL;
+    harness h;
+    CHECK(harness_init_with(&h, true));
+    controller *c = h.ctl;
+
+    /* Seria zmian: jeden zapis zawartości, CONTROLLER_SAVE_DELAY_MS po ostatniej. */
+    char *one[] = {uri_long};
+    char *two[] = {uri_short};
+    const gint64 start = g_get_monotonic_time();
+    CHECK(add(c, one, 1));
+    sleep_ms(500);
+    CHECK(add(c, two, 1));
+    char *pol[] = {uri_polish};
+    CHECK(ok(c, cmd_play_next(pol, 1)));
+    const gint64 last_change = g_get_monotonic_time();
+    sv = next_save(&h, 4000);
+    CHECK(sv != NULL && sv->has_items && sv->count == 3);
+    CHECK(sv->at - last_change >= (CONTROLLER_SAVE_DELAY_MS - 50) * 1000);
+    CHECK(sv->at - start < (CONTROLLER_SAVE_DELAY_MS + 1500) * 1000);
+    CHECK(strcmp(sv->uris[0], uri_polish) == 0 && sv->next[0] == 1 && sv->next[1] == 0);
+    CHECK(strcmp(sv->uris[2], uri_short) == 0 && sv->queue_index == -1);
+    saved_free(sv);
+    sv = NULL;
+    CHECK(next_save(&h, 300) == NULL);
+
+    /* Zmiana bieżącego utworu: sam stan, od razu. */
+    CHECK(ok(c, cmd_play_index(1)));
+    sv = next_save(&h, 1000);
+    CHECK(sv != NULL && !sv->has_items && sv->queue_index == 1);
+    saved_free(sv);
+    sv = NULL;
+    sleep_ms(600);
+
+    /* Pauza: pozycja w utworze. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    sv = next_save(&h, 1000);
+    CHECK(sv != NULL && !sv->has_items && sv->queue_index == 1);
+    CHECK(sv->position_ms >= 500 && sv->position_ms <= 900);
+    saved_free(sv);
+    sv = NULL;
+    CHECK(next_save(&h, 300) == NULL);
+
+    /* Zmiana zawartości w trakcie: stan nie wychodzi osobno, dopiero z zawartością. */
+    int64_t first[] = {0};
+    CHECK(ok(c, cmd_remove(first, 1)));
+    CHECK(next_save(&h, 1000) == NULL);
+    sv = next_save(&h, 3000);
+    CHECK(sv != NULL && sv->has_items && sv->count == 2 && sv->queue_index == 0);
+    saved_free(sv);
+    sv = NULL;
+
+    /* Zakończenie: ostatni stan z miejscem w utworze (zmiana bez zapisu idzie razem). */
+    CHECK(ok(c, cmd_move(1, 1, 0)));
+    controller_stop(c);
+    sv = next_save(&h, 1000);
+    CHECK(sv != NULL && sv->has_items && sv->count == 2 && sv->queue_index == 1);
+    CHECK(sv->position_ms >= 500 && sv->position_ms <= 900);
+    saved_free(sv);
+    sv = NULL;
+
+out:
+    saved_free(sv);
+    harness_free(&h);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -1505,6 +2051,13 @@ int main(int argc, char **argv)
         test_gapless_other_format,
         test_gapless_late_add,
         test_gapless_next,
+        test_queue_edit,
+        test_play_next_playing,
+        test_remove_current,
+        test_move_current,
+        test_gapless_edits,
+        test_restore,
+        test_save,
     };
     failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

@@ -677,6 +677,114 @@ out:
     return failed;
 }
 
+/*
+ * `apollonctl queue`: wiersze "▶   1. <ścieżka>" (▶ = bieżący). Czy kolejka to
+ * dokładnie pliki o nazwach `names` (w tej kolejności), z bieżącym `current` (-1: brak).
+ */
+static bool queue_is(const char *name, const char *const *names, size_t count, int current)
+{
+    char *out = NULL;
+    bool ok = CTL(name, &out, NULL, "queue") == 0;
+    char **lines = ok ? g_strsplit(g_strchomp(out), "\n", -1) : NULL;
+    ok = ok && g_strv_length(lines) == (count > 0 ? count : 1);
+    if (ok && count == 0)
+        ok = strcmp(g_strchomp(lines[0]), "kolejka jest pusta") == 0;
+    for (size_t i = 0; ok && i < count; i++) {
+        g_strchomp(lines[i]); /* \r z trybu tekstowego stdout */
+        char *head = g_strdup_printf("%s%4zu. ", (int)i == current ? "▶" : " ", i + 1);
+        ok = g_str_has_prefix(lines[i], head) && g_str_has_suffix(lines[i], names[i]);
+        g_free(head);
+    }
+    if (!ok)
+        fprintf(stderr, "queue:\n%s\n", out != NULL ? out : "(brak)");
+    g_strfreev(lines);
+    g_free(out);
+    return ok;
+}
+
+#define QUEUE_IS(name, current, ...)                                                               \
+    queue_is((name), (const char *const[]){__VA_ARGS__},                                           \
+             sizeof((const char *const[]){__VA_ARGS__}) / sizeof(const char *), (current))
+
+/* queue insert / next / rm / mv i ich błędy. */
+static int test_queue(const char *tmp_dir)
+{
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("ctl-kolejka");
+    char *files[4] = {NULL};
+    static const char *const names[] = {"a.flac", "b ż.flac", "c.flac", "d.flac"};
+    char *data = NULL;
+    gsize size = 0;
+    test_client *holder = NULL;
+    GSubprocess *proc = NULL;
+
+    CHECK(g_file_get_contents(audio_long, &data, &size, NULL));
+    for (int i = 0; i < 4; i++) {
+        files[i] = g_build_filename(tmp_dir, names[i], NULL);
+        CHECK(g_file_set_contents(files[i], data, (gssize)size, NULL));
+    }
+
+    proc = spawn_daemon(name);
+    CHECK(proc != NULL);
+    holder = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(holder != NULL);
+
+    CHECK(queue_is(name, NULL, 0, -1));
+    CHECK(OK(name, "add", files[0], files[1]));
+    /* Przed pierwszą i na koniec (długość + 1). */
+    CHECK(OK(name, "queue", "insert", "1", files[2]));
+    CHECK(OK(name, "queue", "insert", "4", files[3]));
+    CHECK(QUEUE_IS(name, -1, "c.flac", "a.flac", "b ż.flac", "d.flac"));
+
+    /* Gra pierwszy; „następne” trzy razy: za bieżącym, w kolejności. */
+    CHECK(OK(name, "play"));
+    CHECK(OK(name, "pause"));
+    CHECK(OK(name, "queue", "next", files[3]));
+    CHECK(OK(name, "queue", "next", files[1]));
+    CHECK(OK(name, "queue", "next", files[0], files[0]));
+    CHECK(QUEUE_IS(name, 0, "c.flac", "d.flac", "b ż.flac", "a.flac", "a.flac", "a.flac",
+                   "b ż.flac", "d.flac"));
+
+    /* rm (także bieżącego: następny staje bieżącym) i mv bloku. */
+    CHECK(OK(name, "queue", "rm", "8", "1", "3"));
+    CHECK(QUEUE_IS(name, 0, "d.flac", "a.flac", "a.flac", "a.flac", "b ż.flac"));
+    CHECK(STATUS_HAS(name, "stan:      pauza", "kolejka:   1/5", "d.flac"));
+    CHECK(OK(name, "queue", "mv", "1-2", "4"));
+    CHECK(QUEUE_IS(name, 3, "a.flac", "a.flac", "b ż.flac", "d.flac", "a.flac"));
+    CHECK(OK(name, "queue", "mv", "3", "1"));
+    CHECK(QUEUE_IS(name, 3, "b ż.flac", "a.flac", "a.flac", "d.flac", "a.flac"));
+
+    /* Błędy: odmowa demona (1) i złe użycie (2); kolejka nietknięta. */
+    CHECK(FAILS(name, 1, "queue rm: pozycja poza kolejką", "queue", "rm", "6"));
+    CHECK(FAILS(name, 1, "queue rm: powtórzona pozycja", "queue", "rm", "2", "2"));
+    CHECK(FAILS(name, 1, "queue mv: blok albo cel poza kolejką", "queue", "mv", "4-5", "5"));
+    CHECK(FAILS(name, 1, "queue insert: pozycja poza kolejką", "queue", "insert", "7", files[0]));
+    CHECK(FAILS(name, 2, "zła pozycja", "queue", "insert", "0", files[0]));
+    CHECK(FAILS(name, 2, "nie ma takiego pliku", "queue", "next", "nie-ma.flac"));
+    CHECK(FAILS(name, 2, "<od>-<do>", "queue", "mv", "3-2", "1"));
+    CHECK(FAILS(name, 2, "nieznane polecenie", "queue", "wymieszaj"));
+    CHECK(QUEUE_IS(name, 3, "b ż.flac", "a.flac", "a.flac", "d.flac", "a.flac"));
+
+    CHECK(OK(name, "quit"));
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code));
+    CHECK(code == 0);
+    g_object_unref(proc);
+    proc = NULL;
+
+out:
+    client_close(holder);
+    kill_process(proc);
+    for (int i = 0; i < 4; i++) {
+        if (files[i] != NULL)
+            g_remove(files[i]);
+        g_free(files[i]);
+    }
+    g_free(data);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -708,8 +816,8 @@ int main(int argc, char **argv)
         failed = test_autostart();
     if (failed == 0 && audio_tiny != NULL) {
         char *dir = g_dir_make_tmp("apollonctl-XXXXXX", NULL);
-        failed =
-            dir == NULL || test_control(dir) != 0 || test_watch() != 0 || test_library(dir) != 0;
+        failed = dir == NULL || test_control(dir) != 0 || test_watch() != 0 ||
+                 test_library(dir) != 0 || test_queue(dir) != 0;
         if (dir != NULL)
             g_rmdir(dir);
         g_free(dir);

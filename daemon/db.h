@@ -32,7 +32,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 6
+#define DB_SCHEMA_VERSION 7
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -263,5 +263,30 @@ int db_playlist_move(db *d, int64_t id, const int64_t *item_ids, size_t count, i
  * ciągi białych znaków jako jedna spacja. NULL dla NULL. g_free().
  */
 char *db_key(const char *text);
+
+/* ---- zapamiętana kolejka odtwarzania (wyłącznie demon) --------------------- */
+
+typedef struct {
+    char **uris;   /* `count` napisów (db_queue_clear zwalnia) */
+    uint8_t *next; /* znaczniki „odtwórz następne”, `count` bajtów */
+    size_t count;
+    int64_t queue_index; /* -1 = brak bieżącego */
+    int64_t position_ms;
+} db_queue;
+
+/*
+ * Zapisuje kolejkę w jednej transakcji: zawartość (gdy uris != NULL albo
+ * count == 0 przy `items`) i zawsze bieżącą pozycję z miejscem w utworze.
+ * `items` == false: tylko stan, zawartość w bazie zostaje.
+ */
+int db_queue_save(db *d, bool items, char *const *uris, const uint8_t *next, size_t count,
+                  int64_t queue_index, int64_t position_ms);
+
+/*
+ * Wczytuje zapamiętaną kolejkę. Bez zapisu: pusta, queue_index -1. Indeks
+ * spoza zawartości daje -1. *out zwolnić przez db_queue_clear().
+ */
+int db_queue_load(db *d, db_queue *out);
+void db_queue_clear(db_queue *q);
 
 #endif

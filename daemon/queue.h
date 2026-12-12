@@ -3,10 +3,17 @@
  *
  * Czysta struktura danych bez wątków i I/O. Nie jest bezpieczna wątkowo:
  * używa jej wyłącznie wątek kontrolera (controller.h).
+ *
+ * Znacznik „odtwórz następne”: pozycje dodane przez queue_play_next() są
+ * oznaczone, dopóki bieżący utwór ich nie minie (każda zmiana bieżącej
+ * pozycji przez jump/next/prev kasuje znaczniki od początku kolejki do
+ * bieżącej włącznie). Kolejne queue_play_next() wstawia za bieżącym i za
+ * ciągiem oznaczonych tuż za nim, więc kilka kliknięć zachowuje kolejność.
  */
 #ifndef APOLLON_QUEUE_H
 #define APOLLON_QUEUE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -26,14 +33,59 @@ void queue_free(queue *q); /* NULL dozwolony */
 /* Dopisuje kopie `count` napisów na koniec. Przy błędzie kolejka się nie zmienia. */
 int queue_add(queue *q, char *const *uris, size_t count);
 
+/*
+ * Wstawia kopie `count` napisów przed pozycję `position` (0 … długość; długość =
+ * na koniec). Bieżący utwór zostaje bieżącym (jego indeks rośnie, gdy wstawiono
+ * przed nim). QUEUE_ERR_RANGE: pozycja za końcem. Przy błędzie nic się nie zmienia.
+ */
+int queue_insert(queue *q, size_t position, char *const *uris, size_t count);
+
+/*
+ * „Odtwórz następne”: wstawia za bieżącym utworem i za oznaczonymi pozycjami
+ * tuż za nim (bez bieżącego — na początek) i oznacza wstawione.
+ * `*position` (może być NULL) dostaje miejsce pierwszego wstawionego.
+ */
+int queue_play_next(queue *q, char *const *uris, size_t count, size_t *position);
+
+/*
+ * Usuwa pozycje `indices` (dowolna kolejność, bez powtórzeń). Gdy wśród nich
+ * jest bieżąca, bieżącą zostaje pierwsza nieusunięta za nią (albo żadna, -1),
+ * a *current_removed (może być NULL) dostaje true.
+ * QUEUE_ERR_RANGE: indeks poza kolejką; QUEUE_ERR_INVAL: pusta lista albo
+ * powtórzony indeks. Przy błędzie nic się nie zmienia.
+ */
+int queue_remove(queue *q, const int64_t *indices, size_t count, bool *current_removed);
+
+/*
+ * Sprawdza listę dla queue_remove() bez zmieniania kolejki: kody błędów jak
+ * tam; *current (może być NULL) mówi, czy jest na niej bieżąca pozycja.
+ */
+int queue_check_remove(const queue *q, const int64_t *indices, size_t count, bool *current);
+
+/*
+ * Przenosi `count` pozycji od `from` tak, że pierwsza z nich stoi potem na `to`
+ * (0 … długość − count). Bieżący utwór zostaje bieżącym, zmienia się tylko jego
+ * indeks. `to == from` niczego nie zmienia (wersja też nie rośnie).
+ * QUEUE_ERR_RANGE: blok albo cel poza kolejką, QUEUE_ERR_INVAL: count == 0.
+ */
+int queue_move(queue *q, size_t from, size_t count, size_t to);
+
+/*
+ * Zastępuje całą zawartość (odtworzenie po restarcie demona): `next` (może być
+ * NULL) to znaczniki „odtwórz następne”, `index` bieżąca pozycja albo -1
+ * (poza kolejką też -1). Przy błędzie nic się nie zmienia.
+ */
+int queue_load(queue *q, char *const *uris, const uint8_t *next, size_t count, int64_t index);
+
 /* Usuwa wszystko; bieżącej pozycji nie ma. */
 void queue_clear(queue *q);
 
 size_t queue_length(const queue *q);
 
 /*
- * Licznik zmian zawartości: rośnie przy każdym niepustym queue_add() i przy
- * queue_clear() niepustej kolejki; ruch bieżącej pozycji go nie zmienia.
+ * Licznik zmian zawartości: rośnie przy każdej zmianie listy (dodanie,
+ * wstawienie, usunięcie, przeniesienie, wyczyszczenie niepustej, wczytanie);
+ * ruch bieżącej pozycji go nie zmienia.
  */
 uint64_t queue_version(const queue *q);
 
@@ -45,6 +97,16 @@ const char *queue_current(const queue *q);
 
 /* URI na pozycji `index` (własność kolejki, ważne do jej zmiany); NULL poza kolejką. */
 const char *queue_at(const queue *q, int64_t index);
+
+/* Czy pozycja ma znacznik „odtwórz następne”; false poza kolejką. */
+bool queue_is_next(const queue *q, int64_t index);
+
+/*
+ * Cała lista i znaczniki (queue_length() elementów; własność kolejki, ważne do
+ * jej zmiany). Do kopii przy zapisie kolejki. NULL przy pustej.
+ */
+char *const *queue_uris(const queue *q);
+const uint8_t *queue_next_flags(const queue *q);
 
 /* Ustawia bieżącą pozycję. QUEUE_ERR_RANGE: poza kolejką (nic się nie zmienia). */
 int queue_jump(queue *q, int64_t index);

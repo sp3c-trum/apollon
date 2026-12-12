@@ -15,6 +15,7 @@
 #define APOLLON_CONTROLLER_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "protocol.h"
@@ -33,6 +34,16 @@ enum {
 #define CONTROLLER_POSITION_INTERVAL_MS 250
 
 /*
+ * Zapamiętanie kolejki (callback save): zawartość idzie tyle ms po ostatniej
+ * zmianie (kolejne zmiany przesuwają termin), ale najpóźniej po MAX od
+ * pierwszej niezapisanej. Pozycja w utworze: co POSITION_MS w trakcie grania,
+ * przy pauzie, zatrzymaniu, zmianie bieżącego utworu i przy zakończeniu.
+ */
+#define CONTROLLER_SAVE_DELAY_MS 2000
+#define CONTROLLER_SAVE_MAX_DELAY_MS 10000
+#define CONTROLLER_SAVE_POSITION_MS 10000
+
+/*
  * Jedno skończone odtworzenie utworu (historia, docs/DATABASE.md „plays”).
  * completed: dograny do końca (koniec pliku albo przejście bez przerwy).
  * skipped: przed końcem przejście do innego utworu (next, prev, play z indeksem).
@@ -48,6 +59,20 @@ typedef struct {
     bool skipped;
 } controller_play;
 
+/*
+ * Kolejka do zapamiętania (callback save) albo do odtworzenia
+ * (controller_restore). has_items == false: zawartość bez zmian od
+ * poprzedniego zapisu, tylko bieżąca pozycja i miejsce w utworze.
+ */
+typedef struct {
+    bool has_items;
+    char *const *uris;   /* `count` napisów */
+    const uint8_t *next; /* znaczniki „odtwórz następne” (może być NULL: żadnych) */
+    size_t count;
+    int64_t queue_index; /* -1 = brak bieżącego */
+    int64_t position_ms;
+} controller_saved;
+
 typedef struct {
     const char *output_backend; /* jak w output.h: "default", "null" albo NULL */
 
@@ -62,10 +87,14 @@ typedef struct {
      * played: koniec odtwarzania utworu, także przy controller_stop(); każde
      * otwarcie utworu kończy się dokładnie jednym wywołaniem (także po 0 ms).
      * Napisy ważne tylko na czas wywołania.
+     * save: kolejka do zapamiętania (terminy: CONTROLLER_SAVE_*); także przy
+     * controller_stop(). Tablice i napisy ważne tylko na czas wywołania —
+     * callback kopiuje je i wraca, zapis robi inny wątek.
      */
     void (*emit)(void *user, const protocol_message *event);
     void (*playback)(void *user, bool active);
     void (*played)(void *user, const controller_play *play);
+    void (*save)(void *user, const controller_saved *saved);
     void *user;
 } controller_config;
 
@@ -89,6 +118,19 @@ int controller_new(const controller_config *config, controller **out);
 int controller_command(controller *c, const protocol_command *cmd, protocol_response *resp);
 
 /*
+ * Odtwarza zapamiętaną kolejkę (start demona): zawartość, bieżący utwór w stanie
+ * PAUZY na `position_ms` — nigdy nie zaczyna grać sam. Utwór, którego nie da
+ * się otworzyć, zostaje bieżącym w stanie stopped (play pominie go jak zwykle).
+ * Taka pauza nie liczy się jako odtwarzanie dla callbacku playback, dopóki
+ * klient jej nie wznowi (demon nie trzyma się przy życiu sam).
+ *
+ * Kopiuje dane i nie czeka: wątek kontrolera wykona to przed każdym poleceniem
+ * wysłanym później. Zdarzenia jak przy zwykłej zmianie kolejki. Wołać przed
+ * pierwszym poleceniem.
+ */
+int controller_restore(controller *c, const controller_saved *saved);
+
+/*
  * Faktycznie przesłuchany czas bieżącego (albo ostatnio granego) utworu w ms:
  * bez pauz i bez fragmentów pominiętych przewijaniem; fragment odsłuchany dwa
  * razy liczy się dwa razy. Zerowany przy każdym otwarciu utworu.
@@ -102,6 +144,12 @@ int controller_get_listened_ms(controller *c, int64_t *ms);
  * Do testów i diagnostyki; bezpieczna wątkowo jak controller_command().
  */
 int controller_get_underruns(controller *c, uint64_t *underruns);
+
+/*
+ * Ile razy kontroler przeszedł bez przerwy do przygotowanego następnego utworu
+ * (gapless, także ręczne next). Do testów; bezpieczna wątkowo jak controller_command().
+ */
+int controller_get_gapless(controller *c, uint64_t *transitions);
 
 /*
  * Zatrzymuje odtwarzanie i kończy wątek kontrolera. Polecenia wysłane wcześniej

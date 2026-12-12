@@ -49,6 +49,11 @@ static const char usage_text[] =
     "  play [<plik>...]  bez plików: graj albo wznów; z plikami: zastąp kolejkę i graj\n"
     "  play --search <fraza>     zastąp kolejkę wynikami wyszukiwania (porządek albumowy)\n"
     "  add <plik>...     dopisz pliki na koniec kolejki\n"
+    "  queue [list]      kolejka (▶ = bieżący)\n"
+    "  queue insert <poz> <plik>...  wstaw pliki przed pozycję (od 1; długość+1 = koniec)\n"
+    "  queue next <plik>...          odtwórz następne: za bieżącym i wcześniej dodanymi tak\n"
+    "  queue rm <poz>...             usuń pozycje (usunięcie bieżącego = następny)\n"
+    "  queue mv <poz>[-<poz>] <do>   przenieś pozycję albo blok tak, by zaczynał się na <do>\n"
     "  pause | resume | stop | next | prev\n"
     "  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"
     "  volume [0-100]    pokaż albo ustaw głośność\n"
@@ -794,6 +799,167 @@ static int cmd_playlist(const globals *g, char **args, int n)
     return code;
 }
 
+/* Pozycja kolejki od 1 (jak w `queue list`) na indeks od 0. */
+static bool parse_position(const char *text, int64_t *index)
+{
+    int64_t n = 0;
+    if (!parse_id(text, &n))
+        return false;
+    *index = n - 1;
+    return true;
+}
+
+static int queue_list_all(ipc_client *c)
+{
+    int64_t offset = 0;
+    int64_t length = 0;
+    int64_t current = -1;
+    for (;;) {
+        protocol_command cmd = command_of(PROTOCOL_CMD_QUEUE_LIST);
+        cmd.offset = offset;
+        cmd.limit = PROTOCOL_QUEUE_LIST_MAX;
+        protocol_message *msg = NULL;
+        const int code = request(c, "queue", cmd, &msg);
+        if (code != EXIT_OK)
+            return code;
+        const protocol_response *r = &msg->u.response;
+        if (r->result != PROTOCOL_RESULT_QUEUE_LIST) {
+            protocol_message_free(msg);
+            return report_client_error(IPC_CLIENT_ERR_PROTOCOL, NULL);
+        }
+        length = r->queue_length;
+        current = r->queue_index;
+        for (size_t i = 0; i < r->item_count; i++) {
+            const protocol_queue_item *it = &r->items[i];
+            const int64_t index = r->list_offset + (int64_t)i;
+            char *name =
+                it->title != NULL
+                    ? g_strdup_printf("%s – %s", it->artist != NULL ? it->artist : "?", it->title)
+                    : ctl_display_uri(it->uri);
+            char *time = it->duration_ms >= 0 ? ctl_format_time(it->duration_ms) : NULL;
+            printf("%s%4" G_GINT64_FORMAT ". %s%s%s%s\n", index == current ? "▶" : " ", index + 1,
+                   name, time != NULL ? "  (" : "", time != NULL ? time : "",
+                   time != NULL ? ")" : "");
+            g_free(time);
+            g_free(name);
+        }
+        offset = r->list_offset + (int64_t)r->item_count;
+        const bool done = r->item_count == 0 || offset >= length;
+        protocol_message_free(msg);
+        if (done)
+            break;
+    }
+    if (length == 0)
+        printf("kolejka jest pusta\n");
+    return EXIT_OK;
+}
+
+/* insert (position >= 0) albo „odtwórz następne” (position < 0), w paczkach. */
+static int queue_put(ipc_client *c, const char *what, int64_t position, char **uris, size_t count)
+{
+    size_t done = 0;
+    while (done < count) {
+        const size_t batch = ctl_batch_size(uris + done, count - done, QUEUE_ADD_BUDGET);
+        protocol_command cmd =
+            command_of(position >= 0 ? PROTOCOL_CMD_QUEUE_INSERT : PROTOCOL_CMD_QUEUE_PLAY_NEXT);
+        cmd.uris = uris + done;
+        cmd.uri_count = batch;
+        if (position >= 0) {
+            cmd.has_position = true;
+            cmd.position = position + (int64_t)done;
+        }
+        /* Kolejne paczki „następnych” idą za poprzednimi (znacznik w demonie). */
+        const int code = request(c, what, cmd, NULL);
+        if (code != EXIT_OK)
+            return code;
+        done += batch;
+    }
+    printf("dodano %zu %s\n", count, tracks_word(count));
+    return EXIT_OK;
+}
+
+static int cmd_queue(const globals *g, char **args, int n)
+{
+    const char *sub = n > 0 ? args[0] : "list";
+    const bool is_list = strcmp(sub, "list") == 0 && n <= 1;
+    const bool is_insert = strcmp(sub, "insert") == 0 && n >= 3;
+    const bool is_next = strcmp(sub, "next") == 0 && n >= 2;
+    const bool is_rm = strcmp(sub, "rm") == 0 && n >= 2;
+    const bool is_mv = strcmp(sub, "mv") == 0 && n == 3;
+    if (!is_list && !is_insert && !is_next && !is_rm && !is_mv) {
+        fprintf(stderr, "apollonctl: queue: nieznane polecenie albo zła liczba argumentów\n");
+        return usage_error();
+    }
+
+    protocol_command cmd = command_of(PROTOCOL_CMD_QUEUE_REMOVE);
+    int64_t position = -1;
+    int64_t *indices = NULL;
+    char **uris = NULL;
+    const char *what = "queue";
+    if (is_insert && !parse_position(args[1], &position)) {
+        fprintf(stderr, "apollonctl: queue insert: zła pozycja (od 1): %s\n", args[1]);
+        return usage_error();
+    }
+    if (is_insert || is_next) {
+        const int first = is_insert ? 2 : 1;
+        const int code = collect_uris(args + first, n - first, &uris);
+        if (code != EXIT_OK)
+            return code;
+        what = is_insert ? "queue insert" : "queue next";
+    }
+    if (is_rm) {
+        what = "queue rm";
+        indices = g_new0(int64_t, (gsize)n - 1);
+        for (int i = 1; i < n; i++) {
+            if (!parse_position(args[i], &indices[i - 1])) {
+                fprintf(stderr, "apollonctl: queue rm: zła pozycja (od 1): %s\n", args[i]);
+                g_free(indices);
+                return usage_error();
+            }
+        }
+        cmd.indices = indices;
+        cmd.index_count = (size_t)n - 1;
+    }
+    if (is_mv) {
+        what = "queue mv";
+        cmd = command_of(PROTOCOL_CMD_QUEUE_MOVE);
+        int64_t from = 0, last = 0, to = 0;
+        const char *dash = strchr(args[1], '-');
+        char *head = dash != NULL ? g_strndup(args[1], (gsize)(dash - args[1])) : g_strdup(args[1]);
+        bool good = parse_position(head, &from) && parse_position(args[2], &to);
+        if (good && dash != NULL)
+            good = parse_position(dash + 1, &last) && last >= from;
+        else
+            last = from;
+        g_free(head);
+        if (!good) {
+            fprintf(stderr, "apollonctl: queue mv: podaj <poz> albo <od>-<do> i cel (od 1)\n");
+            return usage_error();
+        }
+        cmd.move_from = from;
+        cmd.move_count = last - from + 1;
+        cmd.move_to = to;
+    }
+
+    ipc_client *c = NULL;
+    int code = connect_daemon(g, true, false, &c);
+    if (code == EXIT_OK) {
+        if (is_list)
+            code = queue_list_all(c);
+        else if (is_insert || is_next)
+            code = queue_put(c, what, is_insert ? position : -1, uris,
+                             (size_t)(n - (is_insert ? 2 : 1)));
+        else
+            code = request(c, what, cmd, NULL);
+        if (code == EXIT_OK && is_rm)
+            printf("usunięto pozycji: %d\n", n - 1);
+    }
+    ipc_client_free(c);
+    g_free(indices);
+    g_strfreev(uris);
+    return code;
+}
+
 /* Linia postępu nadpisywana w miejscu; poprzednią (dłuższą) zamazują spacje. */
 static void show_progress(const char *line, size_t *shown)
 {
@@ -943,12 +1109,12 @@ typedef struct {
 } command;
 
 static const command commands[] = {
-    {"play", 0, -1, cmd_play},         {"add", 1, -1, cmd_add},    {"pause", 0, 0, cmd_pause},
-    {"resume", 0, 0, cmd_resume},      {"stop", 0, 0, cmd_stop},   {"next", 0, 0, cmd_next},
-    {"prev", 0, 0, cmd_prev},          {"seek", 1, 1, cmd_seek},   {"volume", 0, 1, cmd_volume},
-    {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch}, {"quit", 0, 0, cmd_quit},
-    {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},   {"search", 1, -1, cmd_search},
-    {"playlist", 1, -1, cmd_playlist},
+    {"play", 0, -1, cmd_play},         {"add", 1, -1, cmd_add},     {"pause", 0, 0, cmd_pause},
+    {"resume", 0, 0, cmd_resume},      {"stop", 0, 0, cmd_stop},    {"next", 0, 0, cmd_next},
+    {"prev", 0, 0, cmd_prev},          {"seek", 1, 1, cmd_seek},    {"volume", 0, 1, cmd_volume},
+    {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch},  {"quit", 0, 0, cmd_quit},
+    {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},    {"search", 1, -1, cmd_search},
+    {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue},
 };
 
 static int run(int argc, char **argv)

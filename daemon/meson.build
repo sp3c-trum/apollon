@@ -46,6 +46,7 @@ apollond_core = static_library(
   'player.c',
   'library.c',
   'queue.c',
+  'queue_store.c',
   'ringbuf.c',
   'scanner.c',
   'tags.c',

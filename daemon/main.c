@@ -13,6 +13,9 @@
  * %LOCALAPPDATA%\apollon\library.db (albo APOLLON_DB); --db go zastępuje.
  * Bez bazy demon nadal gra — biblioteka nie jest potrzebna do odtwarzania.
  *
+ * Kolejkę zapamiętuje w tej samej bazie (queue_store.h) i po starcie odtwarza
+ * ją w stanie pauzy; zmienna APOLLON_QUEUE_MEMORY=off to wyłącza (testy).
+ *
  * Demon pokazuje się w nakładce multimediów systemu (SMTC) i odbiera klawisze
  * multimedialne (media_link.h) — także bez otwartego okna apollon. Z
  * `--output null` (testy) nakładka jest wyłączona.
@@ -50,6 +53,7 @@
 #include "platform/ipc.h"
 #include "platform/startup.h"
 #include "player.h"
+#include "queue_store.h"
 #include "version.h"
 
 static void print_usage(void)
@@ -192,9 +196,11 @@ static int run_play(const char *path, const char *backend)
 typedef struct {
     ipc_server *server;
     controller *ctl;
-    library *lib;      /* NULL: biblioteka niedostępna */
-    history *history;  /* NULL: bez biblioteki nie ma też historii */
-    media_link *media; /* NULL: bez nakładki systemu (wyjście null albo błąd) */
+    library *lib;             /* NULL: biblioteka niedostępna */
+    history *history;         /* NULL: bez biblioteki nie ma też historii */
+    queue_store *queue_store; /* NULL: kolejka nie jest zapamiętywana */
+    db_queue saved_queue;     /* wczytana przy starcie, do controller_restore */
+    media_link *media;        /* NULL: bez nakładki systemu (wyjście null albo błąd) */
 } daemon_ctx;
 
 /*
@@ -213,7 +219,8 @@ static int on_command(void *user, const protocol_command *cmd, protocol_response
         }
         return library_command(ctx->lib, cmd, resp);
     }
-    if (cmd->cmd == PROTOCOL_CMD_QUEUE_ADD || cmd->cmd == PROTOCOL_CMD_QUEUE_REPLACE) {
+    if (cmd->cmd == PROTOCOL_CMD_QUEUE_ADD || cmd->cmd == PROTOCOL_CMD_QUEUE_REPLACE ||
+        cmd->cmd == PROTOCOL_CMD_QUEUE_INSERT || cmd->cmd == PROTOCOL_CMD_QUEUE_PLAY_NEXT) {
         /* Kolejka (a za nią historia) dostaje uri w postaci kanonicznej, tej
          * samej co skaner i playlisty (PROTOCOL.md §3). Bez bazy: sama składnia. */
         char **uris = NULL;
@@ -288,6 +295,13 @@ static void on_played(void *user, const controller_play *play)
 {
     daemon_ctx *ctx = user;
     history_record(ctx->history, play);
+}
+
+/* Wątek kontrolera: kopia kolejki, zapis robi wątek queue_store. */
+static void on_save(void *user, const controller_saved *saved)
+{
+    daemon_ctx *ctx = user;
+    queue_store_save(ctx->queue_store, saved);
 }
 
 typedef struct {
@@ -378,6 +392,10 @@ static void open_library(const daemon_options *o, daemon_ctx *ctx)
         ctx->lib = lib;
         if (history_new(path, &ctx->history) != HISTORY_OK)
             report(o, LOGFILE_WARNING, "historia odsłuchań niedostępna (%s)", path);
+        if (!queue_store_enabled())
+            logfile_write(LOGFILE_INFO, "pamięć kolejki wyłączona (%s)", QUEUE_STORE_ENV);
+        else if (queue_store_new(path, &ctx->saved_queue, &ctx->queue_store) != QUEUE_STORE_OK)
+            report(o, LOGFILE_WARNING, "kolejka nie będzie zapamiętywana (%s)", path);
     } else {
         report(o, LOGFILE_WARNING, "biblioteka niedostępna (%s); odtwarzanie działa bez niej",
                path);
@@ -419,6 +437,7 @@ static int run_daemon(const daemon_options *o)
     platform_ipc_describe(name, &address);
 
     daemon_ctx ctx = {0};
+    ctx.saved_queue.queue_index = -1;
     const ipc_server_config config = {
         .name = name,
         .idle_timeout_ms = o->idle_timeout_ms,
@@ -439,6 +458,7 @@ static int run_daemon(const daemon_options *o)
         .emit = on_event,
         .playback = on_playback,
         .played = on_played,
+        .save = ctx.queue_store != NULL ? on_save : NULL,
         .user = &ctx,
     };
 
@@ -460,6 +480,23 @@ static int run_daemon(const daemon_options *o)
                       address != NULL ? address : name,
                       o->backend != NULL ? o->backend : "default");
         open_media(o, &ctx);
+        /*
+         * Zapamiętana kolejka: kontroler odtwarza ją sam, w pauzie, przed
+         * pierwszym poleceniem — serwer rusza od razu, bez czekania na plik.
+         */
+        if (ctx.saved_queue.count > 0) {
+            const controller_saved saved = {
+                .has_items = true,
+                .uris = ctx.saved_queue.uris,
+                .next = ctx.saved_queue.next,
+                .count = ctx.saved_queue.count,
+                .queue_index = ctx.saved_queue.queue_index,
+                .position_ms = ctx.saved_queue.position_ms,
+            };
+            if (controller_restore(ctx.ctl, &saved) != CONTROLLER_OK)
+                report(o, LOGFILE_WARNING, "zapamiętanej kolejki nie da się odtworzyć");
+        }
+        db_queue_clear(&ctx.saved_queue);
         if (ipc_server_run(ctx.server) != IPC_SERVER_OK) {
             report(o, LOGFILE_ERROR, "błąd serwera IPC");
             exit_code = 1;
@@ -470,10 +507,13 @@ static int run_daemon(const daemon_options *o)
     /*
      * Najpierw kontroler i biblioteka (przerwanie skanu): ich callbacki piszą
      * do serwera, który musi jeszcze istnieć. Kontroler przy zatrzymaniu oddaje
-     * historii ostatni wpis, więc historia (dopisanie kolejki) idzie po nim.
+     * historii ostatni wpis, a magazynowi kolejki ostatni stan, więc oba
+     * (dopisanie tego, co czeka) idą po nim.
      */
     media_link_stop(ctx.media); /* koniec poleceń z nakładki przed końcem kontrolera */
     controller_free(ctx.ctl);
+    queue_store_free(ctx.queue_store);
+    db_queue_clear(&ctx.saved_queue);
     media_link_free(ctx.media); /* czyta bibliotekę: przed library_free */
     history_free(ctx.history);
     library_free(ctx.lib);

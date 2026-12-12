@@ -1,0 +1,315 @@
+/*
+ * Test zapamiętanej kolejki: db_queue_save/load (daemon/db.h), magazyn
+ * z własnym wątkiem (daemon/queue_store.h) i odtworzenie w kontrolerze.
+ *
+ * Argumenty: [--perf] [<plik.flac>]. Z --perf (suite perf) mierzy kolejkę
+ * 10 000 pozycji: zapis < 100 ms, odczyt i odtworzenie w kontrolerze aż do
+ * pierwszej odpowiedzi na status.
+ */
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <glib.h>
+#include <glib/gstdio.h>
+
+#include "controller.h"
+#include "db.h"
+#include "platform/startup.h"
+#include "queue_store.h"
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            fprintf(stderr, "%s:%d: niespełnione: %s\n", __FILE__, __LINE__, #cond);               \
+            failed = 1;                                                                            \
+            goto out;                                                                              \
+        }                                                                                          \
+    } while (0)
+
+#define PERF_COUNT 10000
+#define PERF_SAVE_MAX_MS 100
+
+static char *base_dir;
+
+/* Nowa baza w bieżącym schemacie; ścieżka do g_free. */
+static char *fresh_db(const char *name)
+{
+    char *path = g_build_filename(base_dir, name, NULL);
+    g_remove(path);
+    db *d = NULL;
+    if (db_open(path, DB_READ_WRITE, &d) != DB_OK) {
+        g_free(path);
+        return NULL;
+    }
+    db_close(d);
+    return path;
+}
+
+/* `count` uri z polskimi znakami; g_strfreev. */
+static char **make_uris(size_t count)
+{
+    char **uris = g_new0(char *, count + 1);
+    for (size_t i = 0; i < count; i++)
+        uris[i] = g_strdup_printf("local:C:/Muzyka/Łąka %zu/%05zu żółw.flac", i / 12, i);
+    return uris;
+}
+
+static int test_db_roundtrip(void)
+{
+    int failed = 0;
+    db *d = NULL;
+    db_queue q = {0};
+    char *path = fresh_db("roundtrip.db");
+    CHECK(path != NULL);
+    CHECK(db_open_current(path, &d) == DB_OK);
+
+    /* Bez zapisu: pusta, bez bieżącego. */
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 0 && q.queue_index == -1);
+    db_queue_clear(&q);
+
+    char *uris[] = {"local:C:/a.flac", "local:C:/Łąka/żółw.flac", "local:C:/a.flac"};
+    const uint8_t next[] = {0, 1, 1};
+    CHECK(db_queue_save(d, true, uris, next, 3, 1, 61500) == DB_OK);
+    CHECK(db_queue_load(d, &q) == DB_OK);
+    CHECK(q.count == 3 && q.queue_index == 1 && q.position_ms == 61500);
+    CHECK(strcmp(q.uris[1], uris[1]) == 0 && strcmp(q.uris[2], uris[2]) == 0);
+    CHECK(q.next[0] == 0 && q.next[1] == 1 && q.next[2] == 1);
+    db_queue_clear(&q);
+
+    /* Sam stan: zawartość zostaje. */
+    CHECK(db_queue_save(d, false, NULL, NULL, 0, 2, 0) == DB_OK);
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 3 && q.queue_index == 2 &&
+          q.position_ms == 0);
+    db_queue_clear(&q);
+
+    /* Krótsza zawartość: indeks spoza niej czytany jako -1, ujemna pozycja jako 0. */
+    CHECK(db_queue_save(d, true, uris, NULL, 1, 2, -5) == DB_OK);
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 1 && q.queue_index == -1 &&
+          q.position_ms == 0 && q.next[0] == 0);
+    db_queue_clear(&q);
+
+    /* Pusta kolejka. */
+    CHECK(db_queue_save(d, true, NULL, NULL, 0, -1, 0) == DB_OK);
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 0 && q.queue_index == -1);
+    db_queue_clear(&q);
+
+    char *broken[] = {"local:C:/a.flac", NULL};
+    CHECK(db_queue_save(d, true, broken, NULL, 2, 0, 0) == DB_ERR_INVAL);
+    CHECK(db_queue_save(NULL, true, uris, NULL, 1, 0, 0) == DB_ERR_INVAL);
+    CHECK(db_queue_load(NULL, &q) == DB_ERR_INVAL);
+
+out:
+    db_queue_clear(&q);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
+static controller_saved saved_of(char **uris, const uint8_t *next, size_t count, int64_t index,
+                                 int64_t position_ms, bool items)
+{
+    return (controller_saved){
+        .has_items = items,
+        .uris = uris,
+        .next = next,
+        .count = count,
+        .queue_index = index,
+        .position_ms = position_ms,
+    };
+}
+
+/* Magazyn: kopia przy zgłoszeniu, zbijanie zgłoszeń, zapis przy zamknięciu. */
+static int test_store(void)
+{
+    int failed = 0;
+    queue_store *s = NULL;
+    db_queue q = {0};
+    db *d = NULL;
+    char *path = fresh_db("store.db");
+    CHECK(path != NULL);
+
+    CHECK(queue_store_new(path, &q, &s) == QUEUE_STORE_OK);
+    CHECK(q.count == 0 && q.queue_index == -1);
+    db_queue_clear(&q);
+
+    /* Zgłoszenie jest kopiowane: wołający może od razu zmienić swoje tablice. */
+    char a[] = "local:C:/a.flac";
+    char *one[] = {a, "local:C:/b.flac"};
+    const uint8_t marks[] = {1, 0};
+    controller_saved sv = saved_of(one, marks, 2, 0, 1000, true);
+    queue_store_save(s, &sv);
+    a[8] = 'X';
+    /* Potem sam stan: zawartość z poprzedniego, stan z najnowszego. */
+    sv = saved_of(NULL, NULL, 0, 1, 2500, false);
+    queue_store_save(s, &sv);
+    queue_store_flush(s);
+
+    CHECK(db_open_current(path, &d) == DB_OK);
+    CHECK(db_queue_load(d, &q) == DB_OK);
+    CHECK(q.count == 2 && strcmp(q.uris[0], "local:C:/a.flac") == 0 && q.next[0] == 1);
+    CHECK(q.queue_index == 1 && q.position_ms == 2500);
+    db_queue_clear(&q);
+
+    /* Ostatnie zgłoszenie przed zamknięciem trafia do bazy. */
+    char *two[] = {"local:C:/c.flac"};
+    sv = saved_of(two, NULL, 1, 0, 42, true);
+    queue_store_save(s, &sv);
+    queue_store_free(s);
+    s = NULL;
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 1 && q.queue_index == 0 &&
+          q.position_ms == 42);
+    db_queue_clear(&q);
+    db_close(d);
+    d = NULL;
+
+    /* Ponowne otwarcie wczytuje zapamiętane. */
+    CHECK(queue_store_new(path, &q, &s) == QUEUE_STORE_OK);
+    CHECK(q.count == 1 && strcmp(q.uris[0], "local:C:/c.flac") == 0 && q.queue_index == 0);
+    db_queue_clear(&q);
+    queue_store_free(s);
+    s = NULL;
+
+    /* Baza nie do otwarcia: błąd, pusta kolejka. */
+    char *missing = g_build_filename(base_dir, "brak", "nie.db", NULL);
+    const int rc = queue_store_new(missing, &q, &s);
+    g_free(missing);
+    CHECK(rc == QUEUE_STORE_ERR_DB && s == NULL && q.count == 0);
+
+    /* Zmienna środowiska. */
+    g_unsetenv(QUEUE_STORE_ENV);
+    CHECK(queue_store_enabled());
+    g_setenv(QUEUE_STORE_ENV, "OFF", TRUE);
+    CHECK(!queue_store_enabled());
+    g_setenv(QUEUE_STORE_ENV, "on", TRUE);
+    CHECK(queue_store_enabled());
+
+out:
+    g_unsetenv(QUEUE_STORE_ENV);
+    queue_store_free(s);
+    db_queue_clear(&q);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
+static void on_save(void *user, const controller_saved *saved)
+{
+    queue_store_save(user, saved);
+}
+
+/*
+ * Pomiar: 10 000 pozycji. Zapis w bazie, odczyt przy starcie i odtworzenie
+ * w kontrolerze do pierwszej odpowiedzi na status (tyle czeka pierwszy klient).
+ */
+static int test_perf(const char *flac)
+{
+    int failed = 0;
+    db *d = NULL;
+    db_queue q = {0};
+    queue_store *s = NULL;
+    controller *ctl = NULL;
+    char **uris = make_uris(PERF_COUNT);
+    char *path = fresh_db("perf.db");
+    CHECK(path != NULL);
+    CHECK(db_open_current(path, &d) == DB_OK);
+
+    /* Ta sama droga co wątek zapisu: całość (DELETE + 10 000 INSERT) w jednej transakcji. */
+    if (flac != NULL) {
+        char *absolute = g_canonicalize_filename(flac, NULL);
+        g_free(uris[PERF_COUNT / 2]);
+        uris[PERF_COUNT / 2] = NULL;
+        protocol_uri_from_path(absolute, &uris[PERF_COUNT / 2]);
+        g_free(absolute);
+        CHECK(uris[PERF_COUNT / 2] != NULL);
+    }
+    gint64 worst = 0;
+    for (int round = 0; round < 5; round++) {
+        const gint64 t0 = g_get_monotonic_time();
+        CHECK(db_queue_save(d, true, uris, NULL, PERF_COUNT, PERF_COUNT / 2, 61500) == DB_OK);
+        worst = MAX(worst, g_get_monotonic_time() - t0);
+    }
+    const gint64 t1 = g_get_monotonic_time();
+    CHECK(db_queue_save(d, false, NULL, NULL, 0, PERF_COUNT / 2, 62000) == DB_OK);
+    const gint64 state_us = g_get_monotonic_time() - t1;
+    db_close(d);
+    d = NULL;
+    printf("zapis %d pozycji: najgorszy z 5: %.1f ms (limit %d ms); sam stan: %.2f ms\n",
+           PERF_COUNT, (double)worst / 1000.0, PERF_SAVE_MAX_MS, (double)state_us / 1000.0);
+    CHECK(worst < (gint64)PERF_SAVE_MAX_MS * 1000);
+
+    /* Start demona: odczyt (queue_store_new) i odtworzenie do pierwszego statusu. */
+    const gint64 t2 = g_get_monotonic_time();
+    CHECK(queue_store_new(path, &q, &s) == QUEUE_STORE_OK);
+    const gint64 load_us = g_get_monotonic_time() - t2;
+    CHECK(q.count == PERF_COUNT && q.queue_index == PERF_COUNT / 2);
+
+    const controller_config config = {.output_backend = "null", .save = on_save, .user = s};
+    CHECK(controller_new(&config, &ctl) == CONTROLLER_OK);
+    const gint64 t3 = g_get_monotonic_time();
+    const controller_saved saved = {
+        .has_items = true,
+        .uris = q.uris,
+        .next = q.next,
+        .count = q.count,
+        .queue_index = q.queue_index,
+        .position_ms = q.position_ms,
+    };
+    CHECK(controller_restore(ctl, &saved) == CONTROLLER_OK);
+    const gint64 posted_us = g_get_monotonic_time() - t3;
+    protocol_command status = {.id = 1, .cmd = PROTOCOL_CMD_STATUS};
+    protocol_response resp = {.has_id = true, .id = 1, .ok = true};
+    CHECK(controller_command(ctl, &status, &resp) == CONTROLLER_OK && resp.ok);
+    const gint64 restore_us = g_get_monotonic_time() - t3;
+    const bool paused = resp.state == PROTOCOL_STATE_PAUSED;
+    const int64_t length = resp.queue_length;
+    protocol_response_clear(&resp);
+    printf("start z %d pozycjami: odczyt %.1f ms, controller_restore %.2f ms (bez czekania), "
+           "do pierwszego statusu %.1f ms%s\n",
+           PERF_COUNT, (double)load_us / 1000.0, (double)posted_us / 1000.0,
+           (double)restore_us / 1000.0, flac != NULL ? " (z otwarciem utworu w pauzie)" : "");
+    CHECK(length == PERF_COUNT);
+    CHECK(flac == NULL || paused);
+
+out:
+    controller_free(ctl);
+    queue_store_free(s);
+    db_queue_clear(&q);
+    db_close(d);
+    g_strfreev(uris);
+    g_free(path);
+    return failed;
+}
+
+int main(int argc, char **argv)
+{
+    char **args = NULL;
+    if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
+        return 1;
+    const bool perf = argc >= 2 && strcmp(args[1], "--perf") == 0;
+    const char *flac = argc >= (perf ? 3 : 2) ? args[perf ? 2 : 1] : NULL;
+
+    int failed = 1;
+    base_dir = g_dir_make_tmp("apollon-kolejka-XXXXXX", NULL);
+    if (base_dir != NULL)
+        failed = perf ? test_perf(flac) : test_db_roundtrip() != 0 || test_store() != 0;
+
+    if (base_dir != NULL) {
+        GDir *dir = g_dir_open(base_dir, 0, NULL);
+        const char *name;
+        while (dir != NULL && (name = g_dir_read_name(dir)) != NULL) {
+            char *file = g_build_filename(base_dir, name, NULL);
+            g_remove(file);
+            g_free(file);
+        }
+        if (dir != NULL)
+            g_dir_close(dir);
+        g_rmdir(base_dir);
+    }
+    g_free(base_dir);
+    g_strfreev(args);
+    if (failed == 0)
+        printf("test_queue_store: OK\n");
+    return failed;
+}

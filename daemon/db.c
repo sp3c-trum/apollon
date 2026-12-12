@@ -277,9 +277,25 @@ static const char migration_6[] =
     ");"
     "CREATE INDEX playlist_items_order ON playlist_items(playlist_id, position);";
 
+/*
+ * Kolejka odtwarzania zapamiętana przez demona (M6). Wewnętrzna: klienci jej
+ * nie czytają, kolejkę dostają przez queue_list. queue_state ma jeden wiersz.
+ */
+static const char migration_7[] = "CREATE TABLE queue_items ("
+                                  "  position INTEGER PRIMARY KEY,"
+                                  "  uri TEXT NOT NULL,"
+                                  "  play_next INTEGER NOT NULL DEFAULT 0"
+                                  ");"
+                                  "CREATE TABLE queue_state ("
+                                  "  id INTEGER PRIMARY KEY CHECK (id = 1),"
+                                  "  queue_index INTEGER NOT NULL,"
+                                  "  position_ms INTEGER NOT NULL,"
+                                  "  saved_at INTEGER NOT NULL"
+                                  ");";
+
 const db_migration db_migrations[] = {
-    {1, migration_1}, {2, migration_2}, {3, migration_3},
-    {4, migration_4}, {5, migration_5}, {6, migration_6},
+    {1, migration_1}, {2, migration_2}, {3, migration_3}, {4, migration_4},
+    {5, migration_5}, {6, migration_6}, {7, migration_7},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 
@@ -314,6 +330,11 @@ typedef enum {
     STMT_PLAYLIST_ITEM_REMOVE,
     STMT_PLAYLIST_ITEM_POSITION,
     STMT_PLAYLIST_SHIFT,
+    STMT_QUEUE_CLEAR,
+    STMT_QUEUE_ITEM_ADD,
+    STMT_QUEUE_STATE_SET,
+    STMT_QUEUE_ITEMS,
+    STMT_QUEUE_STATE,
     STMT_COUNT,
 } stmt_id;
 
@@ -397,6 +418,12 @@ static const char *const stmt_sql[STMT_COUNT] = {
     [STMT_PLAYLIST_ITEM_POSITION] = "UPDATE playlist_items SET position = ?2 WHERE id = ?1",
     [STMT_PLAYLIST_SHIFT] = "UPDATE playlist_items SET position = position + ?3"
                             " WHERE playlist_id = ?1 AND position >= ?2",
+    [STMT_QUEUE_CLEAR] = "DELETE FROM queue_items",
+    [STMT_QUEUE_ITEM_ADD] = "INSERT INTO queue_items(position, uri, play_next) VALUES(?1, ?2, ?3)",
+    [STMT_QUEUE_STATE_SET] = "INSERT OR REPLACE INTO queue_state(id, queue_index, position_ms,"
+                             " saved_at) VALUES(1, ?1, ?2, ?3)",
+    [STMT_QUEUE_ITEMS] = "SELECT uri, play_next FROM queue_items ORDER BY position",
+    [STMT_QUEUE_STATE] = "SELECT queue_index, position_ms FROM queue_state WHERE id = 1",
 };
 
 struct db {
@@ -1759,4 +1786,117 @@ int db_playlist_move(db *d, int64_t id, const int64_t *item_ids, size_t count, i
     if (rc != DB_OK && changed != NULL)
         *changed = false;
     return rc;
+}
+
+/* ---- zapamiętana kolejka ------------------------------------------------ */
+
+static int queue_items_write(db *d, char *const *uris, const uint8_t *next, size_t count)
+{
+    sqlite3_stmt *clear = stmt_get(d, STMT_QUEUE_CLEAR);
+    sqlite3_stmt *add = stmt_get(d, STMT_QUEUE_ITEM_ADD);
+    if (clear == NULL || add == NULL)
+        return DB_ERR_SQL;
+    int rc = stmt_run(d, clear, NULL);
+    for (size_t i = 0; i < count && rc == DB_OK; i++) {
+        sqlite3_bind_int64(add, 1, (sqlite3_int64)i);
+        sqlite3_bind_text(add, 2, uris[i], -1, SQLITE_STATIC);
+        sqlite3_bind_int(add, 3, next != NULL && next[i] ? 1 : 0);
+        rc = stmt_run(d, add, NULL);
+    }
+    return rc;
+}
+
+int db_queue_save(db *d, bool items, char *const *uris, const uint8_t *next, size_t count,
+                  int64_t queue_index, int64_t position_ms)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (items && uris == NULL && count > 0)
+        return DB_ERR_INVAL;
+    for (size_t i = 0; items && i < count; i++) {
+        if (uris[i] == NULL)
+            return DB_ERR_INVAL;
+    }
+    sqlite3_stmt *state = stmt_get(d, STMT_QUEUE_STATE_SET);
+    if (state == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    if (items)
+        rc = queue_items_write(d, uris, next, count);
+    if (rc == DB_OK) {
+        sqlite3_bind_int64(state, 1, queue_index >= 0 ? queue_index : -1);
+        sqlite3_bind_int64(state, 2, position_ms > 0 ? position_ms : 0);
+        sqlite3_bind_int64(state, 3, g_get_real_time() / G_USEC_PER_SEC);
+        rc = stmt_run(d, state, NULL);
+    }
+    return write_end(d, own, rc);
+}
+
+void db_queue_clear(db_queue *q)
+{
+    if (q == NULL)
+        return;
+    for (size_t i = 0; i < q->count; i++)
+        g_free(q->uris[i]);
+    g_free(q->uris);
+    g_free(q->next);
+    memset(q, 0, sizeof(*q));
+    q->queue_index = -1;
+}
+
+int db_queue_load(db *d, db_queue *out)
+{
+    if (d == NULL || out == NULL)
+        return DB_ERR_INVAL;
+    memset(out, 0, sizeof(*out));
+    out->queue_index = -1;
+    sqlite3_stmt *items = stmt_get(d, STMT_QUEUE_ITEMS);
+    sqlite3_stmt *state = stmt_get(d, STMT_QUEUE_STATE);
+    if (items == NULL || state == NULL)
+        return DB_ERR_SQL;
+
+    /* Jedna migawka na obie tabele: zapis demona nie wejdzie pomiędzy. */
+    bool own = sqlite3_get_autocommit(d->conn) != 0;
+    int rc = own ? exec(d, "BEGIN") : DB_OK;
+    GPtrArray *uris = g_ptr_array_new();
+    GByteArray *next = g_byte_array_new();
+    int step = SQLITE_DONE;
+    while (rc == DB_OK && (step = sqlite3_step(items)) == SQLITE_ROW) {
+        const char *uri = (const char *)sqlite3_column_text(items, 0);
+        const guint8 mark = sqlite3_column_int(items, 1) != 0;
+        g_ptr_array_add(uris, g_strdup(uri != NULL ? uri : ""));
+        g_byte_array_append(next, &mark, 1);
+    }
+    if (rc == DB_OK && step != SQLITE_DONE)
+        rc = map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(items);
+    if (rc == DB_OK) {
+        step = sqlite3_step(state);
+        if (step == SQLITE_ROW) {
+            out->queue_index = sqlite3_column_int64(state, 0);
+            out->position_ms = sqlite3_column_int64(state, 1);
+        } else if (step != SQLITE_DONE) {
+            rc = map_rc(sqlite3_extended_errcode(d->conn));
+        }
+        sqlite3_reset(state);
+    }
+    if (own && sqlite3_get_autocommit(d->conn) == 0)
+        exec(d, rc == DB_OK ? "COMMIT" : "ROLLBACK");
+
+    out->count = uris->len;
+    out->uris = (char **)g_ptr_array_free(uris, FALSE);
+    out->next = g_byte_array_free(next, FALSE);
+    if (rc != DB_OK) {
+        db_queue_clear(out);
+        return rc;
+    }
+    if (out->queue_index < 0 || out->queue_index >= (int64_t)out->count)
+        out->queue_index = -1;
+    if (out->position_ms < 0)
+        out->position_ms = 0;
+    return DB_OK;
 }

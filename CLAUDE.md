@@ -452,6 +452,22 @@ bieżącym krokiem i odhacz go po skończeniu.
   library_canonical_uris (pisownia wielkości liter z tracks.uri na Windowsie).
   Używa go playlist_add i — w main.c przed kontrolerem — queue_add/queue_replace,
   więc kolejka i plays dostają uri skanera. Import M3U (M6.7) ma iść tą samą drogą.
+- Edycja kolejki (M6.2): queue_insert / queue_play_next / queue_remove /
+  queue_move w daemon/queue.c (znacznik „odtwórz następne” na pozycji, kasowany,
+  gdy bieżący go minie) i controller.c. Po każdej zmianie resync_next():
+  przygotowany następny (gapless) porównywany po uri z tym, co stoi za bieżącym
+  — inny = player_clear_next i nowy. Usunięcie bieżącego: close_track PRZED
+  queue_remove (historia czyta queue_current), potem start_from nowego.
+- Pamięć kolejki (M6.2): kontroler tylko planuje (persist(): zawartość 2 s po
+  ostatniej zmianie, stan od razu, pozycja co 10 s) i oddaje kopię callbackiem
+  save; zapis robi wątek daemon/queue_store.c (tabele queue_items/queue_state,
+  migracja 7). Start: queue_store_new czyta, main.c woła controller_restore
+  (bez czekania) PO open_media — restore emituje zdarzenia do nakładki.
+  Odtworzona pauza jest „parked”: dla playback/lifecycle nie jest odtwarzaniem,
+  dopóki coś nie zagra (inaczej demon z apollonctl żyłby wiecznie). Testy
+  dzielą APOLLON_DB, więc meson.build ustawia APOLLON_QUEUE_MEMORY=off; testy
+  pamięci (apollond-ipc) włączają ją na własnej bazie. Kolejność końca w main:
+  controller_free (oddaje ostatni stan) przed queue_store_free.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

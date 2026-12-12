@@ -5,6 +5,9 @@ add_test_setup(
   env: {
     'APOLLON_LOG_DIR': meson.current_build_dir() / 'logs',
     'APOLLON_DB': meson.current_build_dir() / 'data' / 'library.db',
+    # Testy dzielą tę bazę: demon jednego testu nie może odtworzyć kolejki
+    # innego. Testy pamięci kolejki włączają ją sobie na własnej bazie.
+    'APOLLON_QUEUE_MEMORY': 'off',
   },
   # Pomiary czasu tylko na żądanie (meson test --suite perf): domyślny przebieg
   # ma być deterministyczny, a równolegle ze skanerem czasy skaczą.
@@ -423,6 +426,19 @@ if have_flac_files
 else
   test('history', test_history, args: ['--skip'])
 endif
+
+# Zapamiętana kolejka (daemon/queue_store.h, db_queue_*). queue-store-perf
+# (suite „perf”, sam): 10 000 pozycji — zapis < 100 ms, odczyt i odtworzenie
+# w kontrolerze do pierwszego statusu (czasy w testlog.txt).
+test_queue_store = executable(
+  'test_queue_store',
+  'test_queue_store.c',
+  dependencies: apollond_core_dep,
+)
+test('queue-store', test_queue_store, timeout: 60)
+test('queue-store-perf', test_queue_store,
+  args: have_flac_files ? ['--perf', sine_long_flac] : ['--perf'],
+  suite: 'perf', timeout: 120, is_parallel: false)
 
 # Bez plików audio test demona pomija tylko przypadek z odtwarzaniem.
 daemon_ipc_args = [apollond]

@@ -727,6 +727,15 @@ static const char *const doc_examples[] = {
     "playlisty albo pozycji\"}}",
     "{\"event\":\"playlists_changed\",\"playlist_id\":null,\"version\":1}",
     "{\"event\":\"playlists_changed\",\"playlist_id\":7,\"version\":2}",
+    "{\"id\":40,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/b.mp3\"],"
+    "\"position\":1}}",
+    "{\"id\":40,\"ok\":true,\"result\":{\"added\":1}}",
+    "{\"id\":41,\"cmd\":\"queue_play_next\",\"args\":{\"uris\":[\"local:C:/Muzyka/Łąka/"
+    "żółw.flac\"]}}",
+    "{\"id\":42,\"cmd\":\"queue_remove\",\"args\":{\"indices\":[3,0]}}",
+    "{\"id\":43,\"cmd\":\"queue_move\",\"args\":{\"from\":4,\"count\":2,\"to\":0}}",
+    "{\"id\":43,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"blok albo cel "
+    "poza kolejką\"}}",
     "{\"id\":5,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"position_ms musi być "
     "liczbą >= 0\"}}",
     "{\"id\":null,\"ok\":false,\"error\":{\"code\":\"parse_error\",\"message\":\"niepoprawny "
@@ -826,6 +835,56 @@ static int test_playlist_messages(void)
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION),
                  "playlist_set_description") == 0);
     CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_PLAYLISTS_CHANGED), "playlists_changed") == 0);
+    return 0;
+}
+
+static int test_queue_edit_messages(void)
+{
+    protocol_message *got = NULL;
+
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/a.flac\","
+                    "\"local:C:/b.flac\"],\"position\":0}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.cmd == PROTOCOL_CMD_QUEUE_INSERT && got->u.command.uri_count == 2 &&
+          got->u.command.has_position && got->u.command.position == 0);
+    protocol_message_free(got);
+    got = NULL;
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"indices\":[0,7,2]}}", &got) ==
+          PROTOCOL_OK);
+    CHECK(got->u.command.cmd == PROTOCOL_CMD_QUEUE_REMOVE && got->u.command.index_count == 3 &&
+          got->u.command.indices[0] == 0 && got->u.command.indices[1] == 7);
+    protocol_message_free(got);
+    got = NULL;
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":0,\"count\":1,"
+                    "\"to\":0}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.move_from == 0 && got->u.command.move_count == 1 &&
+          got->u.command.move_to == 0);
+    protocol_message_free(got);
+    got = NULL;
+
+    static const char *const bad[] = {
+        "{\"id\":1,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/a\"]}}",
+        "{\"id\":1,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/a\"],\"position\":-1}}",
+        "{\"id\":1,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[],\"position\":0}}",
+        "{\"id\":1,\"cmd\":\"queue_play_next\",\"args\":{\"uris\":[]}}",
+        "{\"id\":1,\"cmd\":\"queue_play_next\"}",
+        "{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"indices\":[]}}",
+        "{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"indices\":[-1]}}",
+        "{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"indices\":[\"1\"]}}",
+        "{\"id\":1,\"cmd\":\"queue_remove\",\"args\":{\"indices\":3}}",
+        "{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":0,\"count\":0,\"to\":1}}",
+        "{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":-1,\"count\":1,\"to\":1}}",
+        "{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":0,\"count\":1}}",
+        "{\"id\":1,\"cmd\":\"queue_move\",\"args\":{\"from\":0,\"count\":1,\"to\":-3}}",
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(bad); i++) {
+        if (parse_str(bad[i], &got) != PROTOCOL_ERR_ARGS) {
+            fprintf(stderr, "przyjęte, a nie powinno: %s\n", bad[i]);
+            return 1;
+        }
+    }
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_QUEUE_PLAY_NEXT), "queue_play_next") == 0);
     return 0;
 }
 
@@ -1728,6 +1787,7 @@ int main(void)
         test_library_messages,
         test_queue_list,
         test_playlist_messages,
+        test_queue_edit_messages,
     };
 
     for (size_t i = 0; i < G_N_ELEMENTS(tests); i++) {

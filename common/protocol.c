@@ -42,6 +42,10 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_PLAYLIST_ADD] = "playlist_add",
     [PROTOCOL_CMD_PLAYLIST_REMOVE] = "playlist_remove",
     [PROTOCOL_CMD_PLAYLIST_MOVE] = "playlist_move",
+    [PROTOCOL_CMD_QUEUE_INSERT] = "queue_insert",
+    [PROTOCOL_CMD_QUEUE_PLAY_NEXT] = "queue_play_next",
+    [PROTOCOL_CMD_QUEUE_REMOVE] = "queue_remove",
+    [PROTOCOL_CMD_QUEUE_MOVE] = "queue_move",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -227,15 +231,21 @@ static bool uris_valid(const protocol_command *c)
     return true;
 }
 
-static bool item_ids_valid(const protocol_command *c)
+/* Niepusta tablica liczb z zakresu [min, PROTOCOL_MAX_ID]. */
+static bool ids_valid(const int64_t *ids, size_t count, int64_t min)
 {
-    if (c->item_ids == NULL || c->item_id_count == 0)
+    if (ids == NULL || count == 0)
         return false;
-    for (size_t i = 0; i < c->item_id_count; i++) {
-        if (!in_range(c->item_ids[i], 1, PROTOCOL_MAX_ID))
+    for (size_t i = 0; i < count; i++) {
+        if (!in_range(ids[i], min, PROTOCOL_MAX_ID))
             return false;
     }
     return true;
+}
+
+static bool item_ids_valid(const protocol_command *c)
+{
+    return ids_valid(c->item_ids, c->item_id_count, 1);
 }
 
 static bool command_valid(const protocol_command *c)
@@ -253,7 +263,16 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_SET_VOLUME:
         return in_range(c->volume, 0, PROTOCOL_VOLUME_MAX);
     case PROTOCOL_CMD_QUEUE_ADD:
+    case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
         return uris_valid(c);
+    case PROTOCOL_CMD_QUEUE_INSERT:
+        return uris_valid(c) && c->has_position && in_range(c->position, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_CMD_QUEUE_REMOVE:
+        return ids_valid(c->indices, c->index_count, 0);
+    case PROTOCOL_CMD_QUEUE_MOVE:
+        return in_range(c->move_from, 0, PROTOCOL_MAX_ID) &&
+               in_range(c->move_count, 1, PROTOCOL_MAX_ID) &&
+               in_range(c->move_to, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_CMD_QUEUE_REPLACE:
         return uris_valid(c) && in_range(c->play_index, 0, (int64_t)c->uri_count - 1);
     case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
@@ -452,6 +471,7 @@ void protocol_message_free(protocol_message *msg)
         free_str(msg->u.command.name);
         free_str(msg->u.command.description);
         g_free(msg->u.command.item_ids);
+        g_free(msg->u.command.indices);
         if (msg->u.command.uris != NULL) {
             for (size_t i = 0; i < msg->u.command.uri_count; i++)
                 g_free(msg->u.command.uris[i]);
@@ -617,27 +637,32 @@ static int parse_queue_add(yyjson_val *args, protocol_command *c)
     return PROTOCOL_OK;
 }
 
-/* Niepusta tablica liczb całkowitych "item_ids" (zakres sprawdza command_valid). */
-static int parse_item_ids(yyjson_val *args, protocol_command *c)
+/* Niepusta tablica liczb całkowitych `key` (zakres sprawdza command_valid). */
+static int parse_ids(yyjson_val *args, const char *key, int64_t **ids, size_t *count)
 {
-    yyjson_val *arr = yyjson_obj_get(args, "item_ids");
+    yyjson_val *arr = yyjson_obj_get(args, key);
     if (!yyjson_is_arr(arr))
         return PROTOCOL_ERR_ARGS;
-    const size_t count = yyjson_arr_size(arr);
-    if (count == 0)
+    const size_t n = yyjson_arr_size(arr);
+    if (n == 0)
         return PROTOCOL_ERR_ARGS;
-    c->item_ids = g_try_malloc0_n(count, sizeof(int64_t));
-    if (c->item_ids == NULL)
+    *ids = g_try_malloc0_n(n, sizeof(int64_t));
+    if (*ids == NULL)
         return PROTOCOL_ERR_NOMEM;
     size_t idx, max;
     yyjson_val *item;
     yyjson_arr_foreach(arr, idx, max, item)
     {
-        if (!json_i64(item, &c->item_ids[idx]))
+        if (!json_i64(item, &(*ids)[idx]))
             return PROTOCOL_ERR_ARGS;
-        c->item_id_count = idx + 1;
+        *count = idx + 1;
     }
     return PROTOCOL_OK;
+}
+
+static int parse_item_ids(yyjson_val *args, protocol_command *c)
+{
+    return parse_ids(args, "item_ids", &c->item_ids, &c->item_id_count);
 }
 
 /* Opcjonalne "position" (liczba). */
@@ -725,7 +750,22 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
             return PROTOCOL_ERR_ARGS;
         break;
     case PROTOCOL_CMD_QUEUE_ADD:
+    case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
         rc = parse_queue_add(args, c);
+        break;
+    case PROTOCOL_CMD_QUEUE_INSERT:
+        rc = parse_queue_add(args, c);
+        if (rc == PROTOCOL_OK)
+            rc = parse_position(args, c);
+        break;
+    case PROTOCOL_CMD_QUEUE_REMOVE:
+        rc = parse_ids(args, "indices", &c->indices, &c->index_count);
+        break;
+    case PROTOCOL_CMD_QUEUE_MOVE:
+        if (!json_i64(yyjson_obj_get(args, "from"), &c->move_from) ||
+            !json_i64(yyjson_obj_get(args, "count"), &c->move_count) ||
+            !json_i64(yyjson_obj_get(args, "to"), &c->move_to))
+            return PROTOCOL_ERR_ARGS;
         break;
     case PROTOCOL_CMD_QUEUE_REPLACE:
         rc = parse_queue_add(args, c);
@@ -1166,15 +1206,31 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
         chk(ok, yyjson_mut_obj_add_int(doc, args, "volume", c->volume));
         break;
     case PROTOCOL_CMD_QUEUE_ADD:
-    case PROTOCOL_CMD_QUEUE_REPLACE: {
+    case PROTOCOL_CMD_QUEUE_REPLACE:
+    case PROTOCOL_CMD_QUEUE_INSERT:
+    case PROTOCOL_CMD_QUEUE_PLAY_NEXT: {
         yyjson_mut_val *uris = yyjson_mut_arr(doc);
         for (size_t i = 0; i < c->uri_count; i++)
             chk(ok, yyjson_mut_arr_add_str(doc, uris, c->uris[i]));
         chk(ok, yyjson_mut_obj_add_val(doc, args, "uris", uris));
         if (c->cmd == PROTOCOL_CMD_QUEUE_REPLACE)
             chk(ok, yyjson_mut_obj_add_int(doc, args, "play_index", c->play_index));
+        if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT)
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "position", c->position));
         break;
     }
+    case PROTOCOL_CMD_QUEUE_REMOVE: {
+        yyjson_mut_val *indices = yyjson_mut_arr(doc);
+        for (size_t i = 0; i < c->index_count; i++)
+            chk(ok, yyjson_mut_arr_add_int(doc, indices, c->indices[i]));
+        chk(ok, yyjson_mut_obj_add_val(doc, args, "indices", indices));
+        break;
+    }
+    case PROTOCOL_CMD_QUEUE_MOVE:
+        chk(ok, yyjson_mut_obj_add_int(doc, args, "from", c->move_from));
+        chk(ok, yyjson_mut_obj_add_int(doc, args, "count", c->move_count));
+        chk(ok, yyjson_mut_obj_add_int(doc, args, "to", c->move_to));
+        break;
     case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
         chk(ok, yyjson_mut_obj_add_str(doc, args, "path", c->path));

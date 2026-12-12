@@ -72,6 +72,10 @@ typedef enum {
     PROTOCOL_CMD_PLAYLIST_ADD,
     PROTOCOL_CMD_PLAYLIST_REMOVE,
     PROTOCOL_CMD_PLAYLIST_MOVE,
+    PROTOCOL_CMD_QUEUE_INSERT,
+    PROTOCOL_CMD_QUEUE_PLAY_NEXT,
+    PROTOCOL_CMD_QUEUE_REMOVE,
+    PROTOCOL_CMD_QUEUE_MOVE,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -200,7 +204,8 @@ typedef struct {
     /* set_volume */
     int volume;
 
-    /* queue_add, queue_replace, playlist_add: `uri_count` napisów; po
+    /* queue_add, queue_replace, queue_insert, queue_play_next, playlist_add:
+     * `uri_count` napisów; po
      * protocol_parse() tablica kończy się NULL-em */
     char **uris;
     size_t uri_count;
@@ -224,12 +229,23 @@ typedef struct {
      * null): has_description = pole jest; description NULL = null */
     bool has_description;
     const char *description;
-    /* playlist_add (opcjonalna: brak = koniec), playlist_move (wymagana) */
+    /* playlist_add (opcjonalna: brak = koniec), playlist_move i queue_insert
+     * (wymagana) */
     bool has_position;
     int64_t position;
     /* playlist_remove, playlist_move: `item_id_count` (> 0) id pozycji */
     int64_t *item_ids;
     size_t item_id_count;
+
+    /* queue_remove: `index_count` (> 0) pozycji kolejki (>= 0) */
+    int64_t *indices;
+    size_t index_count;
+
+    /* queue_move: blok `move_count` (>= 1) pozycji od `move_from` (>= 0) tak,
+     * że pierwsza stoi potem na `move_to` (>= 0) */
+    int64_t move_from;
+    int64_t move_count;
+    int64_t move_to;
 } protocol_command;
 
 typedef struct {
@@ -258,7 +274,8 @@ typedef struct {
     bool has_track;
     protocol_track track;
 
-    /* PROTOCOL_RESULT_QUEUE_ADD (queue_add, queue_replace) */
+    /* PROTOCOL_RESULT_QUEUE_ADD (queue_add, queue_replace, queue_insert,
+     * queue_play_next, playlist_add) */
     int64_t added;
 
     /* PROTOCOL_RESULT_FOLDER */

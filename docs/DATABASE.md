@@ -1,6 +1,6 @@
 # apollon — baza biblioteki
 
-Wersja schematu: **6**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
+Wersja schematu: **7**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
 jako SQL). Testy: `tests/test_db.c`.
 
 Ten dokument to kontrakt, tak jak `PROTOCOL.md`. GUI czyta bazę bezpośrednio z SQLite,
@@ -396,6 +396,28 @@ Pozycje czyta się `ORDER BY position` (jak `common/playlist_read.c`).
   w jednej transakcji `BEGIN IMMEDIATE`; po niej demon rozgłasza `playlists_changed`,
   a klient czyta bazę od nowa.
 
+### `queue_items` i `queue_state` — zapamiętana kolejka odtwarzania
+
+**Wewnętrzne demona: klienci ich nie czytają.** Kolejkę dostają przez `queue_list`
+(`PROTOCOL.md`), a ta w bazie bywa spóźniona o kilka sekund.
+
+| `queue_items` | Typ | Opis |
+| --- | --- | --- |
+| `position` | INTEGER PK | 0 … n−1 |
+| `uri` | TEXT NOT NULL | utwór w postaci kanonicznej; bez klucza obcego do `tracks` (plik może zniknąć) |
+| `play_next` | INTEGER NOT NULL | 1 = dodany przez `queue_play_next` i jeszcze niegrany |
+
+| `queue_state` | Typ | Opis |
+| --- | --- | --- |
+| `id` | INTEGER PK | zawsze 1 (jeden wiersz) |
+| `queue_index` | INTEGER NOT NULL | bieżąca pozycja; −1 = brak |
+| `position_ms` | INTEGER NOT NULL | miejsce w bieżącym utworze |
+| `saved_at` | INTEGER NOT NULL | czas zapisu, s od epoki |
+
+Pisze je wątek `daemon/queue_store.c` (własne połączenie, `BEGIN IMMEDIATE`): zawartość
+w całości (DELETE + INSERT w jednej transakcji, 10 000 pozycji ok. 25 ms z ASan), sam
+stan jednym `INSERT OR REPLACE`. Czyta raz, przy starcie demona.
+
 ## 4. Niezmienniki
 
 Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kaskadę:
@@ -446,3 +468,4 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | 4 | tabela `plays` (historia odsłuchań) i jej indeksy |
 | 5 | indeks `plays_counted_track` na `plays(counted, track_id)` |
 | 6 | tabele `playlists` i `playlist_items`, indeks `playlist_items_order` |
+| 7 | tabele `queue_items` i `queue_state` (zapamiętana kolejka demona) |

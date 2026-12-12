@@ -63,7 +63,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 ## M6 — Playlisty, kolejka i wyszukiwanie
 
 - [x] 1. Playlisty w demonie: tabele w bazie (migracja 6), polecenia IPC do ich edycji, zdarzenie `playlists_changed`, `apollonctl playlist`. Playlisty trzymają URI (pozycja bez pliku w bibliotece jest niedostępna i wraca sama po skanie); demon sprowadza URI `local:` do postaci kanonicznej skanera (`common/uri.c`), także w `queue_add`/`queue_replace`.
-- [ ] 2. Kolejka w demonie: wstawianie w dowolne miejsce, „odtwórz następne”, usuwanie i przestawianie pozycji oraz zapamiętanie kolejki po restarcie.
+- [x] 2. Kolejka w demonie: wstawianie w dowolne miejsce, „odtwórz następne”, usuwanie i przestawianie pozycji oraz zapamiętanie kolejki po restarcie. Polecenia `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move` (gapless zawsze zgodny z kolejką), `apollonctl queue`; kolejka w bazie (migracja 7), po starcie w pauzie na zapamiętanym miejscu.
 - [ ] 3. Playlisty w GUI, widok jak w Spotify: nagłówek z mozaiką okładek, lista utworów, zmiana kolejności przeciąganiem.
 - [ ] 4. Menu kontekstowe utworu i albumu: dodaj do playlisty, odtwórz następne, dodaj do kolejki.
 - [ ] 5. Panel kolejki z możliwością przestawiania.
