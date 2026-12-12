@@ -28,6 +28,18 @@
     } while (0)
 
 enum { PERF_TRACKS = 10000 };
+/* search-perf (--perf): wyszukiwanie globalne na 20 000 utworów i 50 000 odsłuchań. */
+enum { ALL_PERF_TRACKS = 20000, ALL_PERF_PLAYS = 50000, ALL_PERF_ROUNDS = 7 };
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define UNDER_ASAN 1
+#endif
+#endif
+#ifdef UNDER_ASAN
+#define ALL_PERF_MAX_MS 250.0 /* ASan jest 2–4× wolniejszy; próg 50 ms mierzy build-rel */
+#else
+#define ALL_PERF_MAX_MS 50.0
+#endif
 /* Na ASan i wolnej maszynie; łapie tylko przeszukiwanie całej tabeli zamiast indeksu. */
 #define PERF_MAX_MS 500.0
 
@@ -57,7 +69,7 @@ typedef struct {
     int year, disc, track;
 } spec;
 
-static int put(db *d, int64_t folder, const spec *t)
+static int put_id(db *d, int64_t folder, const spec *t, int64_t *id)
 {
     char *path = g_strdup_printf("C:/M/%s.flac", t->name);
     char *uri = g_strconcat("local:", path, NULL);
@@ -75,10 +87,15 @@ static int put(db *d, int64_t folder, const spec *t)
     r.track_no = t->track;
     r.duration_ms = 200000;
     r.rg_track_gain = r.rg_track_peak = r.rg_album_gain = r.rg_album_peak = NAN;
-    const int rc = db_track_put(d, &r, NULL);
+    const int rc = db_track_put(d, &r, id);
     g_free(uri);
     g_free(path);
     return rc;
+}
+
+static int put(db *d, int64_t folder, const spec *t)
+{
+    return put_id(d, folder, t, NULL);
 }
 
 /* ---- zapytania ----------------------------------------------------------- */
@@ -497,6 +514,318 @@ out:
     return failed;
 }
 
+/* ---- wyszukiwanie globalne (search_all) ------------------------------------ */
+
+static int play(db *d, int64_t track_id, const char *name, int times)
+{
+    char *uri = g_strdup_printf("local:C:/M/%s.flac", name);
+    int rc = DB_OK;
+    for (int i = 0; i < times && rc == DB_OK; i++) {
+        const db_play p = {.uri = uri,
+                           .track_id = track_id,
+                           .started_at = 1700000000 + i,
+                           .listened_ms = 200000,
+                           .duration_ms = 200000,
+                           .completed = true,
+                           .counted = true};
+        rc = db_play_add(d, &p, NULL);
+    }
+    g_free(uri);
+    return rc;
+}
+
+/* Nazwy jednej listy wyników rozdzielone "|". g_free(). */
+static char *names_of(const search_item *items, size_t n)
+{
+    GString *out = g_string_new(NULL);
+    for (size_t i = 0; i < n; i++) {
+        if (i > 0)
+            g_string_append_c(out, '|');
+        g_string_append(out, items[i].name != NULL ? items[i].name : "?");
+    }
+    return g_string_free(out, FALSE);
+}
+
+static const search_limits all_limits = {
+    .tracks = 50, .albums = 20, .artists = 20, .playlists = 20};
+
+/* Utwory frazy == expected (w kolejności). */
+static bool expect_tracks(search *s, const char *phrase, const char *expected)
+{
+    search_results r;
+    const int rc = search_all(s, phrase, &all_limits, &r);
+    char *got = rc == SEARCH_OK ? names_of(r.tracks, r.n_tracks) : NULL;
+    const bool ok = got != NULL && strcmp(got, expected) == 0;
+    if (!ok)
+        fprintf(stderr, "  \"%s\": utwory \"%s\", oczekiwano \"%s\"\n", phrase,
+                got != NULL ? got : search_error_text(rc), expected);
+    g_free(got);
+    search_results_clear(&r);
+    return ok;
+}
+
+/* Najlepszy wynik: rodzaj i nazwa. */
+static bool expect_best(search *s, const char *phrase, search_kind kind, const char *name)
+{
+    search_results r;
+    bool ok = search_all(s, phrase, &all_limits, &r) == SEARCH_OK && r.best_kind == kind;
+    const search_item *best = NULL;
+    if (ok) {
+        switch (kind) {
+        case SEARCH_KIND_ARTIST:
+            best = &r.artists[r.best_index];
+            break;
+        case SEARCH_KIND_ALBUM:
+            best = &r.albums[r.best_index];
+            break;
+        case SEARCH_KIND_TRACK:
+            best = &r.tracks[r.best_index];
+            break;
+        case SEARCH_KIND_PLAYLIST:
+            best = &r.playlists[r.best_index];
+            break;
+        default:
+            break;
+        }
+        ok = name == NULL ? best == NULL : best != NULL && g_strcmp0(best->name, name) == 0;
+    }
+    if (!ok)
+        fprintf(stderr, "  \"%s\": najlepszy %d \"%s\", oczekiwano %d \"%s\"\n", phrase,
+                (int)r.best_kind, best != NULL && best->name != NULL ? best->name : "-", (int)kind,
+                name != NULL ? name : "-");
+    search_results_clear(&r);
+    return ok;
+}
+
+static search_tier tier2(const char *phrase, const char *a, const char *b)
+{
+    const char *fields[2] = {a, b};
+    return search_rank_tier(phrase, fields, b != NULL ? 2 : 1);
+}
+
+static int test_all(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "wszystko.db", NULL);
+    db *d = NULL;
+    search *s = NULL;
+    int64_t folder = 0, playlist = 0;
+    search_results r = {0};
+    char *got = NULL;
+    static const spec lib[] = {
+        {"e1", "Echo", "Alfa", NULL, "Raz", 2001, 1, 1},
+        {"e2", "Echoes", "Beta", NULL, "Dwa", 2002, 1, 1},
+        {"e3", "Grecho", "Gamma", NULL, "Trzy", 2003, 1, 1},
+        {"e4", "Echo Park", "Delta", NULL, "Cztery", 2004, 1, 1},
+        {"e5", "Echo Beach", "Epsilon", NULL, "Pięć", 2005, 1, 1},
+        {"l1", "Łzy", "Kasia", NULL, "Kasia", 2006, 1, 1},
+        {"l2", "Lzy", "Zeta", NULL, "Sześć", 2007, 1, 1},
+        {"l3", "Żółć", "Kasia", NULL, "Kasia", 2006, 1, 2},
+        {"r1", "Creep", "Radiohead", NULL, "Pablo Honey", 1993, 1, 2},
+        {"r2", "Karma Police", "Radiohead", NULL, "OK Computer", 1997, 1, 6},
+        {"r3", "Creep Show", "Other Band", NULL, "Inne", 2010, 1, 1},
+        {"r4", "Anyone Can Play Guitar", "Radiohead", NULL, "Pablo Honey", 1993, 1, 3},
+        {"p1", "Money", "Pink Floyd", NULL, "The Dark Side of the Moon", 1973, 1, 6},
+        {"p2", "Time", "Pink Floyd", NULL, "The Dark Side of the Moon", 1973, 1, 4},
+        {"p3", "Pink Moon", "Nick Drake", NULL, "Pink Moon", 1972, 1, 1},
+    };
+    int64_t ids[G_N_ELEMENTS(lib)];
+
+    fprintf(stderr, "wyszukiwanie globalne\n");
+    /* Tier bez bazy. */
+    CHECK(tier2("echo", "echo", NULL) == SEARCH_TIER_EXACT);
+    CHECK(tier2("echo", "echoes", NULL) == SEARCH_TIER_WORD_PREFIX);
+    CHECK(tier2("echo", "grecho", NULL) == SEARCH_TIER_INFIX);
+    CHECK(tier2("ec", "grecho", NULL) == SEARCH_TIER_NONE); /* < 3 znaki: same prefiksy */
+    CHECK(tier2("radiohead creep", "creep", "radiohead") == SEARCH_TIER_EXACT);
+    CHECK(tier2("creep radiohead", "creep", "radiohead") == SEARCH_TIER_EXACT);
+    CHECK(tier2("radio cre", "creep", "radiohead") == SEARCH_TIER_WORD_PREFIX);
+    CHECK(tier2("radio eep", "creep", "radiohead") == SEARCH_TIER_INFIX);
+    CHECK(tier2("radio xyz", "creep", "radiohead") == SEARCH_TIER_NONE);
+    CHECK(tier2("", "creep", NULL) == SEARCH_TIER_NONE);
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/M", &folder) == DB_OK);
+    for (size_t i = 0; i < G_N_ELEMENTS(lib); i++)
+        CHECK(put_id(d, folder, &lib[i], &ids[i]) == DB_OK);
+    CHECK(db_playlist_create(d, "Moja Łąka", NULL, &playlist) == DB_OK);
+    CHECK(db_playlist_create(d, "Kasia", NULL, &playlist) == DB_OK);
+    /* Remis tieru „echo”: Echo Beach (3) > Echo Park (1) > Echoes (0). */
+    CHECK(play(d, ids[4], lib[4].name, 3) == DB_OK && play(d, ids[3], lib[3].name, 1) == DB_OK);
+    CHECK(search_open(path, &s) == SEARCH_OK);
+
+    /* Dokładne > początek słowa (remis → odsłuchania) > środek słowa. */
+    CHECK(expect_tracks(s, "echo", "Echo|Echo Beach|Echo Park|Echoes|Grecho"));
+    CHECK(expect_tracks(s, "ECHO", "Echo|Echo Beach|Echo Park|Echoes|Grecho"));
+    CHECK(expect_tracks(s, "ec", "Echo Beach|Echo Park|Echo|Echoes")); /* bez Grecho */
+    /* Nowe odsłuchania (inne połączenie) dochodzą do pamięci uchwytu. */
+    CHECK(play(d, ids[1], lib[1].name, 5) == DB_OK);
+    CHECK(expect_tracks(s, "echo", "Echo|Echoes|Echo Beach|Echo Park|Grecho"));
+
+    /* Polskie znaki w obie strony. */
+    /* Oba dokładne, bez odsłuchań, ten sam klucz — kolejność id. */
+    CHECK(expect_tracks(s, "lzy", "Łzy|Lzy"));
+    CHECK(search_all(s, "łzy", &all_limits, &r) == SEARCH_OK && r.n_tracks == 2);
+    CHECK(r.tracks[0].tier == SEARCH_TIER_EXACT && r.tracks[1].tier == SEARCH_TIER_EXACT);
+    search_results_clear(&r);
+    CHECK(expect_tracks(s, "zolc", "Żółć"));
+    CHECK(expect_tracks(s, "ŻÓŁĆ", "Żółć"));
+
+    /* Wiele słów: tier dla całego utworu. */
+    CHECK(search_all(s, "radiohead creep", &all_limits, &r) == SEARCH_OK);
+    CHECK(r.n_tracks >= 1 && strcmp(r.tracks[0].name, "Creep") == 0);
+    CHECK(r.tracks[0].tier == SEARCH_TIER_EXACT && r.best_kind == SEARCH_KIND_TRACK);
+    search_results_clear(&r);
+    CHECK(search_all(s, "creep radiohead", &all_limits, &r) == SEARCH_OK);
+    CHECK(r.n_tracks >= 1 && strcmp(r.tracks[0].name, "Creep") == 0);
+    search_results_clear(&r);
+    CHECK(expect_tracks(s, "creep", "Creep|Creep Show"));
+    CHECK(expect_best(s, "pink floyd", SEARCH_KIND_ARTIST, "Pink Floyd"));
+    CHECK(expect_best(s, "radiohead", SEARCH_KIND_ARTIST, "Radiohead"));
+    CHECK(expect_best(s, "pablo honey", SEARCH_KIND_ALBUM, "Pablo Honey"));
+    CHECK(expect_best(s, "echo", SEARCH_KIND_TRACK, "Echo"));
+    CHECK(expect_best(s, "moja laka", SEARCH_KIND_PLAYLIST, "Moja Łąka"));
+    /* Remis tieru i odsłuchań: wykonawca > album > utwór > playlista. */
+    CHECK(expect_best(s, "kasia", SEARCH_KIND_ARTIST, "Kasia"));
+
+    /* Albumy i wykonawcy zgrupowani (jeden wpis mimo kilku utworów). */
+    CHECK(search_all(s, "pink", &all_limits, &r) == SEARCH_OK);
+    got = names_of(r.albums, r.n_albums);
+    CHECK(strcmp(got, "Pink Moon|The Dark Side of the Moon") == 0);
+    g_free(got);
+    got = names_of(r.artists, r.n_artists);
+    CHECK(strcmp(got, "Pink Floyd") == 0); /* Nick Drake: „pink” tylko w tytule albumu */
+    g_free(got);
+    got = NULL;
+    search_results_clear(&r);
+    /* Album przez wykonawcę albumu + tytuł. */
+    CHECK(search_all(s, "radiohead pablo", &all_limits, &r) == SEARCH_OK);
+    CHECK(r.n_albums == 1 && strcmp(r.albums[0].name, "Pablo Honey") == 0);
+    CHECK(r.albums[0].tier == SEARCH_TIER_WORD_PREFIX);
+    search_results_clear(&r);
+
+    /* Playlisty po nazwie, bez polskich znaków. */
+    CHECK(search_all(s, "laka", &all_limits, &r) == SEARCH_OK);
+    CHECK(r.n_playlists == 1 && strcmp(r.playlists[0].name, "Moja Łąka") == 0);
+    CHECK(r.n_tracks == 0 && r.n_albums == 0);
+    search_results_clear(&r);
+
+    /* Limity, pusta fraza, brak wyników. */
+    {
+        const search_limits one = {.tracks = 1};
+        CHECK(search_all(s, "echo", &one, &r) == SEARCH_OK);
+        CHECK(r.n_tracks == 1 && r.n_albums == 0 && r.n_artists == 0 && r.n_playlists == 0);
+        search_results_clear(&r);
+    }
+    CHECK(search_all(s, "  ", &all_limits, &r) == SEARCH_OK && r.best_kind == SEARCH_KIND_NONE &&
+          r.n_tracks == 0);
+    CHECK(search_all(s, "xyzzy", &all_limits, &r) == SEARCH_OK && r.best_kind == SEARCH_KIND_NONE &&
+          r.n_tracks + r.n_albums + r.n_artists == 0);
+    CHECK(search_all(NULL, "x", &all_limits, &r) == SEARCH_ERR_INVAL);
+    CHECK(search_all(s, "x", NULL, &r) == SEARCH_ERR_INVAL);
+
+out:
+    g_free(got);
+    search_results_clear(&r);
+    search_close(s);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
+/* --perf: 20 000 utworów, 50 000 odsłuchań; mediana search_all < 50 ms (release). */
+static int test_all_perf(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "wszystko-wydajność.db", NULL);
+    db *d = NULL;
+    search *s = NULL;
+    int64_t folder = 0;
+    int64_t *ids = g_new0(int64_t, ALL_PERF_TRACKS);
+    static const char *const words[] = {
+        "żółw",  "łódź",  "gęś",    "jaźń",  "miłość", "słońce", "księżyc", "wiatr",
+        "morze", "zima",  "lato",   "noc",   "dzień",  "ogień",  "woda",    "ziemia",
+        "beat",  "dance", "love",   "night", "fire",   "rain",   "ocean",   "dream",
+        "żaba",  "ćma",   "źródło", "śnieg", "pył",    "kwiat",  "drzewo",  "sen",
+    };
+    const int nwords = (int)G_N_ELEMENTS(words);
+
+    fprintf(stderr, "wyszukiwanie globalne: wydajność\n");
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/M", &folder) == DB_OK);
+    CHECK(db_begin(d) == DB_OK);
+    for (int i = 0; i < ALL_PERF_TRACKS; i++) {
+        char name[32], title[96], artist[64], album[64];
+        g_snprintf(name, sizeof(name), "q%05d", i);
+        g_snprintf(title, sizeof(title), "%s %s %d", words[i % nwords],
+                   words[(i / nwords + 3) % nwords], i);
+        g_snprintf(artist, sizeof(artist), "Wykonawca %s %d", words[(i * 7) % nwords], i % 400);
+        g_snprintf(album, sizeof(album), "Album %s %d", words[(i * 13) % nwords], i / 10);
+        const spec t = {name, title, artist, NULL, album, 1970 + i % 50, 1, i % 10 + 1};
+        if (put_id(d, folder, &t, &ids[i]) != DB_OK) {
+            failed = 1;
+            break;
+        }
+    }
+    CHECK(!failed);
+    for (int i = 0; i < ALL_PERF_PLAYS && !failed; i++) {
+        const int t = (int)(((int64_t)i * 7919) % ALL_PERF_TRACKS) % (ALL_PERF_TRACKS / 3);
+        char name[32];
+        g_snprintf(name, sizeof(name), "q%05d", t);
+        if (play(d, ids[t], name, 1) != DB_OK)
+            failed = 1;
+    }
+    CHECK(!failed);
+    CHECK(db_commit(d) == DB_OK);
+    CHECK(search_open(path, &s) == SEARCH_OK);
+    {
+        const gint64 t0 = g_get_monotonic_time();
+        CHECK(search_warm(s) == SEARCH_OK);
+        printf("  search_warm (nazwy, odsłuchania): %.2f ms\n",
+               (double)(g_get_monotonic_time() - t0) / 1000.0);
+    }
+
+    static const char *const queries[] = {"a",       "s",          "lo",   "love",
+                                          "ksiezyc", "love night", "łódź", "wykonawca morze 12",
+                                          "rze",     "xyzzy"};
+    const search_limits limits = {.tracks = 500, .albums = 50, .artists = 50, .playlists = 50};
+    double worst_median = 0;
+    for (size_t q = 0; q < G_N_ELEMENTS(queries); q++) {
+        double ms[ALL_PERF_ROUNDS];
+        size_t n = 0;
+        for (int round = 0; round < ALL_PERF_ROUNDS; round++) {
+            search_results r;
+            const gint64 t0 = g_get_monotonic_time();
+            const int rc = search_all(s, queries[q], &limits, &r);
+            ms[round] = (double)(g_get_monotonic_time() - t0) / 1000.0;
+            n = r.n_tracks + r.n_albums + r.n_artists;
+            search_results_clear(&r);
+            CHECK(rc == SEARCH_OK);
+        }
+        const double first = ms[0];
+        for (int i = 1; i < ALL_PERF_ROUNDS; i++)
+            for (int j = i; j > 0 && ms[j] < ms[j - 1]; j--) {
+                const double t = ms[j];
+                ms[j] = ms[j - 1];
+                ms[j - 1] = t;
+            }
+        const double median = ms[ALL_PERF_ROUNDS / 2];
+        printf("  %-20s %4zu wyników  pierwszy %7.2f ms  mediana %7.2f ms\n", queries[q], n, first,
+               median);
+        worst_median = MAX(worst_median, median);
+    }
+    printf("search_all: %d utworów, %d odsłuchań, najgorsza mediana %.2f ms (próg %.0f ms)\n",
+           ALL_PERF_TRACKS, ALL_PERF_PLAYS, worst_median, ALL_PERF_MAX_MS);
+    CHECK(worst_median < ALL_PERF_MAX_MS);
+
+out:
+    search_close(s);
+    db_close(d);
+    g_free(ids);
+    g_free(path);
+    return failed;
+}
+
 static int test_summary(const char *base)
 {
     int failed = 0;
@@ -543,13 +872,17 @@ int main(int argc, char **argv)
     char **args = NULL;
     if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
         return 1;
+    const bool perf = argc > 1 && g_strcmp0(args[1], "--perf") == 0;
     g_strfreev(args);
 
     char *base = g_dir_make_tmp("apollon-szukanie-XXXXXX", NULL);
     if (base == NULL)
         return 1;
-    const int failed = test_fold() != 0 || test_queries(base) != 0 || test_updates(base) != 0 ||
-                       test_read_only(base) != 0 || test_summary(base) != 0 || test_perf(base) != 0;
+    const int failed = perf ? test_all_perf(base) != 0
+                            : test_fold() != 0 || test_queries(base) != 0 ||
+                                  test_updates(base) != 0 || test_read_only(base) != 0 ||
+                                  test_summary(base) != 0 || test_all(base) != 0 ||
+                                  test_perf(base) != 0;
     remove_tree(base);
     g_free(base);
     if (!failed)

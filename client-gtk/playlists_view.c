@@ -44,21 +44,22 @@ static void card_update(GtkWidget *card, ApollonPlaylistInfo *p, cover_cache *co
     g_free(tracks);
 }
 
+#define CARD_ITEM "apollon-playlist"
+#define CARD_HANDLER "apollon-handler"
+#define CARD_COVERS "apollon-covers"
+
 static void on_card_revision(GObject *info, GParamSpec *pspec, gpointer user)
 {
     (void)pspec;
     GtkWidget *card = user;
-    ApollonPlaylistsView *view = g_object_get_data(G_OBJECT(card), "apollon-view");
-    card_update(card, APOLLON_PLAYLIST_INFO(info), view->covers);
+    card_update(card, APOLLON_PLAYLIST_INFO(info), g_object_get_data(G_OBJECT(card), CARD_COVERS));
 }
 
-static void card_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
+GtkWidget *apollon_playlist_card_new(void)
 {
-    (void)f;
     GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(card, "album-card");
     gtk_widget_add_css_class(card, "playlist-card");
-    g_object_set_data(G_OBJECT(card), "apollon-view", user);
     GtkWidget *cover = apollon_playlist_cover_new(256);
     gtk_widget_add_css_class(cover, "cover");
     gtk_widget_add_css_class(cover, "playlist-card-cover");
@@ -72,7 +73,41 @@ static void card_setup(GtkSignalListItemFactory *f, GObject *object, gpointer us
     GtkWidget *count = gtk_inscription_new(NULL);
     gtk_widget_add_css_class(count, "secondary");
     gtk_box_append(GTK_BOX(card), count);
-    gtk_list_item_set_child(GTK_LIST_ITEM(object), card);
+    return card;
+}
+
+void apollon_playlist_card_bind(GtkWidget *card, ApollonPlaylistInfo *p, cover_cache *covers)
+{
+    g_return_if_fail(GTK_IS_WIDGET(card));
+    ApollonPlaylistInfo *old = g_object_get_data(G_OBJECT(card), CARD_ITEM);
+    if (old != NULL) {
+        const gulong id = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(card), CARD_HANDLER));
+        if (id != 0)
+            g_signal_handler_disconnect(old, id);
+        g_object_set_data(G_OBJECT(card), CARD_HANDLER, NULL);
+        g_object_set_data(G_OBJECT(card), CARD_ITEM, NULL); /* oddaje referencję */
+    }
+    g_object_set_data(G_OBJECT(card), CARD_COVERS, covers);
+    if (p == NULL) {
+        apollon_playlist_cover_set(card_cover(card), NULL, NULL);
+        return;
+    }
+    g_object_set_data_full(G_OBJECT(card), CARD_ITEM, g_object_ref(p), g_object_unref);
+    card_update(card, p, covers);
+    const gulong id = g_signal_connect(p, "notify::revision", G_CALLBACK(on_card_revision), card);
+    g_object_set_data(G_OBJECT(card), CARD_HANDLER, GSIZE_TO_POINTER(id));
+}
+
+ApollonPlaylistInfo *apollon_playlist_card_get(GtkWidget *card)
+{
+    return g_object_get_data(G_OBJECT(card), CARD_ITEM);
+}
+
+static void card_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
+{
+    (void)f;
+    (void)user;
+    gtk_list_item_set_child(GTK_LIST_ITEM(object), apollon_playlist_card_new());
 }
 
 static void card_bind(GtkSignalListItemFactory *f, GObject *object, gpointer user)
@@ -80,11 +115,8 @@ static void card_bind(GtkSignalListItemFactory *f, GObject *object, gpointer use
     (void)f;
     ApollonPlaylistsView *view = user;
     GtkListItem *li = GTK_LIST_ITEM(object);
-    GtkWidget *card = gtk_list_item_get_child(li);
     ApollonPlaylistInfo *p = gtk_list_item_get_item(li);
-    card_update(card, p, view->covers);
-    const gulong id = g_signal_connect(p, "notify::revision", G_CALLBACK(on_card_revision), card);
-    g_object_set_data(G_OBJECT(card), "apollon-handler", GSIZE_TO_POINTER(id));
+    apollon_playlist_card_bind(gtk_list_item_get_child(li), p, view->covers);
     gtk_list_item_set_accessible_label(li, apollon_playlist_info_get_name(p));
 }
 
@@ -92,14 +124,7 @@ static void card_unbind(GtkSignalListItemFactory *f, GObject *object, gpointer u
 {
     (void)f;
     (void)user;
-    GtkListItem *li = GTK_LIST_ITEM(object);
-    GtkWidget *card = gtk_list_item_get_child(li);
-    const gulong id = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(card), "apollon-handler"));
-    gpointer p = gtk_list_item_get_item(li);
-    if (id != 0 && p != NULL)
-        g_signal_handler_disconnect(p, id);
-    g_object_set_data(G_OBJECT(card), "apollon-handler", NULL);
-    apollon_playlist_cover_set(card_cover(card), NULL, NULL);
+    apollon_playlist_card_bind(gtk_list_item_get_child(GTK_LIST_ITEM(object)), NULL, NULL);
 }
 
 /* ---- widok ------------------------------------------------------------------- */

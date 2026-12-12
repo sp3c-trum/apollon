@@ -634,3 +634,44 @@ char *ui_text_added(int64_t added_at, int64_t now)
     g_date_time_unref(today);
     return text;
 }
+
+char *ui_text_search_empty(const char *phrase)
+{
+    /* Translators: widok „Wyniki” bez wyników; %s = wpisana fraza. */
+    return g_strdup_printf(_("Brak wyników dla „%s”"), phrase != NULL ? phrase : "");
+}
+
+/* "Rodzaj · szczegół" albo sam rodzaj. */
+static char *kind_with(const char *kind, const char *detail)
+{
+    if (detail == NULL || detail[0] == '\0')
+        return g_strdup(kind);
+    return g_strdup_printf("%s · %s", kind, detail);
+}
+
+char *ui_text_search_album(const char *artist)
+{
+    /* Translators: rodzaj najlepszego wyniku wyszukiwania. */
+    return kind_with(_("Album"), artist);
+}
+
+char *ui_text_search_track(const char *artist)
+{
+    /* Translators: rodzaj najlepszego wyniku wyszukiwania. */
+    return kind_with(_("Utwór"), artist);
+}
+
+char *ui_text_search_artist(void)
+{
+    /* Translators: rodzaj najlepszego wyniku wyszukiwania. */
+    return g_strdup(_("Wykonawca"));
+}
+
+char *ui_text_search_playlist(int64_t tracks)
+{
+    char *count = tracks >= 0 ? ui_text_tracks(tracks) : NULL;
+    /* Translators: rodzaj najlepszego wyniku wyszukiwania. */
+    char *out = kind_with(_("Playlista"), count);
+    g_free(count);
+    return out;
+}

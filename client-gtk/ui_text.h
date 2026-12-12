@@ -192,4 +192,17 @@ char *ui_text_now_from_album_markup(const char *album);
  */
 char *ui_text_added(int64_t added_at, int64_t now);
 
+/* Pusty wynik wyszukiwania: "Brak wyników dla „fraza”". g_free(). */
+char *ui_text_search_empty(const char *phrase);
+
+/*
+ * Podpis najlepszego wyniku: rodzaj i to, co go wyróżnia —
+ * "Album · Radiohead", "Utwór · Radiohead", "Wykonawca", "Playlista · 12 utworów".
+ * detail NULL/pusty = sam rodzaj; tracks < 0 = bez liczby. g_free().
+ */
+char *ui_text_search_album(const char *artist);
+char *ui_text_search_track(const char *artist);
+char *ui_text_search_artist(void);
+char *ui_text_search_playlist(int64_t tracks);
+
 #endif

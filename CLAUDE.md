@@ -526,6 +526,28 @@ bieżącym krokiem i odhacz go po skończeniu.
   app.c pobiera dopiero po pierwszej klatce (gui-startup-perf ma wariant
   z kolejką 10 000; APOLLON_STARTUP_TRACE_QUEUE: „gotowe” czeka na kolejkę).
   Ctrl+Q = panel, wyjście Ctrl+Shift+Q (apollon_app_install_accels).
+- Wyszukiwanie globalne (M6.6): search_all() w common/search.c (apollonctl
+  dalej używa search_query). Tiery EXACT/WORD_PREFIX/INFIX liczone w C na
+  złożonych polach całego utworu (search_rank_tier); INFIX (instr) tylko dla
+  fraz ≥ SEARCH_INFIX_MIN (3) znaków. Fraza < 3 znaków idzie FTS5 bez bm25
+  (bm25 dla „a” to ~55 ms), najpierw trafienia w tytule. Nazwy albumów
+  i wykonawców oraz odsłuchania trzyma pamięć uchwytu, odświeżana przy zmianie
+  PRAGMA data_version (plays przyrostowo); search_warm() ładuje ją z góry
+  (GUI robi to w tle przy set_library). Najlepszy wynik: tier, plays, remis
+  wykonawca > album > utwór > playlista. GUI: ApollonSearch
+  (client-gtk/search_model.c, GTask, numer zlecenia, wymienny runner dla
+  testów), ApollonSearchView (search_view.c, korzeń AdwBreakpointBin — punkt
+  przełamania liczy szerokość treści, nie okna), ApollonCardRow (card_row.c:
+  tyle kart, ile mieści min-width z CSS; reszta child-visible FALSE).
+  Okno: strona "search" w view_stack, nav_list na czas wyników SINGLE bez
+  zaznaczenia; gui.ini nigdy nie dostaje "search" (zapisuje search_return).
+  Enter przy zapytaniu w toku pamięta numer zlecenia i frazę — aktywuje
+  dopiero wynik tej frazy. Esc wyników jest w skrócie okna (capture) tylko
+  przy fokusie w polu, w wynikach albo nigdzie. Odświeżenie po "changed"
+  biblioteki/playlist scala listy po obiektach (karty i fokus zostają).
+  Karta playlisty z playlists_view.c (apollon_playlist_card_new/_bind)
+  służy też wynikom. ApollonSquare w karcie najlepszego wyniku dawał
+  ostrzeżenie GTK (min > nat) — okładka ma stały rozmiar z CSS.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

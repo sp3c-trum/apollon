@@ -24,6 +24,15 @@ G_DECLARE_FINAL_TYPE(ApollonPlaylistsView, apollon_playlists_view, APOLLON, PLAY
 void apollon_playlists_view_set_playlists(ApollonPlaylistsView *view, ApollonPlaylists *pl,
                                           cover_cache *covers);
 
+/*
+ * Karta playlisty (mozaika, nazwa, liczba utworów) — ta sama w siatce
+ * Playlist i w wynikach wyszukiwania. bind z NULL odpina; karta śledzi
+ * notify::revision podpiętej playlisty.
+ */
+GtkWidget *apollon_playlist_card_new(void);
+void apollon_playlist_card_bind(GtkWidget *card, ApollonPlaylistInfo *p, cover_cache *covers);
+ApollonPlaylistInfo *apollon_playlist_card_get(GtkWidget *card); /* NULL po odpięciu */
+
 /* Do testów: siatka kart i czy widać stan pusty. */
 GtkGridView *apollon_playlists_view_get_grid(ApollonPlaylistsView *view);
 gboolean apollon_playlists_view_is_empty(ApollonPlaylistsView *view);

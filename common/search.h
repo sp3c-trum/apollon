@@ -77,6 +77,81 @@ int search_query(search *s, const char *phrase, int limit, search_order order, s
 /* NULL wolno. */
 void search_hits_free(search_hit *hits, size_t count);
 
+/* ---- wyszukiwanie globalne (GUI: widok „Wyniki”) ------------------------------- */
+
+/*
+ * Jakość dopasowania frazy do pól (tekst po search_fold()). Większe = lepsze.
+ *  - EXACT: fraza równa polu głównemu albo „pole2 pole1” / „pole1 pole2”
+ *    (utwór: tytuł albo „wykonawca tytuł” / „tytuł wykonawca”);
+ *  - WORD_PREFIX: każde słowo frazy jest początkiem jakiegoś słowa któregoś pola;
+ *  - INFIX: każde słowo frazy jest gdzieś w środku któregoś pola — tylko dla
+ *    fraz od SEARCH_INFIX_MIN znaków (bez odstępów), krótsze to same prefiksy.
+ */
+typedef enum {
+    SEARCH_TIER_NONE = 0,
+    SEARCH_TIER_INFIX = 1,
+    SEARCH_TIER_WORD_PREFIX = 2,
+    SEARCH_TIER_EXACT = 3,
+} search_tier;
+
+#define SEARCH_INFIX_MIN 3
+
+/*
+ * Tier frazy `folded_phrase` (już po search_fold) względem `fields` (po
+ * search_fold, NULL wolno): fields[0] — pole główne, fields[1] — drugie do
+ * dokładnych par. Pusta fraza → NONE.
+ */
+search_tier search_rank_tier(const char *folded_phrase, const char *const *fields, size_t n_fields);
+
+typedef enum {
+    SEARCH_KIND_NONE = 0,
+    SEARCH_KIND_ARTIST,
+    SEARCH_KIND_ALBUM,
+    SEARCH_KIND_TRACK,
+    SEARCH_KIND_PLAYLIST,
+} search_kind;
+
+typedef struct {
+    int64_t id;
+    char *uri;  /* tylko utwory */
+    char *name; /* tytuł utworu / albumu, nazwa wykonawcy / playlisty; może być NULL */
+    search_tier tier;
+    int64_t plays; /* odsłuchania (counted) utworu, albumu, wykonawcy; playlisty: 0 */
+} search_item;
+
+typedef struct {
+    search_item *tracks, *albums, *artists, *playlists;
+    size_t n_tracks, n_albums, n_artists, n_playlists;
+    /* Najlepszy wynik: rodzaj i indeks w jego liście (NONE = brak wyników). */
+    search_kind best_kind;
+    size_t best_index;
+} search_results;
+
+/* Najwięcej wyników na listę (0 = tej listy nie liczyć). */
+typedef struct {
+    int tracks, albums, artists, playlists;
+} search_limits;
+
+/*
+ * Wyszukiwanie we wszystkim (jedna migawka bazy): utwory (FTS5 — początki
+ * słów, plus podciąg w złożonych kolumnach dla fraz od SEARCH_INFIX_MIN
+ * znaków), albumy (tytuł + wykonawca albumu), wykonawcy, playlisty (nazwa).
+ * Każda lista: tier malejąco, potem odsłuchania malejąco, potem nazwa.
+ * Najlepszy wynik: najwyższy tier, potem odsłuchania, przy remisie
+ * wykonawca > album > utwór > playlista. Odsłuchania i złożone nazwy
+ * albumów/wykonawców uchwyt trzyma między zapytaniami (odświeża, gdy baza
+ * się zmieni). Wynik: search_results_clear().
+ */
+int search_all(search *s, const char *phrase, const search_limits *limits, search_results *out);
+void search_results_clear(search_results *r); /* NULL wolno */
+
+/*
+ * Wczytuje pamięć uchwytu (nazwy albumów i wykonawców, odsłuchania) bez
+ * zapytania — pierwsze search_all na 20 000 utworach kosztuje inaczej
+ * ok. 150 ms. GUI woła to w tle, zanim ktoś zacznie pisać.
+ */
+int search_warm(search *s);
+
 /* Stan biblioteki do paska bocznego GUI (jedna migawka bazy). */
 typedef struct {
     int64_t folders;    /* liczba folderów biblioteki */

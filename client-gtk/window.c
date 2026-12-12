@@ -17,6 +17,7 @@
 #include "playlist_view.h"
 #include "playlists_view.h"
 #include "queue_panel.h"
+#include "search_view.h"
 #include "track_actions.h"
 #include "tracks_view.h"
 
@@ -37,6 +38,15 @@ struct _ApollonWindow {
     ApollonNowView *now_view;
     gboolean now_open;
     GtkWidget *search_entry;
+    ApollonSearchView *search_view;
+    /* Wyszukiwanie globalne (M6.6): model wyników, czy widać „Wyniki” i dokąd wrócić. */
+    ApollonSearch *search;
+    gboolean searching;
+    char *search_return;
+    /* Enter w polu przed wynikiem tej frazy: gra/otwiera z odpowiedzi (numer zlecenia). */
+    guint activate_serial;
+    char *activate_phrase;
+    gulong search_changed_id;
     AdwToastOverlay *toast_overlay;
     ApollonAlbumsView *albums_view;
     AdwNavigationView *albums_nav, *artists_nav;
@@ -99,7 +109,8 @@ void apollon_window_save_settings(ApollonWindow *win)
     s.maximized = gtk_window_is_maximized(w);
     s.queue_panel = adw_overlay_split_view_get_show_sidebar(win->queue_split);
     s.has_position = platform_window_get_position(w, &s.x, &s.y);
-    s.view = g_strdup(apollon_window_get_view(win));
+    /* „Wyniki” nie trafiają do gui.ini: widok sprzed wyszukiwania. */
+    s.view = g_strdup(win->searching ? win->search_return : apollon_window_get_view(win));
     s.albums_sort =
         g_strdup(apollon_album_sort_name(apollon_albums_view_get_sort(win->albums_view)));
     s.artists_sort =
@@ -163,12 +174,16 @@ static gboolean apollon_window_close_request(GtkWindow *window)
 
 /* ---- widoki ---------------------------------------------------------------- */
 
+static void search_mode_off(ApollonWindow *win);
+
 static void on_nav_selected(GtkListBox *list, GtkListBoxRow *row, gpointer user)
 {
     (void)list;
     ApollonWindow *win = user;
     if (row == NULL)
         return;
+    /* Wybór widoku w panelu zamyka „Wyniki” (tekst w polu zostaje). */
+    search_mode_off(win);
     const char *name = gtk_widget_get_name(GTK_WIDGET(row));
     if (g_strcmp0(gtk_stack_get_visible_child_name(win->view_stack), name) == 0)
         return;
@@ -208,6 +223,203 @@ gboolean apollon_window_set_view(ApollonWindow *win, const char *name)
 }
 
 static void bind_playlists(ApollonWindow *win);
+
+/* ---- wyszukiwanie globalne (M6.6) ------------------------------------------------ */
+
+/*
+ * „Wyniki” to strona "search" w view_stack bez wiersza w panelu: pierwsza
+ * fraza zapamiętuje bieżący widok i odznacza panel (tryb SINGLE — BROWSE nie
+ * pozwala odznaczyć), Esc albo pusta fraza wraca do niego, wybór widoku
+ * w panelu kończy wyniki. Stosy nawigacji Albumów, Wykonawców i Playlist
+ * zostają nietknięte.
+ */
+static void search_mode_on(ApollonWindow *win)
+{
+    if (win->searching)
+        return;
+    if (win->now_open)
+        apollon_window_close_now_playing(win);
+    g_free(win->search_return);
+    win->search_return = g_strdup(apollon_window_get_view(win));
+    win->searching = TRUE;
+    gtk_list_box_set_selection_mode(win->nav_list, GTK_SELECTION_SINGLE);
+    gtk_list_box_unselect_all(win->nav_list);
+    gtk_stack_set_visible_child_name(win->view_stack, "search");
+}
+
+static void search_mode_off(ApollonWindow *win)
+{
+    if (!win->searching)
+        return;
+    win->searching = FALSE;
+    gtk_list_box_set_selection_mode(win->nav_list, GTK_SELECTION_BROWSE);
+}
+
+/* Koniec wyników: z powrotem do widoku sprzed wyszukiwania. */
+static void search_leave(ApollonWindow *win)
+{
+    if (!win->searching)
+        return;
+    char *back = g_strdup(win->search_return != NULL ? win->search_return : "albums");
+    search_mode_off(win);
+    if (!apollon_window_set_view(win, back))
+        apollon_window_set_view(win, "albums");
+    g_free(back);
+}
+
+static gboolean phrase_empty(const char *text)
+{
+    char *folded = search_fold(text);
+    const gboolean empty = folded == NULL || folded[0] == '\0';
+    g_free(folded);
+    return empty;
+}
+
+/* Fraza z pola: nowe zlecenie tylko przy innym tekście (opóźnione search-changed po Enter = nic).
+ */
+static void search_for(ApollonWindow *win, const char *text)
+{
+    if (g_strcmp0(text, apollon_search_get_phrase(win->search)) != 0)
+        apollon_search_query(win->search, text);
+    search_mode_on(win);
+}
+
+static void on_search_changed(GtkSearchEntry *entry, gpointer user)
+{
+    ApollonWindow *win = user;
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(entry));
+    if (phrase_empty(text)) {
+        win->activate_serial = 0;
+        if (apollon_search_get_phrase(win->search)[0] != '\0')
+            apollon_search_query(win->search, "");
+        search_leave(win);
+        return;
+    }
+    search_for(win, text);
+}
+
+/* Enter w polu: najlepszy wynik TEJ frazy — gdy jej wynik jeszcze nie przyszedł, z odpowiedzi. */
+static void on_search_activate(GtkSearchEntry *entry, gpointer user)
+{
+    ApollonWindow *win = user;
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(entry));
+    if (phrase_empty(text))
+        return;
+    search_for(win, text);
+    if (apollon_search_is_pending(win->search)) {
+        win->activate_serial = apollon_search_get_serial(win->search);
+        g_free(win->activate_phrase);
+        win->activate_phrase = g_strdup(text);
+        return;
+    }
+    win->activate_serial = 0;
+    apollon_search_view_activate_best(win->search_view);
+}
+
+/* Po widoku (connect_after): wynik zlecenia z Enter albo późniejszego odświeżenia tej frazy. */
+static void on_search_results(ApollonSearch *search, guint serial, gpointer user)
+{
+    ApollonWindow *win = user;
+    if (win->activate_serial == 0 || serial < win->activate_serial ||
+        g_strcmp0(apollon_search_get_phrase(search), win->activate_phrase) != 0)
+        return;
+    win->activate_serial = 0;
+    if (win->searching)
+        apollon_search_view_activate_best(win->search_view);
+}
+
+/* ↓ z pola: fokus w wynikach. */
+static gboolean on_search_key(GtkEventControllerKey *c, guint keyval, guint keycode,
+                              GdkModifierType state, gpointer user)
+{
+    (void)c;
+    (void)keycode;
+    ApollonWindow *win = user;
+    if ((state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SHIFT_MASK)) != 0 || !win->searching)
+        return FALSE;
+    if (keyval != GDK_KEY_Down && keyval != GDK_KEY_KP_Down)
+        return FALSE;
+    return apollon_search_view_focus_first(win->search_view);
+}
+
+static void on_search_leave_up(ApollonSearchView *view, gpointer user)
+{
+    (void)view;
+    ApollonWindow *win = user;
+    gtk_widget_grab_focus(win->search_entry);
+}
+
+/* Esc w polu albo w wynikach: czyści frazę i wraca do poprzedniego widoku. */
+static gboolean search_escape(ApollonWindow *win)
+{
+    if (!win->searching)
+        return FALSE;
+    GtkWidget *focus = gtk_root_get_focus(GTK_ROOT(win));
+    const gboolean in_entry = focus != NULL && (focus == win->search_entry ||
+                                                gtk_widget_is_ancestor(focus, win->search_entry));
+    const gboolean in_results =
+        focus != NULL && gtk_widget_is_ancestor(focus, GTK_WIDGET(win->search_view));
+    /* Menu, okna dialogowe i inne pola dostają Esc same. */
+    if (focus != NULL && !in_entry && !in_results)
+        return FALSE;
+    win->activate_serial = 0;
+    apollon_search_query(win->search, "");
+    search_leave(win);
+    g_signal_handler_block(win->search_entry, win->search_changed_id);
+    gtk_editable_set_text(GTK_EDITABLE(win->search_entry), "");
+    g_signal_handler_unblock(win->search_entry, win->search_changed_id);
+    if (in_entry)
+        gtk_widget_grab_focus(win->search_entry);
+    return TRUE;
+}
+
+static void on_search_play_album(ApollonSearchView *view, gint64 album_id, gpointer user)
+{
+    (void)view;
+    g_signal_emit(user, signals[SIGNAL_PLAY_ALBUM], 0, album_id, NULL);
+}
+
+static void on_search_open_album(ApollonSearchView *view, gint64 album_id, gpointer user)
+{
+    (void)view;
+    apollon_window_open_album(user, album_id);
+}
+
+static void on_search_open_artist(ApollonSearchView *view, gint64 artist_id, gpointer user)
+{
+    (void)view;
+    apollon_window_show_artist(user, artist_id);
+}
+
+static void on_search_open_playlist(ApollonSearchView *view, gint64 id, gpointer user)
+{
+    (void)view;
+    apollon_window_open_playlist(user, id, FALSE);
+}
+
+ApollonSearch *apollon_window_get_search(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->search;
+}
+
+ApollonSearchView *apollon_window_get_search_view(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->search_view;
+}
+
+GtkWidget *apollon_window_get_search_entry(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->search_entry;
+}
+
+gboolean apollon_window_get_searching(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), FALSE);
+    return win->searching;
+}
 
 /* ---- nawigacja: album, wykonawca --------------------------------------------- */
 
@@ -360,6 +572,8 @@ void apollon_window_set_library(ApollonWindow *win, ApollonLibrary *lib, cover_c
     apollon_player_bar_set_covers(win->player_bar, covers);
     apollon_now_view_set_library(win->now_view, lib, covers);
     apollon_queue_panel_set_library(win->queue_panel, lib, covers);
+    apollon_search_set_library(win->search, lib);
+    apollon_search_view_set_search(win->search_view, win->search, covers, np);
     adw_navigation_view_pop_to_tag(win->playlists_nav, "root");
     bind_playlists(win);
 }
@@ -714,6 +928,7 @@ void apollon_window_set_playlists(ApollonWindow *win, ApollonPlaylists *pl,
     gtk_widget_set_sensitive(GTK_WIDGET(win->new_playlist_button), win->sender.send != NULL);
     apollon_track_actions_set_sender(win->track_actions, sender);
     apollon_track_actions_set_playlists(win->track_actions, pl);
+    apollon_search_set_playlists(win->search, pl);
     bind_playlists(win);
 }
 
@@ -1096,17 +1311,26 @@ static gboolean shortcut_find(GtkWidget *widget, GVariant *args, gpointer user)
     if (adw_overlay_split_view_get_collapsed(win->split_view))
         adw_overlay_split_view_set_show_sidebar(win->split_view, TRUE);
     gtk_widget_grab_focus(win->search_entry);
+    /* Fraza z poprzedniego razu: zaznaczona (pisanie ją zastąpi) i jej wyniki z powrotem. */
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(win->search_entry));
+    if (!phrase_empty(text)) {
+        gtk_editable_select_region(GTK_EDITABLE(win->search_entry), 0, -1);
+        search_for(win, text);
+    }
     return TRUE;
 }
 
-/* Esc tylko w „Teraz odtwarzane”; gdzie indziej należy do list, pól i okien dialogowych. */
+/*
+ * Esc: zamyka „Teraz odtwarzane”, a w wynikach wyszukiwania (fokus w polu albo
+ * w wynikach) czyści frazę; gdzie indziej należy do list, pól i okien dialogowych.
+ */
 static gboolean shortcut_escape(GtkWidget *widget, GVariant *args, gpointer user)
 {
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
     if (!win->now_open)
-        return FALSE;
+        return search_escape(win);
     apollon_window_close_now_playing(win);
     return TRUE;
 }
@@ -1198,7 +1422,10 @@ static void apollon_window_dispose(GObject *object)
         g_clear_object(&win->track_actions);
     }
     release_queue(win);
+    if (win->search != NULL)
+        g_signal_handlers_disconnect_by_data(win->search, win);
     gtk_widget_dispose_template(GTK_WIDGET(win), APOLLON_TYPE_WINDOW);
+    g_clear_object(&win->search);
     g_clear_object(&win->library);
     g_clear_object(&win->np);
     win->covers = NULL;
@@ -1209,6 +1436,8 @@ static void apollon_window_finalize(GObject *object)
 {
     g_free(APOLLON_WINDOW(object)->settings_path);
     g_free(APOLLON_WINDOW(object)->last_toast);
+    g_free(APOLLON_WINDOW(object)->search_return);
+    g_free(APOLLON_WINDOW(object)->activate_phrase);
     G_OBJECT_CLASS(apollon_window_parent_class)->finalize(object);
 }
 
@@ -1252,6 +1481,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     g_type_ensure(APOLLON_TYPE_TRACKS_VIEW);
     g_type_ensure(APOLLON_TYPE_PLAYLISTS_VIEW);
     g_type_ensure(APOLLON_TYPE_QUEUE_PANEL);
+    g_type_ensure(APOLLON_TYPE_SEARCH_VIEW);
     signals[SIGNAL_PLAY_URIS] =
         g_signal_new("play-uris", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 2, G_TYPE_STRV, G_TYPE_INT);
@@ -1274,6 +1504,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, main_stack);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, now_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, search_entry);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, search_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, toast_overlay);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, albums_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, albums_nav);
@@ -1339,6 +1570,24 @@ static void apollon_window_init(ApollonWindow *win)
     ApollonQueue *queue = apollon_queue_new();
     apollon_window_set_queue(win, queue);
     g_object_unref(queue);
+
+    /* Wyszukiwanie globalne: model okna (app.c podaje bibliotekę przez set_library). */
+    win->search = apollon_search_new();
+    apollon_search_view_set_search(win->search_view, win->search, NULL, NULL);
+    g_signal_connect_after(win->search, "results", G_CALLBACK(on_search_results), win);
+    win->search_changed_id =
+        g_signal_connect(win->search_entry, "search-changed", G_CALLBACK(on_search_changed), win);
+    g_signal_connect(win->search_entry, "activate", G_CALLBACK(on_search_activate), win);
+    GtkEventController *search_keys = gtk_event_controller_key_new();
+    gtk_event_controller_set_propagation_phase(search_keys, GTK_PHASE_CAPTURE);
+    g_signal_connect(search_keys, "key-pressed", G_CALLBACK(on_search_key), win);
+    gtk_widget_add_controller(win->search_entry, search_keys);
+    g_signal_connect(win->search_view, "play-track", G_CALLBACK(on_play_track), win);
+    g_signal_connect(win->search_view, "play-album", G_CALLBACK(on_search_play_album), win);
+    g_signal_connect(win->search_view, "open-album", G_CALLBACK(on_search_open_album), win);
+    g_signal_connect(win->search_view, "open-artist", G_CALLBACK(on_search_open_artist), win);
+    g_signal_connect(win->search_view, "open-playlist", G_CALLBACK(on_search_open_playlist), win);
+    g_signal_connect(win->search_view, "leave-up", G_CALLBACK(on_search_leave_up), win);
 
     /* Folder przeciągnięty na okno = „Dodaj folder z muzyką”. */
     GtkDropTarget *drop = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);

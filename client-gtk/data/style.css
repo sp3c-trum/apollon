@@ -2039,3 +2039,149 @@ toast button {
 toast button.circular {
   padding: 0;
 }
+
+/* ======================================================================
+ * Wyniki wyszukiwania (M6.6; DESIGN.md §7 „Wyniki wyszukiwania”)
+ * Karty jak w siatkach (.album-card, .artist-card, .playlist-card), wiersze
+ * jak w liście albumu (listview.track-list), stan pusty AdwStatusPage.
+ * ====================================================================== */
+
+.search-view > * + * {
+  margin-top: 32px;
+}
+
+/* Najlepszy wynik obok utworów; wąsko (AdwBreakpointBin w search_view.ui) nad nimi. */
+.search-top.horizontal > * + * {
+  margin-left: 24px;
+}
+
+.search-top.vertical > * + * {
+  margin-top: 32px;
+}
+
+.search-section-title {
+  margin-bottom: 12px;
+}
+
+button.search-best {
+  min-width: 300px;
+  padding: 20px;
+  border-radius: 12px;
+  background-color: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+  transition: background-color 150ms ease-out;
+}
+
+button.search-best:hover {
+  background-color: var(--raised);
+}
+
+button.search-best:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--text-strong);
+}
+
+.search-best-image {
+  min-width: 96px;
+  min-height: 96px;
+}
+
+button.search-best .cover {
+  border-radius: 8px;
+  background-color: var(--field-bg);
+}
+
+button.search-best .cover .cover-placeholder {
+  -gtk-icon-size: 40px;
+  color: var(--text-muted);
+}
+
+button.search-best.artist .cover {
+  border-radius: 999px;
+}
+
+.search-best-title {
+  margin-top: 16px;
+  font-size: 28px;
+  color: var(--text-strong);
+}
+
+.search-best-kind {
+  margin-top: 4px;
+}
+
+button.search-best-play {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin-left: 12px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+  transition: background-color 150ms ease-out;
+}
+
+button.search-best-play:hover {
+  background-color: color-mix(in srgb, var(--accent) 88%, white);
+}
+
+button.search-more {
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+button.search-more:hover {
+  background-color: var(--field-bg);
+  color: var(--text);
+}
+
+listview.search-tracks > row {
+  min-height: 52px;
+  padding: 0 8px;
+}
+
+.search-track-row > * + * {
+  margin-left: 12px;
+}
+
+row.playing .search-track-row .item-title {
+  color: var(--accent);
+}
+
+/* Rząd kart: miejsce = min-width karty + 2 × 12 px (jak odstęp siatki). */
+cardrow {
+  margin: 0 -12px;
+}
+
+cardrow > button.search-card {
+  padding: 0 12px;
+  margin: 0;
+  border-radius: 12px;
+  background: none;
+  box-shadow: none;
+}
+
+cardrow > button.search-card:focus-visible {
+  outline: none;
+}
+
+cardrow > button.search-card:focus-visible .cover,
+cardrow > button.search-card:focus-visible .artist-avatar {
+  box-shadow: 0 0 0 2px var(--window-bg), 0 0 0 4px var(--text-strong);
+}
+
+cardrow > button.search-card:focus-visible .cover-scrim {
+  background-color: var(--scrim);
+}
+
+cardrow > button.search-card:focus-visible button.cover-play {
+  opacity: 1;
+}
+
+.search-all listview.search-all-list {
+  padding: 0 32px 32px 32px;
+}

@@ -115,6 +115,8 @@
                         <child>
                           <object class="GtkSearchEntry" id="search_entry">
                             <property name="placeholder-text" translatable="yes">Szukaj w bibliotece</property>
+                            <!-- Wyniki na żywo: zapytanie 100 ms po ostatnim klawiszu (M6.6). -->
+                            <property name="search-delay">100</property>
                             <style>
                               <class name="search"/>
                             </style>
@@ -478,6 +480,16 @@
                                       </object>
                                     </child>
                                   </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkStackPage">
+                                <!-- Wyniki wyszukiwania: bez wiersza w panelu, nie trafia do gui.ini. -->
+                                <property name="name">search</property>
+                                <property name="title" translatable="yes">Wyniki</property>
+                                <property name="child">
+                                  <object class="ApollonSearchView" id="search_view"/>
                                 </property>
                               </object>
                             </child>

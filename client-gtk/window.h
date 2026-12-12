@@ -39,6 +39,7 @@
 #include "playlist_view.h"
 #include "playlists_view.h"
 #include "queue_panel.h"
+#include "search_view.h"
 #include "track_actions.h"
 #include "tracks_view.h"
 
@@ -97,6 +98,17 @@ void apollon_window_set_queue_shown(ApollonWindow *win, gboolean shown);
 void apollon_window_set_queue(ApollonWindow *win, ApollonQueue *queue);
 ApollonQueue *apollon_window_get_queue(ApollonWindow *win);
 ApollonQueuePanel *apollon_window_get_queue_panel(ApollonWindow *win);
+
+/*
+ * Wyszukiwanie globalne (M6.6): pole w panelu → strona "search" (widok
+ * „Wyniki”); Esc albo pusta fraza wraca do poprzedniego widoku, który
+ * zostaje w gui.ini. Model wyników należy do okna (testy podmieniają jego
+ * wykonanie: apollon_search_set_runner).
+ */
+ApollonSearch *apollon_window_get_search(ApollonWindow *win);
+ApollonSearchView *apollon_window_get_search_view(ApollonWindow *win);
+GtkWidget *apollon_window_get_search_entry(ApollonWindow *win);
+gboolean apollon_window_get_searching(ApollonWindow *win);
 
 /* Bieżący widok: "albums", "artists", "tracks", "playlists", "stats". */
 const char *apollon_window_get_view(ApollonWindow *win);

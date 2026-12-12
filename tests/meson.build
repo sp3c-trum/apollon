@@ -672,6 +672,16 @@ test_queue_panel = executable(
 test('queue-panel', test_queue_panel, env: gui_test_env, timeout: 300, is_parallel: false,
   depends: po_targets[0])
 
+# Wyszukiwanie globalne (M6.6): „Wyniki”, Esc, szybkie pisanie, Enter od razu,
+# klawiatura, menu kontekstowe, brak wyników, „Pokaż wszystkie”, odświeżenie.
+test_search_view = executable(
+  'test_search_view',
+  'test_search_view.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('search-view', test_search_view, env: gui_test_env, timeout: 300, is_parallel: false,
+  depends: po_targets[0])
+
 # Pasek odtwarzania, skróty okna i przenikanie poświaty w prawdziwym oknie.
 test_player_bar = executable(
   'test_player_bar',
@@ -919,6 +929,10 @@ test_search = executable(
   dependencies: [apollond_core_dep, sqlite_dep],
 )
 test('search', test_search, timeout: 120)
+# search-perf (suite „perf”, sam): search_all na 20 000 utworów i 50 000
+# odsłuchań — mediana każdego zapytania < 50 ms (release; pod ASan 250 ms).
+test('search-perf', test_search, args: ['--perf'], suite: 'perf', timeout: 300,
+     is_parallel: false)
 
 # Listy biblioteki dla GUI (common/library_query.h) na bazie z daemon/db.h.
 # library-query-perf (suite „perf”, sam): czasy list na 2000 albumów /

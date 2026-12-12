@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-12 14:31+0100\n"
+"POT-Creation-Date: 2026-12-12 17:57+0100\n"
 "Language: pl\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -30,8 +30,9 @@ msgid "Odtwórz album"
 msgstr "Odtwórz album"
 
 #: client-gtk/album_grid.c:283 client-gtk/data/album_view.ui:43
-#: client-gtk/data/albums_view.ui:37 client-gtk/data/window.ui:148
-#: client-gtk/data/window.ui:421 client-gtk/data/window.ui:426
+#: client-gtk/data/albums_view.ui:37 client-gtk/data/search_view.ui:191
+#: client-gtk/data/window.ui:150 client-gtk/data/window.ui:423
+#: client-gtk/data/window.ui:428
 msgid "Albumy"
 msgstr "Albumy"
 
@@ -42,7 +43,7 @@ msgid "Bez tytułu"
 msgstr "Bez tytułu"
 
 #: client-gtk/album_view.c:109 client-gtk/artist_card.c:63
-#: client-gtk/artist_page.c:35 client-gtk/ui_text.c:299 client-gtk/window.c:296
+#: client-gtk/artist_page.c:35 client-gtk/ui_text.c:299 client-gtk/window.c:507
 msgid "Nieznany wykonawca"
 msgstr "Nieznany wykonawca"
 
@@ -93,8 +94,9 @@ msgid "Nie da się odczytać biblioteki"
 msgstr "Nie da się odczytać biblioteki"
 
 #: client-gtk/artist_page.c:278 client-gtk/data/artists_view.ui:26
-#: client-gtk/data/artists_view.ui:86 client-gtk/data/window.ui:172
-#: client-gtk/data/window.ui:440 client-gtk/data/window.ui:445
+#: client-gtk/data/artists_view.ui:86 client-gtk/data/search_view.ui:213
+#: client-gtk/data/window.ui:174 client-gtk/data/window.ui:442
+#: client-gtk/data/window.ui:447
 msgid "Wykonawcy"
 msgstr "Wykonawcy"
 
@@ -139,6 +141,7 @@ msgstr "Wstrzymaj"
 #: client-gtk/track_thumb.c:192 client-gtk/data/album_view.ui:173
 #: client-gtk/data/mini_window.ui:124 client-gtk/data/now_view.ui:332
 #: client-gtk/data/player_bar.ui:174 client-gtk/data/playlist_view.ui:155
+#: client-gtk/data/search_view.ui:119
 msgid "Odtwórz"
 msgstr "Odtwórz"
 
@@ -207,8 +210,16 @@ msgstr "Dalej"
 msgid "Kolejka zmieniła się w trakcie przeciągania"
 msgstr "Kolejka zmieniła się w trakcie przeciągania"
 
+#: client-gtk/search_view.c:668 client-gtk/data/search_view.ui:336
+msgid ""
+"Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne."
+msgstr ""
+"Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne."
+
 #
-#: client-gtk/track_actions.c:45 client-gtk/window.c:452
+#. Translators: rodzaj najlepszego wyniku wyszukiwania.
+#: client-gtk/track_actions.c:45 client-gtk/ui_text.c:674
+#: client-gtk/window.c:665
 msgid "Playlista"
 msgstr "Playlista"
 
@@ -288,13 +299,15 @@ msgstr "Odtwórz %s"
 msgid "Tytuł"
 msgstr "Tytuł"
 
-#: client-gtk/tracks_view.c:558 client-gtk/data/albums_view.ui:68
-#: client-gtk/data/playlist_view.ui:237
+#. Translators: rodzaj najlepszego wyniku wyszukiwania.
+#: client-gtk/tracks_view.c:558 client-gtk/ui_text.c:667
+#: client-gtk/data/albums_view.ui:68 client-gtk/data/playlist_view.ui:237
 msgid "Wykonawca"
 msgstr "Wykonawca"
 
-#: client-gtk/tracks_view.c:559 client-gtk/window.c:264
-#: client-gtk/data/playlist_view.ui:248
+#. Translators: rodzaj najlepszego wyniku wyszukiwania.
+#: client-gtk/tracks_view.c:559 client-gtk/ui_text.c:655
+#: client-gtk/window.c:475 client-gtk/data/playlist_view.ui:248
 msgid "Album"
 msgstr "Album"
 
@@ -682,42 +695,54 @@ msgstr "lis"
 msgid "gru"
 msgstr "gru"
 
-#: client-gtk/window.c:756
+#. Translators: widok „Wyniki” bez wyników; %s = wpisana fraza.
+#: client-gtk/ui_text.c:641
+#, c-format
+msgid "Brak wyników dla „%s”"
+msgstr "Brak wyników dla „%s”"
+
+#. Translators: rodzaj najlepszego wyniku wyszukiwania.
+#: client-gtk/ui_text.c:661
+#
+msgid "Utwór"
+msgstr "Utwór"
+
+#: client-gtk/window.c:970
 msgid "Ten folder nie leży na dysku tego komputera."
 msgstr "Ten folder nie leży na dysku tego komputera."
 
-#: client-gtk/window.c:773
+#: client-gtk/window.c:987
 msgid "Wybierz folder z muzyką"
 msgstr "Wybierz folder z muzyką"
 
-#: client-gtk/window.c:774
+#: client-gtk/window.c:988
 msgid "Dodaj folder"
 msgstr "Dodaj folder"
 
-#: client-gtk/window.c:804
+#: client-gtk/window.c:1018
 msgid "Przeciągnij folder — apollon dodaje do biblioteki całe foldery."
 msgstr "Przeciągnij folder — apollon dodaje do biblioteki całe foldery."
 
-#: client-gtk/window.c:905
+#: client-gtk/window.c:1119
 msgid "Cofnij"
 msgstr "Cofnij"
 
-#: client-gtk/window.c:958
+#: client-gtk/window.c:1172
 msgid "Kolejka zmieniła się — spróbuj jeszcze raz"
 msgstr "Kolejka zmieniła się — spróbuj jeszcze raz"
 
-#: client-gtk/window.c:1364 client-gtk/data/window.ui:310
+#: client-gtk/window.c:1612 client-gtk/data/window.ui:312
 msgid "Łączę z apollond…"
 msgstr "Łączę z apollond…"
 
 #. Translators: %s to przyczyna, np. „apollond nie działa”.
-#: client-gtk/window.c:1374
+#: client-gtk/window.c:1622
 #, c-format
 msgid "Brak połączenia z apollond (%s) — ponawiam"
 msgstr "Brak połączenia z apollond (%s) — ponawiam"
 
 #. Translators: %s to przyczyna, %d — liczba sekund do następnej próby.
-#: client-gtk/window.c:1377
+#: client-gtk/window.c:1625
 #, c-format
 msgid "Brak połączenia z apollond (%s) — ponawiam za %d s"
 msgstr "Brak połączenia z apollond (%s) — ponawiam za %d s"
@@ -833,7 +858,7 @@ msgid "Pokaż albo ukryj kolejkę"
 msgstr "Pokaż albo ukryj kolejkę"
 
 #: client-gtk/data/now_view.ui:60 client-gtk/data/player_bar.ui:327
-#: client-gtk/data/window.ui:351
+#: client-gtk/data/window.ui:353
 msgid "Kolejka"
 msgstr "Kolejka"
 
@@ -899,8 +924,9 @@ msgid "Eksportuj…"
 msgstr "Eksportuj…"
 
 #: client-gtk/data/playlist_view.ui:61 client-gtk/data/playlists_view.ui:26
-#: client-gtk/data/playlists_view.ui:88 client-gtk/data/window.ui:220
-#: client-gtk/data/window.ui:468 client-gtk/data/window.ui:473
+#: client-gtk/data/playlists_view.ui:88 client-gtk/data/search_view.ui:235
+#: client-gtk/data/window.ui:222 client-gtk/data/window.ui:470
+#: client-gtk/data/window.ui:475
 msgid "Playlisty"
 msgstr "Playlisty"
 
@@ -924,7 +950,7 @@ msgstr "Pozycje playlisty"
 
 #
 #: client-gtk/data/playlists_view.ui:65 client-gtk/data/playlists_view.ui:168
-#: client-gtk/data/window.ui:276 client-gtk/data/window.ui:278
+#: client-gtk/data/window.ui:278 client-gtk/data/window.ui:280
 msgid "Nowa playlista"
 msgstr "Nowa playlista"
 
@@ -956,10 +982,39 @@ msgstr "Dalej w kolejce"
 msgid "Nic więcej w kolejce"
 msgstr "Nic więcej w kolejce"
 
-#: client-gtk/data/tracks_view.ui:26 client-gtk/data/tracks_view.ui:67
-#: client-gtk/data/window.ui:196 client-gtk/data/window.ui:459
+#: client-gtk/data/search_view.ui:45 client-gtk/data/window.ui:490
+msgid "Wyniki"
+msgstr "Wyniki"
+
+#: client-gtk/data/search_view.ui:67
+msgid "Najlepszy wynik"
+msgstr "Najlepszy wynik"
+
+#: client-gtk/data/search_view.ui:146 client-gtk/data/search_view.ui:171
+#: client-gtk/data/search_view.ui:298 client-gtk/data/tracks_view.ui:26
+#: client-gtk/data/tracks_view.ui:67 client-gtk/data/window.ui:198
+#: client-gtk/data/window.ui:461
 msgid "Utwory"
 msgstr "Utwory"
+
+#: client-gtk/data/search_view.ui:158
+#
+msgid "Pokaż wszystkie"
+msgstr "Pokaż wszystkie"
+
+#
+#
+#: client-gtk/data/search_view.ui:289
+#
+msgid "Wszystkie wyniki"
+msgstr "Wszystkie wyniki"
+
+#
+#
+#: client-gtk/data/search_view.ui:315
+#
+msgid "Wszystkie znalezione utwory"
+msgstr "Wszystkie znalezione utwory"
 
 #: client-gtk/data/tracks_view.ui:49
 msgid "Filtruj utwory"
@@ -969,40 +1024,40 @@ msgstr "Filtruj utwory"
 msgid "Szukaj w bibliotece"
 msgstr "Szukaj w bibliotece"
 
-#: client-gtk/data/window.ui:127
+#: client-gtk/data/window.ui:129
 msgid "Widoki"
 msgstr "Widoki"
 
-#: client-gtk/data/window.ui:244 client-gtk/data/window.ui:487
-#: client-gtk/data/window.ui:499
+#: client-gtk/data/window.ui:246 client-gtk/data/window.ui:499
+#: client-gtk/data/window.ui:511
 msgid "Statystyki"
 msgstr "Statystyki"
 
-#: client-gtk/data/window.ui:261 client-gtk/data/window.ui:296
+#: client-gtk/data/window.ui:263 client-gtk/data/window.ui:298
 msgid "Twoje playlisty"
 msgstr "Twoje playlisty"
 
 #
-#: client-gtk/data/window.ui:361 client-gtk/data/window.ui:364
+#: client-gtk/data/window.ui:363 client-gtk/data/window.ui:366
 msgid "Zamknij kolejkę"
 msgstr "Zamknij kolejkę"
 
-#: client-gtk/data/window.ui:391 client-gtk/data/window.ui:395
+#: client-gtk/data/window.ui:393 client-gtk/data/window.ui:397
 msgid "Panel boczny"
 msgstr "Panel boczny"
 
-#: client-gtk/data/window.ui:509
+#: client-gtk/data/window.ui:521
 msgid "Ten widok jeszcze powstaje."
 msgstr "Ten widok jeszcze powstaje."
 
-#: client-gtk/data/window.ui:532
+#: client-gtk/data/window.ui:544
 msgid "apollond nie może wystartować"
 msgstr "apollond nie może wystartować"
 
-#: client-gtk/data/window.ui:545
+#: client-gtk/data/window.ui:557
 msgid "Szczegóły są w dzienniku demona:"
 msgstr "Szczegóły są w dzienniku demona:"
 
-#: client-gtk/data/window.ui:565
+#: client-gtk/data/window.ui:577
 msgid "Spróbuj ponownie"
 msgstr "Spróbuj ponownie"

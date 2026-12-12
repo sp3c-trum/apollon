@@ -245,6 +245,24 @@ z krawędzią 1 px `control` po lewej, nagłówek „Kolejka” z „×”. Ten 
   w trakcie przeciągania anuluje upuszczenie z toastem.
 - Poniżej 1180 px panel wysuwa się nad treść (nakładka), zamiast ją ściskać.
 
+### Wyniki wyszukiwania (bez makiety, M6.6)
+Strona „Wyniki” w miejscu treści, otwierana pisaniem w polu „Szukaj w bibliotece”
+(Ctrl+F); lista widoków w panelu jest wtedy bez zaznaczenia. Esc (w polu albo
+w wynikach) czyści pole i wraca do poprzedniego widoku; strony albumu, wykonawcy
+i playlisty na stosach zostają. Klik widoku w panelu zamyka wyniki, tekst zostaje.
+- Góra: „Najlepszy wynik” (karta `surface`, promień 12, okładka 96 px — wykonawca
+  okrągła, playlista mozaika — tytuł 28 px, rodzaj „Album · X”/„Utwór · X”, przy
+  utworze i albumie okrągły przycisk Odtwórz w akcencie) obok „Utworów” (5 wierszy
+  jak w albumie, „Pokaż wszystkie” → pełna lista z powrotem „Wszystkie wyniki”).
+  Poniżej 760 px szerokości treści najlepszy wynik nad utworami.
+- Albumy, Wykonawcy, Playlisty: po jednym rzędzie kart z siatek — tyle, ile się
+  mieści; sekcje bez wyników znikają.
+- Pusto: „Brak wyników dla „…”” z podpowiedzią (ikona szukania).
+- Klawiatura: ↓ z pola na najlepszy wynik, ↑ z niego do pola; Enter w polu gra
+  albo otwiera najlepszy wynik pełnej frazy (także gdy wynik jeszcze nie doszedł);
+  fokus na karcie pokazuje przycisk Odtwórz. Menu kontekstowe i przeciąganie jak
+  w siatkach i listach.
+
 ### Pusta biblioteka i skan (`start.png`)
 Na środku: koło 88 px z ikoną folderu w akcencie, „Twoja biblioteka jest pusta”, opis,
 przycisk „Dodaj folder z muzyką”, podpowiedź o przeciąganiu folderu. Po dodaniu folderu

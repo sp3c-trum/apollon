@@ -311,6 +311,19 @@ fts5(search_title, search_artist, search_album, content='tracks', content_rowid=
   `albums.year`, album, płyta, ścieżka, ścieżka pliku; braki na końcu. Zbiór wyników to
   zawsze N najtrafniejszych, a kolejność tylko je układa.
 
+**Wyszukiwanie w GUI** (`search_all()`, M6.6) czyta te same kolumny, bez migracji:
+
+- kandydaci utworów z `tracks_fts` (jak wyżej; fraza krótsza niż 3 znaki bez `bm25`,
+  najpierw trafienia w tytule) i — dla fraz od 3 znaków po złożeniu — `instr()` na
+  `tracks.search_*` (dopasowanie w środku słowa, bez indeksu);
+- tier liczony w C na złożonych polach: EXACT (fraza = tytuł, „wykonawca tytuł”,
+  „tytuł wykonawca”), WORD_PREFIX (każde słowo frazy początkiem słowa któregoś pola),
+  INFIX; kolejność: tier, odsłuchania (`plays`, `counted = 1`), nazwa, id;
+- albumy (`albums.title` + wykonawca albumu) i wykonawcy (`artists.name`) porównywane
+  w C ze składanych nazw trzymanych w pamięci; playlisty po `playlists.name`;
+- całość w jednej transakcji odczytu; pamięć nazw i odsłuchań odświeżana, gdy zmieni
+  się `PRAGMA data_version` (odsłuchania doczytywane przyrostowo po `plays.id`).
+
 ### `plays` — historia odsłuchań
 
 Jeden wiersz to jedno odtworzenie utworu. Pisze wyłącznie demon. Kontroler zgłasza

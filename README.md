@@ -29,8 +29,9 @@ prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
   historia odsłuchań, wyszukiwanie pełnotekstowe bez polskich znaków.
 - **GUI** w GTK 4 + libadwaita: Albumy, Wykonawcy, Utwory, widok albumu,
   „Teraz odtwarzane”, playlisty, panel kolejki po prawej (Ctrl+Q;
-  przeciąganie, „Wyczyść” z cofnięciem; wyjście Ctrl+Shift+Q), pasek
-  odtwarzania i skróty klawiszowe.
+  przeciąganie, „Wyczyść” z cofnięciem; wyjście Ctrl+Shift+Q), wyszukiwanie
+  z wynikami na żywo (Ctrl+F; „lzy” znajduje „Łzy”), pasek odtwarzania
+  i skróty klawiszowe.
 - **Integracja z Windowsem**: tytuł i okładka w nakładce multimediów (Win+A,
   klawisz głośności), klawisze multimedialne bez hooków, powiadomienie przy
   zmianie utworu, gdy apollon jest w tle.

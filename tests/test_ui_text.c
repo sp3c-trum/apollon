@@ -183,6 +183,13 @@ int main(int argc, char **argv)
     expect(ui_text_removed_from_queue(1), "Usunięto 1 utwór z kolejki", "toast");
     expect(ui_text_removed_from_queue(4), "Usunięto 4 utwory z kolejki", "toast");
     expect(ui_text_removed_from_queue(25), "Usunięto 25 utworów z kolejki", "toast");
+    expect(ui_text_search_empty("łzy"), "Brak wyników dla „łzy”", "wyszukiwanie");
+    expect(ui_text_search_album("Radiohead"), "Album · Radiohead", "wyszukiwanie");
+    expect(ui_text_search_album(NULL), "Album", "wyszukiwanie");
+    expect(ui_text_search_track("Kasia"), "Utwór · Kasia", "wyszukiwanie");
+    expect(ui_text_search_artist(), "Wykonawca", "wyszukiwanie");
+    expect(ui_text_search_playlist(12), "Playlista · 12 utworów", "wyszukiwanie");
+    expect(ui_text_search_playlist(-1), "Playlista", "wyszukiwanie");
     expect(ui_text_play_next(1), "1 utwór zagra jako następny", "toast");
     expect(ui_text_play_next(2), "2 utwory zagrają jako następne", "toast");
     expect(ui_text_play_next(5), "5 utworów zagra jako następne", "toast");

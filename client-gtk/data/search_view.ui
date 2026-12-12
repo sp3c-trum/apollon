@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Widok „Wyniki” (wyszukiwanie globalne, M6.6) — docs/DESIGN.md §7
+  „Wyniki wyszukiwania”: Najlepszy wynik obok pięciu utworów, potem po
+  jednym rzędzie kart albumów, wykonawców i playlist; „Pokaż wszystkie” =
+  pełna lista utworów; brak wyników = strona stanu z podpowiedzią.
+  Karty, okładki i wiersze z C (search_view.c), wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <template class="ApollonSearchView" parent="GtkWidget">
+    <property name="layout-manager">
+      <object class="GtkBinLayout"/>
+    </property>
+    <child>
+      <!-- Punkt przełamania według szerokości samego widoku (z zadokowaną
+           kolejką treść ma od 601 px): wąsko najlepszy wynik nad utworami. -->
+      <object class="AdwBreakpointBin" id="bin">
+        <property name="width-request">280</property>
+        <property name="height-request">200</property>
+        <child>
+          <object class="AdwBreakpoint">
+            <condition>max-width: 760px</condition>
+            <setter object="top_box" property="orientation">vertical</setter>
+          </object>
+        </child>
+        <property name="child">
+      <object class="GtkStack" id="state_stack">
+        <property name="transition-type">none</property>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">results</property>
+            <property name="child">
+              <object class="GtkScrolledWindow" id="scroll">
+                <property name="hscrollbar-policy">never</property>
+                <property name="child">
+                  <object class="GtkBox" id="page">
+                    <property name="orientation">vertical</property>
+                    <style>
+                      <class name="view-page"/>
+                      <class name="search-view"/>
+                    </style>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Wyniki</property>
+                        <property name="xalign">0</property>
+                        <property name="accessible-role">heading</property>
+                        <style>
+                          <class name="title-view"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="top_box">
+                        <style>
+                          <class name="search-top"/>
+                        </style>
+                        <child>
+                          <object class="GtkBox" id="best_section">
+                            <property name="orientation">vertical</property>
+                            <style>
+                              <class name="search-section"/>
+                              <class name="search-best-section"/>
+                            </style>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Najlepszy wynik</property>
+                                <property name="xalign">0</property>
+                                <property name="accessible-role">heading</property>
+                                <style>
+                                  <class name="heading"/>
+                                  <class name="search-section-title"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="best_button">
+                                <style>
+                                  <class name="search-best"/>
+                                </style>
+                                <property name="child">
+                                  <object class="GtkBox">
+                                    <property name="orientation">vertical</property>
+                                    <child>
+                                      <object class="GtkBox" id="best_cover_box">
+                                        <property name="halign">start</property>
+                                        <style>
+                                          <class name="search-best-cover"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel" id="best_title">
+                                        <property name="xalign">0</property>
+                                        <property name="ellipsize">end</property>
+                                        <property name="single-line-mode">True</property>
+                                        <style>
+                                          <class name="heading"/>
+                                          <class name="search-best-title"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkBox">
+                                        <child>
+                                          <object class="GtkLabel" id="best_kind_label">
+                                            <property name="xalign">0</property>
+                                            <property name="hexpand">True</property>
+                                            <property name="ellipsize">end</property>
+                                            <style>
+                                              <class name="secondary"/>
+                                              <class name="search-best-kind"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkButton" id="best_play">
+                                            <property name="icon-name">media-playback-start-symbolic</property>
+                                            <property name="tooltip-text" translatable="yes">Odtwórz</property>
+                                            <property name="valign">center</property>
+                                            <style>
+                                              <class name="cover-play"/>
+                                              <class name="search-best-play"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="tracks_section">
+                            <property name="orientation">vertical</property>
+                            <property name="hexpand">True</property>
+                            <style>
+                              <class name="search-section"/>
+                            </style>
+                            <child>
+                              <object class="GtkBox">
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Utwory</property>
+                                    <property name="xalign">0</property>
+                                    <property name="hexpand">True</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                      <class name="search-section-title"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkButton" id="all_button">
+                                    <property name="label" translatable="yes">Pokaż wszystkie</property>
+                                    <property name="valign">center</property>
+                                    <style>
+                                      <class name="flat"/>
+                                      <class name="search-more"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListView" id="top_list">
+                                <accessibility>
+                                  <property name="label" translatable="yes">Utwory</property>
+                                </accessibility>
+                                <style>
+                                  <class name="track-list"/>
+                                  <class name="search-tracks"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="albums_section">
+                        <property name="orientation">vertical</property>
+                        <style>
+                          <class name="search-section"/>
+                        </style>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label" translatable="yes">Albumy</property>
+                            <property name="xalign">0</property>
+                            <property name="accessible-role">heading</property>
+                            <style>
+                              <class name="heading"/>
+                              <class name="search-section-title"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="ApollonCardRow" id="albums_row"/>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="artists_section">
+                        <property name="orientation">vertical</property>
+                        <style>
+                          <class name="search-section"/>
+                        </style>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label" translatable="yes">Wykonawcy</property>
+                            <property name="xalign">0</property>
+                            <property name="accessible-role">heading</property>
+                            <style>
+                              <class name="heading"/>
+                              <class name="search-section-title"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="ApollonCardRow" id="artists_row"/>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="playlists_section">
+                        <property name="orientation">vertical</property>
+                        <style>
+                          <class name="search-section"/>
+                        </style>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label" translatable="yes">Playlisty</property>
+                            <property name="xalign">0</property>
+                            <property name="accessible-role">heading</property>
+                            <style>
+                              <class name="heading"/>
+                              <class name="search-section-title"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="ApollonCardRow" id="playlists_row"/>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">all</property>
+            <property name="child">
+              <object class="GtkBox" id="all_page">
+                <property name="orientation">vertical</property>
+                <style>
+                  <class name="search-all"/>
+                </style>
+                <child>
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <style>
+                      <class name="albums-header"/>
+                    </style>
+                    <child>
+                      <object class="GtkButton" id="back_button">
+                        <property name="halign">start</property>
+                        <style>
+                          <class name="back-button"/>
+                        </style>
+                        <property name="child">
+                          <object class="GtkBox">
+                            <style>
+                              <class name="button-content"/>
+                            </style>
+                            <child>
+                              <object class="GtkImage">
+                                <property name="icon-name">go-previous-symbolic</property>
+                                <property name="accessible-role">presentation</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Wszystkie wyniki</property>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Utwory</property>
+                        <property name="xalign">0</property>
+                        <property name="accessible-role">heading</property>
+                        <style>
+                          <class name="title-view"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkScrolledWindow" id="all_scroll">
+                    <property name="hscrollbar-policy">never</property>
+                    <property name="vexpand">True</property>
+                    <property name="child">
+                      <object class="GtkListView" id="all_list">
+                        <accessibility>
+                          <property name="label" translatable="yes">Wszystkie znalezione utwory</property>
+                        </accessibility>
+                        <style>
+                          <class name="track-list"/>
+                          <class name="search-tracks"/>
+                          <class name="search-all-list"/>
+                        </style>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">empty</property>
+            <property name="child">
+              <object class="AdwStatusPage" id="empty_page">
+                <property name="icon-name">system-search-symbolic</property>
+                <property name="description" translatable="yes">Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne.</property>
+                <style>
+                  <class name="search-empty"/>
+                </style>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+        </property>
+      </object>
+    </child>
+  </template>
+</interface>
