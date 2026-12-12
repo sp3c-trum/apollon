@@ -405,6 +405,10 @@ Pozycje czyta się `ORDER BY position` (jak `common/playlist_read.c`).
   skaner znów znajdzie plik, utwór dostaje nowe `tracks.id`, a pozycja **sama wraca**
   — z tym samym `id` i miejscem. Złączenie: `LEFT JOIN tracks t ON t.uri = i.uri`,
   `t.id IS NULL` = niedostępna.
+- **Poza biblioteką** (M6.7, bez zmiany schematu): pozycja bez wiersza w `tracks`, której
+  plik `local:` istnieje na dysku (np. z importu M3U). `playlist_read` sprawdza to
+  `g_file_test` (`outside` pozycji, `outside` playlisty, a `unavailable` liczy tylko
+  pozycje bez pliku). GUI gra taką pozycję i pokazuje nazwę pliku.
 - Zapis wyłącznie przez demona (polecenia `playlist_*`, `PROTOCOL.md`), każda zmiana
   w jednej transakcji `BEGIN IMMEDIATE`; po niej demon rozgłasza `playlists_changed`,
   a klient czyta bazę od nowa.

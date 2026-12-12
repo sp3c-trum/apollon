@@ -7,6 +7,8 @@
 #include "context_menu.h"
 #include "db_read.h"
 #include "list_drag.h"
+#include "m3u.h"
+#include "playlist_io.h"
 #include "playlist_logic.h"
 #include "playlist_model.h"
 #include "playlist_row.h"
@@ -48,9 +50,16 @@ struct _ApollonPlaylistView {
     list_drop *drop; /* linia wstawienia i autoprzewijanie (list_drag.h) */
 
     GtkWidget *delete_dialog;
+    GtkWidget *export_dialog; /* AdwAlertDialog wyboru ścieżek */
+    AdwSwitchRow *export_relative;
+    GCancellable *exporting; /* wybór pliku i zapis */
+    guint exports_pending;   /* zapisy w toku (testy) */
 };
 
-enum { SIGNAL_PLAY_URIS, SIGNAL_SHUFFLE_URIS, SIGNAL_ERROR, N_SIGNALS };
+/* Ostatni wybór „Ścieżki względne” w tym procesie. */
+static gboolean export_relative_choice = TRUE;
+
+enum { SIGNAL_PLAY_URIS, SIGNAL_SHUFFLE_URIS, SIGNAL_ERROR, SIGNAL_TOAST, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(ApollonPlaylistView, apollon_playlist_view, GTK_TYPE_WIDGET)
@@ -254,7 +263,7 @@ static void play_from(ApollonPlaylistView *view, size_t clicked, gboolean shuffl
     bool *available = g_new0(bool, n > 0 ? n : 1);
     for (guint i = 0; i < n; i++) {
         ApollonPlaylistEntry *e = g_list_model_get_item(m, i);
-        available[i] = apollon_playlist_entry_get_available(e);
+        available[i] = apollon_playlist_entry_get_playable(e);
         g_object_unref(e);
     }
     size_t *idx = NULL;
@@ -645,11 +654,144 @@ static void act_delete(GSimpleAction *a, GVariant *p, gpointer user)
     adw_dialog_present(dialog, GTK_WIDGET(view));
 }
 
+/* ---- eksport M3U (M6.7) ---- */
+
+typedef struct {
+    GWeakRef view;
+    char *file_name;
+} export_ctx;
+
+static void export_ctx_free(export_ctx *ctx)
+{
+    g_weak_ref_clear(&ctx->view);
+    g_free(ctx->file_name);
+    g_free(ctx);
+}
+
+static void on_exported(GObject *source, GAsyncResult *res, gpointer user)
+{
+    (void)source;
+    export_ctx *ctx = user;
+    GError *error = NULL;
+    const gssize n = playlist_io_export_finish(res, &error);
+    ApollonPlaylistView *view = g_weak_ref_get(&ctx->view);
+    if (view != NULL) {
+        view->exports_pending--;
+        if (n >= 0) {
+            char *text = ui_text_export_done(n, ctx->file_name);
+            g_signal_emit(view, signals[SIGNAL_TOAST], 0, text);
+            g_free(text);
+        } else if (!g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED)) {
+            g_signal_emit(view, signals[SIGNAL_ERROR], 0, error->message);
+        }
+        g_object_unref(view);
+    }
+    g_clear_error(&error);
+    export_ctx_free(ctx);
+}
+
+void apollon_playlist_view_export_to(ApollonPlaylistView *view, GFile *file, gboolean relative)
+{
+    g_return_if_fail(APOLLON_IS_PLAYLIST_VIEW(view) && G_IS_FILE(file));
+    if (view->exporting == NULL)
+        view->exporting = g_cancellable_new();
+    export_ctx *ctx = g_new0(export_ctx, 1);
+    g_weak_ref_init(&ctx->view, view);
+    ctx->file_name = g_file_get_basename(file);
+    view->exports_pending++;
+    playlist_io_export(view->db_path, view->playlist_id, file, relative, view->exporting,
+                       on_exported, ctx);
+}
+
+static void on_export_file(GObject *source, GAsyncResult *res, gpointer user)
+{
+    GWeakRef *ref = user;
+    ApollonPlaylistView *view = g_weak_ref_get(ref);
+    g_weak_ref_clear(ref);
+    g_free(ref);
+    GFile *file = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(source), res, NULL);
+    if (view != NULL && file != NULL)
+        apollon_playlist_view_export_to(view, file, export_relative_choice);
+    g_clear_object(&file);
+    g_clear_object(&view);
+}
+
+static GListModel *m3u_filters(void)
+{
+    GtkFileFilter *f = gtk_file_filter_new();
+    /* Translators: filtr w oknie wyboru pliku. */
+    gtk_file_filter_set_name(f, _("Playlisty M3U (*.m3u8, *.m3u)"));
+    gtk_file_filter_add_suffix(f, "m3u8");
+    gtk_file_filter_add_suffix(f, "m3u");
+    GListStore *store = g_list_store_new(GTK_TYPE_FILE_FILTER);
+    g_list_store_append(store, f);
+    g_object_unref(f);
+    return G_LIST_MODEL(store);
+}
+
+static void on_export_response(AdwAlertDialog *dialog, const char *response, gpointer user)
+{
+    ApollonPlaylistView *view = user;
+    if (view->export_dialog == GTK_WIDGET(dialog)) {
+        export_relative_choice = adw_switch_row_get_active(view->export_relative);
+        view->export_dialog = NULL;
+        view->export_relative = NULL;
+    }
+    if (g_strcmp0(response, "choose") != 0)
+        return;
+    GtkFileDialog *fd = gtk_file_dialog_new();
+    /* Translators: tytuł okna zapisu pliku. */
+    gtk_file_dialog_set_title(fd, _("Eksportuj playlistę"));
+    char *initial = m3u_file_name(view->name);
+    gtk_file_dialog_set_initial_name(fd, initial);
+    g_free(initial);
+    GListModel *filters = m3u_filters();
+    gtk_file_dialog_set_filters(fd, filters);
+    g_object_unref(filters);
+    if (view->exporting == NULL)
+        view->exporting = g_cancellable_new();
+    GWeakRef *ref = g_new0(GWeakRef, 1);
+    g_weak_ref_init(ref, view);
+    GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(view));
+    gtk_file_dialog_save(fd, GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : NULL, view->exporting,
+                         on_export_file, ref);
+    g_object_unref(fd);
+}
+
 static void act_export(GSimpleAction *a, GVariant *p, gpointer user)
 {
     (void)a;
     (void)p;
-    (void)user; /* eksport M3U: M6.7 */
+    ApollonPlaylistView *view = user;
+    if (view->export_dialog != NULL || view->playlist_id <= 0)
+        return;
+    /* Translators: %s to nazwa playlisty. */
+    char *heading = g_strdup_printf(_("Eksportuj „%s”"), view->name != NULL ? view->name : "");
+    AdwDialog *dialog = adw_alert_dialog_new(
+        heading, _("Plik M3U8 otworzą inne odtwarzacze. Tagi przychodzą z biblioteki."));
+    g_free(heading);
+    GtkWidget *group = gtk_list_box_new();
+    gtk_list_box_set_selection_mode(GTK_LIST_BOX(group), GTK_SELECTION_NONE);
+    gtk_widget_add_css_class(group, "boxed-list");
+    GtkWidget *row = adw_switch_row_new();
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), _("Ścieżki względne"));
+    adw_action_row_set_subtitle(
+        ADW_ACTION_ROW(row),
+        _("Gdy plik playlisty leży razem z muzyką, np. na pendrivie. Utwory z innego dysku "
+          "dostaną pełną ścieżkę."));
+    adw_switch_row_set_active(ADW_SWITCH_ROW(row), export_relative_choice);
+    gtk_list_box_append(GTK_LIST_BOX(group), row);
+    adw_alert_dialog_set_extra_child(ADW_ALERT_DIALOG(dialog), group);
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", _("Anuluj"), "choose",
+                                   _("Wybierz plik…"), NULL);
+    adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "choose",
+                                             ADW_RESPONSE_SUGGESTED);
+    adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "choose");
+    adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(dialog), "cancel");
+    g_signal_connect(dialog, "response", G_CALLBACK(on_export_response), view);
+    view->export_dialog = GTK_WIDGET(dialog);
+    view->export_relative = ADW_SWITCH_ROW(row);
+    adw_dialog_present(dialog, GTK_WIDGET(view));
 }
 
 static const GActionEntry action_entries[] = {
@@ -750,6 +892,18 @@ GtkWidget *apollon_playlist_view_get_delete_dialog(ApollonPlaylistView *view)
     return view->delete_dialog;
 }
 
+GtkWidget *apollon_playlist_view_get_export_dialog(ApollonPlaylistView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYLIST_VIEW(view), NULL);
+    return view->export_dialog;
+}
+
+guint apollon_playlist_view_get_exports_pending(ApollonPlaylistView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYLIST_VIEW(view), 0);
+    return view->exports_pending;
+}
+
 guint apollon_playlist_view_get_moves_pending(ApollonPlaylistView *view)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYLIST_VIEW(view), 0);
@@ -771,6 +925,14 @@ static void view_dispose(GObject *object)
     if (view->delete_dialog != NULL)
         adw_dialog_force_close(ADW_DIALOG(view->delete_dialog));
     view->delete_dialog = NULL;
+    if (view->export_dialog != NULL)
+        adw_dialog_force_close(ADW_DIALOG(view->export_dialog));
+    view->export_dialog = NULL;
+    view->export_relative = NULL;
+    /* Okno wyboru pliku znika; zapis w toku i tak kończy się w wątku (bez toastu). */
+    if (view->exporting != NULL)
+        g_cancellable_cancel(view->exporting);
+    g_clear_object(&view->exporting);
     if (view->list != NULL)
         gtk_list_view_set_model(view->list, NULL);
     gtk_widget_dispose_template(GTK_WIDGET(view), APOLLON_TYPE_PLAYLIST_VIEW);
@@ -808,6 +970,9 @@ static void apollon_playlist_view_class_init(ApollonPlaylistViewClass *klass)
                      NULL, G_TYPE_NONE, 1, G_TYPE_STRV);
     signals[SIGNAL_ERROR] = g_signal_new("error", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
                                          NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+    /* Zwykła informacja do toastu (eksport zapisany). */
+    signals[SIGNAL_TOAST] = g_signal_new("toast", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
+                                         NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
 
     g_type_ensure(APOLLON_TYPE_PLAYLIST_COVER);
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
@@ -834,9 +999,6 @@ static void apollon_playlist_view_init(ApollonPlaylistView *view)
     view->actions = g_simple_action_group_new();
     g_action_map_add_action_entries(G_ACTION_MAP(view->actions), action_entries,
                                     G_N_ELEMENTS(action_entries), view);
-    /* Eksport M3U dojdzie w M6.7. */
-    g_simple_action_set_enabled(
-        G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(view->actions), "export")), FALSE);
     gtk_widget_insert_action_group(GTK_WIDGET(view), "playlist", G_ACTION_GROUP(view->actions));
 
     view->entries = g_list_store_new(APOLLON_TYPE_PLAYLIST_ENTRY);

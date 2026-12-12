@@ -164,7 +164,7 @@ const char *const *apollon_playlist_info_get_mosaic(ApollonPlaylistInfo *p)
 struct _ApollonPlaylistEntry {
     GObject parent;
     int64_t item_id, position, added_at, album_id, duration_ms;
-    gboolean available;
+    gboolean available, outside;
     char *uri, *title, *artist, *album, *cover;
 };
 
@@ -203,6 +203,7 @@ static void entry_update(ApollonPlaylistEntry *e, const playlist_read_item *r)
     SET(e->album_id, r->album_id);
     SET(e->duration_ms, r->duration_ms);
     SET(e->available, (gboolean)r->available);
+    SET(e->outside, (gboolean)r->outside);
     changed |= set_str(&e->uri, r->uri);
     changed |= set_str(&e->title, r->title);
     changed |= set_str(&e->artist, r->artist);
@@ -231,6 +232,14 @@ int64_t apollon_playlist_entry_get_added_at(ApollonPlaylistEntry *e)
 gboolean apollon_playlist_entry_get_available(ApollonPlaylistEntry *e)
 {
     return e->available;
+}
+gboolean apollon_playlist_entry_get_outside(ApollonPlaylistEntry *e)
+{
+    return e->outside;
+}
+gboolean apollon_playlist_entry_get_playable(ApollonPlaylistEntry *e)
+{
+    return e->available || e->outside;
 }
 const char *apollon_playlist_entry_get_title(ApollonPlaylistEntry *e)
 {

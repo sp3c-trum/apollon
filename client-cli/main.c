@@ -627,6 +627,8 @@ static int playlist_list(const globals *g)
         const playlist_read_info *p = &list[i];
         printf("%" G_GINT64_FORMAT "  %s  (%" G_GINT64_FORMAT " %s", p->id, p->name, p->items,
                tracks_word((size_t)p->items));
+        if (p->outside > 0)
+            printf(", poza biblioteką: %" G_GINT64_FORMAT, p->outside);
         if (p->unavailable > 0)
             printf(", niedostępnych: %" G_GINT64_FORMAT, p->unavailable);
         printf(")\n");
@@ -671,7 +673,10 @@ static int playlist_show(const globals *g, const char *arg)
         else
             text = ctl_display_uri(it->uri);
         printf("%3" G_GINT64_FORMAT ". [%" G_GINT64_FORMAT "] %s%s\n", it->position + 1, it->id,
-               text, it->available ? "" : "  (niedostępny)");
+               text,
+               it->available ? ""
+               : it->outside ? "  (poza biblioteką)"
+                             : "  (niedostępny)");
         g_free(text);
     }
     playlist_read_items_free(items, count);

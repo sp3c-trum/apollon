@@ -5,6 +5,10 @@
  *
  * Połączenie daje db_read_open() (db_read.h). Funkcje nie otwierają
  * transakcji: każda to jedno zapytanie, więc ma własną migawkę.
+ *
+ * Pozycje bez utworu w bibliotece są sprawdzane na dysku (g_file_test):
+ * istniejący plik local: jest „poza biblioteką” (gra, M6.7), brakujący —
+ * niedostępny. To jedyne I/O poza bazą, więc czytaj w wątku roboczym.
  */
 #ifndef APOLLON_PLAYLIST_READ_H
 #define APOLLON_PLAYLIST_READ_H
@@ -22,7 +26,8 @@ typedef struct {
     char *name;
     char *description;   /* NULL = brak */
     int64_t items;       /* liczba pozycji */
-    int64_t unavailable; /* pozycje bez utworu w bibliotece */
+    int64_t unavailable; /* pozycje bez utworu w bibliotece i bez pliku na dysku */
+    int64_t outside;     /* pozycje bez utworu w bibliotece, których plik istnieje */
     int64_t duration_ms; /* suma znanych długości dostępnych pozycji */
     int64_t created_at, updated_at;
     /*
@@ -38,8 +43,10 @@ typedef struct {
 
 /*
  * Pozycja playlisty. available == false: w bibliotece nie ma utworu o tym uri
- * (plik usunięty, folder odłączony, inne źródło) — tagi NULL, duration_ms -1.
- * Pozycja wraca sama, gdy skaner znów znajdzie plik.
+ * (plik usunięty, folder odłączony, import M3U spoza biblioteki, inne źródło)
+ * — tagi NULL, duration_ms -1. Pozycja wraca sama, gdy skaner znów znajdzie
+ * plik. outside == true (tylko przy !available): plik local: istnieje, więc
+ * pozycję da się zagrać; GUI pokazuje nazwę pliku.
  */
 typedef struct {
     int64_t id; /* playlist_items.id: stały przy przenoszeniu */
@@ -47,6 +54,7 @@ typedef struct {
     char *uri;
     int64_t added_at;
     bool available;
+    bool outside;
     int64_t track_id; /* 0, gdy niedostępna */
     char *title, *artist, *album;
     int64_t duration_ms; /* -1 = nieznany */

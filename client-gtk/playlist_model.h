@@ -53,6 +53,10 @@ int64_t apollon_playlist_entry_get_position(ApollonPlaylistEntry *e);
 const char *apollon_playlist_entry_get_uri(ApollonPlaylistEntry *e);
 int64_t apollon_playlist_entry_get_added_at(ApollonPlaylistEntry *e);
 gboolean apollon_playlist_entry_get_available(ApollonPlaylistEntry *e);
+/* Poza biblioteką, ale plik istnieje (import M3U): gra, tytuł z nazwy pliku. */
+gboolean apollon_playlist_entry_get_outside(ApollonPlaylistEntry *e);
+/* available || outside: pozycję da się zagrać. */
+gboolean apollon_playlist_entry_get_playable(ApollonPlaylistEntry *e);
 const char *apollon_playlist_entry_get_title(ApollonPlaylistEntry *e);   /* NULL = brak */
 const char *apollon_playlist_entry_get_artist(ApollonPlaylistEntry *e);  /* NULL = brak */
 const char *apollon_playlist_entry_get_album(ApollonPlaylistEntry *e);   /* NULL = brak */

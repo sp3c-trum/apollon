@@ -19,6 +19,36 @@ static char *column_dup(sqlite3_stmt *stmt, int col)
     return text != NULL ? g_strdup((const char *)text) : NULL;
 }
 
+/* Plik pozycji bez utworu w bibliotece istnieje (tylko local:). */
+static bool file_exists(const char *uri)
+{
+    return uri != NULL && g_str_has_prefix(uri, "local:") &&
+           g_file_test(uri + strlen("local:"), G_FILE_TEST_IS_REGULAR);
+}
+
+/* Pozycje „poza biblioteką” (playlist_read_info.outside), odjęte od unavailable. */
+static int read_outside(sqlite3 *conn, playlist_read_info *p)
+{
+    if (p->unavailable == 0)
+        return DB_READ_OK;
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(conn,
+                                "SELECT i.uri FROM playlist_items i"
+                                " LEFT JOIN tracks t ON t.uri = i.uri"
+                                " WHERE i.playlist_id = ?1 AND t.id IS NULL",
+                                -1, &stmt, NULL);
+    if (rc != SQLITE_OK)
+        return db_read_map(rc);
+    sqlite3_bind_int64(stmt, 1, p->id);
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW)
+        if (file_exists((const char *)sqlite3_column_text(stmt, 0)))
+            p->outside++;
+    const int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
+    sqlite3_finalize(stmt);
+    p->unavailable -= p->outside;
+    return result;
+}
+
 /* Okładki albumów do mozaiki (playlist_read_info.mosaic). */
 static int read_mosaic(sqlite3 *conn, playlist_read_info *p)
 {
@@ -80,8 +110,11 @@ int playlist_read_list(sqlite3 *conn, playlist_read_info **out, size_t *count)
     sqlite3_finalize(stmt);
     const size_t n = list->len;
     playlist_read_info *data = (playlist_read_info *)(void *)g_array_free(list, FALSE);
-    for (size_t i = 0; result == DB_READ_OK && i < n; i++)
+    for (size_t i = 0; result == DB_READ_OK && i < n; i++) {
         result = read_mosaic(conn, &data[i]);
+        if (result == DB_READ_OK)
+            result = read_outside(conn, &data[i]);
+    }
     if (result != DB_READ_OK) {
         playlist_read_list_free(data, n);
         return result;
@@ -161,6 +194,7 @@ static int read_items(sqlite3 *conn, int64_t id, playlist_read_item **items, siz
             sqlite3_column_type(stmt, 8) == SQLITE_NULL ? -1 : sqlite3_column_int64(stmt, 8);
         it.album_id = sqlite3_column_int64(stmt, 9);
         it.cover = column_dup(stmt, 10);
+        it.outside = !it.available && file_exists(it.uri);
         g_array_append_val(list, it);
     }
     const int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
@@ -211,6 +245,8 @@ int playlist_read_get(sqlite3 *conn, int64_t id, bool *found, playlist_read_info
     sqlite3_finalize(stmt);
     if (result == DB_READ_OK && *found && info != NULL) {
         result = read_mosaic(conn, info);
+        if (result == DB_READ_OK)
+            result = read_outside(conn, info);
         if (result != DB_READ_OK) {
             playlist_read_info_clear(info);
             *found = false;

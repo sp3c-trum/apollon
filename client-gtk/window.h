@@ -154,6 +154,14 @@ void apollon_window_playlists_changed(ApollonWindow *win, int64_t id);
 ApollonPlaylistsView *apollon_window_get_playlists_view(ApollonWindow *win);
 ApollonPlaylistView *apollon_window_get_playlist_page(ApollonWindow *win); /* NULL = brak */
 GtkListBox *apollon_window_get_playlist_list(ApollonWindow *win);
+/*
+ * Import playlisty M3U (M6.7): odczyt w GTask, playlist_create + playlist_add,
+ * toast z podsumowaniem i otwarcie playlisty. To samo robi przycisk w panelu
+ * (okno wyboru plików) i upuszczenie pliku .m3u/.m3u8 na okno.
+ */
+void apollon_window_import_playlist(ApollonWindow *win, GFile *file);
+guint apollon_window_get_imports_pending(ApollonWindow *win);
+GtkButton *apollon_window_get_import_playlist_button(ApollonWindow *win);
 GtkButton *apollon_window_get_new_playlist_button(ApollonWindow *win);
 
 /* Krótki komunikat na dole treści (AdwToast, zwykły tekst). */

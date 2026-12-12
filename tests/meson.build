@@ -49,6 +49,14 @@ test_playlists = executable(
 )
 test('playlists', test_playlists, timeout: 60)
 
+# Playlisty M3U/M3U8 (M6.7): kodowania, #EXTINF, ścieżki, zapis, pętla eksport → import.
+test_m3u = executable(
+  'test_m3u',
+  'test_m3u.c',
+  dependencies: [common_dep],
+)
+test('m3u', test_m3u)
+
 # apollond bez okna konsoli, apollonctl konsolowy (nagłówek PE; poza Windows SKIP).
 test_subsystem = executable(
   'test_subsystem',
@@ -670,6 +678,16 @@ test_queue_panel = executable(
   dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
 )
 test('queue-panel', test_queue_panel, env: gui_test_env, timeout: 300, is_parallel: false,
+  depends: po_targets[0])
+
+# Import i eksport M3U w oknie (M6.7): toast podsumowania, pozycje spoza biblioteki,
+# upuszczanie plików, „Eksportuj…”, pętla eksport → import.
+test_playlist_m3u = executable(
+  'test_playlist_m3u',
+  'test_playlist_m3u.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('playlist-m3u', test_playlist_m3u, env: gui_test_env, timeout: 120, is_parallel: false,
   depends: po_targets[0])
 
 # Wyszukiwanie globalne (M6.6): „Wyniki”, Esc, szybkie pisanie, Enter od razu,

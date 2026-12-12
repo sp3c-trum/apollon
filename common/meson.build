@@ -17,6 +17,7 @@ apollon_common = static_library(
   'apollon-common',
   'db_read.c',
   'library_query.c',
+  'm3u.c',
   'paths.c',
   'protocol.c',
   'playlist_read.c',

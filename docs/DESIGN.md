@@ -190,7 +190,8 @@ nad tabelą. Stany wierszy jak w sekcji 6.
 
 ### Playlisty (bez makiety, M6.3)
 Panel: sekcja „TWOJE PLAYLISTY” z przyciskiem „+” (ikona 28 px, okrągła, `text_muted`,
-najechanie `field_bg`) — tworzy „Nowa playlista N” i otwiera ją z nazwą w edycji. Wiersz
+najechanie `field_bg`) — tworzy „Nowa playlista N” i otwiera ją z nazwą w edycji — i obok
+takim samym „Importuj playlistę…” (ikona otwierania pliku, M6.7). Wiersz
 playlisty 40 px: mozaika 28 px (promień 6), nazwa; wiersz otwartej playlisty jak aktywny
 element panelu (`raised`, `text_strong` 600). Widok „Playlisty” (korzeń): „Playlisty”
 (`.title-view`), „N playlist”, „Nowa playlista” (drugorzędny) i siatka kart jak albumy
@@ -200,9 +201,21 @@ Strona playlisty jak widok albumu: „‹ Playlisty”, mozaika 200 px (promień
 i poświata jak okładka albumu), „PLAYLISTA” w akcencie, nazwa (`.title-album`, klik =
 zmiana nazwy w miejscu, Enter zatwierdza, Esc wraca), opis (`.body`, `text_2`, tylko gdy
 jest), „N utworów (K niedostępnych) · czas”, Odtwórz / Losowo / „…” (Zmień nazwę, Usuń
-playlistę — z potwierdzeniem, Eksportuj — M6.7). Lista: „# / miniatura / Tytuł / Wykonawca
+playlistę — z potwierdzeniem, Eksportuj…). Lista: „# / miniatura / Tytuł / Wykonawca
 / Album / Dodano / Czas”, wiersze 44 px. Kolejność zmienia przeciąganie (wszystkie
 zaznaczone, jeśli łapany wiersz jest zaznaczony) i Alt+↑/↓; Delete usuwa zaznaczone.
+
+Import i eksport M3U (M6.7):
+- Import: przycisk w panelu (okno wyboru, kilka plików naraz) albo plik .m3u/.m3u8
+  upuszczony na okno (ten sam cel co folder do biblioteki). Powstaje playlista z nazwą
+  z `#PLAYLIST` albo pliku i otwiera się; toast „Zaimportowano 48 z 50 utworów (2 nie
+  znaleziono)”, adresy internetowe dopisane jako pominięte.
+- Pozycja, której pliku nie ma w bibliotece, ale jest na dysku: tytuł z nazwy pliku,
+  w kolumnie Album „Poza biblioteką”, dymek ze ścieżką, gra normalnie (klasa
+  `.outside` na wierszu). Bez pliku — niedostępna jak dotąd.
+- Eksport („…” → Eksportuj…): okno z przełącznikiem „Ścieżki względne” (ostatni wybór
+  zostaje do końca sesji), potem okno zapisu z nazwą playlisty (znaki zabronione
+  w Windowsie → `_`, `.m3u8`); toast „Zapisano N utworów do „…””.
 
 Przeciąganie na panel (M6.4): utwory (wiersze albumu, Utworów, playlisty — całe
 zaznaczenie, gdy łapany wiersz jest zaznaczony) i karta albumu dają się upuścić na

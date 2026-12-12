@@ -548,6 +548,18 @@ bieżącym krokiem i odhacz go po skończeniu.
   Karta playlisty z playlists_view.c (apollon_playlist_card_new/_bind)
   służy też wynikom. ApollonSquare w karcie najlepszego wyniku dawał
   ostrzeżenie GTK (min > nat) — okładka ma stały rozmiar z CSS.
+- M3U (M6.7): common/m3u.c (bez GTK; test m3u) — kodowanie: BOM UTF-8/UTF-16,
+  poprawny UTF-8, inaczej CP1250 przez g_convert; \ to separator na każdym
+  systemie; „\Muzyka\a.flac” bierze dysk pliku .m3u; „C:plik” i http(s) są
+  pomijane (liczone). strchr z gunichar > 127 obcina znak do bajtu („ż” → '|')
+  — porównuj tylko ASCII. Zapis z G_DIR_SEPARATOR, względna tylko przy wspólnym
+  korzeniu. GUI: client-gtk/playlist_io.c (GTask odczytu/zapisu, import =
+  playlist_create + gui_send_uris); okno ma JEDEN cel upuszczania plików (foldery
+  do biblioteki i .m3u/.m3u8 do importu). „Poza biblioteką” = pozycja bez
+  tracks, której plik istnieje — liczy to playlist_read (I/O dysku, więc tylko
+  w wątku roboczym); apollonctl playlist show pisze „(poza biblioteką)”.
+  GtkFileDialog nie da się sterować w teście — test playlist-m3u woła
+  apollon_window_import_playlist i apollon_playlist_view_export_to.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

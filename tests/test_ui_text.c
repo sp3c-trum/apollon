@@ -201,6 +201,25 @@ int main(int argc, char **argv)
     expect(ui_text_partial(1200, 20000, "błąd"), "Dodano 1\u00A0200 z 20\u00A0000 utworów — błąd",
            "toast");
     expect(ui_text_partial(0, 1, "błąd"), "Dodano 0 z 1 utworu — błąd", "toast");
+    expect(ui_text_import_summary(48, 50, 0), "Zaimportowano 48 z 50 utworów (2 nie znaleziono)",
+           "import");
+    expect(ui_text_import_summary(0, 1, 0), "Zaimportowano 0 z 1 utworu (1 nie znaleziono)",
+           "import");
+    expect(ui_text_import_summary(3, 3, 0), "Zaimportowano 3 utwory", "import");
+    expect(ui_text_import_summary(1, 1, 0), "Zaimportowano 1 utwór", "import");
+    expect(ui_text_import_summary(12, 12, 2),
+           "Zaimportowano 12 utworów, pominięto 2 adresy internetowe", "import");
+    expect(ui_text_import_summary(4, 5, 1),
+           "Zaimportowano 4 z 5 utworów (1 nie znaleziono), pominięto 1 adres internetowy",
+           "import");
+    expect(ui_text_import_summary(0, 0, 5),
+           "Zaimportowano 0 utworów, pominięto 5 adresów internetowych", "import");
+    expect(ui_text_import_empty("a.m3u", 0), "W „a.m3u” nie ma żadnych utworów.", "import");
+    expect(ui_text_import_empty("a.m3u", 2),
+           "W „a.m3u” są tylko adresy internetowe — tych apollon jeszcze nie importuje.", "import");
+    expect(ui_text_export_done(1, "Ż.m3u8"), "Zapisano 1 utwór do „Ż.m3u8”", "eksport");
+    expect(ui_text_export_done(22, "Ż.m3u8"), "Zapisano 22 utwory do „Ż.m3u8”", "eksport");
+    expect(ui_text_export_done(25, "Ż.m3u8"), "Zapisano 25 utworów do „Ż.m3u8”", "eksport");
     expect(ui_text_artist_counts(1, 9), "1 album · 9 utworów", "wykonawca");
     expect(ui_text_artist_counts(3, 31), "3 albumy · 31 utworów", "wykonawca");
     expect(ui_text_artist_counts(2, 22), "2 albumy · 22 utwory", "wykonawca");

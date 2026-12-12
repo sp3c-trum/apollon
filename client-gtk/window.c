@@ -13,6 +13,7 @@
 #include "platform/window.h"
 #include "player_bar.h"
 #include "playlist_cover.h"
+#include "playlist_io.h"
 #include "playlist_logic.h"
 #include "playlist_view.h"
 #include "playlists_view.h"
@@ -20,6 +21,7 @@
 #include "search_view.h"
 #include "track_actions.h"
 #include "tracks_view.h"
+#include "ui_text.h"
 
 struct _ApollonWindow {
     AdwApplicationWindow parent;
@@ -67,6 +69,8 @@ struct _ApollonWindow {
     /* Menu utworu i albumu (context_menu → grupa akcji "track"). */
     ApollonTrackActions *track_actions;
     char *last_toast; /* do testów */
+    GtkButton *import_playlist_button;
+    guint imports_pending; /* importy M3U w toku (odczyt albo wysyłka) */
 
     /* Dla stron tworzonych przy nawigacji (album, wykonawca). */
     ApollonLibrary *library;
@@ -659,6 +663,7 @@ void apollon_window_open_playlist(ApollonWindow *win, int64_t id, gboolean renam
     g_signal_connect(view, "play-uris", G_CALLBACK(on_playlist_play), win);
     g_signal_connect(view, "shuffle-uris", G_CALLBACK(on_playlist_shuffle), win);
     g_signal_connect(view, "error", G_CALLBACK(on_playlist_error), win);
+    g_signal_connect(view, "toast", G_CALLBACK(on_playlist_error), win);
     apollon_playlist_view_set_playlist(APOLLON_PLAYLIST_VIEW(view), id);
     ApollonPlaylistInfo *info =
         win->playlists != NULL ? apollon_playlists_find(win->playlists, id) : NULL;
@@ -926,6 +931,7 @@ void apollon_window_set_playlists(ApollonWindow *win, ApollonPlaylists *pl,
     else
         memset(&win->sender, 0, sizeof(win->sender));
     gtk_widget_set_sensitive(GTK_WIDGET(win->new_playlist_button), win->sender.send != NULL);
+    gtk_widget_set_sensitive(GTK_WIDGET(win->import_playlist_button), win->sender.send != NULL);
     apollon_track_actions_set_sender(win->track_actions, sender);
     apollon_track_actions_set_playlists(win->track_actions, pl);
     apollon_search_set_playlists(win->search, pl);
@@ -948,6 +954,137 @@ GtkButton *apollon_window_get_new_playlist_button(ApollonWindow *win)
 {
     g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
     return win->new_playlist_button;
+}
+
+/* ---- import M3U (M6.7) ------------------------------------------------------------ */
+
+typedef struct {
+    GWeakRef win;
+    char *file_name;
+    size_t found, total, urls, count;
+} import_ctx;
+
+static void import_ctx_free(import_ctx *ctx)
+{
+    g_weak_ref_clear(&ctx->win);
+    g_free(ctx->file_name);
+    g_free(ctx);
+}
+
+static void on_import_sent(int64_t id, size_t added, const char *error, gpointer user)
+{
+    import_ctx *ctx = user;
+    ApollonWindow *win = g_weak_ref_get(&ctx->win);
+    if (win != NULL) {
+        win->imports_pending--;
+        char *text = NULL;
+        if (id <= 0)
+            text = g_strdup(error);
+        else if (error != NULL)
+            text = ui_text_partial((int64_t)added, (int64_t)ctx->count, error);
+        else
+            text = ui_text_import_summary((int64_t)ctx->found, (int64_t)ctx->total,
+                                          (int64_t)ctx->urls);
+        if (text != NULL)
+            apollon_window_toast(win, text);
+        g_free(text);
+        if (id > 0)
+            apollon_window_open_playlist(win, id, FALSE);
+        g_object_unref(win);
+    }
+    import_ctx_free(ctx);
+}
+
+static void on_import_read(GObject *source, GAsyncResult *res, gpointer user)
+{
+    (void)source;
+    import_ctx *ctx = user;
+    GError *error = NULL;
+    m3u_import *imp = playlist_io_read_finish(res, &error);
+    ApollonWindow *win = g_weak_ref_get(&ctx->win);
+    if (win == NULL || imp == NULL || imp->count == 0 || win->sender.send == NULL) {
+        if (win != NULL) {
+            win->imports_pending--;
+            char *text = imp != NULL ? ui_text_import_empty(ctx->file_name, (int64_t)imp->urls)
+                                     : g_strdup(error->message);
+            apollon_window_toast(win, text);
+            g_free(text);
+        }
+        g_clear_object(&win);
+        g_clear_error(&error);
+        m3u_import_free(imp);
+        import_ctx_free(ctx);
+        return;
+    }
+    ctx->found = imp->found;
+    ctx->total = imp->found + imp->missing + imp->invalid;
+    ctx->urls = imp->urls;
+    ctx->count = imp->count;
+    playlist_io_send(&win->sender, imp, on_import_sent, ctx);
+    m3u_import_free(imp);
+    g_object_unref(win);
+}
+
+void apollon_window_import_playlist(ApollonWindow *win, GFile *file)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win) && G_IS_FILE(file));
+    if (win->sender.send == NULL)
+        return;
+    import_ctx *ctx = g_new0(import_ctx, 1);
+    g_weak_ref_init(&ctx->win, win);
+    ctx->file_name = g_file_get_basename(file);
+    win->imports_pending++;
+    playlist_io_read(file, NULL, on_import_read, ctx);
+}
+
+guint apollon_window_get_imports_pending(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), 0);
+    return win->imports_pending;
+}
+
+GtkButton *apollon_window_get_import_playlist_button(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->import_playlist_button;
+}
+
+static void on_import_files(GObject *source, GAsyncResult *res, gpointer user)
+{
+    GWeakRef *ref = user;
+    ApollonWindow *win = g_weak_ref_get(ref);
+    g_weak_ref_clear(ref);
+    g_free(ref);
+    GListModel *files = gtk_file_dialog_open_multiple_finish(GTK_FILE_DIALOG(source), res, NULL);
+    for (guint i = 0; win != NULL && files != NULL && i < g_list_model_get_n_items(files); i++) {
+        GFile *f = g_list_model_get_item(files, i);
+        apollon_window_import_playlist(win, f);
+        g_object_unref(f);
+    }
+    g_clear_object(&files);
+    g_clear_object(&win);
+}
+
+static void on_import_clicked(GtkButton *button, gpointer user)
+{
+    (void)button;
+    ApollonWindow *win = user;
+    GtkFileDialog *fd = gtk_file_dialog_new();
+    /* Translators: tytuł okna wyboru plików M3U. */
+    gtk_file_dialog_set_title(fd, _("Importuj playlistę"));
+    GtkFileFilter *f = gtk_file_filter_new();
+    gtk_file_filter_set_name(f, _("Playlisty M3U (*.m3u8, *.m3u)"));
+    gtk_file_filter_add_suffix(f, "m3u8");
+    gtk_file_filter_add_suffix(f, "m3u");
+    GListStore *filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
+    g_list_store_append(filters, f);
+    g_object_unref(f);
+    gtk_file_dialog_set_filters(fd, G_LIST_MODEL(filters));
+    g_object_unref(filters);
+    GWeakRef *ref = g_new0(GWeakRef, 1);
+    g_weak_ref_init(ref, win);
+    gtk_file_dialog_open_multiple(fd, GTK_WINDOW(win), NULL, on_import_files, ref);
+    g_object_unref(fd);
 }
 
 /* ---- dodawanie folderów ------------------------------------------------------ */
@@ -1015,8 +1152,8 @@ static void dirs_checked(GObject *source, GAsyncResult *res, gpointer user)
     if (dirs != NULL && dirs[0] != NULL)
         emit_add_folders(win, dirs);
     else
-        apollon_window_toast(win,
-                             _("Przeciągnij folder — apollon dodaje do biblioteki całe foldery."));
+        apollon_window_toast(win, _("Przeciągnij folder z muzyką albo plik playlisty .m3u lub "
+                                    ".m3u8."));
     g_strfreev(dirs);
 }
 
@@ -1029,14 +1166,23 @@ static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, do
     ApollonWindow *win = user;
     if (!G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
         return FALSE;
+    /* Playlisty M3U importuje (M6.7), resztę sprawdza jako foldery do biblioteki. */
     GSList *files = gdk_file_list_get_files(g_value_get_boxed(value));
     GPtrArray *paths = g_ptr_array_new();
     for (GSList *l = files; l != NULL; l = l->next) {
+        if (playlist_io_is_m3u(l->data) && win->sender.send != NULL) {
+            apollon_window_import_playlist(win, l->data);
+            continue;
+        }
         char *path = g_file_get_path(l->data);
         if (path != NULL)
             g_ptr_array_add(paths, path);
     }
     g_slist_free(files);
+    if (paths->len == 0) {
+        g_ptr_array_free(paths, TRUE);
+        return TRUE;
+    }
     g_ptr_array_add(paths, NULL);
     GTask *task = g_task_new(win, NULL, dirs_checked, NULL);
     g_task_set_task_data(task, g_ptr_array_free(paths, FALSE), (GDestroyNotify)g_strfreev);
@@ -1515,6 +1661,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, playlists_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, playlist_list);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, new_playlist_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, import_playlist_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, queue_split);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, queue_panel);
 }
@@ -1553,6 +1700,8 @@ static void apollon_window_init(ApollonWindow *win)
     win->track_actions = apollon_track_actions_new(GTK_WIDGET(win), &ops, win);
     g_signal_connect(win->new_playlist_button, "clicked", G_CALLBACK(on_new_playlist), win);
     gtk_widget_set_sensitive(GTK_WIDGET(win->new_playlist_button), FALSE);
+    g_signal_connect(win->import_playlist_button, "clicked", G_CALLBACK(on_import_clicked), win);
+    gtk_widget_set_sensitive(GTK_WIDGET(win->import_playlist_button), FALSE);
     g_signal_connect(win->playlists_view, "new-playlist", G_CALLBACK(on_new_playlist), win);
     g_signal_connect(win->playlists_view, "open-playlist", G_CALLBACK(on_open_playlist), win);
     g_signal_connect(win->playlist_list, "row-activated", G_CALLBACK(on_sidebar_activated), win);
@@ -1589,7 +1738,7 @@ static void apollon_window_init(ApollonWindow *win)
     g_signal_connect(win->search_view, "open-playlist", G_CALLBACK(on_search_open_playlist), win);
     g_signal_connect(win->search_view, "leave-up", G_CALLBACK(on_search_leave_up), win);
 
-    /* Folder przeciągnięty na okno = „Dodaj folder z muzyką”. */
+    /* Folder przeciągnięty na okno = „Dodaj folder z muzyką”, plik .m3u/.m3u8 = import. */
     GtkDropTarget *drop = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
     g_signal_connect(drop, "drop", G_CALLBACK(on_drop), win);
     gtk_widget_add_controller(GTK_WIDGET(win), GTK_EVENT_CONTROLLER(drop));

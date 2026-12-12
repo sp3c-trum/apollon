@@ -635,10 +635,13 @@ static int test_library(const char *tmp_dir)
     g_clear_pointer(&out, g_free);
     CHECK(FAILS(name, 1, "nie ma w bibliotece", "library", "remove", music));
 
-    /* Bez utworów w bibliotece pozycje zostają, tylko niedostępne; potem rm całej. */
+    /*
+     * Bez utworów w bibliotece pozycje zostają; pliki są na dysku, więc „poza
+     * biblioteką” (M6.7), nie niedostępne. Potem rm całej.
+     */
     CHECK(CTL(name, &out, NULL, "--db", db, "playlist", "show", pid) == 0);
     CHECK(has_text("playlist show", out, "Na lato  (2 utwory)"));
-    CHECK(has_text("playlist show", out, "Pierwszy.flac  (niedostępny)"));
+    CHECK(has_text("playlist show", out, "Pierwszy.flac  (poza biblioteką)"));
     g_clear_pointer(&out, g_free);
     CHECK(CTL(name, &out, NULL, "playlist", "rm", pid) == 0);
     CHECK(has_text("playlist rm", out, "usunięto playlistę"));

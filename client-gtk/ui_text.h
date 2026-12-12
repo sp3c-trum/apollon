@@ -154,6 +154,17 @@ char *ui_text_partial(int64_t added, int64_t total, const char *error);
 
 char *ui_text_playlist_meta(int64_t tracks, int64_t unavailable, int64_t ms);
 
+/*
+ * Import M3U (M6.7): found z total utworów z dysku (total = znalezione +
+ * brakujące + nierozwiązane ścieżki), urls pominiętych adresów internetowych,
+ * np. "Zaimportowano 48 z 50 utworów (2 nie znaleziono)".
+ */
+char *ui_text_import_summary(int64_t found, int64_t total, int64_t urls);
+/* Plik bez żadnej ścieżki do zaimportowania (urls > 0: same adresy internetowe). */
+char *ui_text_import_empty(const char *file, int64_t urls);
+/* Eksport: "Zapisano 12 utworów do „Lista.m3u8”". */
+char *ui_text_export_done(int64_t n, const char *file);
+
 /* Nagłówek płyty wersalikami: "PŁYTA 2". g_free(). */
 char *ui_text_disc(int disc);
 

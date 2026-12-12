@@ -477,6 +477,61 @@ char *ui_text_partial(int64_t added, int64_t total, const char *error)
     return text;
 }
 
+char *ui_text_import_summary(int64_t found, int64_t total, int64_t urls)
+{
+    char *head = NULL;
+    if (found == total) {
+        /* Translators: toast po imporcie M3U, gdy znaleziono wszystkie pliki. */
+        head = with_number(
+            ngettext("Zaimportowano %s utwór", "Zaimportowano %s utworów", plural_of(found)),
+            found);
+    } else {
+        char *f = ui_text_number(found), *t = ui_text_number(total),
+             *m = ui_text_number(total - found);
+        /* „z 1 utworu”, „z 2 utworów” — dopełniacz bez trzech form (jak ui_text_partial). */
+        head =
+            total == 1
+                /* Translators: import M3U; ostatnia liczba to brakujące pliki. */
+                ? g_strdup_printf(_("Zaimportowano %s z %s utworu (%s nie znaleziono)"), f, t, m)
+                : g_strdup_printf(_("Zaimportowano %s z %s utworów (%s nie znaleziono)"), f, t, m);
+        g_free(f);
+        g_free(t);
+        g_free(m);
+    }
+    if (urls <= 0)
+        return head;
+    /* Translators: dopisek do podsumowania importu: adresy http(s) nie są importowane. */
+    char *skipped = with_number(ngettext("pominięto %s adres internetowy",
+                                         "pominięto %s adresów internetowych", plural_of(urls)),
+                                urls);
+    char *text = g_strdup_printf("%s, %s", head, skipped);
+    g_free(head);
+    g_free(skipped);
+    return text;
+}
+
+char *ui_text_import_empty(const char *file, int64_t urls)
+{
+    return urls > 0
+               /* Translators: %s to nazwa pliku; adresy http(s) nie są jeszcze importowane. */
+               ? g_strdup_printf(_("W „%s” są tylko adresy internetowe — tych apollon jeszcze "
+                                   "nie importuje."),
+                                 file)
+               /* Translators: %s to nazwa pliku playlisty. */
+               : g_strdup_printf(_("W „%s” nie ma żadnych utworów."), file);
+}
+
+char *ui_text_export_done(int64_t n, const char *file)
+{
+    char *num = ui_text_number(n);
+    /* Translators: toast po eksporcie M3U; %s to liczba, potem nazwa pliku. */
+    char *text = g_strdup_printf(
+        ngettext("Zapisano %s utwór do „%s”", "Zapisano %s utworów do „%s”", plural_of(n)), num,
+        file);
+    g_free(num);
+    return text;
+}
+
 char *ui_text_playlist_meta(int64_t tracks, int64_t unavailable, int64_t ms)
 {
     char *count = ui_text_tracks(tracks);

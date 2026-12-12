@@ -1,5 +1,7 @@
 #include "playlist_row.h"
 
+#include <string.h>
+
 #include <glib/gi18n.h>
 
 #include "context_menu.h"
@@ -33,6 +35,8 @@ static void update(ApollonPlaylistRow *row)
 {
     ApollonPlaylistEntry *e = row->entry;
     const gboolean available = apollon_playlist_entry_get_available(e);
+    const gboolean outside = apollon_playlist_entry_get_outside(e);
+    const gboolean playable = available || outside;
     char *number = g_strdup_printf("%" G_GINT64_FORMAT, apollon_playlist_entry_get_position(e) + 1);
     set_cell(row, CELL_NUMBER, number);
     g_free(number);
@@ -44,7 +48,8 @@ static void update(ApollonPlaylistRow *row)
                                      : ui_text_title_from_uri(apollon_playlist_entry_get_uri(e));
     set_cell(row, CELL_TITLE, title);
     set_cell(row, CELL_ARTIST, apollon_playlist_entry_get_artist(e));
-    set_cell(row, CELL_ALBUM, apollon_playlist_entry_get_album(e));
+    /* Translators: kolumna Album pozycji playlisty, której pliku nie ma w bibliotece. */
+    set_cell(row, CELL_ALBUM, outside ? _("Poza biblioteką") : apollon_playlist_entry_get_album(e));
     char *added =
         ui_text_added(apollon_playlist_entry_get_added_at(e), g_get_real_time() / G_USEC_PER_SEC);
     set_cell(row, CELL_ADDED, added);
@@ -55,11 +60,24 @@ static void update(ApollonPlaylistRow *row)
     g_free(time);
 
     apollon_track_thumb_bind(APOLLON_TRACK_THUMB(row->thumb), apollon_playlist_entry_get_uri(e),
-                             title, apollon_playlist_entry_get_cover(e), available, row->covers,
-                             available ? row->np : NULL);
+                             title, apollon_playlist_entry_get_cover(e), playable, row->covers,
+                             playable ? row->np : NULL);
     g_free(from_uri);
-    gtk_widget_set_tooltip_text(GTK_WIDGET(row), available ? NULL : _("Brak pliku"));
-    apollon_track_row_set_class(GTK_WIDGET(row), "unavailable", !available);
+    char *tip = NULL;
+    if (outside) {
+        const char *uri = apollon_playlist_entry_get_uri(e);
+        char *path = g_strdup(uri + strlen("local:"));
+        g_strdelimit(path, "/", G_DIR_SEPARATOR);
+        /* Translators: dymek pozycji spoza biblioteki; %s to ścieżka pliku. */
+        tip = g_strdup_printf(_("Poza biblioteką: %s"), path);
+        g_free(path);
+    }
+    gtk_widget_set_tooltip_text(GTK_WIDGET(row), outside     ? tip
+                                                 : available ? NULL
+                                                             : _("Brak pliku"));
+    g_free(tip);
+    apollon_track_row_set_class(GTK_WIDGET(row), "unavailable", !playable);
+    apollon_track_row_set_class(GTK_WIDGET(row), "outside", outside);
 }
 
 static void on_revision(GObject *entry, GParamSpec *pspec, gpointer user)
@@ -106,6 +124,7 @@ void apollon_playlist_row_unbind(ApollonPlaylistRow *row)
     }
     apollon_track_thumb_unbind(APOLLON_TRACK_THUMB(row->thumb));
     apollon_track_row_set_class(GTK_WIDGET(row), "unavailable", FALSE);
+    apollon_track_row_set_class(GTK_WIDGET(row), "outside", FALSE);
     apollon_playlist_row_clear_drop(row);
     gtk_widget_set_tooltip_text(GTK_WIDGET(row), NULL);
     row->covers = NULL;
@@ -122,7 +141,7 @@ static void on_thumb_play(ApollonTrackThumb *th, gpointer user)
 {
     (void)th;
     ApollonPlaylistRow *row = user;
-    if (row->entry != NULL && apollon_playlist_entry_get_available(row->entry))
+    if (row->entry != NULL && apollon_playlist_entry_get_playable(row->entry))
         g_signal_emit(row, signals[SIGNAL_PLAY], 0);
 }
 

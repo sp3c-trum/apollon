@@ -58,6 +58,16 @@ const char *apollon_playlist_view_get_meta(ApollonPlaylistView *view);
 GtkShortcutController *apollon_playlist_view_get_shortcuts(ApollonPlaylistView *view);
 /* Okno potwierdzenia usunięcia, gdy otwarte (AdwAlertDialog), inaczej NULL. */
 GtkWidget *apollon_playlist_view_get_delete_dialog(ApollonPlaylistView *view);
+/* Okno „Eksportuj” (AdwAlertDialog), gdy otwarte, inaczej NULL. */
+GtkWidget *apollon_playlist_view_get_export_dialog(ApollonPlaylistView *view);
+/* Zapisy M3U w toku. */
+guint apollon_playlist_view_get_exports_pending(ApollonPlaylistView *view);
+/*
+ * Eksport do `file` (to, co dzieje się po wyborze pliku w oknie zapisu):
+ * zapis w GTask, potem sygnał "toast" („Zapisano N utworów do „…””) albo
+ * "error".
+ */
+void apollon_playlist_view_export_to(ApollonPlaylistView *view, GFile *file, gboolean relative);
 /* Liczba playlist_move bez odpowiedzi. */
 guint apollon_playlist_view_get_moves_pending(ApollonPlaylistView *view);
 

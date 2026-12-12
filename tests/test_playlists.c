@@ -378,6 +378,43 @@ static int test_read(const char *base)
     CHECK(db_track_remove(d, "local:C:/M/jest.flac") == DB_OK);
     CHECK(playlist_read_get(conn, b, &found, NULL, &items, &item_count) == DB_READ_OK &&
           item_count == 3 && !items[0].available && !items[2].available);
+    playlist_read_items_free(items, item_count);
+    items = NULL;
+
+    /* Plik spoza biblioteki, który istnieje (import M3U): „poza biblioteką”, nie niedostępny. */
+    {
+        char *file = g_build_filename(base, "poza bibliotek\xc4\x85.flac", NULL);
+        FILE *f = g_fopen(file, "wb");
+        CHECK(f != NULL);
+        fputs("x", f);
+        fclose(f);
+        char *canon = uri_path_normalize(file);
+        g_free(file);
+        char *outside[] = {g_strconcat("local:", canon, NULL), NULL};
+        g_free(canon);
+        const int rc = db_playlist_add(d, a, outside, 1, -1);
+        int64_t c = 0;
+        const int rc2 = db_playlist_create(d, "gamma", NULL, &c);
+        char *web[] = {"subsonic:1", NULL};
+        const int rc3 = rc2 == DB_OK ? db_playlist_add(d, c, web, 1, -1) : rc2;
+        g_free(outside[0]);
+        CHECK(rc == DB_OK && rc3 == DB_OK);
+    }
+    CHECK(playlist_read_get(conn, a, &found, &info, &items, &item_count) == DB_READ_OK &&
+          item_count == 1);
+    CHECK(!items[0].available && items[0].outside && items[0].title == NULL);
+    CHECK(info.items == 1 && info.unavailable == 0 && info.outside == 1);
+    playlist_read_info_clear(&info);
+    playlist_read_items_free(items, item_count);
+    items = NULL;
+    playlist_read_list_free(list, count);
+    list = NULL;
+    CHECK(playlist_read_list(conn, &list, &count) == DB_READ_OK && count == 3);
+    CHECK(list[0].id == a && list[0].outside == 1 && list[0].unavailable == 0);
+    CHECK(list[1].id == b && list[1].outside == 0 && list[1].unavailable == 3);
+    CHECK(strcmp(list[2].name, "gamma") == 0 && list[2].outside == 0 && list[2].unavailable == 1);
+    CHECK(playlist_read_get(conn, b, &found, NULL, &items, &item_count) == DB_READ_OK &&
+          !items[1].outside);
 
 out:
     playlist_read_items_free(items, item_count);

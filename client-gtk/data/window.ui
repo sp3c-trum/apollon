@@ -284,6 +284,19 @@
                                 </style>
                               </object>
                             </child>
+                            <child>
+                              <object class="GtkButton" id="import_playlist_button">
+                                <property name="icon-name">document-open-symbolic</property>
+                                <property name="valign">center</property>
+                                <property name="tooltip-text" translatable="yes">Importuj playlistę…</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Importuj playlistę…</property>
+                                </accessibility>
+                                <style>
+                                  <class name="sidebar-new-playlist"/>
+                                </style>
+                              </object>
+                            </child>
                           </object>
                         </child>
                         <child>

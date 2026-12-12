@@ -30,7 +30,8 @@ prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
 - **GUI** w GTK 4 + libadwaita: Albumy, Wykonawcy, Utwory, widok albumu,
   „Teraz odtwarzane”, playlisty, panel kolejki po prawej (Ctrl+Q;
   przeciąganie, „Wyczyść” z cofnięciem; wyjście Ctrl+Shift+Q), wyszukiwanie
-  z wynikami na żywo (Ctrl+F; „lzy” znajduje „Łzy”), pasek odtwarzania
+  z wynikami na żywo (Ctrl+F; „lzy” znajduje „Łzy”), import i eksport
+  playlist M3U/M3U8 (także stare .m3u w CP1250), pasek odtwarzania
   i skróty klawiszowe.
 - **Integracja z Windowsem**: tytuł i okładka w nakładce multimediów (Win+A,
   klawisz głośności), klawisze multimedialne bez hooków, powiadomienie przy
