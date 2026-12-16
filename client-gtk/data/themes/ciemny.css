@@ -1,0 +1,71 @@
+/*
+ * name: Ciemny
+ * author: apollon
+ * base: dark
+ * dynamic_accent: yes
+ */
+
+/*
+ * Wbudowany motyw domyślny (M7.1). Te same wartości ma blok „tokeny”
+ * w style.css (test gtk-css porównuje oba) — to też wzór dla własnych
+ * motywów: skopiuj, zmień nazwę i wartości (docs/THEMES.md).
+ */
+:root {
+  /* Tła */
+  --window-bg: #0E0F11;
+  --sidebar-bg: rgb(11 12 14 / 80%);
+  --surface: #141518;
+  --surface-bar: rgb(20 21 24 / 90%);
+  --field-bg: #17191C;
+  --raised: #1E2024;
+  --control: #2A2C31;
+  --queue-panel-bg: rgb(20 21 24 / 60%);
+
+  /* Krawędzie, cienie, przyciemnienia */
+  --border: #1D1F23;
+  --border-subtle: rgb(255 255 255 / 7%);
+  --shadow: rgb(0 0 0 / 45%);
+  --shadow-strong: rgb(0 0 0 / 55%);
+  --scrim-cover: rgb(14 15 17 / 35%);
+  --scrim-view: rgb(14 15 17 / 35%);
+  --shade: rgb(0 0 6 / 25%);
+  --shade-strong: rgb(0 0 6 / 36%);
+
+  /* Tekst */
+  --text: #ECECEF;
+  --text-strong: #FFFFFF;
+  --text-2: #B4B6BD;
+  --text-muted: #8B8E96;
+
+  /* Elementy sterujące */
+  --play-bg: #FFFFFF;
+  --play-bg-hover: #ECECEF;
+  --on-play: #0E0F11;
+  --slider-knob: #FFFFFF;
+  --volume-fill: #ECECEF;
+  --fill-disabled: #8B8E96;
+  --on-cover: #FFFFFF;
+  --focus-ring: #FFFFFF;
+  --hover-mix: #FFFFFF;
+  --toast-bg: #505053;
+  --toast-fg: #FFFFFF;
+
+  /*
+   * Akcent, on-accent i glow-2 są dynamiczne: theme.c nadpisuje --accent,
+   * --on-accent i --glow-2 kolorami z okładki (M7). Motyw ustawia *-default.
+   * --glow-prev-* trzyma warstwa poprzednia poświaty (glow > .previous).
+   */
+  --accent-default: #F5A524;
+  --on-accent-default: #0E0F11;
+  --glow-2-default: #6D3FD1;
+
+  /* Krycie poświaty, halo i rozmytego tła */
+  --glow-opacity: 0.22;
+  --glow-2-opacity: 0.2;
+  --glow-opacity-strong: 0.34;
+  --glow-2-opacity-strong: 0.3;
+  --mini-glow-opacity: 0.3;
+  --halo-opacity: 1;
+  --halo-opacity-paused: 0.5;
+  --backdrop-opacity: 0.6;
+}

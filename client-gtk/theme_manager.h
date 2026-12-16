@@ -1,0 +1,75 @@
+/*
+ * ApollonThemeManager — motywy GUI (M7.1, docs/THEMES.md). Jeden na
+ * aplikację (app.c).
+ *
+ * Motyw to plik CSS z nagłówkiem (theme_file.h), który nadpisuje tokeny
+ * z style.css. Wbudowany: „ciemny” (zasób themes/ciemny.css); własne: pliki
+ * .css w katalogu (%APPDATA%\apollon\themes), id = nazwa pliku bez .css,
+ * porównywane bez wielkości liter; plik z id wbudowanego jest pomijany.
+ *
+ * apply(): treść → nowy GtkCssProvider; błąd CSS (GTK_CSS_PARSER_ERROR) =
+ * dostawca wyrzucony, stary zostaje, sygnał "error". Sukces w jednym kroku:
+ * color-scheme libadwaita wg base, wymiana dostawcy ekranu
+ * (GUI_THEME_PRIORITY_THEME — wszystkie okna, także ukryte), nowe próbki teł
+ * (gui_theme_backgrounds_reset), dynamic_accent motywu i ponowne dopasowanie
+ * kolorów okładki (apollon_cover_theme_refit, bez analizy), sygnał "applied".
+ *
+ * Katalog jest obserwowany (GFileMonitor): po 300 ms ciszy lista od nowa,
+ * a zmieniona treść aktywnego pliku = apply od nowa (błąd → "error",
+ * zostaje poprzednia poprawna wersja). Chwilowy brak pliku (zapis przez
+ * plik tymczasowy i zmianę nazwy) i usunięcie nie zmieniają motywu.
+ *
+ * Sygnały: "applied" (const char *id), "error" (const char *name, int line;
+ * line 0 = pliku nie da się odczytać).
+ */
+#ifndef APOLLON_GUI_THEME_MANAGER_H
+#define APOLLON_GUI_THEME_MANAGER_H
+
+#include <gtk/gtk.h>
+
+#include "cover_theme.h"
+#include "theme_file.h"
+
+G_BEGIN_DECLS
+
+#define APOLLON_THEME_BUILTIN_DEFAULT "ciemny"
+
+#define APOLLON_THEME_ERROR (apollon_theme_error_quark())
+GQuark apollon_theme_error_quark(void);
+
+typedef enum {
+    APOLLON_THEME_ERROR_NOT_FOUND,
+    APOLLON_THEME_ERROR_READ,
+    APOLLON_THEME_ERROR_PARSE,
+} ApollonThemeError;
+
+#define APOLLON_TYPE_THEME_MANAGER (apollon_theme_manager_get_type())
+G_DECLARE_FINAL_TYPE(ApollonThemeManager, apollon_theme_manager, APOLLON, THEME_MANAGER, GObject)
+
+/*
+ * themes_dir: katalog własnych motywów (tworzony; NULL = tylko wbudowane).
+ * ct: kolory z okładki do ponownego dopasowania (bez referencji, NULL dozwolony).
+ * Nic nie stosuje — pierwszy apply() robi app.c.
+ */
+ApollonThemeManager *apollon_theme_manager_new(const char *themes_dir, ApollonCoverTheme *ct);
+
+/* Stosuje motyw. FALSE + error (APOLLON_THEME_ERROR) = bez zmian, "error" wysłany przy PARSE/READ.
+ */
+gboolean apollon_theme_manager_apply(ApollonThemeManager *m, const char *id, GError **error);
+
+/* Aktywny motyw; NULL przed pierwszym apply(). */
+const theme_header *apollon_theme_manager_get_active(ApollonThemeManager *m);
+
+/* Lista: wbudowane, potem własne (po nazwie). */
+guint apollon_theme_manager_get_n_themes(ApollonThemeManager *m);
+const theme_header *apollon_theme_manager_get_theme(ApollonThemeManager *m, guint i);
+
+/* Skan katalogu od nowa (robi to też monitor). */
+void apollon_theme_manager_rescan(ApollonThemeManager *m);
+
+/* Do testów: ile razy dostawca został wymieniony. */
+guint apollon_theme_manager_get_swaps(ApollonThemeManager *m);
+
+G_END_DECLS
+
+#endif

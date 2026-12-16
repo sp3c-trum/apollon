@@ -37,29 +37,57 @@ jasny dojdzie jako jeden z motywów w M7.
 
 ## 2. Kolory
 
-Definiowane raz na górze `style.css` (`@define-color` albo zmienne CSS, zależnie od tego,
-co obsługuje wersja GTK z MSYS2 — sprawdź i wybierz jedno). Akcent i `glow_2` ustawia
-w czasie działania osobny, mały `GtkCssProvider` o wyższym priorytecie, podmieniany przy
-zmianie utworu.
+Zmienne CSS w bloku „tokeny” na górze `style.css` — jedyne miejsce na literały kolorów
+(test gtk-css to sprawdza). W CSS nazwa ma `-` zamiast `_` (`--window-bg`). Motyw
+(M7.1, docs/THEMES.md) nadpisuje te same nazwy; akcent i `glow_2` z okładki nadpisuje
+w czasie działania mały `GtkCssProvider` przypięty do poddrzew grającego utworu. Każdy
+token ma jedną rolę — ta sama wartość w dwóch rolach to dwa tokeny (jasny motyw musi
+móc je rozdzielić). Wartości poniżej = motyw Ciemny.
 
-| Nazwa | Wartość | Do czego |
+| Nazwa | Wartość (Ciemny) | Rola |
 | --- | --- | --- |
-| `window_bg` | `#0E0F11` | tło okna i widoków |
+| `window_bg` | `#0E0F11` | tło okna i widoków; przerwa w pierścieniu fokusu |
 | `sidebar_bg` | `#0B0C0E` przy 80% krycia | panel boczny (poświata lekko prześwituje) |
-| `surface` | `#141518` (pasek: 90% krycia) | pasek odtwarzania, karty, panele |
-| `field_bg` | `#17191C` | pola tekstowe, grupy pigułek, najechanie na wiersz i element panelu |
-| `raised` | `#1E2024` | aktywny element panelu, przyciski drugorzędne, zaznaczony wiersz |
+| `surface` | `#141518` | karty, panele, dialogi |
+| `surface_bar` | `#141518` przy 90% krycia | pasek odtwarzania |
+| `field_bg` | `#17191C` | pola tekstowe, grupy pigułek, najechanie na wiersz, tło miniatur |
+| `raised` | `#1E2024` | aktywny element panelu, przyciski drugorzędne, zaznaczony wiersz, menu |
 | `control` | `#2A2C31` | tor suwaka, aktywna pigułka, ramka plakietek |
-| `border` | `#1D1F23` / biały 6–8% | linie podziału, krawędzie paneli |
+| `queue_panel_bg` | `#141518` przy 60% krycia | panel kolejki w „Teraz odtwarzane” |
+| `border` | `#1D1F23` | linie podziału, krawędzie paneli |
+| `border_subtle` | biały przy 7% | ramka okna, wewnętrzne obwódki kart |
+| `shadow` | czarny przy 45% | cienie okładek i gałek |
+| `shadow_strong` | czarny przy 55% | cień dużej okładki „Teraz odtwarzane” |
+| `shade`, `shade_strong` | `#000006` przy 25% / 36% | cienie widżetów libadwaita (popover, karty) |
+| `scrim_cover` | `#0E0F11` przy 35% | przyciemnienie okładki przy najechaniu (zawsze ciemne) |
+| `scrim_view` | `#0E0F11` przy 35% | tło „Teraz odtwarzane” nad poświatą i rozmytą okładką |
 | `text` | `#ECECEF` | tekst główny |
-| `text_strong` | `#FFFFFF` | aktywne elementy, tło przycisku play |
+| `text_strong` | `#FFFFFF` | tekst wyróżniony (tytuły, aktywne elementy) |
 | `text_2` | `#B4B6BD` | tekst drugorzędny, nieaktywne elementy panelu |
 | `text_muted` | `#8B8E96` | podpisy, czasy, nagłówki sekcji, numery ścieżek |
-| `accent` | `#F5A524` (dynamiczny) | główny przycisk, wypełnienie postępu, grający utwór, ikona aktywnego widoku, fokus pól |
-| `on_accent` | `#0E0F11` | tekst i ikony na tle akcentu |
-| `glow_2` | `#6D3FD1` (dynamiczny) | drugi kolor poświaty |
-| `accent_tint` | akcent przy 10% krycia | tło grającego wiersza i elementu kolejki |
-| `scrim` | `#0E0F11` przy 35% | przyciemnienie (najechanie na okładkę, tło „Teraz odtwarzane”) |
+| `play_bg` / `play_bg_hover` | `#FFFFFF` / `#ECECEF` | tło okrągłego przycisku Odtwórz / przy najechaniu |
+| `on_play` | `#0E0F11` | ikona na przycisku Odtwórz |
+| `slider_knob` | `#FFFFFF` | gałka suwaków |
+| `volume_fill` | `#ECECEF` | wypełnienie suwaka głośności i jego obwódka |
+| `fill_disabled` | `#8B8E96` | wypełnienie nieaktywnego suwaka postępu |
+| `on_cover` | `#FFFFFF` | ikona na przyciemnionej okładce (play na miniaturze) |
+| `focus_ring` | `#FFFFFF` | pierścień fokusu klawiatury |
+| `hover_mix` | `#FFFFFF` | kolor domieszany do akcentu przy najechaniu (10–12%) |
+| `toast_bg` / `toast_fg` | `#505053` / `#FFFFFF` | powiadomienie w oknie (toast) |
+| `accent` | `#F5A524` (dynamiczny; motyw: `accent_default`) | główny przycisk, wypełnienie postępu, grający utwór, ikona aktywnego widoku, fokus pól |
+| `on_accent` | `#0E0F11` (motyw: `on_accent_default`) | tekst i ikony na tle akcentu |
+| `glow_2` | `#6D3FD1` (dynamiczny; motyw: `glow_2_default`) | drugi kolor poświaty |
+| `accent_tint` | akcent przy 10% krycia (liczony) | tło grającego wiersza i elementu kolejki |
+| `glow_opacity`, `glow_2_opacity` | 0,22 / 0,2 | krycie plam poświaty |
+| `glow_opacity_strong`, `glow_2_opacity_strong` | 0,34 / 0,3 | poświata w „Teraz odtwarzane” |
+| `mini_glow_opacity` | 0,3 | poświata miniodtwarzacza |
+| `halo_opacity`, `halo_opacity_paused` | 1 / 0,5 | halo grającej karty / na pauzie |
+| `backdrop_opacity` | 0,6 | rozmyta okładka w „Teraz odtwarzane” |
+
+Widżety libadwaita (menu, dialogi, przełączniki, karty) biorą kolory ze swoich zmiennych
+(`--window-bg-color`, `--popover-bg-color`, `--accent-bg-color`…), które `style.css`
+kieruje na powyższe tokeny — motyw ich nie zna. Kolory stanów (`destructive`, `success`,
+`warning`, `error`) zostają z Adwaity.
 
 Kontrast: `text_muted` na `window_bg` ma ok. 6:1, `text_2` ok. 9:1. Akcent z okładki (M7)
 musi mieć kontrast co najmniej 4,5:1 z `window_bg` i `surface` (tekst w akcencie) oraz
@@ -150,7 +178,7 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 | Play/pauza | `GtkButton` | `.play-button` | biały krąg 44 px (68 px w „Teraz odtwarzane”), ikona `window_bg` |
 | Przełącznik (losowo, powtarzaj) | `GtkToggleButton` | `.toggle-icon` | wył.: `text_muted`; wł.: akcent |
 | Pigułki sortowania | `GtkToggleButton` w grupie (`.linked`) | `.segmented` | grupa na `field_bg`, aktywna: `control` + 600 |
-| Karta albumu | element `GtkGridView` | `.album-card` | najechanie: przyciemnienie `scrim` + okrągły przycisk Odtwórz 44 px w akcencie w prawym dolnym rogu (150 ms); gra teraz: „halo z płyty” — za okładką powoli (8 s) krążą dwa miękkie światła w `accent` i `glow_2` po przeciwnych stronach, jakby spod okładki przeświecała krawędź obracającej się płyty; na pauzie stoją i przygasają (bez plakietki z napisem); brak okładki: tło `field_bg` + ikona nuty |
+| Karta albumu | element `GtkGridView` | `.album-card` | najechanie: przyciemnienie `scrim_cover` + okrągły przycisk Odtwórz 44 px w akcencie w prawym dolnym rogu (150 ms); gra teraz: „halo z płyty” — za okładką powoli (8 s) krążą dwa miękkie światła w `accent` i `glow_2` po przeciwnych stronach, jakby spod okładki przeświecała krawędź obracającej się płyty; na pauzie stoją i przygasają (bez plakietki z napisem); brak okładki: tło `field_bg` + ikona nuty |
 | Wiersz utworu | wiersz `GtkColumnView` / `GtkListView` | `.track-row` | najechanie: tło `field_bg`, numer → ikona play; gra teraz: tło `accent_tint`, tytuł i wykonawca w akcencie 600, w miejscu numeru animowane trzy słupki (zatrzymane na pauzie); zaznaczony: tło `raised` + wewnętrzna ramka 1 px `control` |
 | Suwak pozycji/głośności | `GtkScale` | `.progress`, `.volume` | spoczynek: tor 4 px bez gałki; najechanie/przeciąganie: tor 6 px + biała gałka 14 px z cieniem |
 | Plakietka formatu | `GtkLabel` | `.format-badge` | ramka 1 px `control`, promień 6, 11/600, np. „FLAC 24/96”, „MP3 320” |
@@ -160,7 +188,7 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 | Mozaika playlisty | `ApollonPlaylistCover` (węzeł `playlistcover`) | `.playlist-hero-cover`, `.playlist-card-cover`, `.sidebar-playlist-cover` | okładki pierwszych różnych albumów z okładką w kolejności playlisty: ≥ 4 → 2×2 z pierwszych czterech, 1–3 → okładka pierwszego, 0 → tło `field_bg` + ikona listy w `text_muted`; rysowana z miniatur 256/512, bez plików na dysku |
 | Wiersz playlisty | wiersz `GtkListView` | `.playlist-row` | jak wiersz utworu; niedostępny (pliku nie ma w bibliotece): tekst `text_muted`, miniatura 50 %, bez play, podpowiedź „Brak pliku”; linia wstawienia przy przeciąganiu: 2 px w akcencie u góry (`.drop-before`) albo u dołu (`.drop-after`) wiersza |
 
-Fokus klawiatury na przyciskach: pierścień 2 px `text_strong` z odstępem 2 px (podwójny
+Fokus klawiatury na przyciskach: pierścień 2 px `focus_ring` z odstępem 2 px (podwójny
 cień jak w arkuszu systemu). Fokus nie może zniknąć przez własny CSS.
 
 ### Menu kontekstowe (M6.4)
@@ -248,8 +276,8 @@ Sortowanie: A–Z, Najczęściej słuchani (z tabeli `plays`), Liczba albumów.
 
 ### Teraz odtwarzane (`teraz.png`)
 Pełny widok bez panelu bocznego i bez paska odtwarzania (sterowanie jest w środku).
-Tło: mocniejsza poświata (krycie 30–35%) + `scrim`, nad nimi rozmyta okładka
-(M7, §8) z własnym `scrim`. U góry: „˅ Zwiń”, napis „Teraz odtwarzane ·
+Tło: mocniejsza poświata (krycie 30–35%) + `scrim_view`, nad nimi rozmyta okładka
+(M7, §8) z własnym `scrim_view`. U góry: „˅ Zwiń”, napis „Teraz odtwarzane ·
 z albumu X”, przełącznik panelu Kolejka/Tekst. Środek: okładka 400 px (miniatura 1024 px,
 promień 18, duży cień), obok etykieta „UTWÓR 4 Z 8 · PŁYTA 1”, tytuł `.display`, „Wykonawca ·
 Album · rok” (linki), plakietki (FLAC, 24 bit / 96 kHz, Stereo, ReplayGain), duży suwak
@@ -338,7 +366,7 @@ Wyłączenie: `[notifications] enabled=false` w gui.ini (przełącznik w ustawie
 - Rozmyta okładka jest tylko tłem widoku „Teraz odtwarzane” (§7, M7): miniatura
   zmniejszona do 48 px i rozmyta **raz na okładkę** w wątku tła (box blur, CPU),
   jasność dopasowana do tła motywu, rysowana rozciągnięta z filtrem liniowym pod
-  `scrim`; zmiana okładki — przenikanie 600 ms. Żadnego rozmywania w czasie rysowania.
+  `scrim_view`; zmiana okładki — przenikanie 600 ms. Żadnego rozmywania w czasie rysowania.
 
 ## 9. Ikony
 

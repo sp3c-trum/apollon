@@ -187,6 +187,31 @@ int main(int argc, char **argv)
     write_file(path, "[appearance]\ndynamic_accent=nie wiem\n");
     gui_settings_load(path, &s);
     CHECK(!s.dynamic_accent_off);
+    gui_settings_clear(&s);
+
+    /* [appearance] theme (M7.1): brak = NULL (Ciemny); zapisy okien go nie gubią. */
+    CHECK(s.theme == NULL);
+    write_file(path, "[appearance]\ntheme=Mój jasny\ndynamic_accent=false\n");
+    gui_settings_load(path, &s);
+    CHECK(s.theme != NULL && strcmp(s.theme, "Mój jasny") == 0 && s.dynamic_accent_off);
+    gui_settings_clear(&s);
+    CHECK(gui_settings_save_main(path, &second) == 0);
+    CHECK(gui_settings_save_mini(path, &mini) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.theme != NULL && strcmp(s.theme, "Mój jasny") == 0 && s.width == 900);
+    gui_settings_clear(&s);
+    /* Scalający zapis wyglądu: zmienia theme i dynamic_accent, okna zostają. */
+    const gui_settings look = {.theme = "oled"};
+    CHECK(gui_settings_save_appearance(path, &look) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.theme != NULL && strcmp(s.theme, "oled") == 0 && !s.dynamic_accent_off &&
+          s.width == 900 && s.mini_has_position == mini.mini_has_position);
+    gui_settings_clear(&s);
+    /* Pusta wartość = brak. */
+    write_file(path, "[appearance]\ntheme=   \n");
+    gui_settings_load(path, &s);
+    CHECK(s.theme == NULL);
+    gui_settings_clear(&s);
 
     /* Domyślna ścieżka: APOLLON_CONFIG_DIR. */
     g_setenv("APOLLON_CONFIG_DIR", dir, TRUE);

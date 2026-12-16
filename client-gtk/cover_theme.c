@@ -13,7 +13,8 @@ struct _ApollonCoverTheme {
     char *db_path;
     cover_cache *covers; /* aplikacji, bez referencji */
     cover_colors_cache *results;
-    gboolean dynamic_accent;
+    gboolean dynamic_accent; /* [appearance] dynamic_accent w gui.ini */
+    gboolean theme_dynamic;  /* dynamic_accent z nagłówka motywu */
 
     char *uri;  /* ostatni set_track (NULL = żaden) */
     char *hash; /* okładka bieżącego utworu; NULL = brak */
@@ -78,7 +79,7 @@ static void apply(ApollonCoverTheme *self, const cover_palette *palette, GBytes 
         bgs[i] = from_gdk(&bgs_gdk[i]);
 
     cover_colors fitted;
-    const gboolean has = self->dynamic_accent && palette != NULL && n > 0 &&
+    const gboolean has = self->dynamic_accent && self->theme_dynamic && palette != NULL && n > 0 &&
                          cover_colors_fit(palette, bgs, n, &fitted);
     gui_theme_colors next = {0};
     if (has) {
@@ -260,6 +261,17 @@ void apollon_cover_theme_set_track(ApollonCoverTheme *ct, const char *uri)
     track_detail_load(&ct->detail, ct->db_path, uri, on_detail, ct);
 }
 
+void apollon_cover_theme_refit(ApollonCoverTheme *ct)
+{
+    g_return_if_fail(APOLLON_IS_COVER_THEME(ct));
+    /* Zapamiętana paleta i surowe tło: bez nowej analizy okładki. */
+    GBytes *raw = ct->backdrop_raw != NULL ? g_bytes_ref(ct->backdrop_raw) : NULL;
+    const cover_palette palette = ct->palette;
+    apply(ct, ct->has_palette ? &palette : NULL, raw);
+    if (raw != NULL)
+        g_bytes_unref(raw);
+}
+
 void apollon_cover_theme_set_dynamic(ApollonCoverTheme *ct, gboolean dynamic_accent)
 {
     g_return_if_fail(APOLLON_IS_COVER_THEME(ct));
@@ -267,11 +279,13 @@ void apollon_cover_theme_set_dynamic(ApollonCoverTheme *ct, gboolean dynamic_acc
     if (ct->dynamic_accent == dynamic_accent)
         return;
     ct->dynamic_accent = dynamic_accent;
-    GBytes *raw = ct->backdrop_raw != NULL ? g_bytes_ref(ct->backdrop_raw) : NULL;
-    const cover_palette palette = ct->palette;
-    apply(ct, ct->has_palette ? &palette : NULL, raw);
-    if (raw != NULL)
-        g_bytes_unref(raw);
+    apollon_cover_theme_refit(ct);
+}
+
+void apollon_cover_theme_set_theme_dynamic(ApollonCoverTheme *ct, gboolean dynamic_accent)
+{
+    g_return_if_fail(APOLLON_IS_COVER_THEME(ct));
+    ct->theme_dynamic = dynamic_accent != FALSE;
 }
 
 GdkTexture *apollon_cover_theme_get_backdrop(ApollonCoverTheme *ct)
@@ -337,5 +351,6 @@ ApollonCoverTheme *apollon_cover_theme_new(const char *db_path, cover_cache *cov
     self->db_path = g_strdup(db_path);
     self->covers = covers;
     self->dynamic_accent = dynamic_accent != FALSE;
+    self->theme_dynamic = TRUE;
     return self;
 }

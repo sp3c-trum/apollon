@@ -20,6 +20,7 @@
 #include "queue_fetch.h"
 #include "startup_trace.h"
 #include "theme.h"
+#include "theme_manager.h"
 #include "track_notify.h"
 #include "ui_text.h"
 #include "window.h"
@@ -32,6 +33,7 @@ struct _ApollonApp {
     char *apollond;
     char *instance_name;
     gboolean start_mini; /* --mini: pierwsze activate pokazuje miniodtwarzacz */
+    char *theme_option;  /* --theme <id>: motyw na start (i zapis w gui.ini) */
 
     platform_single_instance *instance;
     ipc_async *ipc;
@@ -99,6 +101,9 @@ struct _ApollonApp {
     ApollonNowPlaying *np;
     /* Akcent, poświata i tło „Teraz odtwarzane” z okładki grającego utworu (M7). */
     ApollonCoverTheme *cover_theme;
+    /* Motywy (M7.1, docs/THEMES.md); błąd motywu sprzed głównego okna czeka na nie. */
+    ApollonThemeManager *themes;
+    char *theme_error;
 
     /* Skan: karta skanu i odświeżanie list co SCAN_REFRESH_S, gdy przybyło zmian. */
     gboolean scanning;
@@ -135,6 +140,7 @@ static const GOptionEntry options[] = {
     {"instance-name", 0, 0, G_OPTION_ARG_STRING, NULL, N_("Nazwa kanału jednej kopii okna"),
      N_("NAZWA")},
     {"mini", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Pokaż miniodtwarzacz zamiast głównego okna"), NULL},
+    {"theme", 0, 0, G_OPTION_ARG_STRING, NULL, N_("Motyw (id: nazwa pliku bez .css)"), N_("ID")},
     G_OPTION_ENTRY_NULL,
 };
 
@@ -1048,6 +1054,7 @@ static gint apollon_app_handle_local_options(GApplication *app, GVariantDict *op
     take_option(opts, "ipc-name", &self->ipc_name);
     take_option(opts, "apollond", &self->apollond);
     take_option(opts, "instance-name", &self->instance_name);
+    take_option(opts, "theme", &self->theme_option);
     if (g_variant_dict_contains(opts, "mini"))
         self->start_mini = TRUE;
 
@@ -1122,11 +1129,89 @@ static void on_show_main(GSimpleAction *action, GVariant *param, gpointer user)
     show_main(APOLLON_APP(user), TRUE);
 }
 
+/* ---- motywy (M7.1) --------------------------------------------------------- */
+
+/* Błąd motywu: toast w głównym oknie; bez niego czeka na okno (mini: tylko dziennik). */
+static void on_theme_error(ApollonThemeManager *m, const char *name, int line, gpointer user)
+{
+    (void)m;
+    ApollonApp *self = user;
+    char *text = line > 0 ? g_strdup_printf(_("Błąd w motywie %s, linia %d"), name, line)
+                          : g_strdup_printf(_("Nie można wczytać motywu %s"), name);
+    g_message("apollon: %s", text);
+    if (self->main_win != NULL) {
+        apollon_window_toast(self->main_win, text);
+        g_free(text);
+    } else {
+        g_free(self->theme_error);
+        self->theme_error = text;
+    }
+}
+
+/* Wybór motywu zapisany w gui.ini ([appearance] theme; reszta pliku zostaje). */
+static void save_theme(const char *id)
+{
+    gui_settings settings;
+    gui_settings_load(NULL, &settings);
+    g_free(settings.theme);
+    settings.theme = g_strdup(id);
+    gui_settings_save_appearance(NULL, &settings);
+    gui_settings_clear(&settings);
+}
+
+static gboolean apply_theme(ApollonApp *self, const char *id)
+{
+    GError *error = NULL;
+    if (apollon_theme_manager_apply(self->themes, id, &error))
+        return TRUE;
+    g_message("apollon: motyw: %s", error->message);
+    g_error_free(error);
+    return FALSE;
+}
+
+static void on_set_theme(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    ApollonApp *self = user;
+    const char *id = g_variant_get_string(param, NULL);
+    if (apply_theme(self, id))
+        save_theme(apollon_theme_manager_get_active(self->themes)->id);
+}
+
+/*
+ * Motyw na start, przed pierwszym oknem (bez mignięcia): --theme, potem
+ * [appearance] theme z gui.ini, a gdy go nie ma albo się nie wczytuje — Ciemny.
+ */
+static void setup_themes(ApollonApp *self)
+{
+    char *config = paths_config_dir();
+    char *dir = config != NULL ? g_build_filename(config, "themes", NULL) : NULL;
+    self->themes = apollon_theme_manager_new(dir, self->cover_theme);
+    g_free(dir);
+    g_free(config);
+    g_signal_connect(self->themes, "error", G_CALLBACK(on_theme_error), self);
+
+    gui_settings settings;
+    gui_settings_load(NULL, &settings);
+    gboolean ok = FALSE;
+    if (self->theme_option != NULL) {
+        ok = apply_theme(self, self->theme_option);
+        if (ok)
+            save_theme(apollon_theme_manager_get_active(self->themes)->id);
+    }
+    if (!ok && settings.theme != NULL)
+        ok = apply_theme(self, settings.theme);
+    if (!ok)
+        apply_theme(self, APOLLON_THEME_BUILTIN_DEFAULT);
+    gui_settings_clear(&settings);
+}
+
 static const GActionEntry app_actions[] = {
     {.name = "retry", .activate = on_retry},
     {.name = "quit", .activate = on_quit},
     {.name = "toggle-mini", .activate = on_toggle_mini},
     {.name = "show-main", .activate = on_show_main},
+    {.name = "set-theme", .activate = on_set_theme, .parameter_type = "s"},
 };
 
 /* Nowe kolory albo tło z okładki: poświata i tło każdego głównego okna (mini ma CSS). */
@@ -1209,9 +1294,6 @@ static void apollon_app_startup(GApplication *app)
     ApollonApp *self = APOLLON_APP(app);
     startup_trace_mark("GTK, libadwaita, style.css");
 
-    /* Ciemny motyw jest domyślny (DESIGN.md: jasny dojdzie w M7). */
-    adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
-                                       ADW_COLOR_SCHEME_FORCE_DARK);
     /* Akcent i glow_2 z okładki (M7) — dostawca przypinany do małych poddrzew. */
     gui_theme_install();
 
@@ -1231,6 +1313,9 @@ static void apollon_app_startup(GApplication *app)
     self->np = apollon_now_playing_new();
     setup_notifications(self);
     setup_cover_theme(self);
+    /* Motyw (i color-scheme libadwaita wg jego base) przed pierwszym oknem. */
+    setup_themes(self);
+    startup_trace_mark("motyw");
     /* Bibliotekę czyta dopiero pierwsze główne okno (ensure_library): --mini jej nie potrzebuje. */
 
     startup_trace_mark("startup: koniec");
@@ -1415,6 +1500,10 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_signal_connect(win, "notify::is-active", G_CALLBACK(on_window_active), self);
     g_signal_connect(win, "destroy", G_CALLBACK(on_main_destroy), self);
     sync_window(self, APOLLON_WINDOW(win));
+    if (self->theme_error != NULL) {
+        apollon_window_toast(APOLLON_WINDOW(win), self->theme_error);
+        g_clear_pointer(&self->theme_error, g_free);
+    }
     if (self->frames == NULL)
         self->frames = frame_monitor_from_env(GTK_WIDGET(win));
     return self->main_win;
@@ -1478,6 +1567,10 @@ static void apollon_app_shutdown(GApplication *app)
     g_clear_pointer(&self->ipc, ipc_async_free);
     /* Czeka na wątek powiadomień; kliknięcia po tym już nie przyjdą. */
     g_clear_pointer(&self->notifier, track_notify_free);
+    /* Menedżer motywów trzyma wskaźnik na cover_theme: znika pierwszy. */
+    if (self->themes != NULL)
+        g_signal_handlers_disconnect_by_data(self->themes, self);
+    g_clear_object(&self->themes);
     /* Odwołuje odczyt opisu, żądanie okładki i analizę w tle. */
     if (self->cover_theme != NULL)
         g_signal_handlers_disconnect_by_data(self->cover_theme, self);
@@ -1513,7 +1606,10 @@ static void apollon_app_finalize(GObject *object)
     clear_track(self);
     album_player_free(self->player);
     g_clear_object(&self->np);
+    g_clear_object(&self->themes);
     g_clear_object(&self->cover_theme);
+    g_free(self->theme_option);
+    g_free(self->theme_error);
     /* Okna (i karty z żądaniami okładek) zniknęły przed finalize aplikacji. */
     g_clear_pointer(&self->covers, cover_cache_free);
     g_clear_object(&self->library);

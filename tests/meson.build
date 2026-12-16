@@ -614,6 +614,24 @@ test_cover_colors = executable(
 test('cover-colors', test_cover_colors)
 test('cover-colors-perf', test_cover_colors, args: ['--perf'], suite: 'perf', is_parallel: false)
 
+# Nagłówek pliku motywu (M7.1): pola, BOM, CRLF, śmieci, id bez wielkości liter, kontrast.
+test_theme_file = executable(
+  'test_theme_file',
+  'test_theme_file.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('theme-file', test_theme_file)
+
+# Motywy w oknie (M7.1): kolejność dostawców, libadwaita z tokenów, dynamic_accent,
+# błąd CSS, jasne tło i akcent z okładki, ukryte okno, edycja pliku na żywo.
+test_themes = executable(
+  'test_themes',
+  'test_themes.c',
+  dependencies: [apollon_gui_core_dep, platform_dep],
+)
+test('themes', test_themes, args: [files('../client-gtk/data/themes/przyklad.css')],
+  env: gui_test_env, timeout: 180, is_parallel: false)
+
 # Kiedy pokazać powiadomienie o zmianie utworu (fokus, źródło zmiany, ustawienie).
 test_notify_logic = executable(
   'test_notify_logic',

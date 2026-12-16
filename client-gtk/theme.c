@@ -36,7 +36,7 @@ void gui_theme_attach(GtkWidget *widget, gboolean on)
     GtkStyleContext *ctx = gtk_widget_get_style_context(widget);
     if (on)
         gtk_style_context_add_provider(ctx, GTK_STYLE_PROVIDER(dynamic_provider),
-                                       GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+                                       GUI_THEME_PRIORITY_COVER);
     else
         gtk_style_context_remove_provider(ctx, GTK_STYLE_PROVIDER(dynamic_provider));
     G_GNUC_END_IGNORE_DEPRECATIONS
@@ -92,4 +92,10 @@ int gui_theme_backgrounds(GdkRGBA *bgs, int max)
         gtk_widget_get_color(probes[i], &bgs[n++]);
     }
     return n;
+}
+
+void gui_theme_backgrounds_reset(void)
+{
+    for (int i = 0; i < (int)G_N_ELEMENTS(probes); i++)
+        g_clear_object(&probes[i]);
 }

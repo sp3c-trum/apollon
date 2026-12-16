@@ -14,7 +14,7 @@
  *             miniodtwarzacz
  *   [notifications] enabled — powiadomienie o zmianie utworu (M5)
  *   [appearance] dynamic_accent — akcent i poświata z okładki (M7; false =
- *             zawsze akcent motywu)
+ *             zawsze akcent motywu), theme — id motywu (M7.1; brak = Ciemny)
  *
  * Dwa okna piszą ten sam plik: każde zmienia tylko swoje pola
  * (gui_settings_save_main, gui_settings_save_mini), resztę bierze z pliku.
@@ -50,6 +50,8 @@ typedef struct {
 
     /* [appearance] dynamic_accent (brak klucza = włączony; zero w strukturze też). */
     bool dynamic_accent_off;
+    /* [appearance] theme: id motywu (docs/THEMES.md); NULL = domyślny. */
+    char *theme;
 } gui_settings;
 
 /* Ścieżka pliku: <paths_config_dir()>/gui.ini. g_free(); NULL, gdy brak katalogu. */
@@ -70,6 +72,9 @@ int gui_settings_save_main(const char *path, const gui_settings *s);
 
 /* Pola mini z `s`, pola głównego okna z pliku. 0 = OK. */
 int gui_settings_save_mini(const char *path, const gui_settings *s);
+
+/* Pola [appearance] z `s` (dynamic_accent, theme), reszta z pliku. 0 = OK. */
+int gui_settings_save_appearance(const char *path, const gui_settings *s);
 
 void gui_settings_clear(gui_settings *s); /* NULL dozwolony */
 

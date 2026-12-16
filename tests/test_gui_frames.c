@@ -17,7 +17,10 @@
  *  - przełączanie widoków panelu, otwieranie i zwijanie „Teraz odtwarzane”,
  *    przenikanie poświaty przy zmianie utworu;
  *  - zmiana akcentu z okładki (przeładowanie dostawcy CSS = przeliczenie stylów
- *    okna) przy widocznej siatce i tabeli, porównana z akcentem stałym.
+ *    okna) przy widocznej siatce i tabeli, porównana z akcentem stałym;
+ *  - przełączenie motywu Ciemny ↔ jasny testowy (M7.1) przy widocznej siatce
+ *    i tabeli: czas apply() i praca następnych klatek (bez progu: rzadka
+ *    operacja, cel ≤ ~0,5 s).
  *
  * Progi (p95 odstępu klatek ≤ 22,2 ms = 45 fps, max pracy klatki) sprawdzane
  * tylko w buildzie bez sanitizerów — pod ASan sam raport. Bez ekranu: SKIP.
@@ -43,6 +46,7 @@
 #include "platform/window.h"
 #include "player_bar.h"
 #include "theme.h"
+#include "theme_manager.h"
 #include "ui_text.h"
 #include "window.h"
 
@@ -67,7 +71,7 @@ enum { GEN_ALBUMS = 2000, GEN_PER_ALBUM = 10 };
 
 static int failed;
 static int over_budget;
-/* --only <grupa>: albums, artists, tracks, wheel, play, trans, accent; NULL = wszystko. */
+/* --only <grupa>: albums, artists, tracks, wheel, play, trans, accent, theme; NULL = wszystko. */
 static const char *only;
 
 static bool want(const char *group)
@@ -479,6 +483,36 @@ static void scenario_css_flips(frame_monitor *fm, ApollonWindow *win, const char
     report(fm, name, true);
 }
 
+/* Jasny motyw testowy (base light, inne tła i tekst) — jak w tests/test_themes.c. */
+static const char light_theme[] =
+    "/*\n * name: Pomiar jasny\n * base: light\n */\n"
+    ":root {\n  --window-bg: #FAFAFA;\n  --surface: #FFFFFF;\n  --raised: #F0F0F3;\n"
+    "  --field-bg: #EDEDF0;\n  --control: #DCDCE0;\n  --text: #1A1B1E;\n  --text-2: #45474D;\n"
+    "  --text-muted: #5F626A;\n  --text-strong: #000000;\n  --accent-default: #2F5BD3;\n}\n";
+
+/*
+ * 4 przełączenia motywu co 1 s przy danym widoku: czas samego apply() (nowy
+ * dostawca, color-scheme, dopasowanie akcentu) i klatki po nim (przeliczenie
+ * stylów całego okna).
+ */
+static void scenario_theme_switch(frame_monitor *fm, ApollonThemeManager *m, const char *name)
+{
+    static const char *const ids[] = {"pomiar-jasny", "ciemny"};
+    double apply_ms[4];
+    run_for(500);
+    frame_monitor_reset(fm);
+    for (int k = 0; k < 4; k++) {
+        const gint64 t0 = g_get_monotonic_time();
+        if (!apollon_theme_manager_apply(m, ids[k % 2], NULL))
+            failed = 1;
+        apply_ms[k] = (double)(g_get_monotonic_time() - t0) / 1000.0;
+        run_for(1000);
+    }
+    fprintf(stderr, "  %-38s apply(): %.1f / %.1f / %.1f / %.1f ms\n", name, apply_ms[0],
+            apply_ms[1], apply_ms[2], apply_ms[3]);
+    report(fm, name, false);
+}
+
 static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying *np,
                     const char *ini)
 {
@@ -655,6 +689,35 @@ static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying 
                 scenario_track_changes(fm, &c, name, 20 + (int)i * 8 + dyn * 4);
             }
         }
+    }
+
+    if (want("theme")) {
+        fprintf(stderr, "Przełączenie motywu Ciemny ↔ jasny (4×, co 1 s):\n");
+        char *cfg = g_path_get_dirname(ini);
+        char *themes_dir = g_build_filename(cfg, "themes", NULL);
+        char *file = g_build_filename(themes_dir, "pomiar-jasny.css", NULL);
+        g_mkdir_with_parents(themes_dir, 0700);
+        FILE *f = g_fopen(file, "wb");
+        if (f != NULL) {
+            fputs(light_theme, f);
+            fclose(f);
+        }
+        ApollonThemeManager *m = apollon_theme_manager_new(themes_dir, ct);
+        apollon_theme_manager_apply(m, "ciemny", NULL);
+        static const char *const views[] = {"albums", "tracks"};
+        static const char *const labels[] = {"Albumy: zmiana motywu", "Utwory: zmiana motywu"};
+        for (size_t i = 0; i < G_N_ELEMENTS(views); i++) {
+            apollon_window_set_view(win, views[i]);
+            run_for(600);
+            scenario_theme_switch(fm, m, labels[i]);
+        }
+        apollon_theme_manager_apply(m, "ciemny", NULL);
+        g_object_unref(m);
+        g_remove(file);
+        g_rmdir(themes_dir);
+        g_free(file);
+        g_free(themes_dir);
+        g_free(cfg);
     }
 
     g_free(uri0);

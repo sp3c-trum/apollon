@@ -105,6 +105,11 @@ void gui_settings_load(const char *path, gui_settings *out)
             out->dynamic_accent_off = !dynamic;
         else
             g_error_free(error); /* brak albo śmieci: akcent z okładki */
+        char *theme = g_key_file_get_string(kf, GROUP_APPEARANCE, "theme", NULL);
+        if (theme != NULL && *g_strstrip(theme) != '\0' && g_utf8_validate(theme, -1, NULL))
+            out->theme = theme;
+        else
+            g_free(theme);
     }
     g_key_file_free(kf);
     g_free(own);
@@ -152,6 +157,8 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_boolean(kf, GROUP_NOTIFICATIONS, "enabled", false);
     if (s->dynamic_accent_off)
         g_key_file_set_boolean(kf, GROUP_APPEARANCE, "dynamic_accent", false);
+    if (s->theme != NULL)
+        g_key_file_set_string(kf, GROUP_APPEARANCE, "theme", s->theme);
 
     gsize len = 0;
     char *data = g_key_file_to_data(kf, &len, NULL);
@@ -193,8 +200,10 @@ int gui_settings_save_main(const char *path, const gui_settings *s)
     merged.mini_on_top = old.mini_on_top;
     merged.notifications_off = old.notifications_off;   /* okno go nie zmienia (M7: ustawienia) */
     merged.dynamic_accent_off = old.dynamic_accent_off; /* jw. */
+    merged.theme = old.theme;                           /* jw. (napis należy do `old`) */
+    const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&old);
-    return gui_settings_save(path, &merged);
+    return rc;
 }
 
 int gui_settings_save_mini(const char *path, const gui_settings *s)
@@ -212,6 +221,20 @@ int gui_settings_save_mini(const char *path, const gui_settings *s)
     return rc;
 }
 
+int gui_settings_save_appearance(const char *path, const gui_settings *s)
+{
+    if (s == NULL)
+        return -1;
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    merged.dynamic_accent_off = s->dynamic_accent_off;
+    g_free(merged.theme);
+    merged.theme = g_strdup(s->theme);
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
+    return rc;
+}
+
 void gui_settings_clear(gui_settings *s)
 {
     if (s == NULL)
@@ -220,5 +243,6 @@ void gui_settings_clear(gui_settings *s)
     g_free(s->albums_sort);
     g_free(s->artists_sort);
     g_free(s->tracks_sort);
+    g_free(s->theme);
     memset(s, 0, sizeof(*s));
 }

@@ -41,6 +41,20 @@ void apollon_cover_theme_set_cover(ApollonCoverTheme *ct, const char *hash);
 void apollon_cover_theme_set_dynamic(ApollonCoverTheme *ct, gboolean dynamic_accent);
 
 /*
+ * dynamic_accent z nagłówka motywu (theme_manager.c). Efektywnie kolory
+ * z okładki działają, gdy pozwalają oba: gui.ini i motyw. Nie stosuje —
+ * po zmianie motywu menedżer woła refit().
+ */
+void apollon_cover_theme_set_theme_dynamic(ApollonCoverTheme *ct, gboolean dynamic_accent);
+
+/*
+ * Dopasowuje zapamiętaną paletę bieżącej okładki do teł motywu od nowa (po
+ * zmianie motywu: nowe tła, nowe dynamic_accent) — bez analizy okładki.
+ * Emituje "changed" jak zwykła zmiana.
+ */
+void apollon_cover_theme_refit(ApollonCoverTheme *ct);
+
+/*
  * Rozmyte tło bieżącej okładki (48 px, stonowane do tła motywu) albo NULL.
  * Bez referencji, ważne do następnego "changed".
  */

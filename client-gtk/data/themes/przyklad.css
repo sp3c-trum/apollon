@@ -1,0 +1,40 @@
+/*
+ * name: Przykład — Grafit
+ * author: apollon
+ * base: dark
+ * dynamic_accent: yes
+ */
+
+/*
+ * Przykładowy motyw (docs/THEMES.md) — nie jest wbudowany. Skopiuj do
+ * %APPDATA%\apollon\themes\, zmień nazwę pliku (to id motywu) i wartości,
+ * potem: apollon --theme przyklad. Zapis pliku przeładowuje motyw na żywo.
+ *
+ * Wystarczy nadpisać tokeny, które się zmieniają — reszta zostaje z Ciemnego.
+ */
+:root {
+  /* Tła: chłodny grafit zamiast prawie czarnego. */
+  --window-bg: #16181D;
+  --sidebar-bg: rgb(18 20 24 / 85%);
+  --surface: #1C1F25;
+  --surface-bar: rgb(28 31 37 / 92%);
+  --field-bg: #20242B;
+  --raised: #282C34;
+  --control: #353A44;
+  --queue-panel-bg: rgb(28 31 37 / 60%);
+  --border: #262A31;
+
+  /* Tekst bez zmian (kontrast na --window-bg ≥ 4,5:1 — sprawdza go apollon). */
+  --text: #E8EAEE;
+  --text-2: #AEB3BD;
+  --text-muted: #8A909B;
+
+  /* Akcent bez okładki i drugi kolor poświaty. */
+  --accent-default: #4FB3A9;
+  --on-accent-default: #0E0F11;
+  --glow-2-default: #3D5BD1;
+
+  /* Spokojniejsza poświata. */
+  --glow-opacity: 0.16;
+  --glow-2-opacity: 0.14;
+}

@@ -25,6 +25,14 @@
 
 #include <gtk/gtk.h>
 
+/*
+ * Kolejność dostawców: style.css (APPLICATION, ładuje AdwApplication) <
+ * motyw (dostawca ekranu, theme_manager.c) < kolory z okładki (dostawca
+ * małych poddrzew, ten moduł).
+ */
+#define GUI_THEME_PRIORITY_THEME (GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+#define GUI_THEME_PRIORITY_COVER (GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
+
 typedef struct {
     GdkRGBA accent, on_accent, glow_2;
 } gui_theme_colors;
@@ -52,5 +60,11 @@ gboolean gui_theme_set_dynamic(const gui_theme_colors *cur, const gui_theme_colo
  * wpisanych (≤ max).
  */
 int gui_theme_backgrounds(GdkRGBA *bgs, int max);
+
+/*
+ * Po zmianie motywu: próbki teł tworzone od nowa przy następnym odczycie
+ * (niezakorzeniony widżet nie musi dostać unieważnienia stylu od ekranu).
+ */
+void gui_theme_backgrounds_reset(void);
 
 #endif

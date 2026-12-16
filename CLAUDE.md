@@ -183,6 +183,24 @@ bieżącym krokiem i odhacz go po skończeniu.
   kieruje też zmienne libadwaita (--window-bg-color itd.) na paletę. Arkusz
   ładuje AdwApplication sama: zasób /io/github/sp3c_trum/Apollon/style.css
   (identyfikator aplikacji io.github.sp3c_trum.Apollon).
+- Motywy (M7.1, docs/THEMES.md): literały kolorów TYLKO w bloku
+  `/* tokeny: początek … koniec */` style.css — audyt w teście gtk-css (numer
+  linii), a tabela dark_values tam musi znać każdy token (nowy token = wpis
+  w tabeli, ciemny.css i DESIGN §2). Jedna rola = jeden token, nawet przy tej
+  samej wartości. ApollonThemeManager (theme_manager.c, jeden w app.c, przed
+  pierwszym oknem) wymienia dostawcę EKRANU (GUI_THEME_PRIORITY_THEME = +1;
+  okładka +2) — style.css < motyw < okładka; ustawia color-scheme Adwaity
+  (zastąpił stałe FORCE_DARK), odtwarza próbki teł (gui_theme_backgrounds_reset:
+  niezakorzeniona etykieta nie dostaje unieważnienia) i woła
+  apollon_cover_theme_refit (paleta z pamięci, bez analizy). Zmienna CSS
+  przyjmuje każdą treść, więc „parsing-error” nie widzi złej wartości tokenu
+  (np. brak średnika) — check_tokens parsuje próbnie wartości znanych tokenów.
+  Tokeny liczbowe mają w nazwie „opacity” (opacity: var(...) działa).
+  Adwaita 1.7 ma tło toastu na stałe (#505053) — stąd --toast-bg i reguła
+  toast. --border-color Adwaity zostaje (liczona z currentColor). Przełączenie
+  w build-rel: apply() 2–34 ms + klatka 150–350 ms (gui-frames --only theme).
+  Test themes: zapis atomowy (tmp + g_rename) = jedno przeładowanie; GFileMonitor
+  katalogu, 300 ms ciszy.
 - Jedna kopia GUI: GApplication robi to przez D-Bus, którego na Windowsie
   nie ma, więc platform/single_instance.h (pipe apollon-gui-<użytkownik>) +
   G_APPLICATION_NON_UNIQUE. Druga kopia wysyła "activate" i wychodzi z kodem 0
@@ -208,7 +226,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   (platform/locale.h), bo może mieć polskie znaki. ui_text_init ustawia
   LANGUAGE = języki systemu + "pl", bez nazw z kodowaniem (en_US.UTF-8 —
   libintl na nich przerywa listę). LC_ALL=C wyłącza tłumaczenia (2 formy).
-- Akcent i glow_2 zmienia wyłącznie client-gtk/theme.c (gui_theme_set_dynamic:
+- Akcent i glow_2 z okładki zmienia wyłącznie client-gtk/theme.c (gui_theme_set_dynamic:
   jeden dostawca z `* { --accent; --on-accent; --glow-2; --glow-prev-* }`,
   przeładowany tylko przy innej treści). NIE jest dostawcą ekranu: przeładowanie
   dostawcy ekranu (nawet bez zmiany wartości) przelicza style WSZYSTKICH węzłów —
