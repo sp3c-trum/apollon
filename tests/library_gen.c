@@ -36,6 +36,20 @@ static GBytes *encode_thumb(int size, guint32 rgb)
     return png;
 }
 
+/* HSV (0…1) → 0xRRGGBB. */
+static guint32 hsv_rgb(float h, float s, float v)
+{
+    const float h6 = h * 6.0f;
+    const int sector = (int)h6 % 6;
+    const float f = h6 - floorf(h6);
+    const float p = v * (1 - s), q = v * (1 - s * f), t = v * (1 - s * (1 - f));
+    const float rgb[6][3] = {{v, t, p}, {q, v, p}, {p, v, t}, {p, q, v}, {t, p, v}, {v, p, q}};
+    guint32 out = 0;
+    for (int i = 0; i < 3; i++)
+        out = out << 8 | (guint32)(rgb[sector][i] * 255.0f + 0.5f);
+    return out;
+}
+
 static bool write_file(const char *dir, const char *hash, int size, GBytes *data)
 {
     char *name = g_strdup_printf("%s_%d.jpg", hash, size);
@@ -67,7 +81,8 @@ int library_gen_create(const char *db_path, int albums, int per_album)
 
     GBytes *small[GEN_COLORS] = {0}, *large[GEN_COLORS] = {0};
     for (int i = 0; i < GEN_COLORS; i++) {
-        const guint32 rgb = g_int_hash(&i) & 0x7F7F7F;
+        /* Koło barw (HSV, nasycenie 0,6, jasność 0,55): każdy obrazek ma inny akcent (M7). */
+        const guint32 rgb = hsv_rgb((float)i / GEN_COLORS, 0.6f, 0.55f);
         small[i] = encode_thumb(256, rgb);
         large[i] = encode_thumb(512, rgb);
     }

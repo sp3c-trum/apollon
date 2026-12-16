@@ -5,6 +5,7 @@
 #include "platform/process.h"
 
 #include <stddef.h>
+#include <sys/resource.h>
 
 int platform_self_path(char **out)
 {
@@ -31,4 +32,13 @@ bool platform_process_exited(platform_process *p, int *exit_code)
 void platform_process_free(platform_process *p)
 {
     (void)p;
+}
+
+int64_t platform_process_cpu_us(void)
+{
+    struct rusage ru;
+    if (getrusage(RUSAGE_SELF, &ru) != 0)
+        return -1;
+    return (int64_t)ru.ru_utime.tv_sec * 1000000 + ru.ru_utime.tv_usec +
+           (int64_t)ru.ru_stime.tv_sec * 1000000 + ru.ru_stime.tv_usec;
 }

@@ -11,8 +11,7 @@ typedef struct {
 struct _ApollonGlow {
     GtkWidget parent;
     glow_layer layers[2];
-    int current; /* indeks warstwy bieżącego utworu */
-    char *key;   /* uri bieżącego utworu */
+    int current; /* indeks warstwy bieżących kolorów; druga ma klasę .previous */
     AdwAnimation *fade;
 };
 
@@ -57,6 +56,17 @@ static void apollon_glow_size_allocate(GtkWidget *widget, int width, int height,
     }
 }
 
+static void set_layer_previous(glow_layer *layer, gboolean previous)
+{
+    if (previous) {
+        gtk_widget_add_css_class(layer->accent, "previous");
+        gtk_widget_add_css_class(layer->second, "previous");
+    } else {
+        gtk_widget_remove_css_class(layer->accent, "previous");
+        gtk_widget_remove_css_class(layer->second, "previous");
+    }
+}
+
 static void set_layer_opacity(glow_layer *layer, double opacity)
 {
     gtk_widget_set_opacity(layer->accent, opacity);
@@ -84,19 +94,12 @@ static void apollon_glow_dispose(GObject *object)
     G_OBJECT_CLASS(apollon_glow_parent_class)->dispose(object);
 }
 
-static void apollon_glow_finalize(GObject *object)
-{
-    g_free(APOLLON_GLOW(object)->key);
-    G_OBJECT_CLASS(apollon_glow_parent_class)->finalize(object);
-}
-
 static void apollon_glow_class_init(ApollonGlowClass *klass)
 {
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
     widget_class->measure = apollon_glow_measure;
     widget_class->size_allocate = apollon_glow_size_allocate;
     G_OBJECT_CLASS(klass)->dispose = apollon_glow_dispose;
-    G_OBJECT_CLASS(klass)->finalize = apollon_glow_finalize;
     gtk_widget_class_set_css_name(widget_class, "glow");
     gtk_widget_class_set_accessible_role(widget_class, GTK_ACCESSIBLE_ROLE_PRESENTATION);
 }
@@ -122,6 +125,7 @@ static void apollon_glow_init(ApollonGlow *self)
     }
     self->current = 0;
     set_layer_opacity(&self->layers[1], 0.0);
+    set_layer_previous(&self->layers[1], TRUE);
 }
 
 GtkWidget *apollon_glow_new(void)
@@ -159,19 +163,14 @@ gboolean apollon_glow_get_strong(ApollonGlow *glow)
     return gtk_widget_has_css_class(GTK_WIDGET(glow), "strong");
 }
 
-void apollon_glow_set_track(ApollonGlow *glow, const char *key)
+void apollon_glow_crossfade(ApollonGlow *glow)
 {
     g_return_if_fail(APOLLON_IS_GLOW(glow));
-    if (g_strcmp0(glow->key, key) == 0)
-        return;
-    const gboolean had_track = glow->key != NULL;
-    g_free(glow->key);
-    glow->key = g_strdup(key);
     /*
-     * Przenikanie tylko między dwoma utworami przy widocznej poświacie;
+     * Niewidoczna poświata: bieżąca warstwa ma już nowe kolory z :root;
      * pojawienie się i zniknięcie robi CSS (glow.active).
      */
-    if (!had_track || key == NULL || !apollon_glow_get_active(glow))
+    if (!apollon_glow_get_active(glow))
         return;
 
     if (glow->fade == NULL) {
@@ -182,7 +181,10 @@ void apollon_glow_set_track(ApollonGlow *glow, const char *key)
         /* Poprzednie przenikanie kończy się od razu, zanim zacznie się nowe. */
         adw_animation_skip(glow->fade);
     }
+    /* Dotąd bieżąca zatrzymuje stare kolory (--glow-prev-*), nowa bierze :root. */
+    set_layer_previous(&glow->layers[glow->current], TRUE);
     glow->current = 1 - glow->current;
+    set_layer_previous(&glow->layers[glow->current], FALSE);
     set_layer_opacity(&glow->layers[glow->current], 0.0);
     /*
      * AdwAnimation sama pomija animację przy gtk-enable-animations = false
@@ -202,4 +204,11 @@ double apollon_glow_get_layer_opacity(ApollonGlow *glow, gboolean current)
     g_return_val_if_fail(APOLLON_IS_GLOW(glow), 0.0);
     const int i = current ? glow->current : 1 - glow->current;
     return gtk_widget_get_opacity(glow->layers[i].accent);
+}
+
+gboolean apollon_glow_get_layer_previous(ApollonGlow *glow, gboolean current)
+{
+    g_return_val_if_fail(APOLLON_IS_GLOW(glow), FALSE);
+    const int i = current ? glow->current : 1 - glow->current;
+    return gtk_widget_has_css_class(glow->layers[i].accent, "previous");
 }

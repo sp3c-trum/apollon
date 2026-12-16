@@ -19,6 +19,7 @@
 #include "playlists_view.h"
 #include "queue_panel.h"
 #include "search_view.h"
+#include "theme.h"
 #include "track_actions.h"
 #include "tracks_view.h"
 #include "ui_text.h"
@@ -1669,6 +1670,10 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
 static void apollon_window_init(ApollonWindow *win)
 {
     gtk_widget_init_template(GTK_WIDGET(win));
+    /* Kolory z okładki tylko w małych poddrzewach (theme.h: koszt przeliczenia stylów). */
+    gui_theme_attach(GTK_WIDGET(win->glow), TRUE);
+    gui_theme_attach(GTK_WIDGET(win->player_bar), TRUE);
+    gui_theme_attach(GTK_WIDGET(win->now_view), TRUE);
     g_signal_connect(win->nav_list, "row-selected", G_CALLBACK(on_nav_selected), win);
     g_signal_connect(win, "map", G_CALLBACK(on_map), NULL);
     /* Czarny margines CSD na Windowsie z GL (platform/window.h). */
@@ -1789,7 +1794,7 @@ void apollon_window_show_status(ApollonWindow *win, const ipc_async_status *st, 
         gtk_stack_set_visible_child_name(win->content_stack, "views");
     }
     if (st->state != IPC_ASYNC_CONNECTED)
-        apollon_window_set_playing(win, FALSE, NULL);
+        apollon_window_set_playing(win, FALSE);
 
     char *text = status_text(st);
     gtk_label_set_text(win->connection_label, text != NULL ? text : "");
@@ -1804,12 +1809,19 @@ void apollon_window_set_library_text(ApollonWindow *win, const char *text)
     gtk_widget_set_visible(GTK_WIDGET(win->library_label), text != NULL);
 }
 
-void apollon_window_set_playing(ApollonWindow *win, gboolean playing, const char *uri)
+void apollon_window_set_playing(ApollonWindow *win, gboolean playing)
 {
     g_return_if_fail(APOLLON_IS_WINDOW(win));
-    /* Najpierw utwór, potem widoczność: przenikanie tylko między utworami w trakcie grania. */
-    apollon_glow_set_track(win->glow, playing ? uri : NULL);
     apollon_glow_set_active(win->glow, playing);
+}
+
+void apollon_window_set_cover_theme(ApollonWindow *win, gboolean colors_changed,
+                                    GdkTexture *backdrop)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    if (colors_changed)
+        apollon_glow_crossfade(win->glow);
+    apollon_now_view_set_backdrop(win->now_view, backdrop);
 }
 
 ApollonPlayerBar *apollon_window_get_player_bar(ApollonWindow *win)

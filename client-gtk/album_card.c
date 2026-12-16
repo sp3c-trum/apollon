@@ -1,4 +1,5 @@
 #include "album_card.h"
+#include "theme.h"
 
 #include <glib/gi18n.h>
 
@@ -234,6 +235,8 @@ void apollon_album_card_set_playing(ApollonAlbumCard *card, gboolean playing)
         return;
     card->playing = playing;
     /* Grający album: poświata wokół okładki (CSS .album-card.playing). */
+    /* Halo i obwódka w kolorach okładki: dostawca tylko na grającej karcie (theme.h). */
+    gui_theme_attach(GTK_WIDGET(card), playing);
     if (playing) {
         gtk_widget_add_css_class(GTK_WIDGET(card), "playing");
         gtk_accessible_update_property(GTK_ACCESSIBLE(card), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,

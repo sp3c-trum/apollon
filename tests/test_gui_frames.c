@@ -12,8 +12,12 @@
  *    co 50 ms — o ile przesuwa się widok na klatkę i na ile klatek
  *    rozkłada się jeden krok;
  *  - grający wiersz ze słupkami: strona albumu i Utwory, 3 s bez ruchu;
+ *  - „Teraz odtwarzane” w czasie grania, 8 s: fps, praca wątku GTK i CPU
+ *    procesu (rozmyta okładka w tle, M7);
  *  - przełączanie widoków panelu, otwieranie i zwijanie „Teraz odtwarzane”,
- *    przenikanie poświaty przy zmianie utworu.
+ *    przenikanie poświaty przy zmianie utworu;
+ *  - zmiana akcentu z okładki (przeładowanie dostawcy CSS = przeliczenie stylów
+ *    okna) przy widocznej siatce i tabeli, porównana z akcentem stałym.
  *
  * Progi (p95 odstępu klatek ≤ 22,2 ms = 45 fps, max pracy klatki) sprawdzane
  * tylko w buildzie bez sanitizerów — pod ASan sam raport. Bez ekranu: SKIP.
@@ -28,14 +32,17 @@
 #include <glib/gstdio.h>
 
 #include "cover_cache.h"
+#include "cover_theme.h"
 #include "frame_monitor.h"
 #include "library_gen.h"
 #include "library_model.h"
 #include "now_playing.h"
 #include "now_view.h"
+#include "platform/process.h"
 #include "platform/startup.h"
 #include "platform/window.h"
 #include "player_bar.h"
+#include "theme.h"
 #include "ui_text.h"
 #include "window.h"
 
@@ -60,7 +67,7 @@ enum { GEN_ALBUMS = 2000, GEN_PER_ALBUM = 10 };
 
 static int failed;
 static int over_budget;
-/* --only <grupa>: albums, artists, tracks, wheel, play, trans; NULL = wszystko. */
+/* --only <grupa>: albums, artists, tracks, wheel, play, trans, accent; NULL = wszystko. */
 static const char *only;
 
 static bool want(const char *group)
@@ -326,9 +333,10 @@ typedef struct {
     ApollonWindow *win;
     ApollonLibrary *lib;
     ApollonNowPlaying *np;
+    ApollonCoverTheme *ct;
 } ctx;
 
-/* Jak app.c: pasek, widok, poświata i ApollonNowPlaying dla widoków. */
+/* Jak app.c: pasek, widok, poświata, kolory z okładki i ApollonNowPlaying dla widoków. */
 static void play(ctx *c, const char *uri)
 {
     ApollonPlayerBar *bar = apollon_window_get_player_bar(c->win);
@@ -347,7 +355,29 @@ static void play(ctx *c, const char *uri)
     apollon_now_playing_set(c->np, uri, FALSE, item ? apollon_track_item_get_album_id(item) : 0,
                             item ? apollon_track_item_get_artist_id(item) : 0,
                             item ? apollon_track_item_get_album_artist_id(item) : 0);
-    apollon_window_set_playing(c->win, TRUE, uri);
+    apollon_window_set_playing(c->win, TRUE);
+    apollon_cover_theme_set_track(c->ct, uri);
+}
+
+/* Zdarzenia position co 250 ms, jak z demona w czasie grania (app.c: pasek i widok). */
+typedef struct {
+    ApollonWindow *win;
+    int64_t position_ms;
+} position_feed;
+
+static gboolean feed_position(gpointer data)
+{
+    position_feed *f = data;
+    f->position_ms += 250;
+    apollon_player_bar_set_position(apollon_window_get_player_bar(f->win), f->position_ms, 278000);
+    apollon_now_view_set_position(apollon_window_get_now_view(f->win), f->position_ms, 278000);
+    return G_SOURCE_CONTINUE;
+}
+
+/* Jak app.c: kolory i tło z okładki do okna. */
+static void on_cover_theme(ApollonCoverTheme *ct, gboolean colors_changed, gpointer win)
+{
+    apollon_window_set_cover_theme(win, colors_changed, apollon_cover_theme_get_backdrop(ct));
 }
 
 /* Bez ruchu: tylko animacje (słupki grającego wiersza). */
@@ -357,14 +387,19 @@ static void scenario_idle(frame_monitor *fm, const char *name, int ms)
     frame_monitor_reset(fm);
     const guint64 f0 = frame_monitor_frames(fm);
     const gint64 t0 = g_get_monotonic_time();
+    const int64_t cpu0 = platform_process_cpu_us();
     run_for(ms);
+    const int64_t cpu = platform_process_cpu_us() - cpu0;
     const double secs = (double)(g_get_monotonic_time() - t0) / 1e6;
     const guint64 frames = frame_monitor_frames(fm) - f0;
     frame_stats_summary w;
     frame_stats_summarize(frame_monitor_work(fm), &w);
-    fprintf(stderr, "  %-34s %.0f klatek/s, praca %.1f ms/s (%.1f%% wątku GTK)\n", name,
-            (double)frames / secs, w.mean * (double)w.count / secs,
-            w.mean * (double)w.count / secs / 10.0);
+    /* CPU procesu: wszystkie wątki (także pętla testu, która nie usypia). */
+    fprintf(stderr,
+            "  %-34s %.0f klatek/s, praca %.1f ms/s (%.1f%% wątku GTK), CPU procesu %.2f s na "
+            "%.0f s\n",
+            name, (double)frames / secs, w.mean * (double)w.count / secs,
+            w.mean * (double)w.count / secs / 10.0, (double)cpu / 1e6, secs);
     report(fm, name, true);
 }
 
@@ -413,11 +448,44 @@ static void play_other(void *data)
 
 /* ---- przebieg ---------------------------------------------------------------------- */
 
+/* Kilka zmian utworu na inne płyty (inne okładki) i klatki po każdej. */
+static void scenario_track_changes(frame_monitor *fm, ctx *c, const char *name, int first_album)
+{
+    run_for(400);
+    frame_monitor_reset(fm);
+    for (int k = 0; k < 4; k++) {
+        char *u = library_gen_uri(first_album + k, 0);
+        play(c, u);
+        g_free(u);
+        run_for(800);
+    }
+    report(fm, name, true);
+}
+
+/* Sama zmiana kolorów w dostawcy CSS (bez zmiany utworu), 4× co 800 ms. */
+static void scenario_css_flips(frame_monitor *fm, ApollonWindow *win, const char *name)
+{
+    static const gui_theme_colors sets[2] = {
+        {{0.95f, 0.40f, 0.35f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, {0.35f, 0.45f, 0.95f, 1.0f}},
+        {{0.40f, 0.80f, 0.95f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, {0.85f, 0.40f, 0.80f, 1.0f}},
+    };
+    run_for(400);
+    frame_monitor_reset(fm);
+    for (int k = 0; k < 4; k++) {
+        gui_theme_set_dynamic(&sets[k % 2], &sets[(k + 1) % 2]);
+        apollon_window_set_cover_theme(win, TRUE, NULL);
+        run_for(800);
+    }
+    report(fm, name, true);
+}
+
 static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying *np,
                     const char *ini)
 {
     ApollonWindow *win = apollon_window_new(NULL, ini);
-    ctx c = {win, lib, np};
+    ApollonCoverTheme *ct = apollon_cover_theme_new(apollon_library_get_db_path(lib), covers, TRUE);
+    g_signal_connect(ct, "changed", G_CALLBACK(on_cover_theme), win);
+    ctx c = {win, lib, np, ct};
     gtk_window_set_default_size(GTK_WINDOW(win), 1400, 900);
     apollon_window_set_library(win, lib, covers, np);
     apollon_player_bar_set_connected(apollon_window_get_player_bar(win), TRUE);
@@ -528,6 +596,23 @@ static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying 
             g_object_unref(first);
         }
         scenario_idle(fm, "Utwory, gra", 3000);
+        /* Rozmyta okładka w tle widoku: rysowanie bez filtra blur (M7). */
+        play(&c, uri0);
+        apollon_window_open_now_playing(win, FALSE);
+        run_for(1200);
+        scenario_idle(fm, "Teraz odtwarzane, gra, 8 s", 8000);
+        {
+            position_feed feed = {win, 30000};
+            const guint id = g_timeout_add(250, feed_position, &feed);
+            scenario_idle(fm, "Teraz odtwarzane, gra, position co 250 ms, 8 s", 8000);
+            g_source_remove(id);
+        }
+        if (!apollon_cover_theme_get_backdrop(ct))
+            fprintf(stderr, "  (tło „Teraz odtwarzane” bez tekstury)\n");
+        /* Przenikanie tła i poświaty: samo rysowanie, bez relayoutu. */
+        scenario_track_changes(fm, &c, "Teraz odtwarzane: zmiana płyty", 60);
+        apollon_window_close_now_playing(win);
+        run_for(900);
     }
     play(&c, uri0);
 
@@ -546,9 +631,36 @@ static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying 
         measure_change(fm, "Poświata: zmiana utworu", play_other, &pr, 900);
     }
 
+    if (want("accent")) {
+        /*
+         * Przeładowanie dostawcy CSS przelicza style węzłów, do których jest
+         * przypięty (gui_theme_attach: poświata, pasek, Teraz odtwarzane,
+         * grający wiersz i karta). Akcent stały (dynamic_accent = false) to ten
+         * sam przebieg bez przeładowania.
+         */
+        fprintf(stderr, "Zmiana utworu na inną płytę (4×, co 800 ms):\n");
+        static const char *const views[] = {"albums", "tracks"};
+        static const char *const labels[] = {"Albumy", "Utwory"};
+        for (size_t i = 0; i < G_N_ELEMENTS(views); i++) {
+            apollon_window_set_view(win, views[i]);
+            run_for(600);
+            char css_name[64];
+            g_snprintf(css_name, sizeof(css_name), "%s: sam CSS", labels[i]);
+            scenario_css_flips(fm, win, css_name);
+            for (int dyn = 0; dyn < 2; dyn++) {
+                apollon_cover_theme_set_dynamic(ct, dyn);
+                char name[64];
+                g_snprintf(name, sizeof(name), "%s: akcent %s", labels[i],
+                           dyn ? "z okładki" : "stały");
+                scenario_track_changes(fm, &c, name, 20 + (int)i * 8 + dyn * 4);
+            }
+        }
+    }
+
     g_free(uri0);
     g_free(uri1);
 out:
+    g_object_unref(ct);
     frame_monitor_free(fm);
     gtk_window_destroy(GTK_WINDOW(win));
     run_for(100);
@@ -581,6 +693,7 @@ int main(int argc, char **argv)
     gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(css),
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
+    gui_theme_install();
     results = g_array_new(FALSE, FALSE, sizeof(result));
 
     fprintf(stderr, "build: %s, renderer GSK: %s\n",

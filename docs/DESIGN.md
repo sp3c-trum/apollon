@@ -14,9 +14,9 @@ jasny dojdzie jako jeden z motywów w M7.
    klasy CSS, a wartości żyją wyłącznie w `client-gtk/data/style.css`. Bez tego motywy z M7
    nie zadziałają.
 2. Kolory są nazwane (sekcja 2) i używane tylko przez nazwy.
-3. Akcent (`accent`) i drugi kolor poświaty (`glow_2`) są **dynamiczne**: w M7 będą liczone
-   z okładki. W M4 są stałe (`#F5A524`, `#6D3FD1`), ale już teraz idą przez nazwy, żeby
-   później wystarczyło podmienić dwie wartości w jednym miejscu.
+3. Akcent (`accent`) i drugi kolor poświaty (`glow_2`) są **dynamiczne**: od M7 liczone
+   z okładki grającego utworu (domyślne motywu: `#F5A524`, `#6D3FD1`). Idą wyłącznie przez
+   nazwy, więc podmiana to kilka wartości w jednym miejscu.
 4. Cele kliknięcia mają co najmniej 44×44 px. Każdy przycisk z samą ikoną ma podpowiedź
    (tooltip) i etykietę dostępności.
 5. Liczby, które się zmieniają (czasy, liczniki), mają cyfry tabelaryczne
@@ -62,7 +62,24 @@ zmianie utworu.
 | `scrim` | `#0E0F11` przy 35% | przyciemnienie (najechanie na okładkę, tło „Teraz odtwarzane”) |
 
 Kontrast: `text_muted` na `window_bg` ma ok. 6:1, `text_2` ok. 9:1. Akcent z okładki (M7)
-musi mieć kontrast co najmniej 4,5:1 z `on_accent`; gdy nie ma, rozjaśnij go.
+musi mieć kontrast co najmniej 4,5:1 z `window_bg` i `surface` (tekst w akcencie) oraz
+z `on_accent` (tekst na przycisku w akcencie).
+
+Akcent z okładki (M7, `client-gtk/cover_colors.c`): miniatura 256 px, próbka pikseli
+w OKLab bez prawie białych, prawie czarnych i prawie szarych; k-means na 6 kolorów.
+`accent` = kolor z dużym udziałem i wysokim nasyceniem, `glow_2` = drugi kolor o odcieniu
+różnym o co najmniej 60° (okładka jednobarwna: odcień akcentu przesunięty o 60°).
+Jasność akcentu zmienia się w OKLab (odcień zostaje) tylko tyle, ile trzeba do 4,5:1
+z tłami motywu i z `accent_tint` na każdym z nich (tytuł grającego wiersza stoi na tincie;
+liczony i przy mieszaniu w sRGB, i liniowym) — w ciemnym rozjaśnia, w jasnym przyciemnia. `on_accent` = czarny albo
+biały, co daje wyższy kontrast. Okładka szara albo czarno-biała i brak okładki →
+domyślne motywu. Pauza i stop zostawiają kolory ostatniego utworu. Wyłączenie:
+`[appearance] dynamic_accent=false` w gui.ini (przełącznik w ustawieniach — M7.6).
+
+Akcent z okładki obejmuje tylko to, co dotyczy grającego utworu: poświatę, pasek
+odtwarzania, „Teraz odtwarzane”, miniodtwarzacz, grający wiersz i halo grającej karty.
+Panel boczny (aktywny widok), pierścienie fokusu, pola i reszta okna zostają w akcencie
+motywu — zmiana płyty nie przemalowuje całego okna (i nie przelicza jego stylów).
 
 ## 3. Typografia
 
@@ -231,7 +248,8 @@ Sortowanie: A–Z, Najczęściej słuchani (z tabeli `plays`), Liczba albumów.
 
 ### Teraz odtwarzane (`teraz.png`)
 Pełny widok bez panelu bocznego i bez paska odtwarzania (sterowanie jest w środku).
-Tło: mocniejsza poświata (krycie 30–35%) + `scrim`. U góry: „˅ Zwiń”, napis „Teraz odtwarzane ·
+Tło: mocniejsza poświata (krycie 30–35%) + `scrim`, nad nimi rozmyta okładka
+(M7, §8) z własnym `scrim`. U góry: „˅ Zwiń”, napis „Teraz odtwarzane ·
 z albumu X”, przełącznik panelu Kolejka/Tekst. Środek: okładka 400 px (miniatura 1024 px,
 promień 18, duży cień), obok etykieta „UTWÓR 4 Z 8 · PŁYTA 1”, tytuł `.display`, „Wykonawca ·
 Album · rok” (linki), plakietki (FLAC, 24 bit / 96 kHz, Stereo, ReplayGain), duży suwak
@@ -308,17 +326,19 @@ Wyłączenie: `[notifications] enabled=false` w gui.ini (przełącznik w ustawie
 
 ## 8. Poświata z okładki
 
-- Własny widżet tła (np. `ApollonGlow`) pod treścią okna. Rysuje miniaturę okładki
-  grającego utworu, mocno rozmytą (`gtk_snapshot_push_blur`, promień ok. 120–150 px),
-  w prawym górnym rogu widoku, krycie 20–24% (w „Teraz odtwarzane” 30–35%).
-- **Rozmycie liczone raz na utwór**, nie w każdej klatce: wyrenderuj je do tekstury
-  i trzymaj w pamięci podręcznej. Rozmywanie przy każdym przerysowaniu zabije płynność
-  przewijania.
-- Zmiana utworu: przenikanie starej i nowej poświaty przez 600 ms (`AdwTimedAnimation`).
+- Własny widżet tła (`ApollonGlow`, `glow.c`) pod treścią okna: dwie miękkie plamy
+  (`radial-gradient` w CSS) w kolorach `accent` i `glow_2` z okładki, w prawym górnym
+  rogu, krycie 20–24% (w „Teraz odtwarzane” 30–35%). Bez filtra blur — gradient jest
+  tani w każdej klatce.
+- Zmiana kolorów (inna okładka): przenikanie starej i nowej poświaty przez 600 ms
+  (`AdwTimedAnimation`); warstwa gasnąca zatrzymuje stare kolory. Utwór z tej samej
+  płyty (te same kolory) nie animuje nic.
 - Brak grającego utworu: brak poświaty. Gdy system ma wyłączone animacje
   (`gtk-enable-animations`), zmiana bez przenikania.
-- W M4 wystarczy statyczna wersja z dwiema plamami w kolorach `accent` i `glow_2`;
-  rozmyta okładka może dojść w M7, ale miejsce na widżet ma być od początku.
+- Rozmyta okładka jest tylko tłem widoku „Teraz odtwarzane” (§7, M7): miniatura
+  zmniejszona do 48 px i rozmyta **raz na okładkę** w wątku tła (box blur, CPU),
+  jasność dopasowana do tła motywu, rysowana rozciągnięta z filtrem liniowym pod
+  `scrim`; zmiana okładki — przenikanie 600 ms. Żadnego rozmywania w czasie rysowania.
 
 ## 9. Ikony
 
@@ -337,7 +357,9 @@ nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu. Żadnych em
 - Przełączanie widoków w panelu bocznym (Albumy, Wykonawcy, Utwory): bez
   animacji, od razu (jak w Spotify). Przenikanie rysowało oba pełne widoki
   i klatki przekraczały 22 ms (pomiar gui-frames-perf, M4 „Płynność”).
-- Przenikanie poświaty: 600 ms.
+- Przenikanie poświaty: 600 ms. Tak samo (przejście CSS 600 ms) zmienia się akcent przy
+  zmianie płyty na wypełnieniu suwaka postępu, poświacie dużego przycisku Odtwórz
+  i napisie „TERAZ ODTWARZANE”; najechanie zostaje 150 ms.
 - Słupki „gra teraz”: spokojna animacja ok. 1 s na cykl, zatrzymana na pauzie.
 - Halo grającego albumu w siatce: jeden obieg w 8 s, zatrzymane na pauzie.
 - Wszystko wyłączone, gdy `gtk-enable-animations` = false.

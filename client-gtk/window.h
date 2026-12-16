@@ -65,11 +65,18 @@ void apollon_window_show_status(ApollonWindow *win, const ipc_async_status *st,
 void apollon_window_set_library_text(ApollonWindow *win, const char *text);
 
 /*
- * Coś gra (także pauza): poświata widoczna; uri bieżącego utworu — zmiana
- * w trakcie grania to przenikanie poświaty. Pasek ma własne API
+ * Coś gra (także pauza): poświata widoczna. Pasek ma własne API
  * (apollon_window_get_player_bar).
  */
-void apollon_window_set_playing(ApollonWindow *win, gboolean playing, const char *uri);
+void apollon_window_set_playing(ApollonWindow *win, gboolean playing);
+
+/*
+ * Kolory z okładki (ApollonCoverTheme, "changed"): colors_changed = dostawca CSS
+ * dostał nowe kolory — poświata przenika warstwy (poprzednia zatrzymuje stare);
+ * backdrop — rozmyte tło „Teraz odtwarzane” (NULL = bez).
+ */
+void apollon_window_set_cover_theme(ApollonWindow *win, gboolean colors_changed,
+                                    GdkTexture *backdrop);
 
 /* Pasek odtwarzania (własność okna). */
 ApollonPlayerBar *apollon_window_get_player_bar(ApollonWindow *win);

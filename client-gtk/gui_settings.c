@@ -16,6 +16,7 @@
 #define GROUP_PLAYER "player"
 #define GROUP_MINI "mini"
 #define GROUP_NOTIFICATIONS "notifications"
+#define GROUP_APPEARANCE "appearance"
 
 char *gui_settings_path(void)
 {
@@ -97,6 +98,13 @@ void gui_settings_load(const char *path, gui_settings *out)
             out->notifications_off = !enabled;
         else
             g_error_free(error); /* brak albo śmieci: włączone */
+        error = NULL;
+        const gboolean dynamic =
+            g_key_file_get_boolean(kf, GROUP_APPEARANCE, "dynamic_accent", &error);
+        if (error == NULL)
+            out->dynamic_accent_off = !dynamic;
+        else
+            g_error_free(error); /* brak albo śmieci: akcent z okładki */
     }
     g_key_file_free(kf);
     g_free(own);
@@ -142,6 +150,8 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_boolean(kf, GROUP_MINI, "on_top", true);
     if (s->notifications_off)
         g_key_file_set_boolean(kf, GROUP_NOTIFICATIONS, "enabled", false);
+    if (s->dynamic_accent_off)
+        g_key_file_set_boolean(kf, GROUP_APPEARANCE, "dynamic_accent", false);
 
     gsize len = 0;
     char *data = g_key_file_to_data(kf, &len, NULL);
@@ -181,7 +191,8 @@ int gui_settings_save_main(const char *path, const gui_settings *s)
     merged.mini_x = old.mini_x;
     merged.mini_y = old.mini_y;
     merged.mini_on_top = old.mini_on_top;
-    merged.notifications_off = old.notifications_off; /* okno go nie zmienia (M7: ustawienia) */
+    merged.notifications_off = old.notifications_off;   /* okno go nie zmienia (M7: ustawienia) */
+    merged.dynamic_accent_off = old.dynamic_accent_off; /* jw. */
     gui_settings_clear(&old);
     return gui_settings_save(path, &merged);
 }

@@ -4,9 +4,10 @@
  * Jedyne miejsce na kolory, rozmiary czcionek, odstępy i promienie: kod C
  * nadaje tylko klasy. Kolory są zmiennymi CSS (GTK >= 4.16 obsługuje
  * var(--…) i color-mix()); używaj ich wyłącznie przez nazwy. Akcent i drugi
- * kolor poświaty są dynamiczne: nadpisuje je dostawca z client-gtk/theme.c
- * (priorytet APPLICATION + 1, :root { --accent: …; --glow-2: …; }), więc nic
- * poza nimi nie może mieć wpisanego koloru akcentu.
+ * kolor poświaty są dynamiczne: dostawca z client-gtk/theme.c (priorytet
+ * APPLICATION + 1, przypięty do małych poddrzew z klasą .dynamic-accent)
+ * nadpisuje --accent, --on-accent, --glow-2 i --glow-prev-* kolorami
+ * z okładki, więc nic poza nimi nie może mieć wpisanego koloru akcentu.
  *
  * Ładuje go AdwApplication sama (zasób <ścieżka aplikacji>/style.css,
  * priorytet APPLICATION).
@@ -33,10 +34,19 @@
   --text-strong: #FFFFFF;
   --text-2: #B4B6BD;
   --text-muted: #8B8E96;
-  --accent: #F5A524; /* dynamiczny (theme.c) */
-  --on-accent: #0E0F11;
-  --glow-2: #6D3FD1; /* dynamiczny (theme.c) */
-  --accent-tint: color-mix(in srgb, var(--accent) 10%, transparent);
+  /*
+   * Akcent, on-accent i glow-2 są dynamiczne: theme.c nadpisuje je kolorami
+   * z okładki (M7). Bez okładki obowiązują *-default. --glow-prev-* trzyma
+   * warstwa poprzednia poświaty w czasie przenikania (glow > .previous).
+   */
+  --accent-default: #F5A524;
+  --on-accent-default: #0E0F11;
+  --glow-2-default: #6D3FD1;
+  --accent: var(--accent-default);
+  --on-accent: var(--on-accent-default);
+  --glow-2: var(--glow-2-default);
+  --glow-prev-accent: var(--accent-default);
+  --glow-prev-2: var(--glow-2-default);
   --scrim: rgb(14 15 17 / 35%);
 
   /* Krój — DESIGN.md §3; Inter dołączony do programu, zapas Segoe UI. */
@@ -66,6 +76,16 @@
   --card-bg-color: var(--surface);
   --popover-bg-color: var(--raised);
   --dialog-bg-color: var(--surface);
+}
+
+/*
+ * Zmienne liczone z akcentu. Zmienna z var() ma wartość z węzła, na którym ją
+ * zdefiniowano, więc poddrzewa z kolorami z okładki (theme.c: gui_theme_attach
+ * dodaje .dynamic-accent i własne --accent) liczą je jeszcze raz u siebie.
+ */
+:root,
+.dynamic-accent {
+  --accent-tint: color-mix(in srgb, var(--accent) 10%, transparent);
   --accent-bg-color: var(--accent);
   --accent-fg-color: var(--on-accent);
   --accent-color: var(--accent);
@@ -73,6 +93,18 @@
 
 window {
   font-family: var(--font-ui);
+}
+
+/*
+ * Próbki teł motywu dla kontroli kontrastu akcentu z okładki
+ * (theme.c: gui_theme_backgrounds) — nigdy nie pokazywane.
+ */
+.theme-probe-window {
+  color: var(--window-bg);
+}
+
+.theme-probe-surface {
+  color: var(--surface);
 }
 
 /*
@@ -1474,6 +1506,15 @@ glow > .glow-second {
   background-image: radial-gradient(closest-side, var(--glow-2), color-mix(in srgb, var(--glow-2) 30%, transparent) 50%, transparent);
 }
 
+/*
+ * Warstwa poprzednia w czasie przenikania (glow.c) zatrzymuje kolory starej
+ * okładki: zmienne ustawia theme.c (--glow-prev-*).
+ */
+glow > .previous {
+  --accent: var(--glow-prev-accent);
+  --glow-2: var(--glow-prev-2);
+}
+
 /* Krycie 20–24% (§8). */
 glow.active > .glow-accent {
   opacity: 0.22;
@@ -1498,6 +1539,19 @@ glow.active.strong > .glow-second {
  * ====================================================================== */
 
 nowview {
+  background-color: var(--scrim);
+}
+
+/*
+ * Rozmyta okładka pod widokiem (M7, backdrop.c): 48 px rozciągnięte z filtrem
+ * liniowym, jasność już stonowana do tła motywu (cover_colors_backdrop_tone).
+ * Krycie całości przepuszcza mocniejszą poświatę; scrim tylko nad okładką.
+ */
+backdrop {
+  opacity: 0.6;
+}
+
+backdrop > .backdrop-scrim {
   background-color: var(--scrim);
 }
 
@@ -1671,6 +1725,24 @@ scale.progress.large > trough > slider {
 
 .now-controls button.play-button.large {
   box-shadow: 0 0 32px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/*
+ * Zmiana akcentu przy zmianie płyty (poddrzewa z .dynamic-accent, theme.c):
+ * kolory, które zmienia tylko okładka, przechodzą 600 ms jak poświata.
+ * Najechanie zostaje 150 ms (box-shadow toru, tło przycisku). Klasa
+ * przełączana na czas przenikania dawała dodatkową samotną klatkę po 650 ms.
+ */
+.dynamic-accent scale.progress > trough > highlight {
+  transition: background-color 600ms ease-out, box-shadow 150ms ease-out;
+}
+
+.dynamic-accent .now-controls button.play-button.large {
+  transition: background-color 150ms ease-out, transform 80ms ease-out, box-shadow 600ms ease-out;
+}
+
+.dynamic-accent .label-caps.accent {
+  transition: color 600ms ease-out;
 }
 
 .now-volume {

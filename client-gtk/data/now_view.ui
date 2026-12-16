@@ -12,6 +12,10 @@
     <style>
       <class name="now-view"/>
     </style>
+    <!-- Rozmyta okładka pod treścią (M7, backdrop.c); BinLayout: pierwsze dziecko na spodzie. -->
+    <child>
+      <object class="ApollonBackdrop" id="backdrop"/>
+    </child>
     <child>
       <object class="GtkBox" id="root_box">
         <property name="orientation">vertical</property>

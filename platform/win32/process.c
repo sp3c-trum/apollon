@@ -166,3 +166,13 @@ int platform_spawn_detached(const char *const *argv, platform_process **out)
     g_free(wdir);
     return rc;
 }
+
+int64_t platform_process_cpu_us(void)
+{
+    FILETIME created, exited, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user))
+        return -1;
+    const uint64_t k = ((uint64_t)kernel.dwHighDateTime << 32) | kernel.dwLowDateTime;
+    const uint64_t u = ((uint64_t)user.dwHighDateTime << 32) | user.dwLowDateTime;
+    return (int64_t)((k + u) / 10u); /* jednostki 100 ns */
+}

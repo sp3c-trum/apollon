@@ -28,7 +28,7 @@ static bool is_empty(const gui_settings *s)
            !s->has_position && s->view == NULL && s->albums_sort == NULL &&
            s->artists_sort == NULL && s->tracks_sort == NULL && !s->tracks_descending &&
            s->volume_before_mute == 0 && !s->mini_has_position && !s->mini_on_top &&
-           !s->notifications_off;
+           !s->notifications_off && !s->dynamic_accent_off;
 }
 
 static void write_file(const char *path, const char *text)
@@ -166,6 +166,27 @@ int main(int argc, char **argv)
     write_file(path, "[notifications]\nenabled=chyba\n"); /* śmieci: włączone */
     gui_settings_load(path, &s);
     CHECK(!s.notifications_off);
+
+    /* [appearance] dynamic_accent: brak = akcent z okładki; wyłączenie przetrwa zapisy okien. */
+    CHECK(!s.dynamic_accent_off);
+    write_file(path, "[appearance]\ndynamic_accent=false\n");
+    gui_settings_load(path, &s);
+    CHECK(s.dynamic_accent_off && !s.notifications_off);
+    CHECK(gui_settings_save_main(path, &second) == 0);
+    CHECK(gui_settings_save_mini(path, &mini) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.dynamic_accent_off && s.width == 900);
+    gui_settings_clear(&s);
+    const gui_settings plain = {.dynamic_accent_off = true};
+    CHECK(gui_settings_save(path, &plain) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.dynamic_accent_off);
+    CHECK(gui_settings_save(path, &on) == 0);
+    gui_settings_load(path, &s);
+    CHECK(!s.dynamic_accent_off);
+    write_file(path, "[appearance]\ndynamic_accent=nie wiem\n");
+    gui_settings_load(path, &s);
+    CHECK(!s.dynamic_accent_off);
 
     /* Domyślna ścieżka: APOLLON_CONFIG_DIR. */
     g_setenv("APOLLON_CONFIG_DIR", dir, TRUE);

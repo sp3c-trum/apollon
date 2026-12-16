@@ -605,6 +605,15 @@ test_bar_logic = executable(
 )
 test('bar-logic', test_bar_logic)
 
+# Kolory z okładki (akcent, glow_2, kontrast, rozmyte tło, LRU) bez GTK (M7).
+test_cover_colors = executable(
+  'test_cover_colors',
+  'test_cover_colors.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('cover-colors', test_cover_colors)
+test('cover-colors-perf', test_cover_colors, args: ['--perf'], suite: 'perf', is_parallel: false)
+
 # Kiedy pokazać powiadomienie o zmianie utworu (fokus, źródło zmiany, ustawienie).
 test_notify_logic = executable(
   'test_notify_logic',

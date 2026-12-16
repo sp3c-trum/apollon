@@ -7,10 +7,10 @@
  * zabiłoby płynność przewijania. Pojawienie się i zniknięcie (600 ms) są
  * w CSS (glow.active), więc przy wyłączonych animacjach GTK zmienia je od razu.
  *
- * Zmiana utworu: dwie warstwy plam; stara gaśnie, nowa się zapala przez
- * 600 ms (AdwTimedAnimation na kryciu warstw, krycie plam dalej z CSS).
- * W M4 obie warstwy mają te same kolory, więc przenikanie jest niewidoczne;
- * w M7 warstwa poprzednia zatrzyma kolory starej okładki.
+ * Zmiana kolorów (M7, nowa okładka): dwie warstwy plam; stara gaśnie, nowa
+ * się zapala przez 600 ms (AdwTimedAnimation na kryciu warstw, krycie plam
+ * dalej z CSS). Warstwa poprzednia ma klasę .previous i bierze kolory
+ * starej okładki z --glow-prev-* (theme.c), bieżąca — --accent i --glow-2.
  */
 #ifndef APOLLON_GUI_GLOW_H
 #define APOLLON_GUI_GLOW_H
@@ -33,23 +33,17 @@ void apollon_glow_set_strong(ApollonGlow *glow, gboolean strong);
 gboolean apollon_glow_get_strong(ApollonGlow *glow);
 
 /*
- * Bieżący utwór (uri; NULL = żaden). Inny niż dotąd przy aktywnej poświacie
- * = przenikanie warstw. Przy wyłączonych animacjach (gtk-enable-animations)
- * zmiana od razu.
+ * Kolory poświaty właśnie się zmieniły (gui_theme_set_dynamic z poprzednimi
+ * kolorami): przenikanie warstw, gdy poświata jest widoczna. Wołać tylko przy
+ * innych kolorach — ten sam kolor (utwór z tej samej płyty) nie animuje nic.
+ * Przy wyłączonych animacjach (gtk-enable-animations) zmiana od razu.
  */
-void apollon_glow_set_track(ApollonGlow *glow, const char *key);
+void apollon_glow_crossfade(ApollonGlow *glow);
 
-/* Do testów: animacja przenikania (NULL przed pierwszą) i krycie warstw. */
+/* Do testów: animacja przenikania (NULL przed pierwszą), krycie warstw i ich klasa .previous. */
 AdwAnimation *apollon_glow_get_animation(ApollonGlow *glow);
 double apollon_glow_get_layer_opacity(ApollonGlow *glow, gboolean current);
-
-/*
- * M7 (zarezerwowane): apollon_glow_set_cover(ApollonGlow *, GdkTexture *cover)
- * — miniatura okładki rozmyta RAZ na utwór (gtk_snapshot_push_blur do
- * tekstury, promień ok. 120–150 px, trzymana w pamięci), rysowana w miejscu
- * plam; zmiana utworu = przenikanie starej i nowej przez 600 ms
- * (AdwTimedAnimation). Układ i klasy CSS zostają te same.
- */
+gboolean apollon_glow_get_layer_previous(ApollonGlow *glow, gboolean current);
 
 G_END_DECLS
 

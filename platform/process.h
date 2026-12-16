@@ -7,6 +7,7 @@
 #define APOLLON_PLATFORM_PROCESS_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "platform/error.h"
 
@@ -37,5 +38,11 @@ int platform_spawn_detached(const char *const *argv, platform_process **out);
  */
 bool platform_process_exited(platform_process *p, int *exit_code);
 void platform_process_free(platform_process *p); /* NULL dozwolony */
+
+/*
+ * Czas procesora zużyty przez bieżący proces (użytkownik + jądro, wszystkie
+ * wątki) w mikrosekundach; < 0 przy błędzie. Do pomiarów (gui-frames-perf).
+ */
+int64_t platform_process_cpu_us(void);
 
 #endif

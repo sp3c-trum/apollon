@@ -1,4 +1,5 @@
 #include "artist_card.h"
+#include "theme.h"
 
 #include <glib/gi18n.h>
 
@@ -121,6 +122,7 @@ void apollon_artist_card_set_playing(ApollonArtistCard *card, gboolean playing)
 {
     g_return_if_fail(APOLLON_IS_ARTIST_CARD(card));
     card->playing = playing;
+    gui_theme_attach(GTK_WIDGET(card), playing);
     if (playing)
         gtk_widget_add_css_class(GTK_WIDGET(card), "playing");
     else

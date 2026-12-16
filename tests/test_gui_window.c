@@ -75,9 +75,9 @@ static void test_views_and_bar(void)
     CHECK(APOLLON_IS_PLAYER_BAR(apollon_window_get_player_bar(win)));
     ApollonGlow *glow = APOLLON_GLOW(child(win, "glow"));
     CHECK(!apollon_glow_get_active(glow));
-    apollon_window_set_playing(win, TRUE, "local:C:/a.flac");
+    apollon_window_set_playing(win, TRUE);
     CHECK(apollon_glow_get_active(glow));
-    apollon_window_set_playing(win, FALSE, NULL);
+    apollon_window_set_playing(win, FALSE);
     CHECK(!apollon_glow_get_active(glow));
 
     /* Stan połączenia: FAILED zasłania widoki, CONNECTED je odsłania. */

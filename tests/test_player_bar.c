@@ -635,19 +635,29 @@ static void test_glow(void)
     CHECK(spin_until(is_mapped, glow, 10000));
 
     /* Pierwszy utwór: poświata się pojawia (CSS), bez przenikania warstw. */
-    apollon_window_set_playing(win, TRUE, "local:C:/M/a1.flac");
+    apollon_window_set_playing(win, TRUE);
+    apollon_window_set_cover_theme(win, FALSE, NULL);
     CHECK(apollon_glow_get_active(glow));
     CHECK(apollon_glow_get_animation(glow) == NULL);
     CHECK(apollon_glow_get_layer_opacity(glow, TRUE) == 1.0);
+    CHECK(!apollon_glow_get_layer_previous(glow, TRUE));
+    CHECK(apollon_glow_get_layer_previous(glow, FALSE));
 
-    /* Zmiana utworu: przenikanie trwa — stan i wartość, bez czekania na zegar. */
-    apollon_window_set_playing(win, TRUE, "local:C:/M/a2.flac");
+    /* Te same kolory (utwór z tej samej płyty): bez przenikania. */
+    apollon_window_set_cover_theme(win, FALSE, NULL);
+    CHECK(apollon_glow_get_animation(glow) == NULL);
+
+    /* Nowe kolory: przenikanie trwa — stan i wartość, bez czekania na zegar. */
+    apollon_window_set_cover_theme(win, TRUE, NULL);
     AdwAnimation *fade = apollon_glow_get_animation(glow);
     CHECK(fade != NULL);
     CHECK(adw_animation_get_state(fade) == ADW_ANIMATION_PLAYING);
     CHECK(adw_animation_get_value(fade) < 1.0);
     CHECK(apollon_glow_get_layer_opacity(glow, TRUE) < 1.0);
     CHECK(apollon_glow_get_layer_opacity(glow, FALSE) > 0.0);
+    /* Gasnąca warstwa zatrzymuje stare kolory (--glow-prev-*), bieżąca bierze nowe. */
+    CHECK(apollon_glow_get_layer_previous(glow, FALSE));
+    CHECK(!apollon_glow_get_layer_previous(glow, TRUE));
     CHECK(adw_timed_animation_get_duration(ADW_TIMED_ANIMATION(fade)) == 600);
     adw_animation_skip(fade);
     CHECK(adw_animation_get_state(fade) == ADW_ANIMATION_FINISHED);
@@ -655,20 +665,24 @@ static void test_glow(void)
     CHECK(apollon_glow_get_layer_opacity(glow, TRUE) == 1.0);
     CHECK(apollon_glow_get_layer_opacity(glow, FALSE) == 0.0);
 
-    /* Ten sam utwór (np. pauza, odświeżenie): bez nowego przenikania. */
-    apollon_window_set_playing(win, TRUE, "local:C:/M/a2.flac");
+    /* Pauza, odświeżenie: bez nowego przenikania. */
+    apollon_window_set_playing(win, TRUE);
     CHECK(adw_animation_get_state(fade) == ADW_ANIMATION_FINISHED);
 
     /* Animacje wyłączone: zmiana od razu. */
     g_object_set(settings, "gtk-enable-animations", FALSE, NULL);
-    apollon_window_set_playing(win, TRUE, "local:C:/M/a1.flac");
+    apollon_window_set_cover_theme(win, TRUE, NULL);
     CHECK(adw_animation_get_state(fade) == ADW_ANIMATION_FINISHED);
     CHECK(apollon_glow_get_layer_opacity(glow, TRUE) == 1.0);
     CHECK(apollon_glow_get_layer_opacity(glow, FALSE) == 0.0);
+    CHECK(!apollon_glow_get_layer_previous(glow, TRUE));
+    g_object_set(settings, "gtk-enable-animations", TRUE, NULL);
 
-    /* Koniec grania: poświata znika. */
-    apollon_window_set_playing(win, FALSE, NULL);
+    /* Koniec grania: poświata znika; nowe kolory bez poświaty nie animują. */
+    apollon_window_set_playing(win, FALSE);
     CHECK(!apollon_glow_get_active(glow));
+    apollon_window_set_cover_theme(win, TRUE, NULL);
+    CHECK(adw_animation_get_state(fade) == ADW_ANIMATION_FINISHED);
 
 out:
     g_object_set(settings, "gtk-enable-animations", animations, NULL);

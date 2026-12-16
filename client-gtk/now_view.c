@@ -6,6 +6,7 @@
 #include <adwaita.h>
 #include <glib/gi18n.h>
 
+#include "backdrop.h"
 #include "library_query.h"
 #include "queue_panel.h"
 #include "smooth_scroll.h"
@@ -26,6 +27,7 @@ struct _ApollonNowView {
         *sep1_label;
     GtkWidget *artist_button, *album_button;
     GtkLabel *codec_badge, *format_badge, *channels_badge, *rg_badge;
+    ApollonBackdrop *backdrop;
     GtkPicture *cover_picture;
     GtkImage *cover_placeholder;
     GtkWidget *prev_button, *play_button, *next_button, *mute_button;
@@ -489,6 +491,12 @@ void apollon_now_view_show_queue(ApollonNowView *view, gboolean show)
     gtk_toggle_button_set_active(view->queue_toggle, show);
 }
 
+void apollon_now_view_set_backdrop(ApollonNowView *view, GdkTexture *texture)
+{
+    g_return_if_fail(APOLLON_IS_NOW_VIEW(view));
+    apollon_backdrop_set_texture(view->backdrop, texture);
+}
+
 ApollonPlaybackControls *apollon_now_view_get_controls(ApollonNowView *view)
 {
     g_return_val_if_fail(APOLLON_IS_NOW_VIEW(view), NULL);
@@ -626,11 +634,13 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
                                                NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
 
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
+    g_type_ensure(APOLLON_TYPE_BACKDROP);
     gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(widget_class, "nowview");
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/now_view.ui");
     BIND(root_box);
+    BIND(backdrop);
     BIND(collapse_button);
     BIND(body_box);
     BIND(stage_scroller);

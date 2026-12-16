@@ -24,7 +24,10 @@
 #include <adwaita.h>
 #include <glib/gstdio.h>
 
+#include "backdrop.h"
 #include "cover_cache.h"
+#include "cover_colors.h"
+#include "cover_theme.h"
 #include "db.h"
 #include "glow.h"
 #include "library_model.h"
@@ -32,6 +35,7 @@
 #include "now_view.h"
 #include "platform/startup.h"
 #include "player_bar.h"
+#include "theme.h"
 #include "ui_text.h"
 #include "window.h"
 
@@ -664,6 +668,164 @@ out:
     g_free(text);
 }
 
+/* ---- kolory z okładki i rozmyte tło (M7) ------------------------------------------ */
+
+/* Miniatura 256 jednego koloru jako <hash>_256.jpg (PNG; GDK rozpoznaje po treści). */
+static bool write_cover(const char *dir, const char *hash, guint32 rgb)
+{
+    enum { S = 256 };
+    guchar *px = g_malloc(S * S * 4);
+    for (int i = 0; i < S * S; i++) {
+        px[i * 4] = (guchar)(rgb >> 16);
+        px[i * 4 + 1] = (guchar)(rgb >> 8);
+        px[i * 4 + 2] = (guchar)rgb;
+        px[i * 4 + 3] = 255;
+    }
+    GBytes *raw = g_bytes_new_take(px, S * S * 4);
+    GdkTexture *tex = gdk_memory_texture_new(S, S, GDK_MEMORY_R8G8B8A8, raw, S * 4);
+    g_bytes_unref(raw);
+    g_mkdir_with_parents(dir, 0700);
+    char *name = g_strdup_printf("%s_256.jpg", hash);
+    char *path = g_build_filename(dir, name, NULL);
+    const gboolean ok = gdk_texture_save_to_png(tex, path);
+    g_free(path);
+    g_free(name);
+    g_object_unref(tex);
+    return ok;
+}
+
+typedef struct {
+    ApollonWindow *win;
+    int changes;
+    gboolean colors_changed;
+} theme_log;
+
+static void on_theme_changed(ApollonCoverTheme *ct, gboolean colors_changed, gpointer user)
+{
+    theme_log *log = user;
+    log->changes++;
+    log->colors_changed = colors_changed;
+    apollon_window_set_cover_theme(log->win, colors_changed, apollon_cover_theme_get_backdrop(ct));
+}
+
+static bool theme_idle(void *ct)
+{
+    return !apollon_cover_theme_is_busy(ct);
+}
+
+static cover_rgb rgb_of(const GdkRGBA *c)
+{
+    return (cover_rgb){c->red, c->green, c->blue};
+}
+
+/* Akcent czytelny na obu tłach motywu, on_accent ≥ 4,5:1. */
+static bool readable(const gui_theme_colors *c)
+{
+    GdkRGBA bgs[2];
+    const int n = gui_theme_backgrounds(bgs, 2);
+    for (int i = 0; i < n; i++)
+        if (cover_colors_contrast(rgb_of(&c->accent), rgb_of(&bgs[i])) < 4.5)
+            return false;
+    return n == 2 && cover_colors_contrast(rgb_of(&c->accent), rgb_of(&c->on_accent)) >= 4.5;
+}
+
+static void test_cover_theme(ApollonLibrary *lib, cover_cache *covers, const char *covers_dir,
+                             ApollonNowPlaying *np, const char *ini)
+{
+    ApollonWindow *win = apollon_window_new(NULL, ini);
+    ApollonCoverTheme *ct = apollon_cover_theme_new(apollon_library_get_db_path(lib), covers, TRUE);
+    theme_log log = {win, 0, FALSE};
+    g_signal_connect(ct, "changed", G_CALLBACK(on_theme_changed), &log);
+    apollon_window_set_library(win, lib, covers, np);
+    ApollonBackdrop *backdrop =
+        APOLLON_BACKDROP(apollon_now_view_get_child(apollon_window_get_now_view(win), "backdrop"));
+    gui_theme_colors red = {0}, blue = {0}, now = {0};
+    gtk_window_present(GTK_WINDOW(win));
+    CHECK(spin_until(is_mapped, win, 10000));
+    CHECK(backdrop != NULL);
+    CHECK(write_cover(covers_dir, "czerwona", 0xC02020));
+    CHECK(write_cover(covers_dir, "niebieska", 0x2050D0));
+    CHECK(write_cover(covers_dir, "szara", 0x808080));
+
+    /* Okładka czerwona: akcent czerwony, czytelny; tło 48 px w widoku „Teraz odtwarzane”. */
+    apollon_cover_theme_set_cover(ct, "czerwona");
+    CHECK(spin_until(theme_idle, ct, 10000));
+    CHECK(log.changes == 1 && log.colors_changed);
+    CHECK(apollon_cover_theme_get_colors(ct, &red));
+    CHECK(readable(&red));
+    CHECK(red.accent.red > red.accent.green && red.accent.red > red.accent.blue);
+    GdkTexture *bd = apollon_cover_theme_get_backdrop(ct);
+    CHECK(bd != NULL && gdk_texture_get_width(bd) == COVER_BACKDROP_SIZE &&
+          gdk_texture_get_height(bd) == COVER_BACKDROP_SIZE);
+    CHECK(apollon_backdrop_get_texture(backdrop) == bd);
+
+    /* Ta sama okładka (utwór z tej samej płyty): nic. */
+    apollon_cover_theme_set_cover(ct, "czerwona");
+    CHECK(!apollon_cover_theme_is_busy(ct) && log.changes == 1);
+
+    /* Inna okładka: nowe kolory, przenikanie poświaty. */
+    apollon_cover_theme_set_cover(ct, "niebieska");
+    CHECK(spin_until(theme_idle, ct, 10000));
+    CHECK(log.changes == 2 && log.colors_changed);
+    CHECK(apollon_cover_theme_get_colors(ct, &blue));
+    CHECK(readable(&blue));
+    CHECK(blue.accent.blue > blue.accent.red);
+
+    /* Powrót do znanej okładki: z pamięci, od razu (bez wątku tła). */
+    apollon_cover_theme_set_cover(ct, "czerwona");
+    CHECK(!apollon_cover_theme_is_busy(ct));
+    CHECK(log.changes == 3 && log.colors_changed);
+    CHECK(apollon_cover_theme_get_colors(ct, &now) && gdk_rgba_equal(&now.accent, &red.accent));
+
+    /* Pauza, stop, brak utworu: kolory zostają. */
+    apollon_cover_theme_set_track(ct, NULL);
+    CHECK(log.changes == 3 && apollon_cover_theme_get_colors(ct, NULL));
+
+    /* Szara okładka: domyślne motywu, tło z okładki zostaje. */
+    apollon_cover_theme_set_cover(ct, "szara");
+    CHECK(spin_until(theme_idle, ct, 10000));
+    CHECK(log.changes == 4 && log.colors_changed);
+    CHECK(!apollon_cover_theme_get_colors(ct, NULL));
+    CHECK(apollon_cover_theme_get_backdrop(ct) != NULL);
+
+    /* Brak pliku okładki: domyślne (już są — bez przenikania), bez tła. */
+    apollon_cover_theme_set_cover(ct, "nie-ma");
+    CHECK(spin_until(theme_idle, ct, 10000));
+    CHECK(log.changes == 5 && !log.colors_changed);
+    CHECK(apollon_cover_theme_get_backdrop(ct) == NULL);
+    CHECK(apollon_backdrop_get_texture(backdrop) == NULL);
+
+    /* dynamic_accent = false: akcent motywu także przy kolorowej okładce; tło jest. */
+    apollon_cover_theme_set_dynamic(ct, FALSE);
+    apollon_cover_theme_set_cover(ct, "niebieska");
+    CHECK(!apollon_cover_theme_get_colors(ct, NULL));
+    CHECK(apollon_cover_theme_get_backdrop(ct) != NULL);
+    apollon_cover_theme_set_dynamic(ct, TRUE);
+    CHECK(apollon_cover_theme_get_colors(ct, &now) && gdk_rgba_equal(&now.accent, &blue.accent));
+
+    /* Utwór z bazy bez okładki: opis w tle, potem domyślne i brak tła. */
+    char *uri = uri_of("a1");
+    apollon_cover_theme_set_track(ct, uri);
+    g_free(uri);
+    CHECK(apollon_cover_theme_is_busy(ct));
+    CHECK(spin_until(theme_idle, ct, 10000));
+    CHECK(!apollon_cover_theme_get_colors(ct, NULL));
+    CHECK(apollon_cover_theme_get_backdrop(ct) == NULL);
+
+    /* Nowe zlecenie unieważnia poprzednie: wygrywa ostatnia okładka. */
+    apollon_cover_theme_set_cover(ct, "czerwona");
+    apollon_cover_theme_set_cover(ct, "szara");
+    CHECK(spin_until(theme_idle, ct, 10000));
+    spin_for(100);
+    CHECK(!apollon_cover_theme_get_colors(ct, NULL));
+
+out:
+    gui_theme_set_dynamic(NULL, NULL);
+    g_object_unref(ct);
+    gtk_window_destroy(GTK_WINDOW(win));
+    spin_for(50);
+}
+
 int main(int argc, char **argv)
 {
     platform_console_init();
@@ -687,6 +849,7 @@ int main(int argc, char **argv)
     gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(css),
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
+    gui_theme_install();
 
     char *base = g_dir_make_tmp("apollon-teraz-XXXXXX", NULL);
     if (base == NULL)
@@ -708,6 +871,7 @@ int main(int argc, char **argv)
     } else {
         test_view(lib, covers, np, ini);
         test_button_labels();
+        test_cover_theme(lib, covers, covers_dir, np, ini);
     }
 
 out:

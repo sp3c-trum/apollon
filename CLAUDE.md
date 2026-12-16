@@ -179,7 +179,7 @@ bieżącym krokiem i odhacz go po skończeniu.
 - CSS GUI: GTK 4.18 z MSYS2 obsługuje zmienne var(--…) i color-mix()
   (sprawdza test gtk-css). Paleta z DESIGN.md §2 to zmienne w :root w
   style.css (--window-bg, --accent, …), nie @define-color; dynamiczny akcent
-  (M7) nadpisze --accent/--glow-2 dostawcą o wyższym priorytecie. style.css
+  (M7) nadpisuje --accent/--glow-2 dostawcą w theme.c. style.css
   kieruje też zmienne libadwaita (--window-bg-color itd.) na paletę. Arkusz
   ładuje AdwApplication sama: zasób /io/github/sp3c_trum/Apollon/style.css
   (identyfikator aplikacji io.github.sp3c_trum.Apollon).
@@ -209,10 +209,43 @@ bieżącym krokiem i odhacz go po skończeniu.
   LANGUAGE = języki systemu + "pl", bez nazw z kodowaniem (en_US.UTF-8 —
   libintl na nich przerywa listę). LC_ALL=C wyłącza tłumaczenia (2 formy).
 - Akcent i glow_2 zmienia wyłącznie client-gtk/theme.c (gui_theme_set_dynamic:
-  dostawca APPLICATION+1 z :root { --accent; --glow-2 }). Istniejące widżety
-  dostają nowy styl dopiero w następnej klatce — test gtk-css czeka na nią
-  w prawdziwym oknie. Poświata (client-gtk/glow.c) to radial-gradient w CSS,
-  bez filtra blur w każdej klatce; rozmytą okładkę (M7) liczyć raz na utwór.
+  jeden dostawca z `* { --accent; --on-accent; --glow-2; --glow-prev-* }`,
+  przeładowany tylko przy innej treści). NIE jest dostawcą ekranu: przeładowanie
+  dostawcy ekranu (nawet bez zmiany wartości) przelicza style WSZYSTKICH węzłów —
+  150–700 ms na klatkę w release przy siatce/tabeli; dostawca przez klasę okna
+  nadal 11–370 ms. Dlatego gui_theme_attach(widget, on) przypina go
+  przestarzałym gtk_style_context_add_provider (G_GNUC_BEGIN_IGNORE_DEPRECATIONS)
+  tylko do małych poddrzew: poświata, pasek, now_view, mini, grający wiersz
+  (track_row.c) i grająca karta (album_card/artist_card) — layout przy zmianie
+  płyty 0–3 ms. Dostawca widżetu dopasowuje tylko jego własny węzeł (stąd `*`,
+  nie :root), a var() rozwiązuje się w węźle, gdzie zmienną zdefiniowano —
+  pochodne (--accent-tint, --accent-bg-color itd.) muszą być zdefiniowane
+  na nowo w przypiętym węźle: blok `:root, .dynamic-accent` w style.css
+  (attach dodaje klasę). Panel boczny i fokus celowo zostają w akcencie motywu.
+  Domyślne to *-default w style.css. Istniejące widżety dostają nowy styl
+  dopiero w następnej klatce — test gtk-css czeka na nią w prawdziwym oknie
+  i sprawdza, że etykieta poza poddrzewem zostaje #F5A524. Przejścia 600 ms
+  akcentu (suwak postępu, duży Odtwórz, .label-caps.accent) są stałe w regułach
+  `.dynamic-accent …` — klasa przełączana na czas przenikania dawała samotną
+  klatkę przy zdejmowaniu; same przejścia to ok. +2–3 ms layoutu p95 przez
+  600 ms. Przejście CSS rusza dopiero przy zmapowanym oknie (zegar klatek).
+  Kontrast akcentu liczy też accent_tint (cover_colors_tint, COVER_COLORS_TINT
+  = 10 % jak color-mix w style.css — zmieniasz jedno, zmień drugie). Poświata (client-gtk/glow.c) to radial-gradient w CSS,
+  bez filtra blur w każdej klatce.
+- Kolory z okładki (M7.2–3): client-gtk/cover_colors.c (bez GTK, test
+  cover-colors: paleta OKLab/k-means, kontrast, rozmycie 48 px, LRU) i
+  ApollonCoverTheme (cover_theme.c, jeden w app.c, działa też przy samym
+  --mini): uri → track_detail (hash) → cover_cache 256 → piksele pobrane
+  w wątku GTK (GdkTextureDownloader R8G8B8A8) → GTask → "changed"
+  (colors_changed). Tła motywu do kontrastu czyta gui_theme_backgrounds()
+  z niewidocznych etykiet .theme-probe-* (niezakorzeniony widżet jest sam
+  korzeniem, więc :root go obejmuje) — nie wpisuj teł w C. Przenikanie poświaty
+  (apollon_glow_crossfade) tylko przy innych kolorach: warstwa gasnąca dostaje
+  klasę .previous i bierze --glow-prev-*. set_track(NULL) (pauza/stop) niczego
+  nie zmienia. Tło „Teraz odtwarzane”: ApollonBackdrop (backdrop.c, pierwsze
+  dziecko now_view) rysuje teksturę 48 px append_scaled_texture LINEAR + scrim,
+  przenikanie samym queue_draw. Okładki testowe library_gen to koło barw
+  (wcześniej prawie czarne — akcent by się nie zmieniał w pomiarach).
 - Okno GUI: układ i punkty przełamania (AdwBreakpoint 900/640 px) w
   client-gtk/data/window.ui. Stan okna w gui.ini w %APPDATA%\apollon
   (paths_config_dir: platform_roaming_config_dir, bo g_get_user_config_dir

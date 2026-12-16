@@ -1,4 +1,5 @@
 #include "track_row.h"
+#include "theme.h"
 
 #include <glib/gi18n.h>
 
@@ -17,6 +18,8 @@ gboolean apollon_track_row_state(GtkWidget *cell, gboolean playing, gboolean pau
         gtk_widget_add_css_class(row, "playing");
     else
         gtk_widget_remove_css_class(row, "playing");
+    /* Grający wiersz w kolorach okładki: dostawca tylko na nim (theme.h). */
+    gui_theme_attach(row, playing);
     if (playing && paused)
         gtk_widget_add_css_class(row, "paused");
     else

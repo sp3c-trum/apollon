@@ -6,6 +6,7 @@
 #include "library_query.h"
 #include "platform/window.h"
 #include "playback_controls.h"
+#include "theme.h"
 #include "track_detail.h"
 #include "ui_text.h"
 
@@ -509,6 +510,8 @@ static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
 static void apollon_mini_window_init(ApollonMiniWindow *self)
 {
     gtk_widget_init_template(GTK_WIDGET(self));
+    /* Całe mini to małe poddrzewo: akcent i poświata z okładki (theme.h). */
+    gui_theme_attach(GTK_WIDGET(self), TRUE);
     self->state = PROTOCOL_STATE_STOPPED;
     /* Treść wyznacza rozmiar; poświata pod nią dostaje ten sam prostokąt. */
     gtk_overlay_set_measure_overlay(self->glow_overlay, self->body, TRUE);

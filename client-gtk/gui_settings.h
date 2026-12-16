@@ -12,6 +12,9 @@
  *   [player]  volume_before_mute — głośność sprzed wyciszenia (1–100)
  *   [mini]    x, y (piksele ekranu; tylko gdy mini_has_position), on_top —
  *             miniodtwarzacz
+ *   [notifications] enabled — powiadomienie o zmianie utworu (M5)
+ *   [appearance] dynamic_accent — akcent i poświata z okładki (M7; false =
+ *             zawsze akcent motywu)
  *
  * Dwa okna piszą ten sam plik: każde zmienia tylko swoje pola
  * (gui_settings_save_main, gui_settings_save_mini), resztę bierze z pliku.
@@ -44,6 +47,9 @@ typedef struct {
 
     /* [notifications] enabled (brak klucza = włączone; zero w strukturze też). */
     bool notifications_off;
+
+    /* [appearance] dynamic_accent (brak klucza = włączony; zero w strukturze też). */
+    bool dynamic_accent_off;
 } gui_settings;
 
 /* Ścieżka pliku: <paths_config_dir()>/gui.ini. g_free(); NULL, gdy brak katalogu. */

@@ -7,6 +7,7 @@
 #include "album_player.h"
 #include "albums_view.h"
 #include "cover_cache.h"
+#include "cover_theme.h"
 #include "frame_monitor.h"
 #include "gui_settings.h"
 #include "ipc_client_async.h"
@@ -96,6 +97,8 @@ struct _ApollonApp {
     /* Okładki wspólne dla wszystkich widoków i bieżący utwór dla nich. */
     cover_cache *covers;
     ApollonNowPlaying *np;
+    /* Akcent, poświata i tło „Teraz odtwarzane” z okładki grającego utworu (M7). */
+    ApollonCoverTheme *cover_theme;
 
     /* Skan: karta skanu i odświeżanie list co SCAN_REFRESH_S, gdy przybyło zmian. */
     gboolean scanning;
@@ -175,8 +178,11 @@ static void sync_window(ApollonApp *self, ApollonWindow *win)
 {
     const ipc_async_status st = current_status(self);
     apollon_window_show_status(win, &st, self->log_dir);
-    apollon_window_set_playing(win, self->state == IPC_ASYNC_CONNECTED && self->playing,
-                               self->current_uri);
+    apollon_window_set_playing(win, self->state == IPC_ASYNC_CONNECTED && self->playing);
+    /* Nowo otwarte okno: bieżące tło (kolory są globalne, w dostawcy CSS). */
+    apollon_window_set_cover_theme(
+        win, FALSE,
+        self->cover_theme != NULL ? apollon_cover_theme_get_backdrop(self->cover_theme) : NULL);
     apollon_window_set_library_text(win, self->library_text);
     sync_players(self, win);
 
@@ -212,6 +218,11 @@ static void sync_mini(ApollonApp *self)
 static void sync_windows(ApollonApp *self)
 {
     update_now_playing(self);
+    /* Pauza, stop, brak utworu: NULL — kolory ostatniego utworu zostają. */
+    if (self->cover_theme != NULL)
+        apollon_cover_theme_set_track(
+            self->cover_theme,
+            self->state == IPC_ASYNC_CONNECTED && self->playing ? self->current_uri : NULL);
     apollon_queue_set_index(self->queue_model, self->queue_index);
     for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
         if (APOLLON_IS_WINDOW(l->data))
@@ -1118,6 +1129,32 @@ static const GActionEntry app_actions[] = {
     {.name = "show-main", .activate = on_show_main},
 };
 
+/* Nowe kolory albo tło z okładki: poświata i tło każdego głównego okna (mini ma CSS). */
+static void on_cover_theme_changed(ApollonCoverTheme *ct, gboolean colors_changed, gpointer user)
+{
+    ApollonApp *self = user;
+    GdkTexture *backdrop = apollon_cover_theme_get_backdrop(ct);
+    for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
+        if (APOLLON_IS_WINDOW(l->data))
+            apollon_window_set_cover_theme(l->data, colors_changed, backdrop);
+    }
+}
+
+/*
+ * [appearance] dynamic_accent w gui.ini (domyślnie tak; przełącznik w ustawieniach: M7.6).
+ * Tło „Teraz odtwarzane” z okładki jest zawsze.
+ */
+static void setup_cover_theme(ApollonApp *self)
+{
+    gui_settings settings;
+    gui_settings_load(NULL, &settings);
+    const gboolean dynamic = !settings.dynamic_accent_off;
+    gui_settings_clear(&settings);
+    self->cover_theme =
+        apollon_cover_theme_new(apollon_library_get_db_path(self->library), self->covers, dynamic);
+    g_signal_connect(self->cover_theme, "changed", G_CALLBACK(on_cover_theme_changed), self);
+}
+
 /* Kliknięcie toastu, już w wątku GTK: ostatnio używane okno na wierzch. */
 static gboolean notify_activated_idle(gpointer data)
 {
@@ -1175,8 +1212,8 @@ static void apollon_app_startup(GApplication *app)
     /* Ciemny motyw jest domyślny (DESIGN.md: jasny dojdzie w M7). */
     adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
                                        ADW_COLOR_SCHEME_FORCE_DARK);
-    /* Akcent i glow_2 z okładki (M7) — dostawca nad style.css. */
-    gui_theme_install(gdk_display_get_default());
+    /* Akcent i glow_2 z okładki (M7) — dostawca przypinany do małych poddrzew. */
+    gui_theme_install();
 
     g_action_map_add_action_entries(G_ACTION_MAP(app), app_actions, G_N_ELEMENTS(app_actions), app);
     apollon_app_install_accels(GTK_APPLICATION(app));
@@ -1193,6 +1230,7 @@ static void apollon_app_startup(GApplication *app)
     g_free(db_dir);
     self->np = apollon_now_playing_new();
     setup_notifications(self);
+    setup_cover_theme(self);
     /* Bibliotekę czyta dopiero pierwsze główne okno (ensure_library): --mini jej nie potrzebuje. */
 
     startup_trace_mark("startup: koniec");
@@ -1440,6 +1478,10 @@ static void apollon_app_shutdown(GApplication *app)
     g_clear_pointer(&self->ipc, ipc_async_free);
     /* Czeka na wątek powiadomień; kliknięcia po tym już nie przyjdą. */
     g_clear_pointer(&self->notifier, track_notify_free);
+    /* Odwołuje odczyt opisu, żądanie okładki i analizę w tle. */
+    if (self->cover_theme != NULL)
+        g_signal_handlers_disconnect_by_data(self->cover_theme, self);
+    g_clear_object(&self->cover_theme);
     g_slist_free_full(g_steal_pointer(&self->add_batches), g_free);
     g_clear_pointer(&self->player, album_player_free);
     if (self->scan_timer != 0) {
@@ -1471,6 +1513,7 @@ static void apollon_app_finalize(GObject *object)
     clear_track(self);
     album_player_free(self->player);
     g_clear_object(&self->np);
+    g_clear_object(&self->cover_theme);
     /* Okna (i karty z żądaniami okładek) zniknęły przed finalize aplikacji. */
     g_clear_pointer(&self->covers, cover_cache_free);
     g_clear_object(&self->library);

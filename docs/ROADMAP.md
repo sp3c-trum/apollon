@@ -73,8 +73,8 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 ## M7 — Motywy i dopracowany wygląd
 
 - [ ] 1. System motywów: pliki CSS w `%APPDATA%\apollon\themes\`, wybór w ustawieniach, przeładowanie bez restartu.
-- [ ] 2. Kolor akcentu z okładki albumu (kolor dominujący, z kontrolą kontrastu tekstu).
-- [ ] 3. Rozmyta okładka jako tło widoku „Teraz odtwarzane”.
+- [x] 2. Kolor akcentu z okładki albumu (kolor dominujący, z kontrolą kontrastu tekstu). `client-gtk/cover_colors.c` (bez GTK): próbka miniatury 256 w OKLab bez prawie białych, prawie czarnych i szarych pikseli, k-means na 6 klastrów; akcent = udział × nasycenie, glow_2 = klaster o odcieniu innym o ≥ 60° (albo akcent przesunięty o 60°). Jasność akcentu dopasowana w OKLab przy stałym odcieniu do kontrastu ≥ 4,5:1 z tłami motywu (odczytanymi z arkusza, nie stałymi), on_accent czarny/biały; okładka szara → akcent motywu. `ApollonCoverTheme` (wątek tła, LRU 64 po hashu okładki) zmienia dostawcę CSS raz na zmianę kolorów; poświata przenika 600 ms z zamrożonymi starymi kolorami (`glow > .previous`), tylko gdy kolory się różnią. Pauza/stop zostawiają kolory, mini dostaje te same. `[appearance] dynamic_accent` w gui.ini.
+- [x] 3. Rozmyta okładka jako tło widoku „Teraz odtwarzane”. Miniatura zmniejszona do 48 px i rozmyta raz (box blur 3×, CPU, w tym samym zadaniu co paleta), jasność stonowana do tła motywu; `ApollonBackdrop` rozciąga ją z filtrem liniowym pod scrimem, przenikanie 600 ms, bez filtra blur GSK.
 - [ ] 4. Animacje przejść między widokami i efekty najechania.
 - [ ] 5. Kilka wbudowanych motywów, np. ciemny, jasny i czarny OLED.
 - [ ] 6. Okno ustawień libadwaita.

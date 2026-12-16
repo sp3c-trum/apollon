@@ -24,6 +24,8 @@ gui_resources_lib = static_library(
 gui_resources_dep = declare_dependency(link_whole: gui_resources_lib)
 
 gui_c_args = ['-DGETTEXT_PACKAGE="apollon"']
+# cover_colors.c: cbrtf, powf (na Windowsie w CRT, na Linuksie libm).
+m_dep = meson.get_compiler('c').find_library('m', required: false)
 
 # Teksty zależne od liczb, gettext, gui.ini, model biblioteki i granie
 # albumu — bez GTK (tylko GIO), żeby testy nie potrzebowały okna.
@@ -31,6 +33,7 @@ apollon_gui_text = static_library(
   'apollon-gui-text',
   'album_player.c',
   'bar_logic.c',
+  'cover_colors.c',
   'frame_stats.c',
   'gui_send.c',
   'gui_settings.c',
@@ -51,13 +54,13 @@ apollon_gui_text = static_library(
   'queue_logic.c',
   'ui_text.c',
   c_args: gui_c_args,
-  dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
+  dependencies: [common_dep, platform_dep, glib_dep, gio_dep, m_dep],
 )
 
 apollon_gui_text_dep = declare_dependency(
   link_with: apollon_gui_text,
   include_directories: include_directories('.'),
-  dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
+  dependencies: [common_dep, platform_dep, glib_dep, gio_dep, m_dep],
 )
 
 # Całe GUI poza main(): apollon.exe i test gui-window tworzą z tego okno.
@@ -73,10 +76,12 @@ apollon_gui_core = static_library(
   'artist_card.c',
   'artist_page.c',
   'artists_view.c',
+  'backdrop.c',
   'card_row.c',
   'context_menu.c',
   'cover_cache.c',
   'cover_image.c',
+  'cover_theme.c',
   'eq_bars.c',
   'frame_monitor.c',
   'glow.c',
