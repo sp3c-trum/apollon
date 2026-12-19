@@ -1,0 +1,67 @@
+/*
+ * name: Jasny
+ * author: apollon
+ * base: light
+ * dynamic_accent: yes
+ */
+
+/*
+ * Wbudowany motyw jasny (M7.5). Kontrasty pilnuje test theme-contrast:
+ * tekst ≥ 4,5:1, text-muted ≥ 3:1, akcent ≥ 4,5:1 na tłach i swoim tincie.
+ * Przyciemnienie okładki (scrim-cover) zostaje ciemne — ikona na niej jest biała.
+ */
+:root {
+  /* Tła */
+  --window-bg: #F6F6F8;
+  --sidebar-bg: rgb(237 237 240 / 85%);
+  --surface: #FFFFFF;
+  --surface-bar: rgb(255 255 255 / 90%);
+  --field-bg: #EEEFF2;
+  --raised: #E6E7EB;
+  --control: #D5D7DC;
+  --queue-panel-bg: rgb(255 255 255 / 60%);
+
+  /* Krawędzie, cienie, przyciemnienia */
+  --border: #DCDDE1;
+  --border-subtle: rgb(0 0 0 / 8%);
+  --shadow: rgb(0 0 0 / 12%);
+  --shadow-strong: rgb(0 0 0 / 18%);
+  --scrim-cover: rgb(14 15 17 / 35%);
+  --scrim-view: rgb(246 246 248 / 55%);
+  --shade: rgb(0 0 6 / 7%);
+  --shade-strong: rgb(0 0 6 / 12%);
+
+  /* Tekst */
+  --text: #1A1B1F;
+  --text-strong: #000000;
+  --text-2: #45484F;
+  --text-muted: #686B74;
+
+  /* Elementy sterujące */
+  --play-bg: #1A1B1F;
+  --play-bg-hover: #33353B;
+  --on-play: #FFFFFF;
+  --slider-knob: #FFFFFF;
+  --volume-fill: #1A1B1F;
+  --fill-disabled: #9A9DA5;
+  --on-cover: #FFFFFF;
+  --focus-ring: #1A1B1F;
+  --hover-mix: #000000;
+  --toast-bg: #2A2C31;
+  --toast-fg: #FFFFFF;
+
+  /* Akcent motywu (#F5A524 na bieli ma ok. 2:1 — ten sam odcień, ciemniejszy) */
+  --accent-default: #954B00;
+  --on-accent-default: #FFFFFF;
+  --glow-2-default: #6D3FD1;
+
+  /* Krycie poświaty, halo i rozmytego tła — słabsze na jasnym tle */
+  --glow-opacity: 0.12;
+  --glow-2-opacity: 0.1;
+  --glow-opacity-strong: 0.18;
+  --glow-2-opacity-strong: 0.16;
+  --mini-glow-opacity: 0.15;
+  --halo-opacity: 0.7;
+  --halo-opacity-paused: 0.35;
+  --backdrop-opacity: 0.45;
+}

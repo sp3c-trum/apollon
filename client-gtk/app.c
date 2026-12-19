@@ -1175,7 +1175,7 @@ static void on_set_theme(GSimpleAction *action, GVariant *param, gpointer user)
     ApollonApp *self = user;
     const char *id = g_variant_get_string(param, NULL);
     if (apply_theme(self, id))
-        save_theme(apollon_theme_manager_get_active(self->themes)->id);
+        save_theme(apollon_theme_manager_get_selected(self->themes));
 }
 
 /*
@@ -1197,7 +1197,7 @@ static void setup_themes(ApollonApp *self)
     if (self->theme_option != NULL) {
         ok = apply_theme(self, self->theme_option);
         if (ok)
-            save_theme(apollon_theme_manager_get_active(self->themes)->id);
+            save_theme(apollon_theme_manager_get_selected(self->themes));
     }
     if (!ok && settings.theme != NULL)
         ok = apply_theme(self, settings.theme);

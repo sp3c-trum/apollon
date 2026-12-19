@@ -1,0 +1,67 @@
+/*
+ * name: Czarny OLED
+ * author: apollon
+ * base: dark
+ * dynamic_accent: yes
+ */
+
+/*
+ * Wbudowany motyw dla ekranów OLED (M7.5): tło czysto czarne, karty i panele
+ * tylko o włos jaśniejsze (żeby dało się je odróżnić), bez dużych jasnych
+ * płaszczyzn, słabsza poświata. Tekst i akcent jak w Ciemnym.
+ */
+:root {
+  /* Tła */
+  --window-bg: #000000;
+  --sidebar-bg: rgb(0 0 0 / 100%);
+  --surface: #0B0B0C;
+  --surface-bar: rgb(0 0 0 / 92%);
+  --field-bg: #101113;
+  --raised: #16171A;
+  --control: #222428;
+  --queue-panel-bg: rgb(0 0 0 / 60%);
+
+  /* Krawędzie, cienie, przyciemnienia */
+  --border: #16171A;
+  --border-subtle: rgb(255 255 255 / 7%);
+  --shadow: rgb(0 0 0 / 60%);
+  --shadow-strong: rgb(0 0 0 / 70%);
+  --scrim-cover: rgb(0 0 0 / 40%);
+  --scrim-view: rgb(0 0 0 / 45%);
+  --shade: rgb(0 0 0 / 40%);
+  --shade-strong: rgb(0 0 0 / 55%);
+
+  /* Tekst */
+  --text: #ECECEF;
+  --text-strong: #FFFFFF;
+  --text-2: #B4B6BD;
+  --text-muted: #8B8E96;
+
+  /* Elementy sterujące */
+  --play-bg: #FFFFFF;
+  --play-bg-hover: #ECECEF;
+  --on-play: #000000;
+  --slider-knob: #FFFFFF;
+  --volume-fill: #ECECEF;
+  --fill-disabled: #8B8E96;
+  --on-cover: #FFFFFF;
+  --focus-ring: #FFFFFF;
+  --hover-mix: #FFFFFF;
+  --toast-bg: #2A2C31;
+  --toast-fg: #FFFFFF;
+
+  /* Akcent */
+  --accent-default: #F5A524;
+  --on-accent-default: #000000;
+  --glow-2-default: #6D3FD1;
+
+  /* Krycie poświaty, halo i rozmytego tła */
+  --glow-opacity: 0.14;
+  --glow-2-opacity: 0.12;
+  --glow-opacity-strong: 0.2;
+  --glow-2-opacity-strong: 0.18;
+  --mini-glow-opacity: 0.18;
+  --halo-opacity: 0.8;
+  --halo-opacity-paused: 0.4;
+  --backdrop-opacity: 0.4;
+}

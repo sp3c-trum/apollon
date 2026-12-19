@@ -492,6 +492,9 @@ void apollon_window_open_album(ApollonWindow *win, int64_t album_id)
 {
     g_return_if_fail(APOLLON_IS_WINDOW(win));
     apollon_window_set_view(win, "albums");
+    /* Album z innego miejsca (wyszukiwanie, menu, pasek) zastępuje poprzedni: stos
+     * Albumów od korzenia, więc „wstecz” zawsze wraca do siatki albumów. */
+    adw_navigation_view_pop_to_tag(win->albums_nav, "root");
     push_album(win, win->albums_nav, album_id);
 }
 

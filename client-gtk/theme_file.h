@@ -20,6 +20,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "cover_colors.h"
+
 typedef enum {
     THEME_BASE_DARK,
     THEME_BASE_LIGHT,
@@ -54,6 +56,16 @@ size_t theme_file_bom(const char *text, size_t len);
 void theme_file_parse(const char *text, size_t len, const char *id, theme_header *out);
 
 void theme_header_clear(theme_header *h); /* NULL dozwolony */
+
+/*
+ * Kolor tokenu z treści motywu (name z „--”, np. "--window-bg"): #rgb, #rgba,
+ * #rrggbb, #rrggbbaa, rgb()/rgba() (składnia z ukośnikiem albo przecinkami)
+ * i var(--inny) w tym samym tekście. Pierwsza deklaracja wygrywa. alpha
+ * (może być NULL) = krycie 0…1. false, gdy brak albo inna wartość
+ * (color-mix, nazwy kolorów).
+ */
+bool theme_file_token_color(const char *text, size_t len, const char *name, cover_rgb *out,
+                            float *alpha);
 
 /* Id z nazwy pliku („Mój motyw.css” → „Mój motyw”); NULL, gdy to nie .css. g_free(). */
 char *theme_file_id(const char *basename);

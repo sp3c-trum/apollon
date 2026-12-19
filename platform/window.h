@@ -71,4 +71,15 @@ bool platform_window_post_wheel(GtkWindow *window, double x, double y, int notch
  */
 bool platform_window_set_topmost(GtkWindow *window, bool topmost);
 
+/*
+ * Zrzut samej powierzchni GTK (okno albo popover — w GTK 4 na Windowsie
+ * popover to osobne okno systemu) bez przezroczystego marginesu CSD/cienia,
+ * jak ją składa DWM (PrintWindow z PW_RENDERFULLCONTENT — działa z rendererem
+ * GL i przy zasłoniętym oknie). Piksele nieprzezroczyste, w pikselach ekranu.
+ * x, y (mogą być NULL): lewy górny róg zrzutu na ekranie — do doklejenia
+ * popovera na zrzut okna. Narzędzia przeglądu wyglądu (tests/theme_shots.c);
+ * NULL, gdy się nie da (posix, brak powierzchni).
+ */
+GdkTexture *platform_native_capture(GtkNative *native, int *x, int *y);
+
 #endif

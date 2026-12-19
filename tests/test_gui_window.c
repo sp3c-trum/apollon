@@ -154,6 +154,9 @@ static void test_navigation(void)
     apollon_window_open_album(win, 7);
     CHECK(g_strcmp0(apollon_window_get_view(win), "albums") == 0);
     CHECK(stack_depth(win, "albums") == 2);
+    /* Drugi album nie piętrzy się na pierwszym: „wstecz” wraca do Albumów. */
+    apollon_window_open_album(win, 8);
+    CHECK(stack_depth(win, "albums") == 2);
     apollon_window_show_artist(win, 3);
     CHECK(g_strcmp0(apollon_window_get_view(win), "artists") == 0);
     CHECK(stack_depth(win, "artists") == 2);

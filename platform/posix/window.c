@@ -48,3 +48,11 @@ void platform_window_hide_csd_margin(GtkWindow *window)
 {
     (void)window;
 }
+
+GdkTexture *platform_native_capture(GtkNative *native, int *x, int *y)
+{
+    (void)native;
+    (void)x;
+    (void)y;
+    return NULL;
+}

@@ -6,7 +6,12 @@ czcionki) zostaje z arkusza aplikacji.
 
 ## Gdzie leżą motywy
 
-- Wbudowany: **Ciemny** (`ciemny`) — domyślny. Jasny i OLED dojdą w M7.5.
+- Wbudowane (w zasobach programu, `client-gtk/data/themes/`): **Ciemny** (`ciemny`,
+  domyślny), **Jasny** (`jasny`), **Czarny OLED** (`oled`) i **Automatyczny** (`auto`) —
+  bez pliku: Ciemny albo Jasny wg trybu aplikacji w Windows (Ustawienia → Personalizacja
+  → Kolory). Przełącza na żywo przy zmianie trybu systemu (libadwaita czyta go sama:
+  color-scheme DEFAULT i `AdwStyleManager:dark`). Id wbudowanych są zarezerwowane.
+  Kontrast wbudowanych sprawdza test theme-contrast (progi w docs/DESIGN.md §2).
 - Własne: `%APPDATA%\apollon\themes\*.css` (katalog tworzy apollon przy starcie).
   Id motywu to nazwa pliku bez `.css` (`Mój motyw.css` → `Mój motyw`); wielkość liter
   się nie liczy. Plik o id wbudowanego motywu (np. `Ciemny.css`) jest pomijany

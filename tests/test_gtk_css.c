@@ -485,6 +485,78 @@ static GArray *read_tokens(GPtrArray *names)
     return out;
 }
 
+/*
+ * Wbudowany motyw (M7.5): sam blok `:root { … }` z pełnym zestawem tokenów
+ * style.css — bez reguł i bez nieznanych nazw; parsuje się bez błędów.
+ */
+static void check_builtin_theme(const char *id, GPtrArray *names)
+{
+    char *path = g_strdup_printf("/io/github/sp3c_trum/Apollon/themes/%s.css", id);
+    GBytes *css = g_resources_lookup_data(path, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+    if (css == NULL) {
+        fprintf(stderr, "%s: brak zasobu\n", path);
+        failed = 1;
+        g_free(path);
+        return;
+    }
+    GRegex *comments = g_regex_new("/\\*.*?\\*/", G_REGEX_DOTALL, 0, NULL);
+    char *plain =
+        g_regex_replace_literal(comments, g_bytes_get_data(css, NULL), -1, 0, "", 0, NULL);
+    GRegex *root = g_regex_new("^\\s*:root\\s*\\{([^}]*)\\}\\s*$", 0, 0, NULL);
+    GMatchInfo *m = NULL;
+    if (!g_regex_match(root, plain, 0, &m)) {
+        fprintf(stderr, "%s.css: poza jednym blokiem :root są reguły\n", id);
+        failed = 1;
+    } else {
+        char *inner = g_match_info_fetch(m, 1);
+        char **decls = g_strsplit(inner, ";", -1);
+        GHashTable *seen = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+        for (int i = 0; decls[i] != NULL; i++) {
+            char *d = g_strstrip(decls[i]);
+            if (*d == '\0')
+                continue;
+            char *colon = strchr(d, ':');
+            char *name = colon != NULL && g_str_has_prefix(d, "--")
+                             ? g_strstrip(g_strndup(d + 2, (gsize)(colon - d - 2)))
+                             : NULL;
+            bool known = false;
+            for (guint k = 0; name != NULL && k < names->len; k++)
+                known = known || strcmp(g_ptr_array_index(names, k), name) == 0;
+            if (!known) {
+                fprintf(stderr, "%s.css: „%s” to nie token z style.css\n", id, d);
+                failed = 1;
+                g_free(name);
+            } else {
+                g_hash_table_add(seen, name);
+            }
+        }
+        for (guint k = 0; k < names->len; k++)
+            if (!g_hash_table_contains(seen, g_ptr_array_index(names, k))) {
+                fprintf(stderr, "%s.css: brak tokenu --%s\n", id,
+                        (const char *)g_ptr_array_index(names, k));
+                failed = 1;
+            }
+        g_hash_table_unref(seen);
+        g_strfreev(decls);
+        g_free(inner);
+    }
+    g_match_info_free(m);
+    g_regex_unref(root);
+    g_regex_unref(comments);
+    const int before = errors;
+    GtkCssProvider *p = gtk_css_provider_new();
+    g_signal_connect(p, "parsing-error", G_CALLBACK(on_error), NULL);
+    gtk_css_provider_load_from_resource(p, path);
+    g_object_unref(p);
+    if (errors != before) {
+        fprintf(stderr, "%s.css: błędy parsowania\n", id);
+        failed = 1;
+    }
+    g_free(plain);
+    g_bytes_unref(css);
+    g_free(path);
+}
+
 static void test_token_values(void)
 {
     GPtrArray *names = token_names();
@@ -539,6 +611,9 @@ static void test_token_values(void)
     gtk_style_context_remove_provider_for_display(gdk_display_get_default(),
                                                   GTK_STYLE_PROVIDER(probes));
     g_object_unref(probes);
+    static const char *const builtins[] = {"ciemny", "jasny", "oled"};
+    for (size_t i = 0; i < G_N_ELEMENTS(builtins); i++)
+        check_builtin_theme(builtins[i], names);
     g_ptr_array_unref(names);
 }
 

@@ -42,54 +42,61 @@ Zmienne CSS w bloku „tokeny” na górze `style.css` — jedyne miejsce na lit
 (M7.1, docs/THEMES.md) nadpisuje te same nazwy; akcent i `glow_2` z okładki nadpisuje
 w czasie działania mały `GtkCssProvider` przypięty do poddrzew grającego utworu. Każdy
 token ma jedną rolę — ta sama wartość w dwóch rolach to dwa tokeny (jasny motyw musi
-móc je rozdzielić). Wartości poniżej = motyw Ciemny.
+móc je rozdzielić). Wartości dla trzech wbudowanych motywów (M7.5).
 
-| Nazwa | Wartość (Ciemny) | Rola |
-| --- | --- | --- |
-| `window_bg` | `#0E0F11` | tło okna i widoków; przerwa w pierścieniu fokusu |
-| `sidebar_bg` | `#0B0C0E` przy 80% krycia | panel boczny (poświata lekko prześwituje) |
-| `surface` | `#141518` | karty, panele, dialogi |
-| `surface_bar` | `#141518` przy 90% krycia | pasek odtwarzania |
-| `field_bg` | `#17191C` | pola tekstowe, grupy pigułek, najechanie na wiersz, tło miniatur |
-| `raised` | `#1E2024` | aktywny element panelu, przyciski drugorzędne, zaznaczony wiersz, menu |
-| `control` | `#2A2C31` | tor suwaka, aktywna pigułka, ramka plakietek |
-| `queue_panel_bg` | `#141518` przy 60% krycia | panel kolejki w „Teraz odtwarzane” |
-| `border` | `#1D1F23` | linie podziału, krawędzie paneli |
-| `border_subtle` | biały przy 7% | ramka okna, wewnętrzne obwódki kart |
-| `shadow` | czarny przy 45% | cienie okładek i gałek |
-| `shadow_strong` | czarny przy 55% | cień dużej okładki „Teraz odtwarzane” |
-| `shade`, `shade_strong` | `#000006` przy 25% / 36% | cienie widżetów libadwaita (popover, karty) |
-| `scrim_cover` | `#0E0F11` przy 35% | przyciemnienie okładki przy najechaniu (zawsze ciemne) |
-| `scrim_view` | `#0E0F11` przy 35% | tło „Teraz odtwarzane” nad poświatą i rozmytą okładką |
-| `text` | `#ECECEF` | tekst główny |
-| `text_strong` | `#FFFFFF` | tekst wyróżniony (tytuły, aktywne elementy) |
-| `text_2` | `#B4B6BD` | tekst drugorzędny, nieaktywne elementy panelu |
-| `text_muted` | `#8B8E96` | podpisy, czasy, nagłówki sekcji, numery ścieżek |
-| `play_bg` / `play_bg_hover` | `#FFFFFF` / `#ECECEF` | tło okrągłego przycisku Odtwórz / przy najechaniu |
-| `on_play` | `#0E0F11` | ikona na przycisku Odtwórz |
-| `slider_knob` | `#FFFFFF` | gałka suwaków |
-| `volume_fill` | `#ECECEF` | wypełnienie suwaka głośności i jego obwódka |
-| `fill_disabled` | `#8B8E96` | wypełnienie nieaktywnego suwaka postępu |
-| `on_cover` | `#FFFFFF` | ikona na przyciemnionej okładce (play na miniaturze) |
-| `focus_ring` | `#FFFFFF` | pierścień fokusu klawiatury |
-| `hover_mix` | `#FFFFFF` | kolor domieszany do akcentu przy najechaniu (10–12%) |
-| `toast_bg` / `toast_fg` | `#505053` / `#FFFFFF` | powiadomienie w oknie (toast) |
-| `accent` | `#F5A524` (dynamiczny; motyw: `accent_default`) | główny przycisk, wypełnienie postępu, grający utwór, ikona aktywnego widoku, fokus pól |
-| `on_accent` | `#0E0F11` (motyw: `on_accent_default`) | tekst i ikony na tle akcentu |
-| `glow_2` | `#6D3FD1` (dynamiczny; motyw: `glow_2_default`) | drugi kolor poświaty |
-| `accent_tint` | akcent przy 10% krycia (liczony) | tło grającego wiersza i elementu kolejki |
-| `glow_opacity`, `glow_2_opacity` | 0,22 / 0,2 | krycie plam poświaty |
-| `glow_opacity_strong`, `glow_2_opacity_strong` | 0,34 / 0,3 | poświata w „Teraz odtwarzane” |
-| `mini_glow_opacity` | 0,3 | poświata miniodtwarzacza |
-| `halo_opacity`, `halo_opacity_paused` | 1 / 0,5 | halo grającej karty / na pauzie |
-| `backdrop_opacity` | 0,6 | rozmyta okładka w „Teraz odtwarzane” |
+| Nazwa | Ciemny | Jasny | Czarny OLED | Rola |
+| --- | --- | --- | --- | --- |
+| `window_bg` | `#0E0F11` | `#F6F6F8` | `#000000` | tło okna i widoków; przerwa w pierścieniu fokusu |
+| `sidebar_bg` | `#0B0C0E` 80% | `#EDEDF0` 85% | `#000000` | panel boczny (poświata lekko prześwituje) |
+| `surface` | `#141518` | `#FFFFFF` | `#0B0B0C` | karty, panele, dialogi |
+| `surface_bar` | `#141518` 90% | `#FFFFFF` 90% | `#000000` 92% | pasek odtwarzania |
+| `field_bg` | `#17191C` | `#EEEFF2` | `#101113` | pola tekstowe, grupy pigułek, najechanie na wiersz, tło miniatur |
+| `raised` | `#1E2024` | `#E6E7EB` | `#16171A` | aktywny element panelu, przyciski drugorzędne, zaznaczony wiersz, menu |
+| `control` | `#2A2C31` | `#D5D7DC` | `#222428` | tor suwaka, aktywna pigułka, ramka plakietek |
+| `queue_panel_bg` | `#141518` 60% | `#FFFFFF` 60% | `#000000` 60% | panel kolejki w „Teraz odtwarzane” |
+| `border` | `#1D1F23` | `#DCDDE1` | `#16171A` | linie podziału, krawędzie paneli |
+| `border_subtle` | biały 7% | czarny 8% | biały 7% | ramka okna, wewnętrzne obwódki kart |
+| `shadow` | czarny 45% | czarny 12% | czarny 60% | cienie okładek i gałek |
+| `shadow_strong` | czarny 55% | czarny 18% | czarny 70% | cień dużej okładki „Teraz odtwarzane” |
+| `shade`, `shade_strong` | `#000006` 25% / 36% | `#000006` 7% / 12% | czarny 40% / 55% | cienie widżetów libadwaita (popover, karty) |
+| `scrim_cover` | `#0E0F11` 35% | `#0E0F11` 35% | czarny 40% | przyciemnienie okładki przy najechaniu (zawsze ciemne) |
+| `scrim_view` | `#0E0F11` 35% | `#F6F6F8` 55% | czarny 45% | tło „Teraz odtwarzane” nad poświatą i rozmytą okładką |
+| `text` | `#ECECEF` | `#1A1B1F` | `#ECECEF` | tekst główny |
+| `text_strong` | `#FFFFFF` | `#000000` | `#FFFFFF` | tekst wyróżniony (tytuły, aktywne elementy) |
+| `text_2` | `#B4B6BD` | `#45484F` | `#B4B6BD` | tekst drugorzędny, nieaktywne elementy panelu |
+| `text_muted` | `#8B8E96` | `#686B74` | `#8B8E96` | podpisy, czasy, nagłówki sekcji, numery ścieżek |
+| `play_bg` / `play_bg_hover` | `#FFFFFF` / `#ECECEF` | `#1A1B1F` / `#33353B` | `#FFFFFF` / `#ECECEF` | tło okrągłego przycisku Odtwórz / przy najechaniu |
+| `on_play` | `#0E0F11` | `#FFFFFF` | `#000000` | ikona na przycisku Odtwórz |
+| `slider_knob` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | gałka suwaków |
+| `volume_fill` | `#ECECEF` | `#1A1B1F` | `#ECECEF` | wypełnienie suwaka głośności i jego obwódka |
+| `fill_disabled` | `#8B8E96` | `#9A9DA5` | `#8B8E96` | wypełnienie nieaktywnego suwaka postępu |
+| `on_cover` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | ikona na przyciemnionej okładce (play na miniaturze) |
+| `focus_ring` | `#FFFFFF` | `#1A1B1F` | `#FFFFFF` | pierścień fokusu klawiatury |
+| `hover_mix` | `#FFFFFF` | `#000000` | `#FFFFFF` | kolor domieszany do akcentu przy najechaniu (10–12%) |
+| `toast_bg` / `toast_fg` | `#505053` / `#FFFFFF` | `#2A2C31` / `#FFFFFF` | `#2A2C31` / `#FFFFFF` | powiadomienie w oknie (toast) |
+| `accent` (`accent_default`) | `#F5A524` | `#954B00` | `#F5A524` | główny przycisk, wypełnienie postępu, grający utwór, ikona aktywnego widoku, fokus pól; w czasie działania z okładki |
+| `on_accent` (`on_accent_default`) | `#0E0F11` | `#FFFFFF` | `#000000` | tekst i ikony na tle akcentu |
+| `glow_2` (`glow_2_default`) | `#6D3FD1` | `#6D3FD1` | `#6D3FD1` | drugi kolor poświaty; w czasie działania z okładki |
+| `accent_tint` | akcent 10% (liczony) | jw. | jw. | tło grającego wiersza i elementu kolejki |
+| `glow_opacity`, `glow_2_opacity` | 0,22 / 0,2 | 0,12 / 0,1 | 0,14 / 0,12 | krycie plam poświaty |
+| `glow_opacity_strong`, `glow_2_opacity_strong` | 0,34 / 0,3 | 0,18 / 0,16 | 0,2 / 0,18 | poświata w „Teraz odtwarzane” |
+| `mini_glow_opacity` | 0,3 | 0,15 | 0,18 | poświata miniodtwarzacza |
+| `halo_opacity`, `halo_opacity_paused` | 1 / 0,5 | 0,7 / 0,35 | 0,8 / 0,4 | halo grającej karty / na pauzie |
+| `backdrop_opacity` | 0,6 | 0,45 | 0,4 | rozmyta okładka w „Teraz odtwarzane” |
+
+Procent = krycie koloru. Pliki: `client-gtk/data/themes/{ciemny,jasny,oled}.css`
+(Ciemny = wartości z `style.css`). Motyw Automatyczny nie ma własnych wartości: bierze
+Ciemny albo Jasny wg trybu aplikacji w Windows.
 
 Widżety libadwaita (menu, dialogi, przełączniki, karty) biorą kolory ze swoich zmiennych
 (`--window-bg-color`, `--popover-bg-color`, `--accent-bg-color`…), które `style.css`
 kieruje na powyższe tokeny — motyw ich nie zna. Kolory stanów (`destructive`, `success`,
 `warning`, `error`) zostają z Adwaity.
 
-Kontrast: `text_muted` na `window_bg` ma ok. 6:1, `text_2` ok. 9:1. Akcent z okładki (M7)
+Kontrast pilnuje test theme-contrast (wartości czytane z plików motywów): `text`
+i `text_2` ≥ 4,5:1, `text_muted` ≥ 3:1 na `window_bg`, `surface`, `raised`, `field_bg`,
+`sidebar_bg` i `surface_bar` złożonych na `window_bg`; `accent_default` ≥ 4,5:1 na tłach,
+`raised` i `accent_tint`; `on_accent` i `on_play` ≥ 4,5:1; `focus_ring` ≥ 3:1. Akcent z okładki (M7)
 musi mieć kontrast co najmniej 4,5:1 z `window_bg` i `surface` (tekst w akcencie) oraz
 z `on_accent` (tekst na przycisku w akcencie).
 
@@ -309,8 +316,8 @@ Strona „Wyniki” w miejscu treści, otwierana pisaniem w polu „Szukaj w bib
 (Ctrl+F); lista widoków w panelu jest wtedy bez zaznaczenia. Esc (w polu albo
 w wynikach) czyści pole i wraca do poprzedniego widoku; strony albumu, wykonawcy
 i playlisty na stosach zostają. Klik widoku w panelu zamyka wyniki, tekst zostaje.
-- Góra: „Najlepszy wynik” (karta `surface`, promień 12, okładka 96 px — wykonawca
-  okrągła, playlista mozaika — tytuł 28 px, rodzaj „Album · X”/„Utwór · X”, przy
+- Góra: „Najlepszy wynik” (karta `surface`, promień 12, okładka kwadrat 96 px — wykonawca
+  okrągła; karta w naturalnym rozmiarze, nie rozciąga się do wysokości ani szerokości utworów, playlista mozaika — tytuł 28 px, rodzaj „Album · X”/„Utwór · X”, przy
   utworze i albumie okrągły przycisk Odtwórz w akcencie) obok „Utworów” (5 wierszy
   jak w albumie, „Pokaż wszystkie” → pełna lista z powrotem „Wszystkie wyniki”).
   Poniżej 760 px szerokości treści najlepszy wynik nad utworami.

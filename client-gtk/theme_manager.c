@@ -1,6 +1,7 @@
 #include "theme_manager.h"
 
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <glib/gstdio.h>
 #include <string.h>
 
@@ -12,9 +13,26 @@
 /* Motyw na liście: nagłówek i źródło (zasób albo plik). */
 typedef struct {
     theme_header header;
-    char *resource; /* wbudowany: ścieżka zasobu */
+    char *resource; /* wbudowany: ścieżka zasobu (NULL także dla „auto”) */
     char *path;     /* własny: ścieżka pliku (UTF-8) */
+    int order;      /* wbudowane: pozycja w BUILTINS; własne: G_MAXINT */
 } theme_entry;
+
+/*
+ * Wbudowane w kolejności listy. „auto” nie ma pliku: ładuje ciemny albo
+ * jasny wg trybu systemu. Nazwy przez gettext (nagłówki plików mają polskie).
+ */
+static const struct {
+    const char *id;
+    const char *name;
+} BUILTINS[] = {
+    {APOLLON_THEME_AUTO, N_("Automatyczny")},
+    {"ciemny", N_("Ciemny")},
+    {"jasny", N_("Jasny")},
+    {"oled", N_("Czarny OLED")},
+};
+#define AUTO_DARK "ciemny"
+#define AUTO_LIGHT "jasny"
 
 struct _ApollonThemeManager {
     GObject parent;
@@ -30,6 +48,9 @@ struct _ApollonThemeManager {
     char *active_path;   /* plik aktywnego motywu (NULL = wbudowany) */
     GBytes *active_text; /* treść, z której zbudowano dostawcę */
     guint swaps;
+
+    gboolean auto_mode;   /* wybrany „auto”: aktywny = ciemny/jasny wg systemu */
+    gboolean system_dark; /* ostatnio znany tryb systemu */
 };
 
 G_DEFINE_FINAL_TYPE(ApollonThemeManager, apollon_theme_manager, G_TYPE_OBJECT)
@@ -65,6 +86,10 @@ static GBytes *read_entry(const theme_entry *e, GError **error)
 {
     if (e->resource != NULL)
         return g_resources_lookup_data(e->resource, G_RESOURCE_LOOKUP_FLAGS_NONE, error);
+    if (e->path == NULL) {
+        g_set_error(error, APOLLON_THEME_ERROR, APOLLON_THEME_ERROR_READ, "motyw bez pliku");
+        return NULL;
+    }
     char *text = NULL;
     gsize len = 0;
     if (!g_file_get_contents(e->path, &text, &len, error))
@@ -75,8 +100,8 @@ static GBytes *read_entry(const theme_entry *e, GError **error)
 static gint compare_entries(gconstpointer a, gconstpointer b)
 {
     const theme_entry *x = *(theme_entry *const *)a, *y = *(theme_entry *const *)b;
-    if ((x->resource != NULL) != (y->resource != NULL))
-        return x->resource != NULL ? -1 : 1;
+    if (x->order != y->order)
+        return x->order < y->order ? -1 : 1;
     return g_utf8_collate(x->header.name, y->header.name);
 }
 
@@ -90,14 +115,21 @@ static theme_entry *find_entry(ApollonThemeManager *m, const char *id)
     return NULL;
 }
 
-static void add_builtin(ApollonThemeManager *m, const char *id)
+static void add_builtin(ApollonThemeManager *m, int order)
 {
     theme_entry *e = g_new0(theme_entry, 1);
-    e->resource = g_strconcat(RESOURCE_DIR, id, ".css", NULL);
-    GBytes *bytes = g_resources_lookup_data(e->resource, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+    const char *id = BUILTINS[order].id;
+    e->order = order;
+    GBytes *bytes = NULL;
+    if (strcmp(id, APOLLON_THEME_AUTO) != 0) {
+        e->resource = g_strconcat(RESOURCE_DIR, id, ".css", NULL);
+        bytes = g_resources_lookup_data(e->resource, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+    }
     gsize len = 0;
     const char *text = bytes != NULL ? g_bytes_get_data(bytes, &len) : NULL;
     theme_file_parse(text, len, id, &e->header);
+    g_free(e->header.name);
+    e->header.name = g_strdup(_(BUILTINS[order].name));
     if (bytes != NULL)
         g_bytes_unref(bytes);
     g_ptr_array_add(m->themes, e);
@@ -107,7 +139,8 @@ void apollon_theme_manager_rescan(ApollonThemeManager *m)
 {
     g_return_if_fail(APOLLON_IS_THEME_MANAGER(m));
     g_ptr_array_set_size(m->themes, 0);
-    add_builtin(m, APOLLON_THEME_BUILTIN_DEFAULT);
+    for (int i = 0; i < (int)G_N_ELEMENTS(BUILTINS); i++)
+        add_builtin(m, i);
 
     GDir *dir = m->dir != NULL ? g_dir_open(m->dir, 0, NULL) : NULL;
     const char *name;
@@ -117,7 +150,7 @@ void apollon_theme_manager_rescan(ApollonThemeManager *m)
             continue;
         const theme_entry *same = find_entry(m, id);
         if (same != NULL) {
-            if (same->resource != NULL)
+            if (same->order != G_MAXINT)
                 g_message("motyw %s: id zajęte przez motyw wbudowany — plik pominięty", name);
             else
                 g_message("motyw %s: id już jest na liście (inna wielkość liter) — pominięty",
@@ -126,6 +159,7 @@ void apollon_theme_manager_rescan(ApollonThemeManager *m)
             continue;
         }
         theme_entry *e = g_new0(theme_entry, 1);
+        e->order = G_MAXINT;
         e->path = g_build_filename(m->dir, name, NULL);
         GBytes *bytes = read_entry(e, NULL);
         gsize len = 0;
@@ -280,8 +314,10 @@ static gboolean load(ApollonThemeManager *m, const theme_entry *e, GBytes *bytes
     }
 
     if (gdk_display_get_default() != NULL) {
+        /* Tryb auto: DEFAULT, więc AdwStyleManager:dark dalej idzie za systemem. */
         adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
-                                           header.base == THEME_BASE_LIGHT
+                                           m->auto_mode ? ADW_COLOR_SCHEME_DEFAULT
+                                           : header.base == THEME_BASE_LIGHT
                                                ? ADW_COLOR_SCHEME_FORCE_LIGHT
                                                : ADW_COLOR_SCHEME_FORCE_DARK);
         swap_provider(m, next);
@@ -305,6 +341,19 @@ static gboolean load(ApollonThemeManager *m, const theme_entry *e, GBytes *bytes
     return TRUE;
 }
 
+static gboolean apply_entry(ApollonThemeManager *m, const theme_entry *e, GError **error);
+
+/* Tryb systemu z libadwaita — wiarygodny tylko przy color-scheme DEFAULT. */
+static gboolean read_system_dark(ApollonThemeManager *m)
+{
+    if (gdk_display_get_default() == NULL)
+        return m->system_dark;
+    AdwStyleManager *sm = adw_style_manager_get_default();
+    if (adw_style_manager_get_color_scheme(sm) != ADW_COLOR_SCHEME_DEFAULT)
+        return m->system_dark;
+    return adw_style_manager_get_dark(sm);
+}
+
 gboolean apollon_theme_manager_apply(ApollonThemeManager *m, const char *id, GError **error)
 {
     g_return_val_if_fail(APOLLON_IS_THEME_MANAGER(m), FALSE);
@@ -314,6 +363,26 @@ gboolean apollon_theme_manager_apply(ApollonThemeManager *m, const char *id, GEr
                     id != NULL ? id : "(brak)");
         return FALSE;
     }
+    const gboolean was_auto = m->auto_mode;
+    if (theme_file_same_id(e->header.id, APOLLON_THEME_AUTO)) {
+        /* Najpierw DEFAULT: dopiero wtedy :dark mówi, co ustawił system. */
+        if (gdk_display_get_default() != NULL)
+            adw_style_manager_set_color_scheme(adw_style_manager_get_default(),
+                                               ADW_COLOR_SCHEME_DEFAULT);
+        m->system_dark = read_system_dark(m);
+        m->auto_mode = TRUE;
+        e = find_entry(m, m->system_dark ? AUTO_DARK : AUTO_LIGHT);
+    } else {
+        m->auto_mode = FALSE;
+    }
+    const gboolean ok = apply_entry(m, e, error);
+    if (!ok)
+        m->auto_mode = was_auto;
+    return ok;
+}
+
+static gboolean apply_entry(ApollonThemeManager *m, const theme_entry *e, GError **error)
+{
     GError *read_error = NULL;
     GBytes *bytes = read_entry(e, &read_error);
     if (bytes == NULL) {
@@ -372,6 +441,39 @@ static void on_dir_changed(GFileMonitor *monitor, GFile *file, GFile *other,
 
 /* ---- dostęp ---------------------------------------------------------------------- */
 
+const char *apollon_theme_manager_get_selected(ApollonThemeManager *m)
+{
+    g_return_val_if_fail(APOLLON_IS_THEME_MANAGER(m), NULL);
+    if (m->auto_mode)
+        return APOLLON_THEME_AUTO;
+    return m->has_active ? m->active.id : NULL;
+}
+
+void apollon_theme_manager_set_system_dark(ApollonThemeManager *m, gboolean dark)
+{
+    g_return_if_fail(APOLLON_IS_THEME_MANAGER(m));
+    m->system_dark = dark;
+    if (!m->auto_mode)
+        return;
+    const char *want = dark ? AUTO_DARK : AUTO_LIGHT;
+    if (m->has_active && theme_file_same_id(m->active.id, want))
+        return;
+    GError *error = NULL;
+    if (!apply_entry(m, find_entry(m, want), &error)) {
+        g_message("motyw automatyczny: %s", error->message);
+        g_error_free(error);
+    }
+}
+
+static void on_system_dark(AdwStyleManager *sm, GParamSpec *pspec, gpointer user)
+{
+    (void)pspec;
+    ApollonThemeManager *m = user;
+    /* Poza trybem auto :dark zmienia nasze FORCE_*, nie system. */
+    if (m->auto_mode && adw_style_manager_get_color_scheme(sm) == ADW_COLOR_SCHEME_DEFAULT)
+        apollon_theme_manager_set_system_dark(m, adw_style_manager_get_dark(sm));
+}
+
 const theme_header *apollon_theme_manager_get_active(ApollonThemeManager *m)
 {
     g_return_val_if_fail(APOLLON_IS_THEME_MANAGER(m), NULL);
@@ -410,6 +512,8 @@ static void apollon_theme_manager_dispose(GObject *object)
         g_file_monitor_cancel(m->monitor);
         g_clear_object(&m->monitor);
     }
+    if (gdk_display_get_default() != NULL)
+        g_signal_handlers_disconnect_by_data(adw_style_manager_get_default(), m);
     if (m->provider != NULL && gdk_display_get_default() != NULL)
         gtk_style_context_remove_provider_for_display(gdk_display_get_default(),
                                                       GTK_STYLE_PROVIDER(m->provider));
@@ -449,6 +553,10 @@ ApollonThemeManager *apollon_theme_manager_new(const char *themes_dir, ApollonCo
 {
     ApollonThemeManager *m = g_object_new(APOLLON_TYPE_THEME_MANAGER, NULL);
     m->ct = ct;
+    m->system_dark = TRUE;
+    if (gdk_display_get_default() != NULL)
+        g_signal_connect(adw_style_manager_get_default(), "notify::dark",
+                         G_CALLBACK(on_system_dark), m);
     if (themes_dir != NULL) {
         m->dir = g_strdup(themes_dir);
         g_mkdir_with_parents(m->dir, 0700);

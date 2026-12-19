@@ -950,6 +950,16 @@ static void apollon_search_view_init(ApollonSearchView *view)
     gtk_widget_add_css_class(view->best_mosaic_square, "search-best-image");
     gtk_widget_set_visible(view->best_mosaic_square, FALSE);
     gtk_box_append(view->best_cover_box, view->best_mosaic_square);
+    /* ApollonCoverImage sam się rozszerza (karty siatek): tu kwadrat z CSS, bez
+     * rozciągania karty ani okładki; overflow przycina do zaokrąglenia (koło wykonawcy). */
+    GtkWidget *covers[] = {view->best_square, view->best_mosaic_square};
+    for (size_t i = 0; i < G_N_ELEMENTS(covers); i++) {
+        gtk_widget_set_hexpand(covers[i], FALSE);
+        gtk_widget_set_vexpand(covers[i], FALSE);
+        gtk_widget_set_halign(covers[i], GTK_ALIGN_START);
+        gtk_widget_set_valign(covers[i], GTK_ALIGN_START);
+        gtk_widget_set_overflow(covers[i], GTK_OVERFLOW_HIDDEN);
+    }
 
     g_signal_connect(view->best_button, "clicked", G_CALLBACK(on_best_clicked), view);
     g_signal_connect(view->best_play, "clicked", G_CALLBACK(on_best_play), view);

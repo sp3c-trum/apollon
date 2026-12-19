@@ -62,8 +62,8 @@ static bool name_char(char c)
     return g_ascii_isalnum(c) || c == '-' || c == '_';
 }
 
-/* Wartość „--nazwa: #hex” z treści (pierwsza deklaracja); false, gdy brak albo nie #hex. */
-static bool find_hex(const char *text, size_t len, const char *name, cover_rgb *out)
+/* Początek wartości „--nazwa: …” (pierwsza deklaracja); NULL, gdy brak. */
+static const char *find_value(const char *text, size_t len, const char *name, size_t *rest)
 {
     const size_t n = strlen(name);
     for (size_t i = 0; i + n < len; i++) {
@@ -77,28 +77,112 @@ static bool find_hex(const char *text, size_t len, const char *name, cover_rgb *
         j++;
         while (j < len && (text[j] == ' ' || text[j] == '\t'))
             j++;
-        if (j >= len || text[j] != '#')
-            return false;
-        j++;
-        size_t k = j;
-        while (k < len && g_ascii_isxdigit(text[k]))
-            k++;
-        const size_t digits = k - j;
-        unsigned v[3];
-        if (digits == 6 || digits == 8) {
-            for (int c = 0; c < 3; c++)
-                v[c] = (unsigned)(g_ascii_xdigit_value(text[j + 2 * c]) * 16 +
-                                  g_ascii_xdigit_value(text[j + 2 * c + 1]));
-        } else if (digits == 3 || digits == 4) {
-            for (int c = 0; c < 3; c++)
-                v[c] = (unsigned)(g_ascii_xdigit_value(text[j + c]) * 17);
-        } else {
-            return false;
-        }
-        *out = (cover_rgb){v[0] / 255.0f, v[1] / 255.0f, v[2] / 255.0f};
-        return true;
+        *rest = len - j;
+        return text + j;
     }
+    return NULL;
+}
+
+static bool parse_hex(const char *v, size_t n, cover_rgb *out, float *alpha)
+{
+    size_t k = 1;
+    while (k < n && g_ascii_isxdigit(v[k]))
+        k++;
+    const size_t digits = k - 1;
+    unsigned c[4] = {0, 0, 0, 255};
+    if (digits == 6 || digits == 8) {
+        for (size_t i = 0; i < digits / 2; i++)
+            c[i] = (unsigned)(g_ascii_xdigit_value(v[1 + 2 * i]) * 16 +
+                              g_ascii_xdigit_value(v[2 + 2 * i]));
+    } else if (digits == 3 || digits == 4) {
+        for (size_t i = 0; i < digits; i++)
+            c[i] = (unsigned)(g_ascii_xdigit_value(v[1 + i]) * 17);
+    } else {
+        return false;
+    }
+    *out = (cover_rgb){c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f};
+    *alpha = c[3] / 255.0f;
+    return true;
+}
+
+/* rgb(r g b / a%) albo rgb(r, g, b) / rgba(r, g, b, a); kanały 0…255. */
+static bool parse_rgb(const char *v, size_t n, cover_rgb *out, float *alpha)
+{
+    const char *open = memchr(v, '(', n);
+    const char *close = open != NULL ? memchr(open, ')', n - (size_t)(open - v)) : NULL;
+    if (close == NULL)
+        return false;
+    char *inner = g_strndup(open + 1, (gsize)(close - open - 1));
+    g_strdelimit(inner, ",/", ' ');
+    char **parts = g_strsplit_set(inner, " \t", -1);
+    double num[4] = {0, 0, 0, 1};
+    bool pct[4] = {false, false, false, false};
+    int count = 0;
+    bool ok = true;
+    for (int i = 0; parts[i] != NULL && ok; i++) {
+        if (parts[i][0] == '\0')
+            continue;
+        if (count == 4) {
+            ok = false;
+            break;
+        }
+        char *end = NULL;
+        num[count] = g_ascii_strtod(parts[i], &end);
+        pct[count] = end != NULL && *end == '%';
+        ok = end != parts[i] && (*end == '\0' || (pct[count] && end[1] == '\0'));
+        count++;
+    }
+    g_strfreev(parts);
+    g_free(inner);
+    if (!ok || count < 3)
+        return false;
+    float c[3];
+    for (int i = 0; i < 3; i++)
+        c[i] = (float)(pct[i] ? num[i] / 100.0 : num[i] / 255.0);
+    *out = (cover_rgb){c[0], c[1], c[2]};
+    *alpha = (float)(pct[3] ? num[3] / 100.0 : num[3]);
+    return true;
+}
+
+static bool token_color(const char *text, size_t len, const char *name, cover_rgb *out,
+                        float *alpha, int depth)
+{
+    size_t n = 0;
+    const char *v = depth < 8 ? find_value(text, len, name, &n) : NULL;
+    if (v == NULL || n == 0)
+        return false;
+    if (v[0] == '#')
+        return parse_hex(v, n, out, alpha);
+    if (n > 4 && g_ascii_strncasecmp(v, "var(", 4) == 0) {
+        size_t k = 4;
+        while (k < n && (name_char(v[k]) || v[k] == '-'))
+            k++;
+        char *inner = g_strndup(v + 4, k - 4);
+        const bool ok = token_color(text, len, inner, out, alpha, depth + 1);
+        g_free(inner);
+        return ok;
+    }
+    if (n > 4 && g_ascii_strncasecmp(v, "rgb", 3) == 0)
+        return parse_rgb(v, n, out, alpha);
     return false;
+}
+
+bool theme_file_token_color(const char *text, size_t len, const char *name, cover_rgb *out,
+                            float *alpha)
+{
+    float a = 1.0f;
+    if (text == NULL || !token_color(text, len, name, out, &a, 0))
+        return false;
+    if (alpha != NULL)
+        *alpha = a;
+    return true;
+}
+
+/* Kolor nieprzezroczysty (#hex bez alfy itd.); false przy braku albo alfie < 1. */
+static bool find_hex(const char *text, size_t len, const char *name, cover_rgb *out)
+{
+    float a = 1.0f;
+    return token_color(text, len, name, out, &a, 0) && a >= 0.999f;
 }
 
 static void check_contrast(const char *text, size_t len, theme_header *out)

@@ -622,6 +622,16 @@ test_theme_file = executable(
 )
 test('theme-file', test_theme_file)
 
+# Kontrasty wbudowanych motywów (M7.5) z wartości w plikach: tekst, akcent, fokus.
+test_theme_contrast = executable(
+  'test_theme_contrast',
+  'test_theme_contrast.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('theme-contrast', test_theme_contrast,
+  args: files('../client-gtk/data/style.css', '../client-gtk/data/themes/ciemny.css',
+    '../client-gtk/data/themes/jasny.css', '../client-gtk/data/themes/oled.css'))
+
 # Motywy w oknie (M7.1): kolejność dostawców, libadwaita z tokenów, dynamic_accent,
 # błąd CSS, jasne tło i akcent z okładki, ukryte okno, edycja pliku na żywo.
 test_themes = executable(
@@ -788,6 +798,15 @@ test_gui_frames = executable(
 )
 test('gui-frames-perf', test_gui_frames, env: gui_test_env, suite: 'perf', timeout: 600,
   is_parallel: false, depends: po_targets[0])
+
+# Narzędzie (nie test): zrzuty okna we wbudowanych motywach i arkusz PNG na
+# motyw do przeglądu (M7.5) — build-rel/tests/theme_shots.exe <katalog> [motyw…].
+theme_shots = executable(
+  'theme_shots',
+  'theme_shots.c',
+  'library_gen.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
 
 # Statystyka czasów klatek bez GTK (percentyle, budżet 45 fps).
 test_frame_stats = executable(

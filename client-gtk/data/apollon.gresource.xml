@@ -20,6 +20,8 @@
     <file preprocess="xml-stripblanks">search_view.ui</file>
     <file>style.css</file>
     <file>themes/ciemny.css</file>
+    <file>themes/jasny.css</file>
+    <file>themes/oled.css</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-tracks-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-stats-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-mini-symbolic.svg</file>

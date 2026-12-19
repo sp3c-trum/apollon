@@ -201,6 +201,20 @@ bieżącym krokiem i odhacz go po skończeniu.
   w build-rel: apply() 2–34 ms + klatka 150–350 ms (gui-frames --only theme).
   Test themes: zapis atomowy (tmp + g_rename) = jedno przeładowanie; GFileMonitor
   katalogu, 300 ms ciszy.
+- Wbudowane motywy (M7.5): ciemny/jasny/oled.css w GResource zawierają WYŁĄCZNIE
+  jeden blok `:root{}` ze wszystkimi tokenami (test gtk-css check_builtin_theme).
+  Automatyczny (`auto`, bez pliku): color-scheme DEFAULT, libadwaita 1.7 sama czyta
+  tryb Windows (AdwSettingsImplWin32) → notify::dark → set_system_dark ładuje
+  ciemny/jasny; get_active = załadowany, get_selected = "auto" (to idzie do gui.ini).
+  Test theme-contrast czyta wartości z plików (theme_file_token_color: #hex, rgb(),
+  var(); color-mix nie) uzupełnione style.css; tokeny z alfą składa na window_bg.
+  Zmiana wartości motywu = sprawdź jego tabelę (stderr testu, od najmniejszego zapasu).
+- Arkusze zrzutów motywów (ręcznie, nie meson test): ./build-rel/tests/theme_shots.exe
+  <katalog> [ciemny jasny oled] — PrintWindow (platform_native_capture) daje OSTATNI
+  obraz DWM, więc zasłonięte okno = stary zrzut: narzędzie robi okno topmost (nie
+  zasłaniaj go w trakcie). Popover to osobny HWND (zrzucany osobno, przycięty do węzła
+  contents — margines cienia z GL wychodzi czarny). Bez GtkApplication ikony
+  apollon-*-symbolic wymagają gtk_icon_theme_add_resource_path.
 - Jedna kopia GUI: GApplication robi to przez D-Bus, którego na Windowsie
   nie ma, więc platform/single_instance.h (pipe apollon-gui-<użytkownik>) +
   G_APPLICATION_NON_UNIQUE. Druga kopia wysyła "activate" i wychodzi z kodem 0

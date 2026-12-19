@@ -3,9 +3,12 @@
  * aplikację (app.c).
  *
  * Motyw to plik CSS z nagłówkiem (theme_file.h), który nadpisuje tokeny
- * z style.css. Wbudowany: „ciemny” (zasób themes/ciemny.css); własne: pliki
- * .css w katalogu (%APPDATA%\apollon\themes), id = nazwa pliku bez .css,
- * porównywane bez wielkości liter; plik z id wbudowanego jest pomijany.
+ * z style.css. Wbudowane (M7.5): „ciemny”, „jasny”, „oled” (zasoby
+ * themes/<id>.css) i „auto” — bez pliku: ciemny albo jasny wg trybu Windows
+ * (AdwStyleManager:dark przy color-scheme DEFAULT; libadwaita 1.7 czyta go
+ * na Windowsie sama), przełączany w locie. Własne: pliki .css w katalogu
+ * (%APPDATA%\apollon\themes), id = nazwa pliku bez .css, porównywane bez
+ * wielkości liter; plik z id wbudowanego jest pomijany.
  *
  * apply(): treść → nowy GtkCssProvider; błąd CSS (GTK_CSS_PARSER_ERROR) =
  * dostawca wyrzucony, stary zostaje, sygnał "error". Sukces w jednym kroku:
@@ -33,6 +36,7 @@
 G_BEGIN_DECLS
 
 #define APOLLON_THEME_BUILTIN_DEFAULT "ciemny"
+#define APOLLON_THEME_AUTO "auto"
 
 #define APOLLON_THEME_ERROR (apollon_theme_error_quark())
 GQuark apollon_theme_error_quark(void);
@@ -57,7 +61,16 @@ ApollonThemeManager *apollon_theme_manager_new(const char *themes_dir, ApollonCo
  */
 gboolean apollon_theme_manager_apply(ApollonThemeManager *m, const char *id, GError **error);
 
-/* Aktywny motyw; NULL przed pierwszym apply(). */
+/* Wybrany id (do gui.ini): „auto” w trybie automatycznym; NULL przed apply(). */
+const char *apollon_theme_manager_get_selected(ApollonThemeManager *m);
+
+/*
+ * Tryb systemu (TRUE = ciemny). Woła go sam menedżer z notify::dark
+ * AdwStyleManager; testy wstrzykują. Poza trybem auto tylko zapamiętuje.
+ */
+void apollon_theme_manager_set_system_dark(ApollonThemeManager *m, gboolean dark);
+
+/* Załadowany motyw (w trybie auto: ciemny albo jasny); NULL przed pierwszym apply(). */
 const theme_header *apollon_theme_manager_get_active(ApollonThemeManager *m);
 
 /* Lista: wbudowane, potem własne (po nazwie). */

@@ -1,7 +1,12 @@
 /*
  * Motywy w oknie (M7.1, client-gtk/theme_manager.c, docs/THEMES.md):
- * - lista: wbudowany Ciemny + pliki z katalogu (ścieżka z „ąę”), „Ciemny.css”
- *   użytkownika pominięty (id bez wielkości liter);
+ * - lista: wbudowane (Automatyczny, Ciemny, Jasny, Czarny OLED — M7.5) + pliki
+ *   z katalogu (ścieżka z „ąę”), „Ciemny.css” i „Jasny.css” użytkownika pominięte
+ *   (id bez wielkości liter);
+ * - każdy wbudowany: tła, tekst, akcent i widżety libadwaita z wartości pliku,
+ *   color-scheme wg base;
+ * - Automatyczny: ciemny/jasny wg trybu systemu, przełączany w locie tylko
+ *   w trybie auto (set_system_dark), color-scheme DEFAULT;
  * - kolejność dostawców: motyw > style.css, kolory z okładki > motyw tylko
  *   w przypiętym poddrzewie;
  * - widżety libadwaita (popover menu, AdwAlertDialog, toast, GtkSwitch) mają
@@ -394,7 +399,7 @@ int main(int argc, char **argv)
     char *themes_dir = g_build_filename(root, "themes", NULL);
     char *covers_dir = g_build_filename(root, "covers", NULL);
     g_mkdir_with_parents(themes_dir, 0700);
-    char *jasny_path = g_build_filename(themes_dir, "jasny.css", NULL);
+    char *jasny_path = g_build_filename(themes_dir, "testowy-jasny.css", NULL);
     char *text = jasny_css(0x5F626A);
     CHECK(write_file(jasny_path, text));
     g_free(text);
@@ -405,6 +410,8 @@ int main(int argc, char **argv)
     CHECK(write_file(bez_path, "/*\n name: Bez akcentu\n dynamic_accent: no\n*/\n"
                                ":root { --accent-default: #22AA66; }\n"));
     char *podrobka = g_build_filename(themes_dir, "Ciemny.css", NULL);
+    char *podrobka2 = g_build_filename(themes_dir, "Jasny.css", NULL);
+    CHECK(write_file(podrobka2, "/*\n * name: Podróbka\n */\n:root { --text: #000; }\n"));
     CHECK(write_file(podrobka, "/* name: Podróbka */\n:root { --window-bg: #FF00FF; }\n"));
     CHECK(write_cover(covers_dir, "czerwona", 0xC02020));
     char *example_path = g_build_filename(themes_dir, "przyklad.css", NULL);
@@ -422,11 +429,17 @@ int main(int argc, char **argv)
     g_signal_connect(m, "error", G_CALLBACK(on_error), &log);
     g_signal_connect(m, "applied", G_CALLBACK(on_applied), &log);
 
-    /* Lista: Ciemny (wbudowany) + pliki; „Ciemny.css” użytkownika pominięty. */
-    CHECK(apollon_theme_manager_get_n_themes(m) == (example_src != NULL ? 5u : 4u));
+    /* Lista: 4 wbudowane w stałej kolejności + pliki; podróbki wbudowanych pominięte. */
+    CHECK(apollon_theme_manager_get_n_themes(m) == (example_src != NULL ? 8u : 7u));
     for (guint i = 0; i < apollon_theme_manager_get_n_themes(m); i++)
         CHECK(strcmp(apollon_theme_manager_get_theme(m, i)->name, "Podróbka") != 0);
-    CHECK(strcmp(apollon_theme_manager_get_theme(m, 0)->id, "ciemny") == 0);
+    static const char *const builtin_ids[] = {"auto", "ciemny", "jasny", "oled"};
+    static const char *const builtin_names[] = {"Automatyczny", "Ciemny", "Jasny", "Czarny OLED"};
+    for (guint i = 0; i < G_N_ELEMENTS(builtin_ids); i++) {
+        const theme_header *b = apollon_theme_manager_get_theme(m, i);
+        CHECK(b != NULL && strcmp(b->id, builtin_ids[i]) == 0 &&
+              strcmp(b->name, builtin_names[i]) == 0 && b->warnings == 0);
+    }
 
     GError *error = NULL;
     CHECK(apollon_theme_manager_apply(m, "CIEMNY", &error)); /* id bez wielkości liter */
@@ -467,14 +480,58 @@ int main(int argc, char **argv)
     expect_color(t.accent_in, hex_of(&cover.accent), "Ciemny: akcent z okładki w poddrzewie");
     expect_color(t.accent_out, 0xF5A524, "Ciemny: akcent motywu poza poddrzewem");
 
-    /* Jasny: nowe tła, akcent z okładki dopasowany od razu (bez analizy), FORCE_LIGHT. */
-    guint swaps = apollon_theme_manager_get_swaps(m);
+    /* Wbudowane (M7.5): wartości z plików, Adwaita z tokenów, color-scheme wg base. */
+    GdkRGBA bgs[2];
     CHECK(apollon_theme_manager_apply(m, "jasny", &error));
+    g_clear_error(&error);
+    CHECK(!adw_style_manager_get_dark(adw_style_manager_get_default()));
+    CHECK(gui_theme_backgrounds(bgs, 2) == 2);
+    CHECK(same_rgb(&bgs[0], 0xF6F6F8) && same_rgb(&bgs[1], 0xFFFFFF));
+    expect_color(t.caption, 0x686B74, "wbudowany Jasny: .caption");
+    expect_color(t.accent_out, 0x954B00, "wbudowany Jasny: akcent motywu");
+    check_adwaita(&t, 0xE6E7EB, 0xFFFFFF, 0x2A2C31, 0x954B00, "wbudowany Jasny");
+    CHECK(apollon_theme_manager_apply(m, "oled", &error));
+    g_clear_error(&error);
+    CHECK(adw_style_manager_get_dark(adw_style_manager_get_default()));
+    CHECK(gui_theme_backgrounds(bgs, 2) == 2);
+    CHECK(same_rgb(&bgs[0], 0x000000) && same_rgb(&bgs[1], 0x0B0B0C));
+    expect_color(t.caption, 0x8B8E96, "Czarny OLED: .caption");
+    check_adwaita(&t, 0x16171A, 0x0B0B0C, 0x2A2C31, 0xF5A524, "Czarny OLED");
+
+    /* Automatyczny: tryb systemu przy color-scheme DEFAULT, przełączanie w locie. */
+    AdwStyleManager *sm = adw_style_manager_get_default();
+    CHECK(apollon_theme_manager_apply(m, "Auto", &error));
+    g_clear_error(&error);
+    CHECK(g_strcmp0(apollon_theme_manager_get_selected(m), "auto") == 0);
+    CHECK(adw_style_manager_get_color_scheme(sm) == ADW_COLOR_SCHEME_DEFAULT);
+    const gboolean system_dark = adw_style_manager_get_dark(sm);
+    CHECK(strcmp(apollon_theme_manager_get_active(m)->id, system_dark ? "ciemny" : "jasny") == 0);
+    guint swaps = apollon_theme_manager_get_swaps(m);
+    apollon_theme_manager_set_system_dark(m, !system_dark);
+    CHECK(apollon_theme_manager_get_swaps(m) == swaps + 1);
+    CHECK(strcmp(apollon_theme_manager_get_active(m)->id, system_dark ? "jasny" : "ciemny") == 0);
+    CHECK(adw_style_manager_get_color_scheme(sm) == ADW_COLOR_SCHEME_DEFAULT);
+    CHECK(g_strcmp0(apollon_theme_manager_get_selected(m), "auto") == 0);
+    expect_color(t.caption, system_dark ? 0x686B74 : 0x8B8E96, "Automatyczny po zmianie systemu");
+    apollon_theme_manager_set_system_dark(m, !system_dark); /* bez zmiany: bez wymiany */
+    CHECK(apollon_theme_manager_get_swaps(m) == swaps + 1);
+    /* Poza trybem auto zmiana systemu nic nie robi. */
+    CHECK(apollon_theme_manager_apply(m, "ciemny", &error));
+    g_clear_error(&error);
+    CHECK(g_strcmp0(apollon_theme_manager_get_selected(m), "ciemny") == 0);
+    swaps = apollon_theme_manager_get_swaps(m);
+    apollon_theme_manager_set_system_dark(m, FALSE);
+    CHECK(apollon_theme_manager_get_swaps(m) == swaps);
+    CHECK(strcmp(apollon_theme_manager_get_active(m)->id, "ciemny") == 0);
+    apollon_theme_manager_set_system_dark(m, system_dark);
+
+    /* Jasny testowy: nowe tła, akcent z okładki dopasowany od razu (bez analizy), FORCE_LIGHT. */
+    swaps = apollon_theme_manager_get_swaps(m);
+    CHECK(apollon_theme_manager_apply(m, "testowy-jasny", &error));
     g_clear_error(&error);
     CHECK(apollon_theme_manager_get_swaps(m) == swaps + 1);
     CHECK(!apollon_cover_theme_is_busy(ct));
     CHECK(!adw_style_manager_get_dark(adw_style_manager_get_default()));
-    GdkRGBA bgs[2];
     CHECK(gui_theme_backgrounds(bgs, 2) == 2);
     CHECK(same_rgb(&bgs[0], 0xFAFAFA) && same_rgb(&bgs[1], 0xFFFFFF));
     gui_theme_colors light = {0};
@@ -500,7 +557,7 @@ int main(int argc, char **argv)
     g_clear_error(&error);
     CHECK(log.errors == 1 && log.line == 4 && g_strcmp0(log.name, "Zły motyw") == 0);
     CHECK(apollon_theme_manager_get_swaps(m) == swaps);
-    CHECK(strcmp(apollon_theme_manager_get_active(m)->id, "jasny") == 0);
+    CHECK(strcmp(apollon_theme_manager_get_active(m)->id, "testowy-jasny") == 0);
     spin_for(100);
     expect_color(t.caption, 0x5F626A, "po błędnym motywie: nadal jasny");
     /* Nieznany id: bez sygnału, bez zmian. */
@@ -529,7 +586,7 @@ int main(int argc, char **argv)
     }
 
     /* Edycja aktywnego pliku na żywo. */
-    CHECK(apollon_theme_manager_apply(m, "jasny", &error));
+    CHECK(apollon_theme_manager_apply(m, "testowy-jasny", &error));
     g_clear_error(&error);
     CHECK(apollon_cover_theme_get_colors(ct, &light)); /* znów z okładki */
     swaps_query sq = {m, apollon_theme_manager_get_swaps(m)};
@@ -552,7 +609,7 @@ int main(int argc, char **argv)
     spin_for(1500);
     CHECK(apollon_theme_manager_get_swaps(m) == sq.swaps + 1);
     CHECK(log.errors == errors_before);
-    CHECK(strcmp(apollon_theme_manager_get_active(m)->id, "jasny") == 0);
+    CHECK(strcmp(apollon_theme_manager_get_active(m)->id, "testowy-jasny") == 0);
     expect_color(t.caption, 0x407040, "zapis atomowy: nowa wartość");
     g_free(tmp);
 
@@ -578,13 +635,14 @@ int main(int argc, char **argv)
                                                   GTK_STYLE_PROVIDER(style));
     g_object_unref(style);
 
-    const char *const files[] = {jasny_path, zly_path, bez_path, podrobka, example_path};
+    const char *const files[] = {jasny_path, zly_path, bez_path, podrobka, podrobka2, example_path};
     for (size_t i = 0; i < G_N_ELEMENTS(files); i++)
         g_remove(files[i]);
     g_free(jasny_path);
     g_free(zly_path);
     g_free(bez_path);
     g_free(podrobka);
+    g_free(podrobka2);
     g_free(example_path);
     g_free(example_src);
     char *cover_file = g_build_filename(covers_dir, "czerwona_256.jpg", NULL);

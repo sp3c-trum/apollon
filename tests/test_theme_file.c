@@ -4,6 +4,7 @@
  * pliku (polskie znaki), porównanie id bez wielkości liter; kontrast tekstu
  * z wartości w pliku.
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -144,13 +145,47 @@ static void test_contrast(void)
     CHECK(h.text_contrast > 1.0 && h.text_contrast < 4.5 && h.text2_contrast < 4.5);
     CHECK(h.warnings == (THEME_WARN_TEXT_CONTRAST | THEME_WARN_TEXT2_CONTRAST));
     theme_header_clear(&h);
-    /* Bez tła albo z wartością nie-#hex: nie liczone. */
+    /* Bez tła, tło z alfą albo wartość, której nie liczymy (color-mix): bez kontrastu. */
     parse(":root { --text: #000000; }", "bez", &h);
     CHECK(h.text_contrast == 0.0 && h.warnings == 0);
     theme_header_clear(&h);
-    parse(":root { --window-bg: rgb(0 0 0); --text: #000000; }", "rgb", &h);
+    parse(":root { --window-bg: color-mix(in srgb, red 50%, blue); --text: #000; }", "mix", &h);
     CHECK(h.text_contrast == 0.0 && h.warnings == 0);
     theme_header_clear(&h);
+    parse(":root { --window-bg: rgb(0 0 0 / 50%); --text: #000; }", "alfa", &h);
+    CHECK(h.text_contrast == 0.0 && h.warnings == 0);
+    theme_header_clear(&h);
+    /* rgb() i var() są liczone (M7.5). */
+    parse(":root { --window-bg: rgb(0 0 0); --bg: #FFF; --text: var(--bg); }", "rgb", &h);
+    CHECK(h.text_contrast > 20.0 && h.warnings == 0);
+    theme_header_clear(&h);
+
+    /* theme_file_token_color: składnie kolorów, alfa, var(), pierwsza deklaracja. */
+    {
+        static const char css[] =
+            ":root {\n  --a: #102030;\n  --b: #10203080;\n"
+            "  --c: rgb(255 0 0 / 25%);\n  --d: rgba(0, 255, 0, 0.5);\n"
+            "  --e: var(--c);\n  --f: #abc;\n  --g: color-mix(in srgb, red, blue);\n"
+            "  --a: #FFFFFF;\n}\n";
+        const size_t len = strlen(css);
+        cover_rgb c;
+        float a = 0;
+        CHECK(theme_file_token_color(css, len, "--a", &c, &a) && a == 1.0f &&
+              fabsf(c.r - 0x10 / 255.0f) < 1e-4f && fabsf(c.b - 0x30 / 255.0f) < 1e-4f);
+        CHECK(theme_file_token_color(css, len, "--b", &c, &a) && fabsf(a - 128 / 255.0f) < 1e-4f);
+        CHECK(theme_file_token_color(css, len, "--c", &c, &a) && c.r == 1.0f && c.g == 0.0f &&
+              fabsf(a - 0.25f) < 1e-6f);
+        CHECK(theme_file_token_color(css, len, "--d", &c, &a) && c.g == 1.0f &&
+              fabsf(a - 0.5f) < 1e-6f);
+        CHECK(theme_file_token_color(css, len, "--e", &c, &a) && c.r == 1.0f &&
+              fabsf(a - 0.25f) < 1e-6f);
+        CHECK(theme_file_token_color(css, len, "--f", &c, NULL) &&
+              fabsf(c.r - 0xAA / 255.0f) < 1e-4f);
+        CHECK(!theme_file_token_color(css, len, "--g", &c, &a));
+        CHECK(!theme_file_token_color(css, len, "--brak", &c, &a));
+        static const char loop[] = ":root { --x: var(--y); --y: var(--x); }";
+        CHECK(!theme_file_token_color(loop, strlen(loop), "--x", &c, &a));
+    }
     /* --text-2 nie myli się z --text, a --sub-text z --text. */
     parse(":root { --window-bg: #000000; --sub-text: #000000; --text-2: #FFFFFF; }", "nazwy", &h);
     CHECK(h.text_contrast == 0.0 && h.text2_contrast > 20.0);

@@ -1,6 +1,7 @@
 #include "platform/window.h"
 
 #include <math.h>
+#include <string.h>
 
 #include <gdk/win32/gdkwin32.h>
 
@@ -338,4 +339,72 @@ void platform_window_hide_csd_margin(GtkWindow *window)
     gtk_widget_add_controller(GTK_WIDGET(window), legacy);
     if (gtk_widget_get_mapped(GTK_WIDGET(window)))
         on_map(GTK_WIDGET(window), m);
+}
+
+GdkTexture *platform_native_capture(GtkNative *native, int *x, int *y)
+{
+    GdkSurface *surface = native != NULL ? gtk_native_get_surface(native) : NULL;
+    if (surface == NULL || !GDK_IS_WIN32_SURFACE(surface))
+        return NULL;
+    HWND hwnd = gdk_win32_surface_get_handle(surface);
+    RECT wr;
+    if (hwnd == NULL || !GetWindowRect(hwnd, &wr))
+        return NULL;
+    const int full_w = wr.right - wr.left, full_h = wr.bottom - wr.top;
+    if (full_w <= 0 || full_h <= 0)
+        return NULL;
+
+    /* Sama treść: przesunięcie powierzchni (margines CSD albo cień popovera). */
+    double tx = 0, ty = 0;
+    gtk_native_get_surface_transform(native, &tx, &ty);
+    const double scale = gdk_surface_get_scale(surface);
+    const int x0 = (int)lround(tx * scale), y0 = (int)lround(ty * scale);
+    int w = (int)lround(gtk_widget_get_width(GTK_WIDGET(native)) * scale);
+    int h = (int)lround(gtk_widget_get_height(GTK_WIDGET(native)) * scale);
+    if (x0 < 0 || y0 < 0 || w <= 0 || h <= 0)
+        return NULL;
+    w = MIN(w, full_w - x0);
+    h = MIN(h, full_h - y0);
+
+    HDC screen = GetDC(NULL);
+    HDC dc = CreateCompatibleDC(screen);
+    BITMAPINFO bi = {0};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = full_w;
+    bi.bmiHeader.biHeight = -full_h; /* od góry */
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    GdkTexture *texture = NULL;
+    if (bmp != NULL && bits != NULL) {
+        HGDIOBJ old = SelectObject(dc, bmp);
+        if (PrintWindow(hwnd, dc, 2 /* PW_RENDERFULLCONTENT */)) {
+            GdiFlush();
+            const gsize stride = (gsize)w * 4;
+            guchar *out = g_malloc(stride * (gsize)h);
+            for (int row = 0; row < h; row++) {
+                const guchar *src =
+                    (const guchar *)bits + ((gsize)(y0 + row) * (gsize)full_w + (gsize)x0) * 4;
+                guchar *dst = out + (gsize)row * stride;
+                memcpy(dst, src, stride);
+                for (int col = 0; col < w; col++)
+                    dst[col * 4 + 3] = 255; /* GL bez alfy dla DWM — nieprzezroczyste */
+            }
+            GBytes *bytes = g_bytes_new_take(out, stride * (gsize)h);
+            texture = gdk_memory_texture_new(w, h, GDK_MEMORY_B8G8R8A8, bytes, stride);
+            g_bytes_unref(bytes);
+            if (x != NULL)
+                *x = wr.left + x0;
+            if (y != NULL)
+                *y = wr.top + y0;
+        }
+        SelectObject(dc, old);
+    }
+    if (bmp != NULL)
+        DeleteObject(bmp);
+    DeleteDC(dc);
+    ReleaseDC(NULL, screen);
+    return texture;
 }

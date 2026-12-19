@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-16 22:50+0100\n"
+"POT-Creation-Date: 2026-12-19 06:10+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -274,6 +274,22 @@ msgstr ""
 #: client-gtk/search_view.c:668 client-gtk/data/search_view.ui:336
 msgid ""
 "Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne."
+msgstr ""
+
+#: client-gtk/theme_manager.c:29
+msgid "Automatyczny"
+msgstr ""
+
+#: client-gtk/theme_manager.c:30
+msgid "Ciemny"
+msgstr ""
+
+#: client-gtk/theme_manager.c:31
+msgid "Jasny"
+msgstr ""
+
+#: client-gtk/theme_manager.c:32
+msgid "Czarny OLED"
 msgstr ""
 
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
