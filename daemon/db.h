@@ -32,7 +32,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 7
+#define DB_SCHEMA_VERSION 8
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -288,5 +288,13 @@ int db_queue_save(db *d, bool items, char *const *uris, const uint8_t *next, siz
  */
 int db_queue_load(db *d, db_queue *out);
 void db_queue_clear(db_queue *q);
+
+/* ---- ustawienia demona (wyłącznie demon) ----------------------------------- */
+
+/* Zapisuje wartość ustawienia; istniejącą zastępuje. */
+int db_setting_set(db *d, const char *key, const char *value);
+
+/* Wartość ustawienia (g_free) albo *out = NULL, gdy nie zapisano żadnej. */
+int db_setting_get(db *d, const char *key, char **out);
 
 #endif

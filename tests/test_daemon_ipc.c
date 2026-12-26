@@ -1791,6 +1791,123 @@ out:
     return failed;
 }
 
+/* settings_get == podane wartości (output_device: null). */
+static bool settings_are(test_client *tc, int64_t id, int prev_ms, bool restore)
+{
+    char *json = g_strdup_printf("{\"id\":%lld,\"cmd\":\"settings_get\"}", (long long)id);
+    const bool sent = client_send(tc, json);
+    g_free(json);
+    protocol_message *msg = sent ? client_recv_response(tc, id) : NULL;
+    const protocol_response *r = msg != NULL ? &msg->u.response : NULL;
+    const bool ok = r != NULL && r->ok && r->result == PROTOCOL_RESULT_SETTINGS &&
+                    r->settings.prev_restart_ms == prev_ms &&
+                    r->settings.restore_queue == restore && r->settings.output_device == NULL;
+    protocol_message_free(msg);
+    return ok;
+}
+
+/*
+ * Ustawienia z prawdziwego demona: zdarzenie przed odpowiedzią, zapis przeżywa
+ * restart; bez restore_queue start jest z pustą kolejką, ale zapamiętana
+ * zostaje i po włączeniu wraca przy następnym starcie.
+ */
+static int test_settings(void)
+{
+    if (audio_short == NULL) {
+        fprintf(stderr, "test_daemon_ipc: ustawienia pominięte, brak plików testowych\n");
+        return 0;
+    }
+
+    int failed = 0;
+    char *name = test_unique_name("ustawienia");
+    char *base = g_dir_make_tmp("apollond-ustawienia-XXXXXX", NULL);
+    char *db_path = base != NULL ? g_build_filename(base, "library.db", NULL) : NULL;
+    char *uri = uri_of(audio_short);
+    char *uris[] = {uri};
+    test_client *tc = NULL;
+    GSubprocess *proc = NULL;
+    protocol_message *msg = NULL;
+    int code = -1;
+    CHECK(base != NULL && uri != NULL);
+
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":true");
+    CHECK(tc != NULL);
+    CHECK(settings_are(tc, 2, 3000, true));
+    CHECK(client_send(tc, "{\"id\":3,\"cmd\":\"settings_set\",\"args\":{\"key\":"
+                          "\"prev_restart_ms\",\"value\":5000}}"));
+    CHECK(client_recv(tc, &msg) == PROTOCOL_OK && msg->kind == PROTOCOL_MSG_EVENT &&
+          msg->u.event.type == PROTOCOL_EVENT_SETTINGS_CHANGED &&
+          msg->u.event.settings.prev_restart_ms == 5000 && !msg->u.event.device_lost);
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(client_recv(tc, &msg) == PROTOCOL_OK && msg->kind == PROTOCOL_MSG_RESPONSE &&
+          msg->u.response.id == 3 && msg->u.response.ok);
+    CHECK(client_command_fails(tc, 4,
+                               "{\"id\":4,\"cmd\":\"settings_set\",\"args\":{\"key\":"
+                               "\"output_device\",\"value\":\"nie-ma\"}}",
+                               PROTOCOL_ERROR_BAD_ARGS));
+    client_close(tc);
+
+    tc = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+    /* Restart: próg zapamiętany; kolejka i wyłączenie odtwarzania jej po starcie. */
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(settings_are(tc, 2, 5000, true));
+    CHECK(command_ok(
+        tc,
+        (protocol_command){.id = 3, .cmd = PROTOCOL_CMD_QUEUE_ADD, .uris = uris, .uri_count = 1}));
+    CHECK(command_ok(tc, (protocol_command){.id = 4,
+                                            .cmd = PROTOCOL_CMD_SETTINGS_SET,
+                                            .setting_key = PROTOCOL_SETTING_RESTORE_QUEUE,
+                                            .setting = {.restore_queue = false}}));
+    client_close(tc);
+    tc = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+    /* Start z pustą kolejką; włączenie działa od następnego. */
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(settings_are(tc, 2, 5000, false));
+    CHECK(status_is(tc, 3, PROTOCOL_STATE_STOPPED, -1, 0, 0, 0));
+    CHECK(command_ok(tc, (protocol_command){.id = 4,
+                                            .cmd = PROTOCOL_CMD_SETTINGS_SET,
+                                            .setting_key = PROTOCOL_SETTING_RESTORE_QUEUE,
+                                            .setting = {.restore_queue = true}}));
+    client_close(tc);
+    tc = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(settings_are(tc, 2, 5000, true));
+    CHECK(queue_is(tc, 3, uris, 1));
+
+out:
+    protocol_message_free(msg);
+    client_close(tc);
+    kill_daemon(proc);
+    if (base != NULL)
+        remove_tree(base);
+    g_free(uri);
+    g_free(db_path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -1830,6 +1947,7 @@ int main(int argc, char **argv)
         test_queue_list,
         test_playlists,
         test_queue_memory,
+        test_settings,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

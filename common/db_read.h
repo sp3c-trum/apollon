@@ -10,7 +10,7 @@
 #include <sqlite3.h>
 
 /* Wersja schematu, którą rozumieją czytelnicy (= DB_SCHEMA_VERSION demona). */
-#define DB_READ_SCHEMA_VERSION 7
+#define DB_READ_SCHEMA_VERSION 8
 
 /* Wartości jak SEARCH_* w search.h i LIBRARY_QUERY_* w library_query.h. */
 enum {

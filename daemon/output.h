@@ -28,6 +28,7 @@ enum {
     OUTPUT_ERR_NOMEM = -2,       /* brak pamięci */
     OUTPUT_ERR_UNSUPPORTED = -3, /* nieznany backend albo format poza zakresem */
     OUTPUT_ERR_DEVICE = -4,      /* nie ma urządzenia albo nie dało się go otworzyć/uruchomić */
+    OUTPUT_ERR_NO_DEVICE = -5,   /* urządzenia o podanym id nie ma teraz w systemie */
 };
 
 typedef struct output output;
@@ -40,12 +41,40 @@ typedef struct output output;
 typedef void (*output_render_fn)(void *user, float *out, size_t frames);
 
 typedef struct output_config {
-    const char *backend;  /* "default", "null" albo NULL (= "default") */
+    const char *backend; /* "default", "null" albo NULL (= "default") */
+    /*
+     * id z output_devices() albo NULL = domyślne systemu. Domyślne podąża za
+     * zmianą w systemie (przepina je miniaudio); wybrane wprost — nie.
+     */
+    const char *device;
     uint32_t sample_rate; /* Hz; system sam przelicza na format urządzenia */
     uint32_t channels;
     output_render_fn render;
     void *user; /* przekazywane do render bez zmian */
 } output_config;
+
+/* Urządzenie wyjściowe systemu; napisy w UTF-8. */
+typedef struct output_device {
+    char *id; /* stałe dla danej karty, także po ponownym podłączeniu */
+    char *name;
+    bool is_default; /* domyślne urządzenie systemu w tej chwili */
+} output_device;
+
+/*
+ * Urządzenia, które są teraz w systemie. *out (może być NULL przy *count == 0)
+ * zwalnia output_devices_free(). `backend` jak w output_config; "null" nie ma
+ * żadnych, chyba że test podstawił je przez output_null_set_devices().
+ */
+int output_devices(const char *backend, output_device **out, size_t *count);
+void output_devices_free(output_device *devices, size_t count);
+
+/*
+ * Do testów: sztuczne urządzenia backendu "null" (kopiuje listę; count == 0
+ * usuwa wszystkie). Otwarcie id spoza listy daje OUTPUT_ERR_NO_DEVICE, a wyjście
+ * otwarte na urządzeniu, które z listy zniknęło, jest utracone — jak karta
+ * odłączona w trakcie grania. Bezpieczne wątkowo.
+ */
+void output_null_set_devices(const output_device *devices, size_t count);
 
 /*
  * Otwiera wyjście w stanie zatrzymanym. Przy sukcesie *out trzeba zwolnić

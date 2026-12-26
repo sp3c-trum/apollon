@@ -54,6 +54,7 @@
 #include "platform/startup.h"
 #include "player.h"
 #include "queue_store.h"
+#include "settings_store.h"
 #include "version.h"
 
 static void print_usage(void)
@@ -196,11 +197,13 @@ static int run_play(const char *path, const char *backend)
 typedef struct {
     ipc_server *server;
     controller *ctl;
-    library *lib;             /* NULL: biblioteka niedostępna */
-    history *history;         /* NULL: bez biblioteki nie ma też historii */
-    queue_store *queue_store; /* NULL: kolejka nie jest zapamiętywana */
-    db_queue saved_queue;     /* wczytana przy starcie, do controller_restore */
-    media_link *media;        /* NULL: bez nakładki systemu (wyjście null albo błąd) */
+    library *lib;                   /* NULL: biblioteka niedostępna */
+    history *history;               /* NULL: bez biblioteki nie ma też historii */
+    queue_store *queue_store;       /* NULL: kolejka nie jest zapamiętywana */
+    settings_store *settings_store; /* NULL: ustawienia żyją tylko w tym procesie */
+    protocol_settings settings;     /* wczytane przy starcie (output_device: g_free) */
+    db_queue saved_queue;           /* wczytana przy starcie, do controller_restore */
+    media_link *media;              /* NULL: bez nakładki systemu (wyjście null albo błąd) */
 } daemon_ctx;
 
 /*
@@ -304,6 +307,13 @@ static void on_save(void *user, const controller_saved *saved)
     queue_store_save(ctx->queue_store, saved);
 }
 
+/* Wątek kontrolera: zapis robi wątek settings_store. */
+static void on_setting(void *user, protocol_setting key, const protocol_settings *now)
+{
+    daemon_ctx *ctx = user;
+    settings_store_save(ctx->settings_store, key, now);
+}
+
 typedef struct {
     const char *name;    /* NULL = domyślna nazwa kanału */
     int idle_timeout_ms; /* 0 = domyślny limit serwera */
@@ -392,6 +402,8 @@ static void open_library(const daemon_options *o, daemon_ctx *ctx)
         ctx->lib = lib;
         if (history_new(path, &ctx->history) != HISTORY_OK)
             report(o, LOGFILE_WARNING, "historia odsłuchań niedostępna (%s)", path);
+        if (settings_store_new(path, &ctx->settings, &ctx->settings_store) != SETTINGS_STORE_OK)
+            report(o, LOGFILE_WARNING, "ustawienia nie będą zapamiętywane (%s)", path);
         if (!queue_store_enabled())
             logfile_write(LOGFILE_INFO, "pamięć kolejki wyłączona (%s)", QUEUE_STORE_ENV);
         else if (queue_store_new(path, &ctx->saved_queue, &ctx->queue_store) != QUEUE_STORE_OK)
@@ -438,6 +450,7 @@ static int run_daemon(const daemon_options *o)
 
     daemon_ctx ctx = {0};
     ctx.saved_queue.queue_index = -1;
+    ctx.settings = PROTOCOL_SETTINGS_DEFAULT;
     const ipc_server_config config = {
         .name = name,
         .idle_timeout_ms = o->idle_timeout_ms,
@@ -459,6 +472,8 @@ static int run_daemon(const daemon_options *o)
         .playback = on_playback,
         .played = on_played,
         .save = ctx.queue_store != NULL ? on_save : NULL,
+        .setting = on_setting,
+        .settings = &ctx.settings,
         .user = &ctx,
     };
 
@@ -483,8 +498,9 @@ static int run_daemon(const daemon_options *o)
         /*
          * Zapamiętana kolejka: kontroler odtwarza ją sam, w pauzie, przed
          * pierwszym poleceniem — serwer rusza od razu, bez czekania na plik.
+         * Bez restore_queue start jest z pustą, a zapis działa dalej.
          */
-        if (ctx.saved_queue.count > 0) {
+        if (ctx.saved_queue.count > 0 && ctx.settings.restore_queue) {
             const controller_saved saved = {
                 .has_items = true,
                 .uris = ctx.saved_queue.uris,
@@ -513,6 +529,8 @@ static int run_daemon(const daemon_options *o)
     media_link_stop(ctx.media); /* koniec poleceń z nakładki przed końcem kontrolera */
     controller_free(ctx.ctl);
     queue_store_free(ctx.queue_store);
+    settings_store_free(ctx.settings_store);
+    g_free((char *)ctx.settings.output_device);
     db_queue_clear(&ctx.saved_queue);
     media_link_free(ctx.media); /* czyta bibliotekę: przed library_free */
     history_free(ctx.history);

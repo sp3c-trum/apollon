@@ -49,6 +49,7 @@ apollond_core = static_library(
   'queue_store.c',
   'ringbuf.c',
   'scanner.c',
+  'settings_store.c',
   'tags.c',
   dependencies: [
     common_dep,

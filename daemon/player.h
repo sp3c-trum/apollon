@@ -13,6 +13,7 @@
 #ifndef APOLLON_PLAYER_H
 #define APOLLON_PLAYER_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 enum {
@@ -25,6 +26,7 @@ enum {
     PLAYER_ERR_SEEK = -6,        /* przewijanie nieudane */
     PLAYER_ERR_OUTPUT = -7,      /* nie da się otworzyć albo uruchomić wyjścia audio */
     PLAYER_ERR_NEXT = -8,        /* następnego utworu nie da się dołączyć bez przerwy */
+    PLAYER_ERR_NO_DEVICE = -9,   /* urządzenia o podanym id nie ma w systemie */
 };
 
 typedef struct player player;
@@ -53,6 +55,11 @@ typedef struct player_status {
      */
     uint64_t track_serial;
     int64_t previous_end_frames; /* pozycja, na której skończył się poprzedni utwór */
+    /*
+     * Wybranego urządzenia (player_open_on, player_set_device) już nie ma:
+     * odtwarzacz sam przeszedł na domyślne systemu. Kasuje to player_set_device().
+     */
+    bool device_lost;
 } player_status;
 
 /* Podgląd buforów oddawanych wyjściu; patrz player_set_tap(). */
@@ -65,6 +72,21 @@ typedef void (*player_tap_fn)(void *user, const float *buf, size_t frames);
  * Przy sukcesie *out trzeba zwolnić przez player_close().
  */
 int player_open(const char *path, const char *output_backend, player **out);
+
+/*
+ * Jak player_open(), na wybranym urządzeniu (id z output_devices(); NULL =
+ * domyślne systemu). Gdy go nie ma — także później, w trakcie grania —
+ * odtwarzacz przechodzi na domyślne i ustawia player_status.device_lost.
+ */
+int player_open_on(const char *path, const char *output_backend, const char *device, player **out);
+
+/*
+ * Przenosi dźwięk na inne urządzenie (NULL = domyślne systemu), w trakcie
+ * grania albo na pauzie: pozycja, bufor i przygotowany następny zostają,
+ * słychać najwyżej krótką ciszę. Przy błędzie (PLAYER_ERR_NO_DEVICE,
+ * PLAYER_ERR_OUTPUT) zostaje poprzednie.
+ */
+int player_set_device(player *p, const char *device);
 
 /* Zatrzymuje odtwarzanie, kończy wątek dekodujący i zwalnia wszystko. NULL dozwolony. */
 void player_close(player *p);

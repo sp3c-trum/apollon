@@ -46,6 +46,9 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_QUEUE_PLAY_NEXT] = "queue_play_next",
     [PROTOCOL_CMD_QUEUE_REMOVE] = "queue_remove",
     [PROTOCOL_CMD_QUEUE_MOVE] = "queue_move",
+    [PROTOCOL_CMD_SETTINGS_GET] = "settings_get",
+    [PROTOCOL_CMD_SETTINGS_SET] = "settings_set",
+    [PROTOCOL_CMD_AUDIO_DEVICES] = "audio_devices",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -57,6 +60,13 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED] = "library_scan_finished",
     [PROTOCOL_EVENT_QUEUE_CHANGED] = "queue_changed",
     [PROTOCOL_EVENT_PLAYLISTS_CHANGED] = "playlists_changed",
+    [PROTOCOL_EVENT_SETTINGS_CHANGED] = "settings_changed",
+};
+
+static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
+    [PROTOCOL_SETTING_PREV_RESTART_MS] = "prev_restart_ms",
+    [PROTOCOL_SETTING_RESTORE_QUEUE] = "restore_queue",
+    [PROTOCOL_SETTING_OUTPUT_DEVICE] = "output_device",
 };
 
 static const char *const role_names[PROTOCOL_ROLE_COUNT] = {
@@ -97,6 +107,11 @@ const char *protocol_cmd_name(protocol_cmd cmd)
 const char *protocol_event_name(protocol_event_type type)
 {
     return name_of(event_names, PROTOCOL_EVENT_COUNT, (unsigned)type);
+}
+
+const char *protocol_setting_name(protocol_setting key)
+{
+    return name_of(setting_names, PROTOCOL_SETTING_COUNT, (unsigned)key);
 }
 
 const char *protocol_role_name(protocol_role role)
@@ -248,6 +263,32 @@ static bool item_ids_valid(const protocol_command *c)
     return ids_valid(c->item_ids, c->item_id_count, 1);
 }
 
+bool protocol_settings_valid(const protocol_settings *s)
+{
+    return s != NULL &&
+           (s->prev_restart_ms == 0 || s->prev_restart_ms == 3000 || s->prev_restart_ms == 5000) &&
+           (s->output_device == NULL || s->output_device[0] != '\0');
+}
+
+/* Tylko pole wskazane przez setting_key; reszta `setting` nie ma znaczenia. */
+static bool setting_valid(const protocol_command *c)
+{
+    protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
+    switch (c->setting_key) {
+    case PROTOCOL_SETTING_PREV_RESTART_MS:
+        s.prev_restart_ms = c->setting.prev_restart_ms;
+        break;
+    case PROTOCOL_SETTING_RESTORE_QUEUE:
+        break;
+    case PROTOCOL_SETTING_OUTPUT_DEVICE:
+        s.output_device = c->setting.output_device;
+        break;
+    default:
+        return false;
+    }
+    return protocol_settings_valid(&s);
+}
+
 static bool command_valid(const protocol_command *c)
 {
     if (!in_range(c->id, 0, PROTOCOL_MAX_ID))
@@ -306,6 +347,10 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_PLAYLIST_MOVE:
         return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) && item_ids_valid(c) &&
                c->has_position && in_range(c->position, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_CMD_SETTINGS_SET:
+        return setting_valid(c);
+    case PROTOCOL_CMD_SETTINGS_GET:
+    case PROTOCOL_CMD_AUDIO_DEVICES:
     case PROTOCOL_CMD_LIBRARY_FOLDERS:
     case PROTOCOL_CMD_LIBRARY_SCAN:
     case PROTOCOL_CMD_LIBRARY_SCAN_CANCEL:
@@ -389,6 +434,17 @@ static bool response_valid(const protocol_response *r)
         return true;
     case PROTOCOL_RESULT_PLAYLIST:
         return in_range(r->playlist_id, 1, PROTOCOL_MAX_ID);
+    case PROTOCOL_RESULT_SETTINGS:
+        return protocol_settings_valid(&r->settings);
+    case PROTOCOL_RESULT_AUDIO_DEVICES:
+        if (r->device_count > 0 && r->devices == NULL)
+            return false;
+        for (size_t i = 0; i < r->device_count; i++) {
+            if (r->devices[i].id == NULL || r->devices[i].id[0] == '\0' ||
+                r->devices[i].name == NULL)
+                return false;
+        }
+        return true;
     }
     return false;
 }
@@ -415,6 +471,8 @@ static bool event_valid(const protocol_event *e)
     case PROTOCOL_EVENT_PLAYLISTS_CHANGED:
         return in_range(e->playlist_id, 0, PROTOCOL_MAX_ID) &&
                in_range(e->playlists_version, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_EVENT_SETTINGS_CHANGED:
+        return protocol_settings_valid(&e->settings);
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -459,6 +517,15 @@ void protocol_response_clear(protocol_response *r)
     for (size_t i = 0; r->folders != NULL && i < r->folder_count; i++)
         free_str(r->folders[i].path);
     g_free(r->folders);
+    free_str(r->settings.output_device);
+    r->settings.output_device = NULL;
+    for (size_t i = 0; r->devices != NULL && i < r->device_count; i++) {
+        free_str(r->devices[i].id);
+        free_str(r->devices[i].name);
+    }
+    g_free(r->devices);
+    r->devices = NULL;
+    r->device_count = 0;
     r->error_message = NULL;
     r->server = NULL;
     r->track.uri = NULL;
@@ -479,6 +546,7 @@ void protocol_message_free(protocol_message *msg)
         free_str(msg->u.command.path);
         free_str(msg->u.command.name);
         free_str(msg->u.command.description);
+        free_str(msg->u.command.setting.output_device);
         g_free(msg->u.command.item_ids);
         g_free(msg->u.command.indices);
         if (msg->u.command.uris != NULL) {
@@ -492,6 +560,7 @@ void protocol_message_free(protocol_message *msg)
         break;
     case PROTOCOL_MSG_EVENT:
         track_clear(&msg->u.event.track);
+        free_str(msg->u.event.settings.output_device);
         break;
     }
     g_free(msg);
@@ -708,6 +777,28 @@ static int parse_description(yyjson_val *args, protocol_command *c)
     return json_opt_str(description, &c->description, PROTOCOL_ERR_ARGS);
 }
 
+/* settings_set: {"key", "value"}; typ wartości zależy od klucza. */
+static int parse_setting(yyjson_val *args, protocol_command *c)
+{
+    const int key = json_lookup(yyjson_obj_get(args, "key"), setting_names, PROTOCOL_SETTING_COUNT);
+    if (key < 0)
+        return PROTOCOL_ERR_ARGS;
+    c->setting_key = (protocol_setting)key;
+
+    yyjson_val *value = yyjson_obj_get(args, "value");
+    switch (c->setting_key) {
+    case PROTOCOL_SETTING_PREV_RESTART_MS:
+        return json_int(value, &c->setting.prev_restart_ms) ? PROTOCOL_OK : PROTOCOL_ERR_ARGS;
+    case PROTOCOL_SETTING_RESTORE_QUEUE:
+        if (!yyjson_is_bool(value))
+            return PROTOCOL_ERR_ARGS;
+        c->setting.restore_queue = yyjson_get_bool(value);
+        return PROTOCOL_OK;
+    default:
+        return json_opt_str(value, &c->setting.output_device, PROTOCOL_ERR_ARGS);
+    }
+}
+
 static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_info *info)
 {
     if (!json_id(yyjson_obj_get(root, "id"), &c->id))
@@ -826,6 +917,9 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
             return PROTOCOL_ERR_ARGS;
         break;
     }
+    case PROTOCOL_CMD_SETTINGS_SET:
+        rc = parse_setting(args, c);
+        break;
     case PROTOCOL_CMD_PLAYLIST_CREATE:
         rc = json_const_str(yyjson_obj_get(args, "name"), &c->name, PROTOCOL_ERR_ARGS);
         if (rc == PROTOCOL_OK)
@@ -896,6 +990,48 @@ static int parse_folder(yyjson_val *obj, protocol_folder *f)
     else if (!json_i64(scanned, &f->scanned_at))
         return PROTOCOL_ERR_MESSAGE;
     return json_const_str(yyjson_obj_get(obj, "path"), &f->path, PROTOCOL_ERR_MESSAGE);
+}
+
+/* {"prev_restart_ms","restore_queue","output_device" (napis albo null)}. */
+static int parse_settings(yyjson_val *obj, protocol_settings *s)
+{
+    yyjson_val *restore = yyjson_obj_get(obj, "restore_queue");
+    if (!json_int(yyjson_obj_get(obj, "prev_restart_ms"), &s->prev_restart_ms) ||
+        !yyjson_is_bool(restore))
+        return PROTOCOL_ERR_MESSAGE;
+    s->restore_queue = yyjson_get_bool(restore);
+    return json_opt_str(yyjson_obj_get(obj, "output_device"), &s->output_device,
+                        PROTOCOL_ERR_MESSAGE);
+}
+
+/* Tablica {"id","name","default"}. */
+static int parse_devices(yyjson_val *arr, protocol_response *r)
+{
+    if (!yyjson_is_arr(arr))
+        return PROTOCOL_ERR_MESSAGE;
+    const size_t count = yyjson_arr_size(arr);
+    if (count == 0)
+        return PROTOCOL_OK;
+    r->devices = g_try_malloc0_n(count, sizeof(protocol_audio_device));
+    if (r->devices == NULL)
+        return PROTOCOL_ERR_NOMEM;
+    size_t idx, max;
+    yyjson_val *item;
+    yyjson_arr_foreach(arr, idx, max, item)
+    {
+        protocol_audio_device *d = &r->devices[idx];
+        r->device_count = idx + 1;
+        yyjson_val *is_default = yyjson_obj_get(item, "default");
+        if (!yyjson_is_bool(is_default))
+            return PROTOCOL_ERR_MESSAGE;
+        d->is_default = yyjson_get_bool(is_default);
+        int rc = json_const_str(yyjson_obj_get(item, "id"), &d->id, PROTOCOL_ERR_MESSAGE);
+        if (rc == PROTOCOL_OK)
+            rc = json_const_str(yyjson_obj_get(item, "name"), &d->name, PROTOCOL_ERR_MESSAGE);
+        if (rc != PROTOCOL_OK)
+            return rc;
+    }
+    return PROTOCOL_OK;
 }
 
 static int parse_result(yyjson_val *result, protocol_response *r)
@@ -1002,6 +1138,16 @@ static int parse_result(yyjson_val *result, protocol_response *r)
         r->result = PROTOCOL_RESULT_SCAN;
         return json_i64(yyjson_obj_get(result, "scan_id"), &r->scan_id) ? PROTOCOL_OK
                                                                         : PROTOCOL_ERR_MESSAGE;
+    }
+
+    if (yyjson_obj_get(result, "settings") != NULL) {
+        r->result = PROTOCOL_RESULT_SETTINGS;
+        return parse_settings(yyjson_obj_get(result, "settings"), &r->settings);
+    }
+
+    if (yyjson_obj_get(result, "devices") != NULL) {
+        r->result = PROTOCOL_RESULT_AUDIO_DEVICES;
+        return parse_devices(yyjson_obj_get(result, "devices"), r);
     }
 
     r->result = PROTOCOL_RESULT_NONE;
@@ -1121,6 +1267,14 @@ static int parse_event(yyjson_val *root, protocol_event *e)
             return PROTOCOL_ERR_MESSAGE;
         if (!json_i64(yyjson_obj_get(root, "version"), &e->playlists_version))
             return PROTOCOL_ERR_MESSAGE;
+        break;
+    }
+    case PROTOCOL_EVENT_SETTINGS_CHANGED: {
+        yyjson_val *lost = yyjson_obj_get(root, "device_lost");
+        if (!yyjson_is_bool(lost))
+            return PROTOCOL_ERR_MESSAGE;
+        e->device_lost = yyjson_get_bool(lost);
+        rc = parse_settings(yyjson_obj_get(root, "settings"), &e->settings);
         break;
     }
     case PROTOCOL_EVENT_COUNT:
@@ -1331,12 +1485,31 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             (c->cmd == PROTOCOL_CMD_PLAYLIST_ADD || c->cmd == PROTOCOL_CMD_PLAYLIST_MOVE))
             chk(ok, yyjson_mut_obj_add_int(doc, args, "position", c->position));
         break;
+    case PROTOCOL_CMD_SETTINGS_SET:
+        chk(ok, yyjson_mut_obj_add_str(doc, args, "key", setting_names[c->setting_key]));
+        if (c->setting_key == PROTOCOL_SETTING_PREV_RESTART_MS)
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "value", c->setting.prev_restart_ms));
+        else if (c->setting_key == PROTOCOL_SETTING_RESTORE_QUEUE)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.restore_queue));
+        else
+            add_opt_str(doc, args, "value", c->setting.output_device, ok);
+        break;
     default:
         break;
     }
 
     if (yyjson_mut_obj_size(args) > 0)
         chk(ok, yyjson_mut_obj_add_val(doc, root, "args", args));
+}
+
+static void add_settings(yyjson_mut_doc *doc, yyjson_mut_val *obj, const protocol_settings *s,
+                         bool *ok)
+{
+    yyjson_mut_val *settings = yyjson_mut_obj(doc);
+    chk(ok, yyjson_mut_obj_add_int(doc, settings, "prev_restart_ms", s->prev_restart_ms));
+    chk(ok, yyjson_mut_obj_add_bool(doc, settings, "restore_queue", s->restore_queue));
+    add_opt_str(doc, settings, "output_device", s->output_device, ok);
+    chk(ok, yyjson_mut_obj_add_val(doc, obj, "settings", settings));
 }
 
 static yyjson_mut_val *build_folder(yyjson_mut_doc *doc, const protocol_folder *f, bool *ok)
@@ -1430,6 +1603,21 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
     case PROTOCOL_RESULT_PLAYLIST:
         chk(ok, yyjson_mut_obj_add_int(doc, result, "playlist_id", r->playlist_id));
         break;
+    case PROTOCOL_RESULT_SETTINGS:
+        add_settings(doc, result, &r->settings, ok);
+        break;
+    case PROTOCOL_RESULT_AUDIO_DEVICES: {
+        yyjson_mut_val *arr = yyjson_mut_arr(doc);
+        for (size_t i = 0; i < r->device_count; i++) {
+            yyjson_mut_val *obj = yyjson_mut_obj(doc);
+            chk(ok, yyjson_mut_obj_add_str(doc, obj, "id", r->devices[i].id));
+            chk(ok, yyjson_mut_obj_add_str(doc, obj, "name", r->devices[i].name));
+            chk(ok, yyjson_mut_obj_add_bool(doc, obj, "default", r->devices[i].is_default));
+            chk(ok, yyjson_mut_arr_append(arr, obj));
+        }
+        chk(ok, yyjson_mut_obj_add_val(doc, result, "devices", arr));
+        break;
+    }
     case PROTOCOL_RESULT_NONE:
         break;
     }
@@ -1478,6 +1666,10 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
         else
             chk(ok, yyjson_mut_obj_add_null(doc, root, "playlist_id"));
         chk(ok, yyjson_mut_obj_add_int(doc, root, "version", e->playlists_version));
+        break;
+    case PROTOCOL_EVENT_SETTINGS_CHANGED:
+        add_settings(doc, root, &e->settings, ok);
+        chk(ok, yyjson_mut_obj_add_bool(doc, root, "device_lost", e->device_lost));
         break;
     case PROTOCOL_EVENT_COUNT:
         break;

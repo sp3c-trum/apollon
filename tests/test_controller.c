@@ -3,7 +3,8 @@
  * idą wprost do controller_command(), a zdarzenia zbiera callback.
  *
  * Argumenty: <sine_16_44.flac> <sine_mono_48.flac> <sine_long.flac>
- * (1 s, 0,25 s i 5 s). Wyjście null trzyma tempo prawdziwego odtwarzania.
+ * <gapless_a.flac> <gapless_b.flac> <history_long.flac>
+ * (1 s, 0,25 s, 5 s, para bez przerwy, 15 s). Wyjście null trzyma tempo prawdziwego odtwarzania.
  */
 #include <stdbool.h>
 #include <stdio.h>
@@ -14,6 +15,7 @@
 #include <glib/gstdio.h>
 
 #include "controller.h"
+#include "output.h"
 #include "platform/startup.h"
 
 #define CHECK(cond)                                                                                \
@@ -35,6 +37,7 @@ static char *uri_polish; /* kopia krótkiego pod nazwą z polskimi znakami */
 static char *uri_broken; /* plik, który nie jest dźwiękiem */
 static char *uri_gap_a;  /* ciągły sinus, część 1: 55000 ramek (1247 ms), 44,1 kHz, stereo */
 static char *uri_gap_b;  /* część 2: 33200 ramek (752 ms) */
+static char *uri_15s;    /* 15 s: progi prev ponad 5 s */
 
 #define GAP_A_MS 1247
 #define GAP_B_MS 752
@@ -52,9 +55,10 @@ typedef struct {
 typedef struct {
     controller *ctl;
     GAsyncQueue *records;
-    GAsyncQueue *plays; /* played: kopie controller_play */
-    GAsyncQueue *saves; /* save: kopie controller_saved (saved_copy) */
-    gint record_queue;  /* atomowo: czy zapisywać queue_changed (domyślnie pomijane) */
+    GAsyncQueue *plays;    /* played: kopie controller_play */
+    GAsyncQueue *saves;    /* save: kopie controller_saved (saved_copy) */
+    GAsyncQueue *settings; /* setting: nazwy zmienionych ustawień */
+    gint record_queue;     /* atomowo: czy zapisywać queue_changed (domyślnie pomijane) */
 } harness;
 
 /* Kopia zgłoszenia save. */
@@ -111,6 +115,9 @@ static void on_event(void *user, const protocol_message *msg)
         r->uri = g_strdup(r->ev.track.uri);
         r->codec = g_strdup(r->ev.track.codec);
     }
+    if (r->ev.type == PROTOCOL_EVENT_SETTINGS_CHANGED)
+        r->uri = g_strdup(r->ev.settings.output_device);
+    r->ev.settings.output_device = NULL;
     r->ev.track.uri = NULL;
     r->ev.track.codec = NULL;
     g_async_queue_push(h->records, r);
@@ -153,23 +160,38 @@ static void on_save(void *user, const controller_saved *saved)
     g_async_queue_push(h->saves, copy);
 }
 
+static void on_setting(void *user, protocol_setting key, const protocol_settings *now)
+{
+    harness *h = user;
+    (void)now;
+    g_async_queue_push(h->settings, g_strdup(protocol_setting_name(key)));
+}
+
 /* `save`: czy podpiąć callback zapisu kolejki (większość testów bez). */
-static bool harness_init_with(harness *h, bool save)
+static bool harness_init_full(harness *h, bool save, const protocol_settings *settings)
 {
     h->ctl = NULL;
     h->record_queue = 0;
     h->records = g_async_queue_new_full(record_free);
     h->plays = g_async_queue_new_full(play_free);
     h->saves = g_async_queue_new_full(saved_free);
+    h->settings = g_async_queue_new_full(g_free);
     const controller_config config = {
         .output_backend = "null",
         .emit = on_event,
         .playback = on_playback,
         .played = on_played,
         .save = save ? on_save : NULL,
+        .setting = on_setting,
+        .settings = settings,
         .user = h,
     };
     return controller_new(&config, &h->ctl) == CONTROLLER_OK;
+}
+
+static bool harness_init_with(harness *h, bool save)
+{
+    return harness_init_full(h, save, NULL);
 }
 
 static bool harness_init(harness *h)
@@ -183,6 +205,7 @@ static void harness_free(harness *h)
     g_async_queue_unref(h->records);
     g_async_queue_unref(h->plays);
     g_async_queue_unref(h->saves);
+    g_async_queue_unref(h->settings);
 }
 
 /* Następne zgłoszenie played: utwór, flagi i przesłuchany czas w zakresie. */
@@ -2048,6 +2071,217 @@ out:
     return failed;
 }
 
+/* ---- ustawienia i urządzenia ------------------------------------------- */
+
+static protocol_command cmd_set_prev(int ms)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_SETTINGS_SET);
+    c.setting_key = PROTOCOL_SETTING_PREV_RESTART_MS;
+    c.setting.prev_restart_ms = ms;
+    return c;
+}
+
+static protocol_command cmd_set_device(const char *device)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_SETTINGS_SET);
+    c.setting_key = PROTOCOL_SETTING_OUTPUT_DEVICE;
+    c.setting.output_device = device;
+    return c;
+}
+
+/* settings_changed z danym urządzeniem i callback zapisu ustawienia `key`. */
+static bool expect_setting(harness *h, const char *key, const char *device, bool lost)
+{
+    record *r = next_record(h, false);
+    const bool ok = r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_SETTINGS_CHANGED &&
+                    g_strcmp0(r->uri, device) == 0 && r->ev.device_lost == lost;
+    record_free(r);
+    char *saved = g_async_queue_timeout_pop(h->settings, (guint64)EVENT_TIMEOUT_MS * 1000);
+    const bool saved_ok = g_strcmp0(saved, key) == 0;
+    g_free(saved);
+    return ok && saved_ok;
+}
+
+static bool device_is(controller *ctl, const char *device)
+{
+    protocol_response resp;
+    const bool good = run_cmd(ctl, cmd_of(PROTOCOL_CMD_SETTINGS_GET), &resp) == CONTROLLER_OK &&
+                      resp.ok && resp.result == PROTOCOL_RESULT_SETTINGS &&
+                      g_strcmp0(resp.settings.output_device, device) == 0;
+    resp_clear(&resp);
+    return good;
+}
+
+static char id_a[] = "karta-a";
+static char id_b[] = "karta-b";
+static char name_a[] = "Głośniki";
+static char name_b[] = "Słuchawki";
+static const output_device both_devices[] = {{id_a, name_a, true}, {id_b, name_b, false}};
+
+/* prev przy progu 0, 3000 i 5000 ms na tej samej pozycji. */
+static int test_prev_setting(void)
+{
+    static const struct {
+        int threshold;
+        int64_t position_ms;
+        int64_t want_index;
+    } cases[] = {
+        {0, 4500, 0},    {0, 100, 0},     {3000, 4500, 1},
+        {3000, 2900, 0}, {5000, 4500, 0}, {5000, 5500, 1},
+    };
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    char *uris[] = {uri_short, uri_15s};
+    CHECK(add(c, uris, 2));
+    for (size_t i = 0; i < G_N_ELEMENTS(cases); i++) {
+        CHECK(ok(c, cmd_set_prev(cases[i].threshold)));
+        CHECK(ok(c, cmd_play_index(1)));
+        CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+        CHECK(ok(c, cmd_seek(cases[i].position_ms)));
+        CHECK(position_of(c) == cases[i].position_ms);
+        CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+        CHECK(status_is(c, PROTOCOL_STATE_PAUSED, cases[i].want_index, 2));
+        CHECK(position_of(c) == 0);
+    }
+
+    /* Zdarzenie i zapis tylko przy zmianie wartości. */
+    drain(&h);
+    while (g_async_queue_length(h.settings) > 0)
+        g_free(g_async_queue_pop(h.settings));
+    CHECK(ok(c, cmd_set_prev(5000)));
+    CHECK(expect_silence(&h, 50));
+    CHECK(g_async_queue_length(h.settings) == 0);
+    CHECK(ok(c, cmd_set_prev(0)));
+    CHECK(expect_setting(&h, "prev_restart_ms", NULL, false));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Zmiana urządzenia w trakcie grania i na pauzie; błędne id. */
+static int test_device_switch(void)
+{
+    int failed = 0;
+    harness h;
+    protocol_response resp = {0};
+    output_null_set_devices(both_devices, G_N_ELEMENTS(both_devices));
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    CHECK(run_cmd(c, cmd_of(PROTOCOL_CMD_AUDIO_DEVICES), &resp) == CONTROLLER_OK && resp.ok);
+    CHECK(resp.result == PROTOCOL_RESULT_AUDIO_DEVICES && resp.device_count == 2);
+    CHECK(strcmp(resp.devices[1].id, id_b) == 0 && strcmp(resp.devices[1].name, name_b) == 0);
+    CHECK(resp.devices[0].is_default && !resp.devices[1].is_default);
+
+    char *uris[] = {uri_long, uri_short};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(ok(c, cmd_seek(1500)));
+    drain(&h);
+
+    /* W trakcie grania: pozycja idzie dalej od tego samego miejsca, stan i kolejka te same. */
+    const int64_t before = position_of(c);
+    const gint64 t0 = g_get_monotonic_time();
+    CHECK(ok(c, cmd_set_device(id_b)));
+    const int64_t after = position_of(c);
+    const int64_t elapsed = (g_get_monotonic_time() - t0) / 1000;
+    CHECK(before >= 1500 && after >= before && after <= before + elapsed + 60);
+    CHECK(expect_setting(&h, "output_device", id_b, false));
+    CHECK(device_is(c, id_b));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 2));
+    sleep_ms(300);
+    CHECK(position_of(c) >= after + 150);
+
+    /* Nieznane urządzenie: błąd, gra dalej poprzednie, bez zdarzenia. */
+    CHECK(fails(c, cmd_set_device("nie-ma"), PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(device_is(c, id_b));
+    CHECK(g_async_queue_length(h.settings) == 0);
+
+    /* Na pauzie pozycja nie drgnie, a wznowienie gra na nowym. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    const int64_t paused = position_of(c);
+    CHECK(ok(c, cmd_set_device(NULL)));
+    CHECK(expect_setting(&h, "output_device", NULL, false));
+    CHECK(position_of(c) == paused);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    sleep_ms(300);
+    CHECK(position_of(c) >= paused + 150);
+
+out:
+    resp_clear(&resp);
+    harness_free(&h);
+    output_null_set_devices(NULL, 0);
+    return failed;
+}
+
+/* Wybrane urządzenie znika w trakcie grania, wraca, znika przy zatrzymanym. */
+static int test_device_lost(void)
+{
+    int failed = 0;
+    harness h;
+    protocol_settings settings = PROTOCOL_SETTINGS_DEFAULT;
+    settings.output_device = id_b;
+    output_null_set_devices(both_devices, G_N_ELEMENTS(both_devices));
+    CHECK(harness_init_full(&h, false, &settings));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_long, uri_short};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(ok(c, cmd_seek(1000)));
+    CHECK(device_is(c, id_b));
+    drain(&h);
+
+    const int64_t before = position_of(c);
+    output_null_set_devices(both_devices, 1);
+    CHECK(expect_setting(&h, "output_device", NULL, true));
+    CHECK(device_is(c, NULL));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 2));
+    const int64_t after = position_of(c);
+    CHECK(after >= before && after < before + 1000);
+    sleep_ms(300);
+    CHECK(position_of(c) >= after + 150);
+
+    /* Urządzenie wraca: nic się nie przełącza. */
+    output_null_set_devices(both_devices, G_N_ELEMENTS(both_devices));
+    sleep_ms(200);
+    CHECK(g_async_queue_length(h.settings) == 0);
+    CHECK(device_is(c, NULL));
+
+    /* Zniknięcie przy zatrzymanym: zauważa je następny utwór... */
+    CHECK(ok(c, cmd_set_device(id_b)));
+    CHECK(expect_setting(&h, "output_device", id_b, false));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    drain(&h);
+    output_null_set_devices(both_devices, 1);
+    CHECK(ok(c, cmd_play_index(1)));
+    CHECK(expect_setting(&h, "output_device", NULL, true));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 2));
+
+    /* ...albo pytanie o listę urządzeń, tu na pauzie. */
+    output_null_set_devices(both_devices, G_N_ELEMENTS(both_devices));
+    CHECK(ok(c, cmd_set_device(id_b)));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    drain(&h);
+    while (g_async_queue_length(h.settings) > 0)
+        g_free(g_async_queue_pop(h.settings));
+    output_null_set_devices(both_devices, 1);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_AUDIO_DEVICES)));
+    CHECK(expect_setting(&h, "output_device", NULL, true));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 2));
+
+out:
+    harness_free(&h);
+    output_null_set_devices(NULL, 0);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -2058,9 +2292,9 @@ int main(int argc, char **argv)
         g_strfreev(args);
         return 77;
     }
-    if (argc != 6) {
+    if (argc != 7) {
         fprintf(stderr, "użycie: test_controller <1s.flac> <0,25s.flac> <5s.flac> "
-                        "<gapless_a.flac> <gapless_b.flac>\n");
+                        "<gapless_a.flac> <gapless_b.flac> <15s.flac>\n");
         g_strfreev(args);
         return 2;
     }
@@ -2088,10 +2322,11 @@ int main(int argc, char **argv)
     uri_long = uri_of(args[3]);
     uri_gap_a = uri_of(args[4]);
     uri_gap_b = uri_of(args[5]);
+    uri_15s = uri_of(args[6]);
     uri_polish = uri_of(polish);
     uri_broken = uri_of(broken);
     if (uri_short == NULL || uri_tiny == NULL || uri_long == NULL || uri_polish == NULL ||
-        uri_broken == NULL || uri_gap_a == NULL || uri_gap_b == NULL)
+        uri_broken == NULL || uri_gap_a == NULL || uri_gap_b == NULL || uri_15s == NULL)
         goto out;
 
     static int (*const tests[])(void) = {
@@ -2120,6 +2355,9 @@ int main(int argc, char **argv)
         test_gapless_edits,
         test_restore,
         test_save,
+        test_prev_setting,
+        test_device_switch,
+        test_device_lost,
     };
     failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)
@@ -2143,6 +2381,7 @@ out:
     g_free(uri_broken);
     g_free(uri_gap_a);
     g_free(uri_gap_b);
+    g_free(uri_15s);
     g_strfreev(args);
     if (failed == 0)
         printf("test_controller: OK\n");

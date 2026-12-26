@@ -711,6 +711,7 @@ static int test_album_cover(const char *base)
     int failed = 0;
     char *path = g_build_filename(base, "okładka-albumu.db", NULL);
     char *old_path = g_build_filename(base, "okładka-sprzed-migracji.db", NULL);
+    char *setting = NULL;
     db *d = NULL;
     int64_t x = 0, y = 0, z = 0;
     char *sql = NULL;
@@ -810,6 +811,19 @@ static int test_album_cover(const char *base)
     CHECK(q_int(d, "SELECT count(*) FROM plays") == 1);
     CHECK(q_int(d, "SELECT count(*) FROM queue_items") == 0);
     CHECK(q_int(d, "SELECT count(*) FROM queue_state") == 0);
+    /* Migracja 8 dokłada pustą tabelę ustawień: kolejka zostaje. */
+    CHECK(sqlite3_exec(db_handle(d),
+                       "INSERT INTO queue_items(position, uri) VALUES(0, 'local:C:/O/01.flac')",
+                       NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 8) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM queue_items") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM settings") == 0);
+    CHECK(db_setting_get(d, "prev_restart_ms", &setting) == DB_OK && setting == NULL);
+    CHECK(db_setting_set(d, "prev_restart_ms", "3000") == DB_OK);
+    CHECK(db_setting_set(d, "prev_restart_ms", "5000") == DB_OK);
+    CHECK(db_setting_get(d, "prev_restart_ms", &setting) == DB_OK);
+    CHECK(g_strcmp0(setting, "5000") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM settings") == 1);
     db_close(d);
     d = NULL;
 
@@ -826,6 +840,7 @@ out:
     search_close(reader);
     sqlite3_free(sql);
     db_close(d);
+    g_free(setting);
     g_free(old_path);
     g_free(path);
     return failed;

@@ -27,9 +27,6 @@ enum {
     CONTROLLER_ERR_CLOSED = -3, /* kontroler jest już zatrzymany */
 };
 
-/* `prev` po tylu ms utworu zaczyna go od początku zamiast przejść do poprzedniego. */
-#define CONTROLLER_PREV_RESTART_MS 3000
-
 /* Co ile w trakcie grania wychodzi zdarzenie "position". */
 #define CONTROLLER_POSITION_INTERVAL_MS 250
 
@@ -76,8 +73,11 @@ typedef struct {
 typedef struct {
     const char *output_backend; /* jak w output.h: "default", "null" albo NULL */
 
+    /* Ustawienia na start (kopiowane); NULL = PROTOCOL_SETTINGS_DEFAULT. */
+    const protocol_settings *settings;
+
     /*
-     * Oba callbacki są wołane z wątku kontrolera, zanim polecenie, które je
+     * Callbacki są wołane z wątku kontrolera, zanim polecenie, które je
      * wywołało, dostanie odpowiedź. Nie mogą blokować ani wołać controller_*().
      * Mogą być NULL.
      *
@@ -90,11 +90,14 @@ typedef struct {
      * save: kolejka do zapamiętania (terminy: CONTROLLER_SAVE_*); także przy
      * controller_stop(). Tablice i napisy ważne tylko na czas wywołania —
      * callback kopiuje je i wraca, zapis robi inny wątek.
+     * setting: ustawienie `key` ma nową wartość (settings_set albo powrót na
+     * domyślne urządzenie); do zapisania przez inny wątek, zasady jak przy save.
      */
     void (*emit)(void *user, const protocol_message *event);
     void (*playback)(void *user, bool active);
     void (*played)(void *user, const controller_play *play);
     void (*save)(void *user, const controller_saved *saved);
+    void (*setting)(void *user, protocol_setting key, const protocol_settings *now);
     void *user;
 } controller_config;
 

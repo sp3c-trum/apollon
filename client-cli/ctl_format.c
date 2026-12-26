@@ -271,6 +271,9 @@ char *ctl_format_event(const protocol_event *e)
         if (e->playlist_id > 0)
             return g_strdup_printf("playlista %" G_GINT64_FORMAT " zmieniona", e->playlist_id);
         return g_strdup("lista playlist zmieniona");
+    case PROTOCOL_EVENT_SETTINGS_CHANGED:
+        return g_strdup(e->device_lost ? "urządzenie wyjściowe zniknęło, gra domyślne systemu"
+                                       : "ustawienia zmienione");
     default:
         return NULL;
     }

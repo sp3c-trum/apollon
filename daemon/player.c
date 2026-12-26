@@ -65,6 +65,7 @@ typedef enum {
     OP_SEEK,
     OP_CLEAR_NEXT,
     OP_SKIP_TO_NEXT,
+    OP_SET_DEVICE,
 } player_op;
 
 struct player {
@@ -88,13 +89,16 @@ struct player {
     uint64_t promoted_serial; /* ostatnie przejście, po którym next_dec stał się dec */
     int64_t written;          /* ramki zapisane do bufora od ostatniego wyczyszczenia */
 
-    output *out; /* NULL, gdy urządzenie utracone i czekamy na ponowne otwarcie */
-    bool ready;  /* wątek dekodujący skończył start (wynik w open_rc) */
+    char *device;     /* wybrane urządzenie (id z output.h); NULL = domyślne systemu */
+    bool device_lost; /* wybrane zniknęło, gramy na domyślnym */
+    output *out;      /* NULL, gdy urządzenie utracone i czekamy na ponowne otwarcie */
+    bool ready;       /* wątek dekodujący skończył start (wynik w open_rc) */
     int open_rc;
     bool quit;
     bool want_playing;
     player_op op; /* zlecona operacja; OP_NONE, gdy żadnej */
     int64_t op_target;
+    const char *op_device; /* OP_SET_DEVICE: należy do czekającego wołającego */
     int op_rc;
     bool decoder_eof;      /* źródło (dec albo next_dec) skończone, a dalej nic nie ma */
     int decode_error;      /* błąd dekodera; po nim nic więcej nie dosypujemy */
@@ -224,16 +228,19 @@ static int player_map_output_error(int rc)
         return PLAYER_ERR_NOMEM;
     case OUTPUT_ERR_UNSUPPORTED:
         return PLAYER_ERR_UNSUPPORTED;
+    case OUTPUT_ERR_NO_DEVICE:
+        return PLAYER_ERR_NO_DEVICE;
     default:
         return PLAYER_ERR_OUTPUT;
     }
 }
 
-/* Wątek dekodujący, `lock` trzymany. */
-static int player_open_output(player *p)
+/* Wątek dekodujący, `lock` trzymany. Otwiera dokładnie `device` (NULL = domyślne). */
+static int player_open_device(player *p, const char *device)
 {
     const output_config config = {
         .backend = p->backend,
+        .device = device,
         .sample_rate = p->format.sample_rate,
         .channels = p->channels,
         .render = player_render,
@@ -249,6 +256,45 @@ static int player_open_output(player *p)
         }
     }
     return player_map_output_error(rc);
+}
+
+/*
+ * Wątek dekodujący, `lock` trzymany. Wybranego urządzenia nie ma w systemie:
+ * przechodzimy na domyślne i już przy nim zostajemy, choćby tamto wróciło.
+ * Urządzenie, które jest, ale się nie otwiera, to zwykły błąd (ponawiany).
+ */
+static int player_open_output(player *p)
+{
+    int rc = player_open_device(p, p->device);
+    if (rc == PLAYER_ERR_NO_DEVICE) {
+        g_clear_pointer(&p->device, g_free);
+        p->device_lost = true;
+        rc = player_open_device(p, NULL);
+    }
+    return rc;
+}
+
+/*
+ * Wątek dekodujący, `lock` trzymany. Zmienia urządzenie: bufor i pozycja
+ * zostają, więc dźwięk rusza dalej od tego samego miejsca. Gdy nowe się nie
+ * otwiera, wraca poprzednie.
+ */
+static int player_do_set_device(player *p, const char *device)
+{
+    output_close(p->out);
+    p->out = NULL;
+    p->output_broken = false;
+    const int rc = player_open_device(p, device);
+    if (rc != PLAYER_OK) {
+        p->next_reopen_at = 0; /* player_watch_output() otworzy poprzednie */
+        p->output_error = PLAYER_ERR_OUTPUT;
+        return rc;
+    }
+    g_free(p->device);
+    p->device = g_strdup(device);
+    p->device_lost = false;
+    p->output_error = PLAYER_OK;
+    return PLAYER_OK;
 }
 
 /*
@@ -456,6 +502,9 @@ static void player_do_op(player *p)
     case OP_SKIP_TO_NEXT:
         p->op_rc = player_do_skip_to_next(p);
         break;
+    case OP_SET_DEVICE:
+        p->op_rc = player_do_set_device(p, p->op_device);
+        break;
     default:
         p->op_rc = PLAYER_OK;
         break;
@@ -554,6 +603,11 @@ static gpointer player_thread(gpointer data)
 
 int player_open(const char *path, const char *output_backend, player **out)
 {
+    return player_open_on(path, output_backend, NULL, out);
+}
+
+int player_open_on(const char *path, const char *output_backend, const char *device, player **out)
+{
     if (out == NULL)
         return PLAYER_ERR_INVAL;
     *out = NULL;
@@ -596,6 +650,7 @@ int player_open(const char *path, const char *output_backend, player **out)
         capacity = min_capacity;
 
     p->backend = output_backend != NULL ? g_strdup(output_backend) : NULL;
+    p->device = g_strdup(device);
     p->chunk = malloc((size_t)PLAYER_CHUNK_FRAMES * p->channels * sizeof(float));
     if (p->chunk == NULL || ringbuf_new(capacity, &p->ring) != RINGBUF_OK) {
         player_close(p);
@@ -641,6 +696,7 @@ void player_close(player *p)
     ringbuf_free(p->ring);
     free(p->chunk);
     g_free(p->backend);
+    g_free(p->device);
     g_cond_clear(&p->cond);
     g_mutex_clear(&p->lock);
     free(p);
@@ -781,6 +837,21 @@ int player_skip_to_next(player *p)
     return rc;
 }
 
+int player_set_device(player *p, const char *device)
+{
+    if (p == NULL)
+        return PLAYER_ERR_INVAL;
+
+    g_mutex_lock(&p->lock);
+    while (p->op != OP_NONE)
+        g_cond_wait(&p->cond, &p->lock);
+    p->op_device = device;
+    const int rc = player_run_op(p, OP_SET_DEVICE, 0);
+    p->op_device = NULL;
+    g_mutex_unlock(&p->lock);
+    return rc;
+}
+
 void player_set_tap(player *p, player_tap_fn fn, void *user)
 {
     if (p == NULL)
@@ -821,6 +892,8 @@ const char *player_error_text(int code)
         return "wyjście audio nie działa";
     case PLAYER_ERR_NEXT:
         return "następnego utworu nie da się dołączyć bez przerwy";
+    case PLAYER_ERR_NO_DEVICE:
+        return "wybranego urządzenia nie ma w systemie";
     default:
         return "nieznany błąd";
     }
@@ -841,6 +914,7 @@ int player_get_status(player *p, player_status *status)
     const bool want_playing = p->want_playing;
     const int decode_error = p->decode_error;
     const int output_error = p->output_error;
+    status->device_lost = p->device_lost;
 
     /* Pozycja i licznik przejść z jednej chwili (pod licznikiem sekwencji). */
     uint64_t seq;

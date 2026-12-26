@@ -408,7 +408,14 @@ if have_flac_files
   test(
     'controller',
     test_controller,
-    args: [sine_16_44_flac, sine_mono_48_flac, sine_long_flac, gapless_a_flac, gapless_b_flac],
+    args: [
+      sine_16_44_flac,
+      sine_mono_48_flac,
+      sine_long_flac,
+      gapless_a_flac,
+      gapless_b_flac,
+      history_long_flac,
+    ],
     is_parallel: false,
     timeout: 120,
   )

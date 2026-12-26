@@ -100,7 +100,8 @@ Obiekt `track` opisuje utwór w odpowiedziach i zdarzeniach:
 | `bits_per_sample` | liczba | 0 dla kodeków stratnych |
 | `codec` | napis | `"flac"`, `"mp3"` |
 
-Tagi (tytuł, wykonawca, album) dojdą jako nowe pola razem z biblioteką.
+Tytuł, wykonawcę i album klient bierze z biblioteki po `uri` (`DATABASE.md`), a dla
+utworów kolejki — z `queue_list`.
 
 ## 4. Powitanie, role i zdarzenia
 
@@ -185,6 +186,9 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `queue_remove` | `indices` (niepusta tablica pozycji kolejki, od 0) albo zakres `from` (≥ 0) i `count` (≥ 1); opcjonalnie `queue_version` | — |
 | `queue_move` | `from` (≥ 0), `count` (≥ 1), `to` (≥ 0), opcjonalnie `queue_version` | — |
 | `status` | — | stan, patrz niżej |
+| `settings_get` | — | `settings` (obiekt) |
+| `settings_set` | `key` (napis), `value` (typ zależy od klucza) | — |
+| `audio_devices` | — | `devices` (tablica) |
 | `quit` | — | — |
 | `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
 | `library_remove_folder` | `path` | — |
@@ -210,7 +214,7 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `resume` | Wznawia z pauzy. | nic nie jest odtwarzane → `bad_state` |
 | `stop` | Zatrzymuje. Bieżąca pozycja kolejki zostaje, więc następne `play` gra ten sam utwór od początku. | — |
 | `next` | Następny utwór. Stan zostaje: grający gra dalej, wstrzymany czeka na początku nowego utworu, zatrzymany tylko zmienia bieżącą pozycję. Na ostatnim utworze: koniec kolejki. | pusta kolejka → `bad_state` |
-| `prev` | Gdy pozycja w bieżącym utworze przekracza 3000 ms: ten sam utwór od początku (bez `track_changed`, od razu `position`). W pierwszych 3000 ms albo gdy nic nie jest odtwarzane: poprzedni utwór; na pierwszym — ten sam od początku. Stan zostaje jak przy `next`. | pusta kolejka → `bad_state` |
+| `prev` | Próg to ustawienie `prev_restart_ms` (domyślnie 3000). Gdy pozycja w bieżącym utworze przekracza próg: ten sam utwór od początku (bez `track_changed`, od razu `position`). Przed progiem, przy progu 0 albo gdy nic nie jest odtwarzane: poprzedni utwór; na pierwszym — ten sam od początku. Stan zostaje jak przy `next`. | pusta kolejka → `bad_state` |
 | `seek` | Ustawia pozycję w bieżącym utworze; pozycja ponad jego długość oznacza koniec utworu. Od razu wysyła `position`. | nic nie jest odtwarzane albo utworu nie da się przewijać → `bad_state` |
 | `set_volume` | Ustawia głośność; obowiązuje także dla następnych utworów. Po starcie demona: 100. `volume` jest percepcyjne: wzmocnienie próbek = (volume/100)³ (50 ≈ −18 dB, 0 = cisza), więc klient wysyła wartość suwaka bez przeliczania. | wartość spoza 0–100 albo ułamkowa → `bad_args` (nic nie jest przycinane) |
 | `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` albo ścieżka względna → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
@@ -386,6 +390,39 @@ Folder (w wyniku `library_add_folder` i w tablicy `folders`):
 {"id":25,"cmd":"library_scan_cancel"}
 ```
 
+### Ustawienia i urządzenia wyjściowe
+
+Ustawienia odtwarzania należą do demona: trzyma je i sam zapisuje w bazie. Klient zmienia
+je wyłącznie poleceniem `settings_set`, po jednym kluczu.
+
+| `key` | `value` | Domyślnie | Znaczenie |
+| --- | --- | --- | --- |
+| `prev_restart_ms` | 0, 3000 albo 5000 | 3000 | po ilu ms utworu `prev` zaczyna go od początku; 0 = nigdy, `prev` zawsze przechodzi do poprzedniego |
+| `restore_queue` | bool | `true` | czy start demona odtwarza zapamiętaną kolejkę. `false`: po starcie kolejka jest pusta, ale zapisywanie trwa, więc włączenie działa od następnego startu |
+| `output_device` | `id` z `audio_devices` albo `null` | `null` | urządzenie wyjściowe; `null` = domyślne systemu, także gdy użytkownik zmieni je w trakcie grania |
+
+| `cmd` | Zachowanie | Błędy |
+| --- | --- | --- |
+| `settings_get` | Bieżące wartości wszystkich kluczy. | — |
+| `settings_set` | Zmienia jedno ustawienie i wysyła `settings_changed` **przed** odpowiedzią. Ta sama wartość: zwykłe `ok` bez zdarzenia. `output_device` przełącza dźwięk od razu: pozycja, stan i kolejka zostają, słychać najwyżej krótką ciszę. | nieznany klucz, zły typ, niedozwolona wartość, urządzenie, którego nie ma → `bad_args`; urządzenia nie da się otworzyć → `internal` (gra dalej poprzednie) |
+| `audio_devices` | Urządzenia, które są teraz w systemie: `id` (stałe dla karty), `name`, `default` (domyślne systemu w tej chwili). „Domyślne systemu” nie jest elementem listy — klient dokłada je jako pierwszą pozycję (`null`). | nie da się odczytać listy → `internal` |
+
+Gdy wybrane urządzenie zniknie, demon gra dalej na domyślnym systemu, ustawia
+`output_device` na `null` i wysyła `settings_changed` z `device_lost` równym `true`.
+Powrót urządzenia niczego nie przełącza. Zniknięcie w trakcie pauzy albo zatrzymania demon
+zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
+
+```
+{"id":50,"cmd":"settings_get"}
+{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null}}}
+{"id":51,"cmd":"settings_set","args":{"key":"prev_restart_ms","value":5000}}
+{"id":52,"cmd":"settings_set","args":{"key":"restore_queue","value":false}}
+{"id":53,"cmd":"settings_set","args":{"key":"output_device","value":"{0.0.0.00000000}.{a1}"}}
+{"id":54,"cmd":"settings_set","args":{"key":"output_device","value":null}}
+{"id":55,"cmd":"audio_devices"}
+{"id":55,"ok":true,"result":{"devices":[{"id":"{0.0.0.00000000}.{a1}","name":"Słuchawki (USB)","default":false}]}}
+```
+
 ### Playlisty
 
 Playlisty żyją w bazie biblioteki (`DATABASE.md`, `playlists` i `playlist_items`). Pisze
@@ -428,7 +465,7 @@ Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state`
 `status`, `added` — wynik `queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`
 i `playlist_add`, `items` — wynik `queue_list`, `folder` — `library_add_folder`,
 `folders` — `library_folders`, `scan_id` — `library_scan`, `playlist_id` —
-`playlist_create`.
+`playlist_create`, `settings` — `settings_get`, `devices` — `audio_devices`.
 
 ## 6. Zdarzenia
 
@@ -444,6 +481,7 @@ Dostają je klienci z `events` równym `true`.
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
 | `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej); ruch bieżącej pozycji niesie `track_changed` |
 | `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename` i `playlist_set_description` (lista playlist, ich nazwy i opisy); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
+| `settings_changed` | `settings` (jak w `settings_get`), `device_lost` (bool) | udane `settings_set`, które coś zmieniło; `device_lost` = `true`, gdy wybrane urządzenie zniknęło i demon sam wrócił na domyślne |
 
 ```
 {"event":"state_changed","state":"paused"}
@@ -456,6 +494,7 @@ Dostają je klienci z `events` równym `true`.
 {"event":"queue_changed","queue_version":4,"queue_length":12}
 {"event":"playlists_changed","playlist_id":null,"version":1}
 {"event":"playlists_changed","playlist_id":7,"version":2}
+{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null},"device_lost":false}
 ```
 
 **`playlists_changed`** nie niesie danych: klient czyta playlisty z bazy. `version` rośnie
@@ -512,7 +551,7 @@ wyprzedzają odpowiedź na nie, w kolejności `queue_changed`, `track_changed`,
 | `bad_state` | polecenia nie da się wykonać w obecnym stanie (np. `seek` bez utworu) |
 | `not_found` | nie ma takiego utworu, pozycji w kolejce, katalogu, folderu biblioteki, playlisty albo pozycji na playliście |
 | `internal` | błąd po stronie demona |
-| `conflict` | folder pokrywa się z folderem biblioteki dodanym wcześniej |
+| `conflict` | folder pokrywa się z folderem biblioteki dodanym wcześniej albo kolejka zmieniła się od wersji podanej w `queue_version` (`queue_insert`, `queue_remove`, `queue_move`) |
 
 Klient, który dostanie nieznany `code`, traktuje go jak `internal`.
 

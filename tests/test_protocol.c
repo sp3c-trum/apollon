@@ -728,6 +728,22 @@ static const char *const doc_examples[] = {
     "playlisty albo pozycji\"}}",
     "{\"event\":\"playlists_changed\",\"playlist_id\":null,\"version\":1}",
     "{\"event\":\"playlists_changed\",\"playlist_id\":7,\"version\":2}",
+    "{\"id\":5,\"cmd\":\"seek\",\"args\":{\"position_ms\":61500}}",
+    "{\"id\":50,\"cmd\":\"settings_get\"}",
+    "{\"id\":50,\"ok\":true,\"result\":{\"settings\":{\"prev_restart_ms\":3000,\"restore_queue\":"
+    "true,\"output_device\":null}}}",
+    "{\"id\":51,\"cmd\":\"settings_set\",\"args\":{\"key\":\"prev_restart_ms\",\"value\":5000}}",
+    "{\"id\":52,\"cmd\":\"settings_set\",\"args\":{\"key\":\"restore_queue\",\"value\":false}}",
+    "{\"id\":53,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\",\"value\":\"{0.0.0."
+    "00000000}.{a1}\"}}",
+    "{\"id\":54,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\",\"value\":null}}",
+    "{\"id\":55,\"cmd\":\"audio_devices\"}",
+    "{\"id\":55,\"ok\":true,\"result\":{\"devices\":[{\"id\":\"{0.0.0.00000000}.{a1}\",\"name\":"
+    "\"Słuchawki (USB)\",\"default\":false}]}}",
+    "{\"id\":5,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"position_ms musi być "
+    "liczbą >= 0\"}}",
+    "{\"event\":\"settings_changed\",\"settings\":{\"prev_restart_ms\":5000,\"restore_queue\":true,"
+    "\"output_device\":null},\"device_lost\":false}",
     "{\"id\":40,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/b.mp3\"],"
     "\"position\":1}}",
     "{\"id\":40,\"ok\":true,\"result\":{\"added\":1}}",
@@ -843,6 +859,37 @@ static int test_playlist_messages(void)
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION),
                  "playlist_set_description") == 0);
     CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_PLAYLISTS_CHANGED), "playlists_changed") == 0);
+    /* settings_set: nieznany klucz, zły typ, wartość spoza listy. */
+    static const struct {
+        const char *line;
+        int rc;
+    } bad_settings[] = {
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"glosnosc\",\"value\":1}}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"value\":1}}", PROTOCOL_ERR_ARGS},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"prev_restart_ms\",\"value\":2999}"
+         "}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"prev_restart_ms\",\"value\":true}"
+         "}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"restore_queue\",\"value\":1}}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\",\"value\":\"\"}}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\"}}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"event\":\"settings_changed\",\"device_lost\":false}", PROTOCOL_ERR_MESSAGE},
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(bad_settings); i++)
+        CHECK(parse_str(bad_settings[i].line, &got) == bad_settings[i].rc);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"prev_restart_ms\","
+                    "\"value\":0}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.setting_key == PROTOCOL_SETTING_PREV_RESTART_MS &&
+          got->u.command.setting.prev_restart_ms == 0);
+    protocol_message_free(got);
+    got = NULL;
     return 0;
 }
 

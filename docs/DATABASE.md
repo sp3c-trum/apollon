@@ -1,6 +1,6 @@
 # apollon — baza biblioteki
 
-Wersja schematu: **7**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
+Wersja schematu: **8**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
 jako SQL). Testy: `tests/test_db.c`.
 
 Ten dokument to kontrakt, tak jak `PROTOCOL.md`. GUI czyta bazę bezpośrednio z SQLite,
@@ -435,6 +435,20 @@ Pisze je wątek `daemon/queue_store.c` (własne połączenie, `BEGIN IMMEDIATE`)
 w całości (DELETE + INSERT w jednej transakcji, 10 000 pozycji ok. 25 ms z ASan), sam
 stan jednym `INSERT OR REPLACE`. Czyta raz, przy starcie demona.
 
+### `settings` — ustawienia demona
+
+**Wewnętrzna demona: klienci jej nie czytają.** Ustawienia dostają przez `settings_get`
+i zmieniają przez `settings_set` (`PROTOCOL.md`).
+
+| Kolumna | Typ | Opis |
+| --- | --- | --- |
+| `key` | TEXT PK | nazwa ustawienia jak w protokole |
+| `value` | TEXT NOT NULL | wartość tekstem: liczba, `true`/`false`, id urządzenia (pusty napis = domyślne systemu) |
+
+Brak wiersza oznacza wartość domyślną, więc nowe ustawienie nie wymaga migracji. Pisze ją
+wątek `daemon/settings_store.c`, czyta raz, przy starcie demona; wartość spoza protokołu
+jest pomijana z wpisem w dzienniku.
+
 ## 4. Niezmienniki
 
 Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kaskadę:
@@ -486,3 +500,4 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | 5 | indeks `plays_counted_track` na `plays(counted, track_id)` |
 | 6 | tabele `playlists` i `playlist_items`, indeks `playlist_items_order` |
 | 7 | tabele `queue_items` i `queue_state` (zapamiętana kolejka demona) |
+| 8 | tabela `settings` (ustawienia demona) |

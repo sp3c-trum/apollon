@@ -19,6 +19,7 @@
 
 #include "gain.h"
 #include "logfile.h"
+#include "output.h"
 #include "player.h"
 #include "queue.h"
 
@@ -93,7 +94,8 @@ struct controller {
     queue *q;
     player *pl; /* otwarty utwór; NULL w stanie stopped */
     protocol_state state;
-    int volume; /* 0–100 */
+    int volume;                 /* 0–100 */
+    protocol_settings settings; /* output_device: własna kopia */
 
     /* Dane bieżącego utworu; ważne, gdy został choć raz otwarty na tej pozycji. */
     bool info_valid;
@@ -191,6 +193,35 @@ static void emit(controller *c, const protocol_event *event)
     msg.kind = PROTOCOL_MSG_EVENT;
     msg.u.event = *event;
     c->config.emit(c->config.user, &msg);
+}
+
+/*
+ * Ogłasza nową wartość ustawienia `key` i oddaje ją do zapisu. `device_lost`:
+ * demon sam wrócił na domyślne urządzenie.
+ */
+static void setting_changed(controller *c, protocol_setting key, bool device_lost)
+{
+    protocol_event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = PROTOCOL_EVENT_SETTINGS_CHANGED;
+    ev.settings = c->settings;
+    ev.device_lost = device_lost;
+    emit(c, &ev);
+    if (c->config.setting != NULL)
+        c->config.setting(c->config.user, key, &c->settings);
+}
+
+/*
+ * Wybranego urządzenia nie ma: ustawienie wraca na „domyślne systemu” na stałe,
+ * więc powrót urządzenia niczego sam nie przełączy.
+ */
+static void forget_device(controller *c)
+{
+    logfile_write(LOGFILE_WARNING, "urządzenie wyjściowe zniknęło (%s): gra domyślne systemu",
+                  c->settings.output_device);
+    g_free((char *)c->settings.output_device);
+    c->settings.output_device = NULL;
+    setting_changed(c, PROTOCOL_SETTING_OUTPUT_DEVICE, true);
 }
 
 static int64_t current_position_ms(controller *c)
@@ -424,7 +455,7 @@ static int open_current(controller *c, bool playing)
         return PLAYER_ERR_IO;
 
     player *pl = NULL;
-    int rc = player_open(path, c->backend, &pl);
+    int rc = player_open_on(path, c->backend, c->settings.output_device, &pl);
     g_free(path);
     if (rc != PLAYER_OK)
         return rc;
@@ -443,6 +474,9 @@ static int open_current(controller *c, bool playing)
         player_close(pl);
         return rc;
     }
+
+    if (st.device_lost && c->settings.output_device != NULL)
+        forget_device(c);
 
     c->pl = pl;
     c->info_valid = true;
@@ -644,7 +678,9 @@ static void cmd_prev(controller *c, protocol_response *resp)
     }
 
     const bool playing = c->state == PROTOCOL_STATE_PLAYING;
-    const bool restart = current_position_ms(c) > CONTROLLER_PREV_RESTART_MS;
+    /* 0 = nigdy od początku: prev zawsze przechodzi do poprzedniego. */
+    const int threshold = c->settings.prev_restart_ms;
+    const bool restart = threshold > 0 && current_position_ms(c) > threshold;
     if (restart) {
         account_now(c);
         if (player_seek(c->pl, 0) == PLAYER_OK) {
@@ -1009,6 +1045,108 @@ static void cmd_queue_list(controller *c, const protocol_command *cmd, protocol_
     resp->item_count = (size_t)count;
 }
 
+static void cmd_settings_get(controller *c, protocol_response *resp)
+{
+    resp->result = PROTOCOL_RESULT_SETTINGS;
+    resp->settings = c->settings;
+    resp->settings.output_device = g_strdup(c->settings.output_device);
+}
+
+/* Czy urządzenie o tym id jest teraz w systemie. */
+static bool device_present(const output_device *devices, size_t count, const char *id)
+{
+    for (size_t i = 0; i < count; i++) {
+        if (strcmp(devices[i].id, id) == 0)
+            return true;
+    }
+    return false;
+}
+
+static void cmd_set_device(controller *c, const char *device, protocol_response *resp)
+{
+    if (device != NULL) {
+        output_device *devices = NULL;
+        size_t count = 0;
+        const int rc = output_devices(c->backend, &devices, &count);
+        const bool present = rc == OUTPUT_OK && device_present(devices, count, device);
+        output_devices_free(devices, count);
+        if (!present) {
+            fail(resp, PROTOCOL_ERROR_BAD_ARGS, "nie ma takiego urządzenia wyjściowego");
+            return;
+        }
+    }
+    /* Nic nie jest otwarte: urządzenie sprawdzi dopiero następny utwór. */
+    if (c->pl != NULL) {
+        const int rc = player_set_device(c->pl, device);
+        if (rc != PLAYER_OK) {
+            logfile_write(LOGFILE_ERROR, "zmiana urządzenia na %s: %s",
+                          device != NULL ? device : "domyślne", player_error_text(rc));
+            fail(resp, PROTOCOL_ERROR_INTERNAL, "nie da się otworzyć tego urządzenia");
+            return;
+        }
+    }
+    g_free((char *)c->settings.output_device);
+    c->settings.output_device = g_strdup(device);
+    logfile_write(LOGFILE_INFO, "urządzenie wyjściowe: %s", device != NULL ? device : "domyślne");
+    setting_changed(c, PROTOCOL_SETTING_OUTPUT_DEVICE, false);
+}
+
+/* Ta sama wartość: zwykłe ok, bez zdarzenia i bez zapisu. */
+static void cmd_settings_set(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    const protocol_settings *value = &cmd->setting;
+    switch (cmd->setting_key) {
+    case PROTOCOL_SETTING_PREV_RESTART_MS:
+        if (value->prev_restart_ms == c->settings.prev_restart_ms)
+            return;
+        c->settings.prev_restart_ms = value->prev_restart_ms;
+        setting_changed(c, cmd->setting_key, false);
+        break;
+    case PROTOCOL_SETTING_RESTORE_QUEUE:
+        if (value->restore_queue == c->settings.restore_queue)
+            return;
+        c->settings.restore_queue = value->restore_queue;
+        setting_changed(c, cmd->setting_key, false);
+        break;
+    case PROTOCOL_SETTING_OUTPUT_DEVICE:
+        if (g_strcmp0(value->output_device, c->settings.output_device) != 0)
+            cmd_set_device(c, value->output_device, resp);
+        break;
+    default:
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS, "nieznane ustawienie");
+        break;
+    }
+}
+
+static void cmd_audio_devices(controller *c, protocol_response *resp)
+{
+    output_device *devices = NULL;
+    size_t count = 0;
+    if (output_devices(c->backend, &devices, &count) != OUTPUT_OK) {
+        fail(resp, PROTOCOL_ERROR_INTERNAL, "nie da się odczytać listy urządzeń");
+        return;
+    }
+    /* Nic nie gra, więc zniknięcia wybranego nikt jeszcze nie zauważył. */
+    const char *selected = c->settings.output_device;
+    if (selected != NULL && c->state != PROTOCOL_STATE_PLAYING &&
+        !device_present(devices, count, selected)) {
+        if (c->pl != NULL)
+            player_set_device(c->pl, NULL);
+        forget_device(c);
+    }
+    resp->result = PROTOCOL_RESULT_AUDIO_DEVICES;
+    if (count > 0) {
+        resp->devices = g_new0(protocol_audio_device, count);
+        for (size_t i = 0; i < count; i++) {
+            resp->devices[i].id = g_steal_pointer(&devices[i].id);
+            resp->devices[i].name = g_steal_pointer(&devices[i].name);
+            resp->devices[i].is_default = devices[i].is_default;
+        }
+        resp->device_count = count;
+    }
+    output_devices_free(devices, count);
+}
+
 static void execute(controller *c, const protocol_command *cmd, protocol_response *resp)
 {
     switch (cmd->cmd) {
@@ -1062,6 +1200,15 @@ static void execute(controller *c, const protocol_command *cmd, protocol_respons
         break;
     case PROTOCOL_CMD_QUEUE_MOVE:
         cmd_queue_move(c, cmd, resp);
+        break;
+    case PROTOCOL_CMD_SETTINGS_GET:
+        cmd_settings_get(c, resp);
+        break;
+    case PROTOCOL_CMD_SETTINGS_SET:
+        cmd_settings_set(c, cmd, resp);
+        break;
+    case PROTOCOL_CMD_AUDIO_DEVICES:
+        cmd_audio_devices(c, resp);
         break;
     default:
         /* hello i quit obsługuje serwer IPC. */
@@ -1212,6 +1359,8 @@ static void tick(controller *c)
     if (player_get_status(c->pl, &st) != PLAYER_OK)
         return;
     account(c, &st);
+    if (st.device_lost && c->settings.output_device != NULL)
+        forget_device(c);
 
     /*
      * Utwór dograł albo plik padł w trakcie: następny. Utracone wyjście audio
@@ -1271,8 +1420,10 @@ static gpointer controller_thread(gpointer data)
 
         if (r != NULL) {
             if (r->kind == REQ_STOP) {
-                /* Kolejka i miejsce w utworze do zapamiętania, póki utwór jest otwarty. */
-                if (c->config.save != NULL)
+                /* Kolejka i miejsce w utworze do zapamiętania, póki utwór jest otwarty.
+                 * Wersja 0: kolejki nikt nie ruszył ani nie odtworzył (restore_queue
+                 * wyłączone) — zapamiętana wcześniej zostaje w bazie. */
+                if (c->config.save != NULL && queue_version(c->q) > 0)
                     save_now(c, queue_version(c->q) != c->saved_version, g_get_monotonic_time());
                 /* Bez zdarzeń: nikt już nie słucha. Historia dostaje ostatni wpis. */
                 close_track(c, END_STOPPED);
@@ -1354,6 +1505,9 @@ int controller_new(const controller_config *config, controller **out)
     c->config.output_backend = c->backend;
     c->state = PROTOCOL_STATE_STOPPED;
     c->volume = PROTOCOL_VOLUME_MAX;
+    c->settings = config->settings != NULL ? *config->settings : PROTOCOL_SETTINGS_DEFAULT;
+    c->settings.output_device = g_strdup(c->settings.output_device);
+    c->config.settings = NULL;
     c->duration_ms = -1;
     c->total_frames = -1;
     c->saved_index = -1;
@@ -1470,5 +1624,6 @@ void controller_free(controller *c)
     queue_free(c->q);
     g_async_queue_unref(c->inbox);
     g_free(c->backend);
+    g_free((char *)c->settings.output_device);
     free(c);
 }

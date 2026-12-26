@@ -293,9 +293,19 @@ static const char migration_7[] = "CREATE TABLE queue_items ("
                                   "  saved_at INTEGER NOT NULL"
                                   ");";
 
+/*
+ * Ustawienia demona (M7). Klucze i wartości jak w settings_get (PROTOCOL.md),
+ * wartość zapisana tekstem. Brak wiersza = wartość domyślna z kodu, więc nowe
+ * ustawienie nie wymaga migracji.
+ */
+static const char migration_8[] = "CREATE TABLE settings ("
+                                  "  key TEXT PRIMARY KEY,"
+                                  "  value TEXT NOT NULL"
+                                  ");";
+
 const db_migration db_migrations[] = {
     {1, migration_1}, {2, migration_2}, {3, migration_3}, {4, migration_4},
-    {5, migration_5}, {6, migration_6}, {7, migration_7},
+    {5, migration_5}, {6, migration_6}, {7, migration_7}, {8, migration_8},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 
@@ -335,6 +345,8 @@ typedef enum {
     STMT_QUEUE_STATE_SET,
     STMT_QUEUE_ITEMS,
     STMT_QUEUE_STATE,
+    STMT_SETTING_SET,
+    STMT_SETTING_GET,
     STMT_COUNT,
 } stmt_id;
 
@@ -424,6 +436,8 @@ static const char *const stmt_sql[STMT_COUNT] = {
                              " saved_at) VALUES(1, ?1, ?2, ?3)",
     [STMT_QUEUE_ITEMS] = "SELECT uri, play_next FROM queue_items ORDER BY position",
     [STMT_QUEUE_STATE] = "SELECT queue_index, position_ms FROM queue_state WHERE id = 1",
+    [STMT_SETTING_SET] = "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
+    [STMT_SETTING_GET] = "SELECT value FROM settings WHERE key = ?1",
 };
 
 struct db {
@@ -1834,6 +1848,43 @@ int db_queue_save(db *d, bool items, char *const *uris, const uint8_t *next, siz
         rc = stmt_run(d, state, NULL);
     }
     return write_end(d, own, rc);
+}
+
+int db_setting_set(db *d, const char *key, const char *value)
+{
+    const int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (key == NULL || value == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *s = stmt_get(d, STMT_SETTING_SET);
+    if (s == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_text(s, 1, key, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(s, 2, value, -1, SQLITE_TRANSIENT);
+    return stmt_run(d, s, NULL);
+}
+
+int db_setting_get(db *d, const char *key, char **out)
+{
+    if (out == NULL)
+        return DB_ERR_INVAL;
+    *out = NULL;
+    if (d == NULL || key == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *s = stmt_get(d, STMT_SETTING_GET);
+    if (s == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_text(s, 1, key, -1, SQLITE_TRANSIENT);
+    const int step = sqlite3_step(s);
+    if (step == SQLITE_ROW)
+        *out = g_strdup((const char *)sqlite3_column_text(s, 0));
+    const int rc = step == SQLITE_ROW || step == SQLITE_DONE
+                       ? DB_OK
+                       : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(s);
+    sqlite3_clear_bindings(s);
+    return rc;
 }
 
 void db_queue_clear(db_queue *q)

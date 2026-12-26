@@ -76,6 +76,9 @@ typedef enum {
     PROTOCOL_CMD_QUEUE_PLAY_NEXT,
     PROTOCOL_CMD_QUEUE_REMOVE,
     PROTOCOL_CMD_QUEUE_MOVE,
+    PROTOCOL_CMD_SETTINGS_GET,
+    PROTOCOL_CMD_SETTINGS_SET,
+    PROTOCOL_CMD_AUDIO_DEVICES,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -88,6 +91,7 @@ typedef enum {
     PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED,
     PROTOCOL_EVENT_QUEUE_CHANGED,
     PROTOCOL_EVENT_PLAYLISTS_CHANGED,
+    PROTOCOL_EVENT_SETTINGS_CHANGED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -132,6 +136,8 @@ typedef enum {
     PROTOCOL_RESULT_SCAN,
     PROTOCOL_RESULT_QUEUE_LIST,
     PROTOCOL_RESULT_PLAYLIST,
+    PROTOCOL_RESULT_SETTINGS,
+    PROTOCOL_RESULT_AUDIO_DEVICES,
 } protocol_result_kind;
 
 /* queue_list: domyślna i największa liczba elementów na stronę. */
@@ -171,6 +177,32 @@ typedef struct {
     int64_t duration_ms; /* -1 = nieznany */
     bool next;           /* dodany przez queue_play_next i jeszcze nie minięty */
 } protocol_queue_item;
+
+/* Ustawienia demona (settings_get, settings_set, settings_changed). */
+typedef enum {
+    PROTOCOL_SETTING_PREV_RESTART_MS,
+    PROTOCOL_SETTING_RESTORE_QUEUE,
+    PROTOCOL_SETTING_OUTPUT_DEVICE,
+    PROTOCOL_SETTING_COUNT,
+} protocol_setting;
+
+typedef struct {
+    /* 0 (prev zawsze przechodzi do poprzedniego), 3000 albo 5000 */
+    int prev_restart_ms;
+    bool restore_queue;
+    const char *output_device; /* id z audio_devices; NULL = domyślne systemu (null) */
+} protocol_settings;
+
+/* Wartości, dopóki nikt ich nie zmienił. */
+#define PROTOCOL_SETTINGS_DEFAULT                                                                  \
+    ((protocol_settings){.prev_restart_ms = 3000, .restore_queue = true, .output_device = NULL})
+
+/* Urządzenie wyjściowe (wynik audio_devices). */
+typedef struct {
+    const char *id;
+    const char *name;
+    bool is_default; /* domyślne urządzenie systemu w tej chwili */
+} protocol_audio_device;
 
 /* Liczniki skanu biblioteki (zdarzenia library_scan_*). */
 typedef struct {
@@ -258,6 +290,10 @@ typedef struct {
     int64_t move_from;
     int64_t move_count;
     int64_t move_to;
+
+    /* settings_set: znaczenie ma tylko pole `setting` wskazane przez setting_key */
+    protocol_setting setting_key;
+    protocol_settings setting;
 } protocol_command;
 
 typedef struct {
@@ -309,6 +345,13 @@ typedef struct {
 
     /* PROTOCOL_RESULT_PLAYLIST (playlist_create) */
     int64_t playlist_id;
+
+    /* PROTOCOL_RESULT_SETTINGS */
+    protocol_settings settings;
+
+    /* PROTOCOL_RESULT_AUDIO_DEVICES: `device_count` elementów (może być 0 i NULL) */
+    protocol_audio_device *devices;
+    size_t device_count;
 } protocol_response;
 
 typedef struct {
@@ -340,6 +383,11 @@ typedef struct {
      * version rośnie przy każdej zmianie playlist w tym procesie demona */
     int64_t playlist_id;
     int64_t playlists_version;
+
+    /* settings_changed: wszystkie ustawienia; device_lost = wybrane urządzenie
+     * zniknęło i demon sam wrócił na domyślne systemu */
+    protocol_settings settings;
+    bool device_lost;
 } protocol_event;
 
 typedef struct {
@@ -350,6 +398,9 @@ typedef struct {
         protocol_event event;
     } u;
 } protocol_message;
+
+/* Czy wszystkie wartości są dozwolone (zakresy przy protocol_settings). */
+bool protocol_settings_valid(const protocol_settings *s);
 
 /* Co udało się ustalić o linii, także gdy protocol_parse() zwróciło błąd. */
 typedef struct {
@@ -418,6 +469,7 @@ protocol_error_code protocol_error_from_result(int result);
 /* Nazwy używane w JSON-ie; NULL dla wartości spoza zakresu. */
 const char *protocol_cmd_name(protocol_cmd cmd);
 const char *protocol_event_name(protocol_event_type type);
+const char *protocol_setting_name(protocol_setting key);
 const char *protocol_role_name(protocol_role role);
 const char *protocol_state_name(protocol_state state);
 const char *protocol_error_name(protocol_error_code code);
