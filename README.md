@@ -22,14 +22,20 @@ Pliki lokalne w centrum, FLAC jako format pierwszej klasy, dźwięk od razu po k
 
 apollon to odtwarzacz dla tych, którzy trzymają muzykę na dysku i chcą, żeby po
 prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
-10 000 utworów. Wygląd jest nowoczesny i ciemny, inspirowany Sonorą.
+10 000 utworów. Wygląd jest nowoczesny, inspirowany Sonorą: ciemny, jasny albo
+własny motyw.
 
 - **FLAC i MP3**, do 24 bit / 192 kHz, odtwarzanie **bez przerw (gapless)**.
 - **Biblioteka**: skaner folderów, tagi, okładki w trzech rozmiarach,
   historia odsłuchań, wyszukiwanie pełnotekstowe.
 - **GUI** w GTK 4 + libadwaita: Albumy, Wykonawcy, Utwory, widok albumu,
   „Teraz odtwarzane”, pasek odtwarzania i skróty klawiszowe.
-- **Playlisty**: mozaika okładek, zmiana kolejności przeciąganiem, menu
+- **Motywy**: Ciemny, Jasny, Czarny OLED i Automatyczny (wg trybu Windows) oraz
+  własne pliki CSS przeładowywane na żywo. Akcent, poświata i tło „Teraz
+  odtwarzane” biorą kolory z okładki, z pilnowanym kontrastem tekstu.
+- **Ustawienia** (Ctrl+,): wygląd, foldery biblioteki, urządzenie wyjściowe
+  przełączane w trakcie grania, pamięć kolejki, powiadomienia, lista skrótów.
+- **Playlisty**: mozaika okładek albo własna okładka z pliku JPEG/PNG, zmiana kolejności przeciąganiem, menu
   kontekstowe „Dodaj do playlisty” w każdym widoku, przeciąganie utworów
   i albumów na playlistę w panelu. Import i eksport **M3U/M3U8** (także stare
   .m3u w CP1250); pliki spoza biblioteki z importu też grają.
@@ -81,7 +87,8 @@ połączeniem z demonem.
   więc wersja na Linuksa to nowa implementacja tej warstwy, nie przepisywanie.
 
 Protokół IPC: [docs/PROTOCOL.md](docs/PROTOCOL.md) · baza biblioteki:
-[docs/DATABASE.md](docs/DATABASE.md) · wygląd: [docs/DESIGN.md](docs/DESIGN.md).
+[docs/DATABASE.md](docs/DATABASE.md) · wygląd: [docs/DESIGN.md](docs/DESIGN.md) ·
+własne motywy: [docs/THEMES.md](docs/THEMES.md).
 
 ## Budowanie
 
@@ -112,8 +119,8 @@ zapytania biblioteki, wyszukiwanie, zapis kolejki) są poza domyślnym przebiegi
 
 **Powiadomienia.** Przy pierwszym powiadomieniu apollon rejestruje swój
 identyfikator aplikacji w `HKCU\Software\Classes\AppUserModelId` (tego
-wymaga Windows dla programów spoza Microsoft Store). Wyłączenie:
-`[notifications] enabled=false` w `%APPDATA%\apollon\gui.ini`.
+wymaga Windows dla programów spoza Microsoft Store). Wyłączysz je
+w Ustawieniach → Powiadomienia.
 
 **Font.** Interfejs używa kroju [Inter](https://rsms.me/inter/) zainstalowanego
 w systemie (pliki w `third_party/inter`; zainstaluje go instalator w M10).
@@ -153,16 +160,16 @@ Pełna lista: `apollonctl` bez argumentów.
 
 ## Stan i plan
 
-Gotowe: **M0–M6** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
+Gotowe: **M0–M7** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
 z albumami, wykonawcami, utworami, „Teraz odtwarzane”, płynnością i szybkim
 startem, nakładka multimediów Windows, klawisze multimedialne, miniodtwarzacz,
-powiadomienia, playlisty z importem i eksportem M3U, przestawialna kolejka
-z pamięcią po restarcie i globalne wyszukiwanie. Dalej: motywy i kolor akcentu
-z okładki (M7), teksty i ReplayGain (M8), serwer Subsonic (M9), instalator
-(M10), statystyki i podsumowanie roku (M11).
+powiadomienia, playlisty z własnymi okładkami oraz importem i eksportem M3U,
+przestawialna kolejka z pamięcią po restarcie, globalne wyszukiwanie, motywy
+z kolorami z okładki i okno ustawień. Dalej: teksty i ReplayGain (M8), serwer
+Subsonic (M9), instalator (M10), statystyki i podsumowanie roku (M11).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
-raport ostatniego cyklu: [docs/M6 cycle.md](docs/M6%20cycle.md).
+raport cyklu M6: [docs/M6 cycle.md](docs/M6%20cycle.md).
 
 <table>
 <tr>
