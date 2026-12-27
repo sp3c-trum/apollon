@@ -216,4 +216,10 @@ char *ui_text_search_track(const char *artist);
 char *ui_text_search_artist(void);
 char *ui_text_search_playlist(int64_t tracks);
 
+/*
+ * Błąd pliku motywu: „Błąd w motywie X, linia N”; line <= 0 — „Nie można
+ * wczytać motywu X”. g_free().
+ */
+char *ui_text_theme_error(const char *name, int line);
+
 #endif

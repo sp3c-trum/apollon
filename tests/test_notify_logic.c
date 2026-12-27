@@ -82,6 +82,11 @@ static void test_disabled(void)
     CHECK(!notify_logic_state(&l, PROTOCOL_STATE_PAUSED, false));
     CHECK(!notify_logic_track(&l, true, 2, C, false));
     CHECK(!notify_logic_state(&l, PROTOCOL_STATE_PLAYING, false));
+    /* Przełącznik w ustawieniach (M7.6) działa od następnego utworu. */
+    notify_logic_set_enabled(&l, true);
+    CHECK(notify_logic_track(&l, true, 3, B, false));
+    notify_logic_set_enabled(&l, false);
+    CHECK(!notify_logic_track(&l, true, 4, C, false));
     notify_logic_clear(&l);
 }
 

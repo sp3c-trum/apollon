@@ -67,6 +67,21 @@ void theme_header_clear(theme_header *h); /* NULL dozwolony */
 bool theme_file_token_color(const char *text, size_t len, const char *name, cover_rgb *out,
                             float *alpha);
 
+/*
+ * Kolory miniatury motywu w ustawieniach (theme_preview.h), nieprzezroczyste:
+ * tokeny z alfą złożone na window_bg.
+ */
+typedef struct {
+    cover_rgb window_bg, sidebar_bg, surface, surface_bar, raised;
+    cover_rgb text, text_2, accent, on_accent;
+} theme_colors;
+
+/*
+ * Kolory z treści motywu. Token, którego motyw nie ma (albo ma w postaci,
+ * której parser nie czyta), bierze się z `defaults` — bloku tokenów style.css.
+ */
+void theme_file_colors(const char *text, size_t len, const char *defaults, theme_colors *out);
+
 /* Id z nazwy pliku („Mój motyw.css” → „Mój motyw”); NULL, gdy to nie .css. g_free(). */
 char *theme_file_id(const char *basename);
 

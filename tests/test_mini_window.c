@@ -9,6 +9,8 @@
  *    z nazwy pliku, ikona/tooltip play, czas i suwak — te same w mini
  *    i w pasku głównego okna; przełączanie mini → główne → mini (Ctrl+M =
  *    akcja app.toggle-mini), aktywacja przy samym mini pokazuje główne;
+ *  - skróty aplikacji z tabeli mają akcje, a „Ustawienia” (app.preferences)
+ *    czytają wartości z tego demona;
  *  - zamknięcie głównego okna przy otwartym mini: połączenie z demonem
  *    zostaje (te same połączenia, demon odpowiada);
  *  - tooltipy i etykiety dostępności przycisków mini, „Zamknij apollon” /
@@ -38,6 +40,8 @@
 #include "platform/window.h"
 #include "player_bar.h"
 #include "protocol.h"
+#include "settings_dialog.h"
+#include "shortcuts.h"
 
 static int failed;
 
@@ -247,6 +251,44 @@ static bool progress_tall(gpointer data)
 
 /* ---- polecenia przez osobnego klienta ---------------------------------------- */
 
+/* Skróty aplikacji (shortcuts.h): akcja istnieje w aplikacji albo w oknie i ma akcel. */
+static bool shortcuts_have_actions(void)
+{
+    bool ok = true;
+    for (guint i = 0; i < gui_shortcuts_count(); i++) {
+        const gui_shortcut *s = gui_shortcuts_get(i);
+        if ((s->scopes & GUI_SHORTCUT_APP) == 0)
+            continue;
+        const char *name = strchr(s->id, '.') + 1;
+        GActionMap *map = g_str_has_prefix(s->id, "app.")
+                              ? G_ACTION_MAP(the_app)
+                              : G_ACTION_MAP(apollon_app_get_main_window(the_app));
+        char **accels = gtk_application_get_accels_for_action(GTK_APPLICATION(the_app), s->id);
+        if (g_action_map_lookup_action(map, name) == NULL || accels[0] == NULL) {
+            fprintf(stderr, "skrót bez akcji albo akcelu: %s\n", s->id);
+            ok = false;
+        }
+        g_strfreev(accels);
+    }
+    return ok;
+}
+
+static bool settings_loaded(gpointer data)
+{
+    (void)data;
+    ApollonSettingsDialog *d = apollon_app_get_settings_dialog(the_app);
+    GObject *row =
+        gtk_widget_get_template_child(GTK_WIDGET(d), APOLLON_TYPE_SETTINGS_DIALOG, "prev_row");
+    return gtk_widget_is_sensitive(GTK_WIDGET(row)) &&
+           adw_combo_row_get_selected(ADW_COMBO_ROW(row)) == 1;
+}
+
+static bool settings_gone(gpointer data)
+{
+    (void)data;
+    return apollon_app_get_settings_dialog(the_app) == NULL;
+}
+
 static bool command(const char *cmd, const char *args)
 {
     char *json =
@@ -378,6 +420,14 @@ static gboolean scenario(gpointer data)
     }
 
     /* 4. Główne → mini (przycisk paska = ta sama akcja): główne schowane, nie zamknięte. */
+    /* Każdy skrót aplikacji z tabeli ma akcję i akcel; Ctrl+, otwiera ustawienia. */
+    CHECK(shortcuts_have_actions());
+    g_action_group_activate_action(G_ACTION_GROUP(the_app), "preferences", NULL);
+    CHECK(apollon_app_get_settings_dialog(the_app) != NULL);
+    CHECK(spin_until(settings_loaded, NULL, 10000)); /* wartości z prawdziwego demona */
+    adw_dialog_force_close(ADW_DIALOG(apollon_app_get_settings_dialog(the_app)));
+    CHECK(spin_until(settings_gone, NULL, 5000));
+
     g_action_group_activate_action(G_ACTION_GROUP(the_app), "toggle-mini", NULL);
     CHECK(spin_until(main_hidden_mini_shown, NULL, 10000));
     mini = apollon_app_get_mini_window(the_app);

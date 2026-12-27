@@ -317,28 +317,57 @@
                             </property>
                           </object>
                         </child>
+                        <!-- Stan połączenia i biblioteki, obok wejście do ustawień (§5). -->
                         <child>
-                          <object class="GtkLabel" id="connection_label">
-                            <property name="xalign">0</property>
-                            <property name="wrap">True</property>
-                            <property name="wrap-mode">word-char</property>
-                            <property name="label" translatable="yes">Łączę z apollond…</property>
+                          <object class="GtkBox">
                             <style>
-                              <class name="caption"/>
-                              <class name="library-status"/>
+                              <class name="sidebar-footer"/>
                             </style>
-                          </object>
-                        </child>
-                        <child>
-                          <object class="GtkLabel" id="library_label">
-                            <property name="xalign">0</property>
-                            <property name="wrap">True</property>
-                            <property name="wrap-mode">word-char</property>
-                            <property name="visible">False</property>
-                            <style>
-                              <class name="caption"/>
-                              <class name="library-status"/>
-                            </style>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="orientation">vertical</property>
+                                <property name="hexpand">True</property>
+                                <property name="valign">center</property>
+                                <child>
+                                  <object class="GtkLabel" id="connection_label">
+                                    <property name="xalign">0</property>
+                                    <property name="wrap">True</property>
+                                    <property name="wrap-mode">word-char</property>
+                                    <property name="label" translatable="yes">Łączę z apollond…</property>
+                                    <style>
+                                      <class name="caption"/>
+                                      <class name="library-status"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="library_label">
+                                    <property name="xalign">0</property>
+                                    <property name="wrap">True</property>
+                                    <property name="wrap-mode">word-char</property>
+                                    <property name="visible">False</property>
+                                    <style>
+                                      <class name="caption"/>
+                                      <class name="library-status"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="settings_button">
+                                <property name="icon-name">emblem-system-symbolic</property>
+                                <property name="valign">end</property>
+                                <property name="action-name">app.preferences</property>
+                                <property name="tooltip-text" translatable="yes">Ustawienia (Ctrl+,)</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Ustawienia</property>
+                                </accessibility>
+                                <style>
+                                  <class name="sidebar-settings"/>
+                                </style>
+                              </object>
+                            </child>
                           </object>
                         </child>
                       </object>

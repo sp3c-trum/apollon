@@ -13,9 +13,11 @@
 /* Motyw na liście: nagłówek i źródło (zasób albo plik). */
 typedef struct {
     theme_header header;
-    char *resource; /* wbudowany: ścieżka zasobu (NULL także dla „auto”) */
-    char *path;     /* własny: ścieżka pliku (UTF-8) */
-    int order;      /* wbudowane: pozycja w BUILTINS; własne: G_MAXINT */
+    char *resource;   /* wbudowany: ścieżka zasobu (NULL także dla „auto”) */
+    char *path;       /* własny: ścieżka pliku (UTF-8) */
+    int order;        /* wbudowane: pozycja w BUILTINS; własne: G_MAXINT */
+    gboolean checked; /* apollon_theme_manager_check: wynik w bad_line */
+    int bad_line;
 } theme_entry;
 
 /*
@@ -56,7 +58,7 @@ struct _ApollonThemeManager {
 G_DEFINE_FINAL_TYPE(ApollonThemeManager, apollon_theme_manager, G_TYPE_OBJECT)
 G_DEFINE_QUARK(apollon - theme - error - quark, apollon_theme_error)
 
-enum { SIGNAL_APPLIED, SIGNAL_ERROR, N_SIGNALS };
+enum { SIGNAL_APPLIED, SIGNAL_ERROR, SIGNAL_CHANGED, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 static void entry_free(gpointer data)
@@ -199,31 +201,37 @@ static void on_parsing_error(GtkCssProvider *provider, GtkCssSection *section, c
     }
 }
 
-/* Nazwy tokenów z bloku „tokeny” w style.css (bez „--”); raz na proces. */
+/* Blok „tokeny” ze style.css (wartości domyślne); raz na proces. */
+static const char *default_tokens(void)
+{
+    static char *block;
+    if (block != NULL)
+        return block;
+    GBytes *css = g_resources_lookup_data("/io/github/sp3c_trum/Apollon/style.css",
+                                          G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+    const char *text = css != NULL ? g_bytes_get_data(css, NULL) : NULL;
+    const char *begin = text != NULL ? strstr(text, "/* tokeny: początek") : NULL;
+    const char *end = begin != NULL ? strstr(begin, "/* tokeny: koniec */") : NULL;
+    block = end != NULL ? g_strndup(begin, (gsize)(end - begin)) : g_strdup("");
+    if (css != NULL)
+        g_bytes_unref(css);
+    return block;
+}
+
+/* Nazwy tokenów z tego bloku (bez „--”); raz na proces. */
 static GHashTable *known_tokens(void)
 {
     static GHashTable *names;
     if (names != NULL)
         return names;
     names = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    GBytes *css = g_resources_lookup_data("/io/github/sp3c_trum/Apollon/style.css",
-                                          G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
-    const char *text = css != NULL ? g_bytes_get_data(css, NULL) : NULL;
-    const char *begin = text != NULL ? strstr(text, "/* tokeny: początek") : NULL;
-    const char *end = begin != NULL ? strstr(begin, "/* tokeny: koniec */") : NULL;
-    if (end != NULL) {
-        GRegex *re = g_regex_new("^\\s*--([a-z0-9-]+)\\s*:", G_REGEX_MULTILINE, 0, NULL);
-        char *block = g_strndup(begin, (gsize)(end - begin));
-        GMatchInfo *mi = NULL;
-        for (g_regex_match(re, block, 0, &mi); g_match_info_matches(mi);
-             g_match_info_next(mi, NULL))
-            g_hash_table_add(names, g_match_info_fetch(mi, 1));
-        g_match_info_free(mi);
-        g_free(block);
-        g_regex_unref(re);
-    }
-    if (css != NULL)
-        g_bytes_unref(css);
+    GRegex *re = g_regex_new("^\\s*--([a-z0-9-]+)\\s*:", G_REGEX_MULTILINE, 0, NULL);
+    GMatchInfo *mi = NULL;
+    for (g_regex_match(re, default_tokens(), 0, &mi); g_match_info_matches(mi);
+         g_match_info_next(mi, NULL))
+        g_hash_table_add(names, g_match_info_fetch(mi, 1));
+    g_match_info_free(mi);
+    g_regex_unref(re);
     return names;
 }
 
@@ -271,6 +279,32 @@ static int check_tokens(const char *text, gsize len, char **message)
     return bad;
 }
 
+/*
+ * Treść motywu → dostawca (jeszcze nigdzie niepodpięty). NULL przy błędzie:
+ * *line i *message (g_free()) mówią, co jest nie tak.
+ */
+static GtkCssProvider *build_provider(GBytes *bytes, int *line, char **message)
+{
+    gsize len = 0;
+    const char *text = g_bytes_get_data(bytes, &len);
+    const size_t bom = theme_file_bom(text, len);
+    GtkCssProvider *p = gtk_css_provider_new();
+    parse_state st = {0};
+    const gulong handler = g_signal_connect(p, "parsing-error", G_CALLBACK(on_parsing_error), &st);
+    GBytes *css = g_bytes_new_from_bytes(bytes, bom, len - bom);
+    gtk_css_provider_load_from_bytes(p, css);
+    g_bytes_unref(css);
+    g_signal_handler_disconnect(p, handler);
+    if (st.line == 0)
+        st.line = check_tokens(text + bom, len - bom, &st.message);
+    if (st.line == 0)
+        return p;
+    *line = st.line;
+    *message = st.message;
+    g_object_unref(p);
+    return NULL;
+}
+
 static void swap_provider(ApollonThemeManager *m, GtkCssProvider *next)
 {
     GdkDisplay *display = gdk_display_get_default();
@@ -287,28 +321,17 @@ static gboolean load(ApollonThemeManager *m, const theme_entry *e, GBytes *bytes
 {
     gsize len = 0;
     const char *text = g_bytes_get_data(bytes, &len);
-    const size_t bom = theme_file_bom(text, len);
-
     theme_header header;
     theme_file_parse(text, len, e->header.id, &header);
 
-    GtkCssProvider *next = gtk_css_provider_new();
-    parse_state st = {0};
-    const gulong handler =
-        g_signal_connect(next, "parsing-error", G_CALLBACK(on_parsing_error), &st);
-    GBytes *css = g_bytes_new_from_bytes(bytes, bom, len - bom);
-    gtk_css_provider_load_from_bytes(next, css);
-    g_bytes_unref(css);
-    g_signal_handler_disconnect(next, handler);
-    if (st.line == 0)
-        st.line = check_tokens(text + bom, len - bom, &st.message);
-
-    if (st.line > 0) {
+    int line = 0;
+    char *message = NULL;
+    GtkCssProvider *next = build_provider(bytes, &line, &message);
+    if (next == NULL) {
         g_set_error(error, APOLLON_THEME_ERROR, APOLLON_THEME_ERROR_PARSE, "%s, linia %d: %s",
-                    header.name, st.line, st.message);
-        g_signal_emit(m, signals[SIGNAL_ERROR], 0, header.name, st.line);
-        g_free(st.message);
-        g_object_unref(next);
+                    header.name, line, message);
+        g_signal_emit(m, signals[SIGNAL_ERROR], 0, header.name, line);
+        g_free(message);
         theme_header_clear(&header);
         return FALSE;
     }
@@ -423,6 +446,7 @@ static gboolean reload_now(gpointer user)
             g_bytes_unref(bytes);
     }
     g_free(active_id);
+    g_signal_emit(m, signals[SIGNAL_CHANGED], 0);
     return G_SOURCE_REMOVE;
 }
 
@@ -437,6 +461,52 @@ static void on_dir_changed(GFileMonitor *monitor, GFile *file, GFile *other,
     if (m->reload_id != 0)
         g_source_remove(m->reload_id);
     m->reload_id = g_timeout_add(RELOAD_DELAY_MS, reload_now, m);
+}
+
+/* ---- miniatury (ustawienia) ---------------------------------------------------- */
+
+gboolean apollon_theme_manager_get_colors(ApollonThemeManager *m, const char *id, theme_colors *out)
+{
+    g_return_val_if_fail(APOLLON_IS_THEME_MANAGER(m), FALSE);
+    const theme_entry *e =
+        find_entry(m, theme_file_same_id(id, APOLLON_THEME_AUTO) ? AUTO_DARK : id);
+    GBytes *bytes = e != NULL ? read_entry(e, NULL) : NULL;
+    if (bytes == NULL)
+        return FALSE;
+    gsize len = 0;
+    const char *text = g_bytes_get_data(bytes, &len);
+    theme_file_colors(text, len, default_tokens(), out);
+    g_bytes_unref(bytes);
+    return TRUE;
+}
+
+int apollon_theme_manager_check(ApollonThemeManager *m, const char *id)
+{
+    g_return_val_if_fail(APOLLON_IS_THEME_MANAGER(m), -1);
+    theme_entry *e = find_entry(m, id);
+    if (e == NULL)
+        return -1;
+    if (e->order != G_MAXINT)
+        return 0; /* wbudowane sprawdza test gtk-css */
+    if (!e->checked) {
+        e->checked = TRUE;
+        GBytes *bytes = read_entry(e, NULL);
+        char *message = NULL;
+        GtkCssProvider *p = bytes != NULL ? build_provider(bytes, &e->bad_line, &message) : NULL;
+        if (bytes == NULL)
+            e->bad_line = -1;
+        g_clear_object(&p);
+        g_free(message);
+        if (bytes != NULL)
+            g_bytes_unref(bytes);
+    }
+    return e->bad_line;
+}
+
+const char *apollon_theme_manager_get_dir(ApollonThemeManager *m)
+{
+    g_return_val_if_fail(APOLLON_IS_THEME_MANAGER(m), NULL);
+    return m->dir;
 }
 
 /* ---- dostęp ---------------------------------------------------------------------- */
@@ -542,6 +612,8 @@ static void apollon_theme_manager_class_init(ApollonThemeManagerClass *klass)
     signals[SIGNAL_ERROR] =
         g_signal_new("error", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 2, G_TYPE_STRING, G_TYPE_INT);
+    signals[SIGNAL_CHANGED] = g_signal_new("changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST,
+                                           0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 }
 
 static void apollon_theme_manager_init(ApollonThemeManager *m)

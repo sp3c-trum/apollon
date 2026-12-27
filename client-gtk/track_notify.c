@@ -110,6 +110,16 @@ void track_notify_show(track_notify *t, const char *uri, int64_t duration_ms)
     track_detail_load(&t->detail, t->db_path, uri, on_detail, t);
 }
 
+void track_notify_sample(track_notify *t, const char *title, const char *body)
+{
+    platform_notifier *n = t != NULL ? notifier(t) : NULL;
+    if (n == NULL)
+        return;
+    const platform_notification m = {.title = title, .body = body, .expire_ms = EXPIRE_AFTER_MS};
+    if (platform_notifier_show(n, &m) == PLATFORM_OK)
+        t->sent++;
+}
+
 unsigned track_notify_sent(track_notify *t)
 {
     return t != NULL ? t->sent : 0;

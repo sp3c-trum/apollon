@@ -12,6 +12,11 @@ void notify_logic_init(notify_logic *l, bool enabled)
     l->state = PROTOCOL_STATE_STOPPED;
 }
 
+void notify_logic_set_enabled(notify_logic *l, bool enabled)
+{
+    l->enabled = enabled;
+}
+
 void notify_logic_clear(notify_logic *l)
 {
     if (l == NULL)

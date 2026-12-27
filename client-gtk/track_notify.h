@@ -25,6 +25,9 @@ track_notify *track_notify_new(const char *db_path, cover_cache *covers,
 
 void track_notify_show(track_notify *t, const char *uri, int64_t duration_ms);
 
+/* „Pokaż przykładowe” w ustawieniach: podana treść od razu, bez bazy i okładki. */
+void track_notify_sample(track_notify *t, const char *title, const char *body);
+
 /* Ile powiadomień przekazano systemowi (testy). */
 unsigned track_notify_sent(track_notify *t);
 

@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Okno ustawień — docs/DESIGN.md §7. Strony: Wygląd, Biblioteka, Odtwarzanie,
+  Powiadomienia, Skróty, O programie. Motywy, foldery i skróty dokłada
+  settings_dialog.c. Wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <requires lib="libadwaita" version="1.5"/>
+  <template class="ApollonSettingsDialog" parent="AdwPreferencesDialog">
+    <property name="title" translatable="yes">Ustawienia</property>
+    <property name="search-enabled">True</property>
+    <property name="content-width">760</property>
+    <property name="content-height">640</property>
+    <child>
+      <object class="AdwPreferencesPage" id="appearance_page">
+        <property name="name">appearance</property>
+        <property name="title" translatable="yes">Wygląd</property>
+        <property name="icon-name">preferences-desktop-appearance-symbolic</property>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Motyw</property>
+            <property name="description" translatable="yes">Automatyczny idzie za trybem jasnym i ciemnym systemu.</property>
+            <child>
+              <object class="GtkFlowBox" id="theme_box">
+                <property name="selection-mode">none</property>
+                <property name="homogeneous">True</property>
+                <property name="min-children-per-line">2</property>
+                <property name="max-children-per-line">4</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Motyw</property>
+                </accessibility>
+                <style>
+                  <class name="theme-grid"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <child>
+              <object class="AdwActionRow" id="themes_folder_row">
+                <property name="title" translatable="yes">Własne motywy</property>
+                <property name="subtitle" translatable="yes">Pliki .css z tego folderu pojawiają się na liście od razu.</property>
+                <child type="suffix">
+                  <object class="GtkButton" id="themes_folder_button">
+                    <property name="label" translatable="yes">Otwórz folder motywów</property>
+                    <property name="valign">center</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Kolory i ruch</property>
+            <child>
+              <object class="AdwSwitchRow" id="dynamic_row">
+                <property name="title" translatable="yes">Kolory z okładki</property>
+                <property name="subtitle" translatable="yes">Akcent i poświata z okładki grającego albumu.</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwComboRow" id="animations_row">
+                <property name="title" translatable="yes">Ogranicz animacje</property>
+                <property name="subtitle" translatable="yes">Zatrzymuje ruch w oknie i przejścia.</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">Jak w systemie</item>
+                      <item translatable="yes">Tak</item>
+                      <item translatable="yes">Nie</item>
+                    </items>
+                  </object>
+                </property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwPreferencesPage" id="library_page">
+        <property name="name">library</property>
+        <property name="title" translatable="yes">Biblioteka</property>
+        <property name="icon-name">folder-music-symbolic</property>
+        <child>
+          <object class="AdwPreferencesGroup" id="folders_group">
+            <property name="title" translatable="yes">Foldery z muzyką</property>
+            <property name="header-suffix">
+              <object class="GtkButton" id="add_folder_button">
+                <property name="label" translatable="yes">Dodaj folder…</property>
+                <property name="valign">center</property>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <child>
+              <object class="AdwActionRow" id="scan_row">
+                <property name="title" translatable="yes">Szukaj zmian w folderach</property>
+                <property name="subtitle" translatable="yes">Dodaje nowe pliki i usuwa z biblioteki te, których już nie ma.</property>
+                <child type="suffix">
+                  <object class="GtkButton" id="scan_button">
+                    <property name="label" translatable="yes">Skanuj teraz</property>
+                    <property name="valign">center</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="ApollonScanCard" id="scan_card">
+                <property name="visible">False</property>
+                <style>
+                  <class name="in-settings"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwPreferencesPage" id="playback_page">
+        <property name="name">playback</property>
+        <property name="title" translatable="yes">Odtwarzanie</property>
+        <property name="icon-name">media-playback-start-symbolic</property>
+        <child>
+          <object class="AdwPreferencesGroup" id="device_group">
+            <property name="title" translatable="yes">Dźwięk</property>
+            <child>
+              <object class="AdwComboRow" id="device_row">
+                <property name="title" translatable="yes">Urządzenie wyjściowe</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup" id="queue_group">
+            <property name="title" translatable="yes">Kolejka</property>
+            <child>
+              <object class="AdwComboRow" id="prev_row">
+                <property name="title" translatable="yes">Przycisk „Poprzedni” zaczyna utwór od początku</property>
+                <property name="subtitle" translatable="yes">Przed tym czasem przechodzi do poprzedniego utworu.</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">Nigdy</item>
+                      <item translatable="yes">Po 3 sekundach</item>
+                      <item translatable="yes">Po 5 sekundach</item>
+                    </items>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="restore_row">
+                <property name="title" translatable="yes">Pamiętaj kolejkę</property>
+                <property name="subtitle" translatable="yes">Po ponownym uruchomieniu wraca ta sama kolejka i miejsce w utworze.</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwPreferencesPage" id="notifications_page">
+        <property name="name">notifications</property>
+        <property name="title" translatable="yes">Powiadomienia</property>
+        <property name="icon-name">preferences-system-notifications-symbolic</property>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <child>
+              <object class="AdwSwitchRow" id="notifications_row">
+                <property name="title" translatable="yes">Pokazuj, co gra</property>
+                <property name="subtitle" translatable="yes">Gdy utwór zmieni się sam, a okno apollona nie jest aktywne.</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="sample_row">
+                <property name="title" translatable="yes">Wygląd powiadomienia</property>
+                <property name="subtitle" translatable="yes">Jeśli się nie pojawi, sprawdź powiadomienia w ustawieniach systemu.</property>
+                <child type="suffix">
+                  <object class="GtkButton" id="sample_button">
+                    <property name="label" translatable="yes">Pokaż przykładowe</property>
+                    <property name="valign">center</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwPreferencesPage" id="shortcuts_page">
+        <property name="name">shortcuts</property>
+        <property name="title" translatable="yes">Skróty</property>
+        <property name="icon-name">input-keyboard-symbolic</property>
+      </object>
+    </child>
+    <child>
+      <object class="AdwPreferencesPage" id="about_page">
+        <property name="name">about</property>
+        <property name="title" translatable="yes">O programie</property>
+        <property name="icon-name">help-about-symbolic</property>
+        <child>
+          <object class="AdwPreferencesGroup">
+            <child>
+              <object class="AdwActionRow" id="version_row">
+                <property name="title" translatable="yes">Wersja</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="about_row">
+                <property name="title" translatable="yes">Autor, kod źródłowy i licencje</property>
+                <property name="activatable">True</property>
+                <child type="suffix">
+                  <object class="GtkImage">
+                    <property name="icon-name">go-next-symbolic</property>
+                    <property name="accessible-role">presentation</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

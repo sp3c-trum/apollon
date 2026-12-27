@@ -8,7 +8,7 @@ gnome = import('gnome')
 gui_resources = gnome.compile_resources(
   'apollon-resources',
   'data/apollon.gresource.xml',
-  source_dir: 'data',
+  source_dir: ['data', '../docs', '../data/icons'],
   c_name: 'apollon',
 )
 
@@ -37,6 +37,7 @@ apollon_gui_text = static_library(
   'frame_stats.c',
   'gui_send.c',
   'gui_settings.c',
+  'legal.c',
   'library_model.c',
   'notify_logic.c',
   'now_playing.c',
@@ -69,10 +70,12 @@ apollon_gui_text_dep = declare_dependency(
 # w bibliotece apollon-platform, którą linkuje demon.
 apollon_gui_core = static_library(
   'apollon-gui-core',
+  'about.c',
   'album_card.c',
   'album_grid.c',
   'album_view.c',
   'albums_view.c',
+  'animations.c',
   'app.c',
   'artist_card.c',
   'artist_page.c',
@@ -99,10 +102,14 @@ apollon_gui_core = static_library(
   'playlist_view.c',
   'playlists_view.c',
   'mini_window.c',
+  'scan_card.c',
   'search_view.c',
+  'settings_dialog.c',
+  'shortcuts.c',
   'smooth_scroll.c',
   'theme.c',
   'theme_manager.c',
+  'theme_preview.c',
   'track_actions.c',
   'track_notify.c',
   'track_row.c',

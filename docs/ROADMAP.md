@@ -77,7 +77,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 3. Rozmyta okładka jako tło widoku „Teraz odtwarzane”. Miniatura zmniejszona do 48 px i rozmyta raz (box blur 3×, CPU, w tym samym zadaniu co paleta), jasność stonowana do tła motywu; `ApollonBackdrop` rozciąga ją z filtrem liniowym pod scrimem, przenikanie 600 ms, bez filtra blur GSK.
 - [ ] 4. Animacje przejść między widokami i efekty najechania.
 - [x] 5. Kilka wbudowanych motywów, np. ciemny, jasny i czarny OLED. Jasny (`data/themes/jasny.css`, akcent domyślny ciemny bursztyn #954B00) i Czarny OLED (`oled.css`) w GResource, Automatyczny (`auto`) = Ciemny/Jasny wg trybu Windows na żywo (AdwStyleManager:dark przy color-scheme DEFAULT, bez kodu platform/). Test theme-contrast liczy progi WCAG z wartości w plikach motywów; arkusze zrzutów robi `tests/theme_shots.c`. Tabela wartości w DESIGN §2.
-- [ ] 6. Okno ustawień libadwaita.
+- [x] 6. Okno ustawień libadwaita. `AdwPreferencesDialog` (Ctrl+, i przycisk na dole panelu bocznego): Wygląd (miniatury motywów z tokenów, kolory z okładki, animacje wg Windows), Biblioteka (foldery, skan), Odtwarzanie, Powiadomienia, Skróty (z tabeli `shortcuts.c`, która je rejestruje), O programie (licencje z docs/THIRD_PARTY.md). Ustawienia demona: `settings_get` / `settings_set`, `audio_devices`, `settings_changed` (migracja 8) — próg „Poprzedni”, pamięć kolejki, urządzenie wyjściowe przełączane w trakcie grania; zniknięcie urządzenia = domyślne systemu.
 
 ## M8 — Teksty i ReplayGain
 
@@ -108,4 +108,5 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [ ] 3. Mapa nawyków: w które dni tygodnia i o których godzinach słuchasz najwięcej.
 - [ ] 4. Odkrycia: utwory i wykonawcy słuchani po raz pierwszy w danym okresie, najdłuższa seria dni ze słuchaniem.
 - [ ] 5. Podsumowanie roku: animowany ciąg kart w stylu Wrapped, z możliwością zapisania kart jako obrazów PNG.
-- [ ] 6. Opcjonalnie: import historii ze Spotify (plik „Extended streaming history” z ustawień prywatności Spotify), dopasowanie do utworów z biblioteki po tytule i wykonawcy; wiersze bez dopasowania zostają z samymi tagami.
+- [ ] 6. Eksport statystyk i historii do JSON i CSV z okna ustawień.
+- [ ] 7. Opcjonalnie: import historii ze Spotify (plik „Extended streaming history” z ustawień prywatności Spotify), dopasowanie do utworów z biblioteki po tytule i wykonawcy; wiersze bez dopasowania zostają z samymi tagami.

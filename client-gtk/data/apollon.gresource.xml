@@ -18,10 +18,15 @@
     <file preprocess="xml-stripblanks">playlist_view.ui</file>
     <file preprocess="xml-stripblanks">playlists_view.ui</file>
     <file preprocess="xml-stripblanks">search_view.ui</file>
+    <file preprocess="xml-stripblanks">settings_dialog.ui</file>
     <file>style.css</file>
     <file>themes/ciemny.css</file>
     <file>themes/jasny.css</file>
     <file>themes/oled.css</file>
+    <!-- Licencje zależności do „O programie” (about.c); z docs/. -->
+    <file>THIRD_PARTY.md</file>
+    <!-- Ikona programu do „O programie”; z data/icons/. -->
+    <file alias="icons/scalable/apps/io.github.sp3c_trum.Apollon.svg">apollon.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-tracks-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-stats-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-mini-symbolic.svg</file>

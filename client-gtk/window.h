@@ -171,6 +171,9 @@ guint apollon_window_get_imports_pending(ApollonWindow *win);
 GtkButton *apollon_window_get_import_playlist_button(ApollonWindow *win);
 GtkButton *apollon_window_get_new_playlist_button(ApollonWindow *win);
 
+/* Okno wyboru folderu z muzyką; wybrany idzie sygnałem "add-folders". */
+void apollon_window_choose_folder(ApollonWindow *win);
+
 /* Krótki komunikat na dole treści (AdwToast, zwykły tekst). */
 void apollon_window_toast(ApollonWindow *win, const char *text);
 const char *apollon_window_get_last_toast(ApollonWindow *win); /* do testów; NULL = żadnego */

@@ -6,6 +6,7 @@
 
 #include "album_player.h"
 #include "albums_view.h"
+#include "animations.h"
 #include "cover_cache.h"
 #include "cover_theme.h"
 #include "frame_monitor.h"
@@ -18,6 +19,8 @@
 #include "paths.h"
 #include "platform/single_instance.h"
 #include "queue_fetch.h"
+#include "settings_dialog.h"
+#include "shortcuts.h"
 #include "startup_trace.h"
 #include "theme.h"
 #include "theme_manager.h"
@@ -125,6 +128,10 @@ struct _ApollonApp {
     notify_logic notify;
     track_notify *notifier;
     GtkWindow *last_active;
+
+    /* Otwarte okno ustawień (M7.6; słaba referencja) i „Ogranicz animacje”. */
+    ApollonSettingsDialog *settings;
+    gui_animations_mode animations;
 };
 
 /* „albumy pojawiają się na bieżąco”: co tyle sekund odczyt bazy w trakcie skanu. */
@@ -235,6 +242,9 @@ static void sync_windows(ApollonApp *self)
             sync_window(self, l->data);
     }
     sync_mini(self);
+    if (self->settings != NULL)
+        apollon_settings_dialog_set_scan(self->settings, self->scanning, self->scanned, self->total,
+                                         self->changed);
 }
 
 /* ---- biblioteka ------------------------------------------------------------ */
@@ -247,6 +257,11 @@ static ApollonWindow *active_window(ApollonApp *self)
 
 static void toast(ApollonApp *self, const char *text)
 {
+    /* Okno ustawień zasłania toasty okna, nad którym stoi. */
+    if (self->settings != NULL) {
+        apollon_settings_dialog_toast(self->settings, text);
+        return;
+    }
     ApollonWindow *win = active_window(self);
     if (win != NULL)
         apollon_window_toast(win, text);
@@ -453,9 +468,10 @@ static void on_cancel_reply(int rc, const protocol_message *reply, void *user)
     }
 }
 
-static void on_cancel_scan(ApollonAlbumsView *view, gpointer user)
+/* „Przerwij” na karcie skanu: w widoku Albumy i w ustawieniach. */
+static void on_cancel_scan(GtkWidget *source, gpointer user)
 {
-    (void)view;
+    (void)source;
     ApollonApp *self = user;
     protocol_command cmd = {.cmd = PROTOCOL_CMD_LIBRARY_SCAN_CANCEL};
     ipc_async_request(self->ipc, &cmd, on_cancel_reply, self);
@@ -885,6 +901,8 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     apollon_queue_set_items(self->queue_model, NULL, 0, -1);
     apollon_queue_set_complete(self->queue_model, FALSE);
     sync_windows(self);
+    if (self->settings != NULL)
+        apollon_settings_dialog_set_connected(self->settings, st->state == IPC_ASYNC_CONNECTED);
 
     if (st->state == IPC_ASYNC_CONNECTED && startup_trace_enabled() && !self->trace_connected) {
         self->trace_connected = TRUE;
@@ -968,6 +986,13 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->total = ev->scan.total;
         self->changed = ev->scan.changed;
         set_scanning(self, TRUE);
+        break;
+    case PROTOCOL_EVENT_SETTINGS_CHANGED:
+        if (self->settings != NULL)
+            apollon_settings_dialog_settings_changed(self->settings, &ev->settings,
+                                                     ev->device_lost);
+        if (ev->device_lost)
+            toast(self, _("Urządzenie wyjściowe zniknęło. Gram na domyślnym systemu."));
         break;
     case PROTOCOL_EVENT_PLAYLISTS_CHANGED:
         if (self->library_loaded)
@@ -1099,6 +1124,19 @@ static void on_quit(GSimpleAction *action, GVariant *param, gpointer user)
 
 static void show_main(ApollonApp *self, gboolean close_mini);
 
+/*
+ * „Ogranicz animacje” z gui.ini. „Jak w systemie” czyta system od nowa przy
+ * każdym powrocie do okna — Windows nie ogłasza zmiany programom GTK.
+ */
+static void apply_animations(ApollonApp *self)
+{
+    gui_settings settings;
+    gui_settings_load(NULL, &settings);
+    self->animations = settings.animations;
+    gui_settings_clear(&settings);
+    gui_animations_apply(self->animations);
+}
+
 /* Ctrl+M i przycisk paska: z głównego okna do mini, z mini do głównego. */
 static void on_toggle_mini(GSimpleAction *action, GVariant *param, gpointer user)
 {
@@ -1136,10 +1174,11 @@ static void on_theme_error(ApollonThemeManager *m, const char *name, int line, g
 {
     (void)m;
     ApollonApp *self = user;
-    char *text = line > 0 ? g_strdup_printf(_("Błąd w motywie %s, linia %d"), name, line)
-                          : g_strdup_printf(_("Nie można wczytać motywu %s"), name);
+    char *text = ui_text_theme_error(name, line);
     g_message("apollon: %s", text);
-    if (self->main_win != NULL) {
+    if (self->settings != NULL) {
+        g_free(text); /* pokazało go samo okno ustawień */
+    } else if (self->main_win != NULL) {
         apollon_window_toast(self->main_win, text);
         g_free(text);
     } else {
@@ -1206,7 +1245,89 @@ static void setup_themes(ApollonApp *self)
     gui_settings_clear(&settings);
 }
 
+/* ---- ustawienia (M7.6) ----------------------------------------------------- */
+
+static void on_settings_add_folder(ApollonSettingsDialog *d, gpointer user)
+{
+    (void)d;
+    ApollonApp *self = user;
+    if (self->main_win != NULL)
+        apollon_window_choose_folder(self->main_win);
+}
+
+static void on_settings_scan(ApollonSettingsDialog *d, gpointer user)
+{
+    (void)d;
+    start_scan(user);
+}
+
+/* Folder usunięty: demon skasował jego utwory, playlisty mają pozycje niedostępne. */
+static void on_settings_folders_changed(ApollonSettingsDialog *d, gpointer user)
+{
+    (void)d;
+    ApollonApp *self = user;
+    apollon_library_refresh(self->library);
+    apollon_playlists_refresh(self->playlists);
+    if (self->main_win != NULL)
+        apollon_window_playlists_changed(self->main_win, 0);
+}
+
+static void on_settings_notifications(ApollonSettingsDialog *d, gboolean enabled, gpointer user)
+{
+    (void)d;
+    ApollonApp *self = user;
+    notify_logic_set_enabled(&self->notify, enabled && self->notifier != NULL);
+}
+
+static void on_settings_sample(ApollonSettingsDialog *d, gpointer user)
+{
+    (void)d;
+    track_notify_sample(APOLLON_APP(user)->notifier, _("Tytuł utworu"), _("Wykonawca · Album"));
+}
+
+/* Zamknięte ustawienia: „Ogranicz animacje” mogło się zmienić. */
+static void on_settings_closed(AdwDialog *d, gpointer user)
+{
+    ApollonApp *self = user;
+    if (self->settings == APOLLON_SETTINGS_DIALOG(d))
+        g_clear_weak_pointer(&self->settings);
+    apply_animations(self);
+}
+
+/* Ctrl+, i przycisk na dole panelu. Z mini: najpierw pełne okno, bo ustawienia stoją nad nim. */
+static void on_preferences(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    ApollonApp *self = user;
+    if (self->settings != NULL)
+        return;
+    show_main(self, self->main_win == NULL || !gtk_widget_get_visible(GTK_WIDGET(self->main_win)));
+    char *path = gui_settings_path();
+    const settings_dialog_deps deps = {
+        .settings_path = path,
+        .sender = {.send = sender_send, .user = self},
+        .themes = self->themes,
+        .cover_theme = self->cover_theme,
+        .library = self->library,
+        .connected = self->state == IPC_ASYNC_CONNECTED,
+    };
+    ApollonSettingsDialog *d = apollon_settings_dialog_new(&deps);
+    g_free(path);
+    g_set_weak_pointer(&self->settings, d);
+    g_signal_connect(d, "add-folder", G_CALLBACK(on_settings_add_folder), self);
+    g_signal_connect(d, "scan", G_CALLBACK(on_settings_scan), self);
+    g_signal_connect(d, "cancel-scan", G_CALLBACK(on_cancel_scan), self);
+    g_signal_connect(d, "folders-changed", G_CALLBACK(on_settings_folders_changed), self);
+    g_signal_connect(d, "notifications-changed", G_CALLBACK(on_settings_notifications), self);
+    g_signal_connect(d, "notification-sample", G_CALLBACK(on_settings_sample), self);
+    g_signal_connect(d, "closed", G_CALLBACK(on_settings_closed), self);
+    apollon_settings_dialog_set_scan(d, self->scanning, self->scanned, self->total, self->changed);
+    adw_dialog_present(ADW_DIALOG(d), GTK_WIDGET(self->main_win));
+}
+
 static const GActionEntry app_actions[] = {
+    {.name = "preferences", .activate = on_preferences},
     {.name = "retry", .activate = on_retry},
     {.name = "quit", .activate = on_quit},
     {.name = "toggle-mini", .activate = on_toggle_mini},
@@ -1226,7 +1347,7 @@ static void on_cover_theme_changed(ApollonCoverTheme *ct, gboolean colors_change
 }
 
 /*
- * [appearance] dynamic_accent w gui.ini (domyślnie tak; przełącznik w ustawieniach: M7.6).
+ * [appearance] dynamic_accent w gui.ini (domyślnie tak; przełącznik w ustawieniach).
  * Tło „Teraz odtwarzane” z okładki jest zawsze.
  */
 static void setup_cover_theme(ApollonApp *self)
@@ -1259,7 +1380,9 @@ static void on_notify_activated(void *user)
 }
 
 /*
- * [notifications] enabled w gui.ini (domyślnie tak; przełącznik w M7).
+ * [notifications] enabled w gui.ini (domyślnie tak; przełącznik w ustawieniach).
+ * Notifier powstaje także przy wyłączonych („Pokaż przykładowe”); do pierwszego
+ * pokazania nie rusza ani systemu, ani rejestru.
  * APOLLON_NOTIFICATIONS=off (testy) wyłącza całość: bez toastów i bez
  * rejestracji w HKCU.
  */
@@ -1271,20 +1394,14 @@ static void setup_notifications(ApollonApp *self)
     const gboolean enabled = !settings.notifications_off && !env_off;
     gui_settings_clear(&settings);
     notify_logic_init(&self->notify, enabled);
-    if (enabled)
+    if (!env_off)
         self->notifier = track_notify_new(apollon_library_get_db_path(self->library), self->covers,
                                           on_notify_activated, self);
 }
 
 void apollon_app_install_accels(GtkApplication *app)
 {
-    /* Ctrl+Q: panel kolejki (M6.5, jak w odtwarzaczach); wyjście Ctrl+Shift+Q. */
-    gtk_application_set_accels_for_action(app, "app.quit",
-                                          (const char *const[]){"<Control><Shift>q", NULL});
-    gtk_application_set_accels_for_action(app, "win.show-queue",
-                                          (const char *const[]){"<Control>q", NULL});
-    gtk_application_set_accels_for_action(app, "app.toggle-mini",
-                                          (const char *const[]){"<Control>m", NULL});
+    gui_shortcuts_install_accels(app);
 }
 
 static void apollon_app_startup(GApplication *app)
@@ -1316,6 +1433,7 @@ static void apollon_app_startup(GApplication *app)
     /* Motyw (i color-scheme libadwaita wg jego base) przed pierwszym oknem. */
     setup_themes(self);
     startup_trace_mark("motyw");
+    apply_animations(self);
     /* Bibliotekę czyta dopiero pierwsze główne okno (ensure_library): --mini jej nie potrzebuje. */
 
     startup_trace_mark("startup: koniec");
@@ -1435,8 +1553,12 @@ static void on_window_active(GObject *win, GParamSpec *pspec, gpointer user)
 {
     (void)pspec;
     ApollonApp *self = user;
-    if (gtk_window_is_active(GTK_WINDOW(win)))
+    if (gtk_window_is_active(GTK_WINDOW(win))) {
         g_set_weak_pointer(&self->last_active, GTK_WINDOW(win));
+        /* Przy otwartych ustawieniach rządzi ich lista (zamknięcie i tak czyta plik). */
+        if (self->settings == NULL)
+            gui_animations_apply(self->animations);
+    }
 }
 
 static void on_mini_destroy(GtkWidget *win, gpointer user)
@@ -1592,6 +1714,7 @@ static void apollon_app_finalize(GObject *object)
     g_clear_weak_pointer(&self->main_win);
     g_clear_weak_pointer(&self->mini);
     g_clear_weak_pointer(&self->last_active);
+    g_clear_weak_pointer(&self->settings);
     ipc_async_free(self->ipc);
     track_notify_free(self->notifier);
     notify_logic_clear(&self->notify);
@@ -1660,6 +1783,12 @@ ApollonWindow *apollon_app_get_main_window(ApollonApp *app)
 {
     g_return_val_if_fail(APOLLON_IS_APP(app), NULL);
     return app->main_win;
+}
+
+ApollonSettingsDialog *apollon_app_get_settings_dialog(ApollonApp *app)
+{
+    g_return_val_if_fail(APOLLON_IS_APP(app), NULL);
+    return app->settings;
 }
 
 ApollonMiniWindow *apollon_app_get_mini_window(ApollonApp *app)

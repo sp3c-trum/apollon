@@ -12,6 +12,7 @@
 #include "playlist_logic.h"
 #include "playlist_model.h"
 #include "playlist_row.h"
+#include "shortcuts.h"
 #include "ui_text.h"
 
 struct _ApollonPlaylistView {
@@ -600,16 +601,6 @@ static gboolean shortcut_step(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE;
 }
 
-static void add_shortcut(GtkShortcutController *c, const char *trigger, GtkShortcutFunc fn,
-                         gpointer user, GVariant *args)
-{
-    GtkShortcut *s = gtk_shortcut_new(gtk_shortcut_trigger_parse_string(trigger),
-                                      gtk_callback_action_new(fn, user, NULL));
-    if (args != NULL)
-        gtk_shortcut_set_arguments(s, args);
-    gtk_shortcut_controller_add_shortcut(c, s);
-}
-
 static void act_rename(GSimpleAction *a, GVariant *p, gpointer user)
 {
     (void)a;
@@ -1015,12 +1006,13 @@ static void apollon_playlist_view_init(ApollonPlaylistView *view)
     g_object_unref(rows);
     g_signal_connect(view->list, "activate", G_CALLBACK(on_list_activate), view);
 
-    view->shortcuts = GTK_SHORTCUT_CONTROLLER(gtk_shortcut_controller_new());
-    add_shortcut(view->shortcuts, "Delete", shortcut_delete, view, NULL);
-    add_shortcut(view->shortcuts, "KP_Delete", shortcut_delete, view, NULL);
-    add_shortcut(view->shortcuts, "<Alt>Up", shortcut_step, view, g_variant_new_int32(-1));
-    add_shortcut(view->shortcuts, "<Alt>Down", shortcut_step, view, g_variant_new_int32(+1));
-    gtk_widget_add_controller(GTK_WIDGET(view->list), GTK_EVENT_CONTROLLER(view->shortcuts));
+    static const gui_shortcut_handler handlers[] = {
+        {"remove", shortcut_delete},
+        {"step", shortcut_step},
+    };
+    view->shortcuts =
+        gui_shortcuts_install(GTK_WIDGET(view->list), GUI_SHORTCUT_PLAYLIST, GTK_PHASE_BUBBLE,
+                              handlers, G_N_ELEMENTS(handlers), view);
 
     g_signal_connect(view->name_label, "notify::editing", G_CALLBACK(on_editing), view);
     g_signal_connect(view->play_button, "clicked", G_CALLBACK(on_play_clicked), view);

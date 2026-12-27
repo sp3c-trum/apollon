@@ -6,6 +6,7 @@
 #include "context_menu.h"
 #include "list_drag.h"
 #include "queue_logic.h"
+#include "shortcuts.h"
 #include "smooth_scroll.h"
 #include "track_menu_logic.h"
 #include "ui_text.h"
@@ -503,16 +504,6 @@ static gboolean shortcut_step(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE; /* zużyty także na brzegu: bez przewijania listy przez Alt+strzałkę */
 }
 
-static void add_shortcut(GtkShortcutController *c, const char *trigger, GtkShortcutFunc fn,
-                         gpointer user, GVariant *args)
-{
-    GtkShortcut *s = gtk_shortcut_new(gtk_shortcut_trigger_parse_string(trigger),
-                                      gtk_callback_action_new(fn, user, NULL));
-    if (args != NULL)
-        gtk_shortcut_set_arguments(s, args);
-    gtk_shortcut_controller_add_shortcut(c, s);
-}
-
 static void on_clear_clicked(GtkButton *b, gpointer user)
 {
     (void)b;
@@ -667,12 +658,12 @@ static void apollon_queue_panel_init(ApollonQueuePanel *p)
     g_signal_connect(p->header_factory, "bind", G_CALLBACK(header_bind), p);
     g_signal_connect(p->queue_list, "activate", G_CALLBACK(on_activate), p);
 
-    GtkShortcutController *sc = GTK_SHORTCUT_CONTROLLER(gtk_shortcut_controller_new());
-    add_shortcut(sc, "Delete", shortcut_delete, p, NULL);
-    add_shortcut(sc, "KP_Delete", shortcut_delete, p, NULL);
-    add_shortcut(sc, "<Alt>Up", shortcut_step, p, g_variant_new_int32(-1));
-    add_shortcut(sc, "<Alt>Down", shortcut_step, p, g_variant_new_int32(+1));
-    gtk_widget_add_controller(GTK_WIDGET(p->queue_list), GTK_EVENT_CONTROLLER(sc));
+    static const gui_shortcut_handler handlers[] = {
+        {"remove", shortcut_delete},
+        {"step", shortcut_step},
+    };
+    gui_shortcuts_install(GTK_WIDGET(p->queue_list), GUI_SHORTCUT_QUEUE, GTK_PHASE_BUBBLE, handlers,
+                          G_N_ELEMENTS(handlers), p);
 
     /* Poza wierszami (TERAZ, nagłówek, pusta kolejka): upuszczenie na koniec. */
     GtkDropTarget *t =

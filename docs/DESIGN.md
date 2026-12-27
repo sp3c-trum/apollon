@@ -109,7 +109,7 @@ z tłami motywu i z `accent_tint` na każdym z nich (tytuł grającego wiersza s
 liczony i przy mieszaniu w sRGB, i liniowym) — w ciemnym rozjaśnia, w jasnym przyciemnia. `on_accent` = czarny albo
 biały, co daje wyższy kontrast. Okładka szara albo czarno-biała i brak okładki →
 domyślne motywu. Pauza i stop zostawiają kolory ostatniego utworu. Wyłączenie:
-`[appearance] dynamic_accent=false` w gui.ini (przełącznik w ustawieniach — M7.6).
+`[appearance] dynamic_accent=false` w gui.ini (Ustawienia → Wygląd → „Kolory z okładki”).
 
 Akcent z okładki obejmuje tylko to, co dotyczy grającego utworu: poświatę, pasek
 odtwarzania, „Teraz odtwarzane”, miniodtwarzacz, grający wiersz i halo grającej karty.
@@ -162,7 +162,9 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 
 - Panel boczny, od góry: znak „apollon” (22/700), pole wyszukiwania, pięć widoków
   (Albumy, Wykonawcy, Utwory, Playlisty, Statystyki), sekcja „TWOJE PLAYLISTY”,
-  na dole stan biblioteki („C:/Muzyka · 3 104 utwory · zeskanowano dziś”).
+  na dole stan biblioteki („C:/Muzyka · 3 104 utwory · zeskanowano dziś”), a obok niego
+  po prawej przycisk ikony „Ustawienia” (Ctrl+,) — zawsze w tym samym miejscu, także
+  gdy nic nie gra i bez połączenia z demonem.
 - Pasek odtwarzania w trzech strefach: lewa (okładka 56 px z poświatą w akcencie, tytuł,
   „wykonawca · album”, klik → widok albumu), środek (losowo, poprzedni, play/pauza,
   następny, powtarzaj; pod spodem czas, suwak, czas całkowity), prawa (plakietka formatu,
@@ -357,7 +359,30 @@ i zmiana nie przyszła z kliknięcia w apollonie: automatyczne przejście, klawi
 multimedialne, apollonctl. Zmiana na pauzie pokazuje się przy wznowieniu. Nowe
 powiadomienie zastępuje poprzednie (jeden wpis w centrum powiadomień), wygasa po
 długości utworu + 1 min. Kliknięcie przywraca ostatnio używane okno (mini albo główne).
-Wyłączenie: `[notifications] enabled=false` w gui.ini (przełącznik w ustawieniach — M7).
+Wyłączenie: `[notifications] enabled=false` w gui.ini (Ustawienia → Powiadomienia).
+
+### Ustawienia (bez makiety, M7.6)
+`AdwPreferencesDialog` nad głównym oknem (Ctrl+, albo przycisk na dole panelu bocznego),
+sześć stron w przełączniku. Każda zmiana działa od razu, bez „Zapisz”. Kolory biorą się
+ze zmiennych libadwaita ustawionych na nasze tokeny; tekst wierszy 14 px, opisy 13 px,
+nagłówki grup 16/700.
+
+- **Wygląd:** siatka miniatur (`.theme-tile`, węzeł `themepreview`) rysowanych z tokenów
+  pliku motywu — sama miniatura niczego nie ładuje. Automatyczny jest dzielony na pół:
+  Ciemny i Jasny. Motyw zmienia się po kliknięciu, nigdy na najechaniu; wybrany ma ramkę
+  2 px w akcencie. Motyw z błędem ma pod nazwą „Błąd w linii N” i nie daje się wybrać
+  (toast, zostaje poprzedni). Pod siatką „Otwórz folder motywów”. Dalej „Kolory z okładki”
+  i animacje: jak w systemie („Efekty animacji” Windowsa), ograniczone, pełne.
+- **Biblioteka:** foldery (ścieżka, liczba utworów, ostatni skan), Dodaj, Usuń
+  z potwierdzeniem, „Skanuj teraz” i ta sama karta skanu co w pustej bibliotece.
+- **Odtwarzanie:** urządzenie wyjściowe, próg „Poprzedni”, pamięć kolejki. Wartości trzyma
+  demon, więc bez połączenia wiersze są nieaktywne, a odrzucona zmiana wraca z toastem.
+- **Powiadomienia:** przełącznik i „Pokaż przykładowe”.
+- **Skróty:** z tabeli, która je rejestruje; klawisze w `.keycap`.
+- **O programie:** wersja i `AdwAboutDialog` z licencjami z docs/THIRD_PARTY.md.
+
+Gdy nad oknem stoi dialog, skróty okna (spacja, Ctrl+←→, Ctrl+F, Esc) są wyłączone:
+spacja przełącza zaznaczoną opcję, a Esc zamyka dialog.
 
 ## 8. Poświata z okładki
 
@@ -397,7 +422,9 @@ nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu. Żadnych em
   i napisie „TERAZ ODTWARZANE”; najechanie zostaje 150 ms.
 - Słupki „gra teraz”: spokojna animacja ok. 1 s na cykl, zatrzymana na pauzie.
 - Halo grającego albumu w siatce: jeden obieg w 8 s, zatrzymane na pauzie.
-- Wszystko wyłączone, gdy `gtk-enable-animations` = false.
+- Wszystko wyłączone, gdy `gtk-enable-animations` = false. Ustawia je apollon: wg „Efektów
+  animacji” Windowsa albo wg wyboru w ustawieniach (`[appearance] animations` =
+  `reduced` / `full`, brak = jak w systemie).
 
 ## 11. Teksty
 

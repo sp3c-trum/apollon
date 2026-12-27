@@ -626,6 +626,29 @@ bieżącym krokiem i odhacz go po skończeniu.
   w wątku roboczym); apollonctl playlist show pisze „(poza biblioteką)”.
   GtkFileDialog nie da się sterować w teście — test playlist-m3u woła
   apollon_window_import_playlist i apollon_playlist_view_export_to.
+- Ustawienia (M7.6): client-gtk/settings_dialog.c (AdwPreferencesDialog; demon
+  przez gui_sender, gui.ini scalającymi gui_settings_save_*). Ustawienia demona nie
+  są optymistyczne: wartość przychodzi w settings_changed (PRZED odpowiedzią), błąd
+  cofa wiersz; `updating` tłumi sygnały przy wczytywaniu. Miniatury motywów
+  (theme_preview.c) biorą theme_file_colors — bez dostawcy CSS (test: get_swaps bez
+  zmian). apollon_theme_manager_check liczy błąd jak apply(), pamięta wynik do
+  przeglądu katalogu. Zrzuty stron: APOLLON_TEST_SETTINGS_PNG=<katalog>
+  ./build-rel/tests/test_settings_dialog.exe; czas otwarcia: settings-dialog-perf.
+- Skróty: jedyna lista to tabela w client-gtk/shortcuts.c (akcele aplikacji,
+  kontrolery widżetów i strona „Skróty”). Nowy skrót = wpis + funkcja w tablicy
+  wywołującego; brak jednego z nich to g_critical. Skróty okna działają w fazie
+  capture, więc window.c pomija je przy otwartym AdwDialog (keys_taken) — inaczej
+  spacja grałaby zamiast przełączać opcję.
+- Animacje: GTK 4.18 na Windowsie NIE czyta „Efektów animacji” systemu —
+  platform/desktop.h + client-gtk/animations.c ustawiają gtk-enable-animations
+  (na starcie i gdy okno staje się aktywne). Własny ruch w ticku pyta
+  gui_animations_enabled.
+- Licencje: docs/THIRD_PARTY.md jest zasobem apollon.exe (legal.c czyta tabelę) —
+  zmiana kolumn psuje „O programie”. FFmpeg z MSYS2 to GPL-3.0: do rozstrzygnięcia w M10.
+- Urządzenie wyjściowe (M7.6): miniaudio samo podąża za zmianą domyślnego
+  urządzenia tylko bez pDeviceID. Wybrane urządzenie po zniknięciu zmienia się
+  na stałe na domyślne systemu (settings_changed z device_lost), bez powrotu.
+  Ustawienia demona: tabela settings (migracja 8), daemon/settings_store.c.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

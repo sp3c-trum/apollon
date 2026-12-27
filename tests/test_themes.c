@@ -560,6 +560,17 @@ int main(int argc, char **argv)
     CHECK(strcmp(apollon_theme_manager_get_active(m)->id, "testowy-jasny") == 0);
     spin_for(100);
     expect_color(t.caption, 0x5F626A, "po błędnym motywie: nadal jasny");
+    /* Miniatury i sprawdzenie dla ustawień (M7.6): bez wymiany dostawcy i bez sygnału. */
+    {
+        theme_colors look;
+        CHECK(apollon_theme_manager_check(m, "zly") == 4);
+        CHECK(apollon_theme_manager_check(m, "jasny") == 0);
+        CHECK(apollon_theme_manager_check(m, "nie-ma-takiego") < 0);
+        CHECK(apollon_theme_manager_get_colors(m, "bez-akcentu", &look));
+        CHECK(near(look.accent.g, 0xAA / 255.0) && near(look.window_bg.r, 0x0E / 255.0));
+        CHECK(!apollon_theme_manager_get_colors(m, "nie-ma-takiego", &look));
+        CHECK(apollon_theme_manager_get_swaps(m) == swaps && log.errors == 1);
+    }
     /* Nieznany id: bez sygnału, bez zmian. */
     CHECK(!apollon_theme_manager_apply(m, "nie-ma-takiego", &error));
     CHECK(g_error_matches(error, APOLLON_THEME_ERROR, APOLLON_THEME_ERROR_NOT_FOUND));

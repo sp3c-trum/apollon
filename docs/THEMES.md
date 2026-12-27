@@ -16,9 +16,11 @@ czcionki) zostaje z arkusza aplikacji.
   Id motywu to nazwa pliku bez `.css` (`Mój motyw.css` → `Mój motyw`); wielkość liter
   się nie liczy. Plik o id wbudowanego motywu (np. `Ciemny.css`) jest pomijany
   z komunikatem w dzienniku.
-- Wybór: `[appearance] theme = <id>` w `%APPDATA%\apollon\gui.ini`. Do czasu okna
-  ustawień (M7.6): `apollon --theme <id>` (stosuje i zapisuje wybór) albo akcja
-  `app.set-theme`. Brak motywu albo błąd przy starcie → Ciemny. `--theme` działa przy
+- Wybór: Ustawienia (Ctrl+,) → Wygląd. Miniatury są rysowane z tokenów w plikach, więc
+  oglądanie listy nie zmienia motywu; plik z błędem jest oznaczony numerem linii, a nowe
+  pliki pojawiają się od razu. „Otwórz folder motywów” pokazuje katalog. Wybór zapisuje
+  się jako `[appearance] theme = <id>` w `%APPDATA%\apollon\gui.ini`; to samo robi
+  `apollon --theme <id>` i akcja `app.set-theme`. Brak motywu albo błąd przy starcie → Ciemny. `--theme` działa przy
   starcie pierwszej kopii — przy już uruchomionym apollonie druga kopia tylko pokazuje
   okno (kanał jednej kopii nie niesie opcji).
 

@@ -14,10 +14,12 @@
  *             miniodtwarzacz
  *   [notifications] enabled — powiadomienie o zmianie utworu (M5)
  *   [appearance] dynamic_accent — akcent i poświata z okładki (M7; false =
- *             zawsze akcent motywu), theme — id motywu (M7.1; brak = Ciemny)
+ *             zawsze akcent motywu), theme — id motywu (M7.1; brak = Ciemny),
+ *             animations — "reduced" albo "full" (M7.6; brak = jak w systemie)
  *
- * Dwa okna piszą ten sam plik: każde zmienia tylko swoje pola
- * (gui_settings_save_main, gui_settings_save_mini), resztę bierze z pliku.
+ * Okna i ustawienia piszą ten sam plik: każde zmienia tylko swoje pola
+ * (gui_settings_save_main, _save_mini, _save_appearance, _save_notifications),
+ * resztę bierze z pliku.
  *
  * Brak pliku, uszkodzony plik albo brakujący klucz = wartość „brak”
  * (0/false/NULL): okno zostaje wtedy przy rozmiarze z window.ui.
@@ -26,6 +28,13 @@
 #define APOLLON_GUI_SETTINGS_H
 
 #include <stdbool.h>
+
+/* „Ogranicz animacje” (client-gtk/animations.h). */
+typedef enum {
+    GUI_ANIMATIONS_SYSTEM, /* jak w systemie */
+    GUI_ANIMATIONS_REDUCED,
+    GUI_ANIMATIONS_FULL,
+} gui_animations_mode;
 
 typedef struct {
     int width, height; /* 0 = brak */
@@ -52,6 +61,8 @@ typedef struct {
     bool dynamic_accent_off;
     /* [appearance] theme: id motywu (docs/THEMES.md); NULL = domyślny. */
     char *theme;
+    /* [appearance] animations. */
+    gui_animations_mode animations;
 } gui_settings;
 
 /* Ścieżka pliku: <paths_config_dir()>/gui.ini. g_free(); NULL, gdy brak katalogu. */
@@ -73,8 +84,11 @@ int gui_settings_save_main(const char *path, const gui_settings *s);
 /* Pola mini z `s`, pola głównego okna z pliku. 0 = OK. */
 int gui_settings_save_mini(const char *path, const gui_settings *s);
 
-/* Pola [appearance] z `s` (dynamic_accent, theme), reszta z pliku. 0 = OK. */
+/* Pola [appearance] z `s` (dynamic_accent, theme, animations), reszta z pliku. 0 = OK. */
 int gui_settings_save_appearance(const char *path, const gui_settings *s);
+
+/* [notifications] enabled, reszta z pliku. 0 = OK. */
+int gui_settings_save_notifications(const char *path, bool enabled);
 
 void gui_settings_clear(gui_settings *s); /* NULL dozwolony */
 

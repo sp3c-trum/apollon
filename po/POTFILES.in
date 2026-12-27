@@ -1,4 +1,5 @@
 # Pliki z napisami do tłumaczenia (_(), ngettext, translatable="yes").
+client-gtk/about.c
 client-gtk/album_card.c
 client-gtk/album_grid.c
 client-gtk/album_view.c
@@ -19,7 +20,10 @@ client-gtk/playlist_view.c
 client-gtk/playlists_view.c
 client-gtk/queue_model.c
 client-gtk/queue_panel.c
+client-gtk/scan_card.c
 client-gtk/search_view.c
+client-gtk/settings_dialog.c
+client-gtk/shortcuts.c
 client-gtk/theme_manager.c
 client-gtk/track_actions.c
 client-gtk/track_row.c
@@ -37,5 +41,6 @@ client-gtk/data/playlist_view.ui
 client-gtk/data/playlists_view.ui
 client-gtk/data/queue_panel.ui
 client-gtk/data/search_view.ui
+client-gtk/data/settings_dialog.ui
 client-gtk/data/tracks_view.ui
 client-gtk/data/window.ui

@@ -88,7 +88,7 @@ Każdy utwór ma URI z prefiksem źródła, np. `local:C:/Muzyka/…/plik.flac` 
 - **Co liczy się jako odsłuchanie:** co najmniej 30 s i co najmniej połowa utworu albo 4 minuty, jak przy scrobblingu Last.fm. Krótsze odtworzenia trafiają do tabeli jako pominięcia, ale nie wchodzą do rankingów.
 - **Kto zapisuje:** wyłącznie demon. Tylko on wie dokładnie, ile naprawdę zagrało, także przy zamkniętym GUI.
 - **Kto czyta:** GUI liczy statystyki zapytaniami SQL bezpośrednio na bazie, więc protokół IPC się nie zmienia.
-- Dane zostają na komputerze. Eksport do JSON i CSV jest dostępny w ustawieniach.
+- Dane zostają na komputerze. Eksport do JSON i CSV będzie dostępny w ustawieniach (M11).
 
 **Teksty** są szukane w kolejności: plik `.lrc` obok utworu, potem tag LYRICS, a później opcjonalnie LRCLIB online z zapisem w pamięci podręcznej.
 

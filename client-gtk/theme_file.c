@@ -57,9 +57,10 @@ static void header_line(char *line, theme_header *out)
     g_free(key);
 }
 
+/* Nazwa zmiennej CSS może mieć też znaki spoza ASCII („--łąka”): każdy bajt ich UTF-8. */
 static bool name_char(char c)
 {
-    return g_ascii_isalnum(c) || c == '-' || c == '_';
+    return g_ascii_isalnum(c) || c == '-' || c == '_' || (guchar)c >= 0x80;
 }
 
 /* Początek wartości „--nazwa: …” (pierwsza deklaracja); NULL, gdy brak. */
@@ -176,6 +177,46 @@ bool theme_file_token_color(const char *text, size_t len, const char *name, cove
     if (alpha != NULL)
         *alpha = a;
     return true;
+}
+
+void theme_file_colors(const char *text, size_t len, const char *defaults, theme_colors *out)
+{
+    static const struct {
+        const char *name;
+        size_t offset;
+    } tokens[] = {
+        /* window_bg pierwszy: reszta składa się na nim. */
+        {"--window-bg", offsetof(theme_colors, window_bg)},
+        {"--sidebar-bg", offsetof(theme_colors, sidebar_bg)},
+        {"--surface", offsetof(theme_colors, surface)},
+        {"--surface-bar", offsetof(theme_colors, surface_bar)},
+        {"--raised", offsetof(theme_colors, raised)},
+        {"--text", offsetof(theme_colors, text)},
+        {"--text-2", offsetof(theme_colors, text_2)},
+        {"--accent-default", offsetof(theme_colors, accent)},
+        {"--on-accent-default", offsetof(theme_colors, on_accent)},
+    };
+    memset(out, 0, sizeof(*out));
+    /* Pierwsza deklaracja wygrywa, a var() szuka w całym tekście: motyw, potem domyślne. */
+    char *own = text != NULL ? g_strndup(text, len) : g_strdup("");
+    char *all = g_strconcat(own, "\n", defaults, NULL);
+    const size_t all_len = strlen(all);
+    const size_t default_len = defaults != NULL ? strlen(defaults) : 0;
+    for (size_t i = 0; i < G_N_ELEMENTS(tokens); i++) {
+        cover_rgb c = {0};
+        float a = 1.0f;
+        if (!theme_file_token_color(all, all_len, tokens[i].name, &c, &a) &&
+            !theme_file_token_color(defaults, default_len, tokens[i].name, &c, &a))
+            continue;
+        if (i > 0 && a < 1.0f) {
+            c.r = c.r * a + out->window_bg.r * (1.0f - a);
+            c.g = c.g * a + out->window_bg.g * (1.0f - a);
+            c.b = c.b * a + out->window_bg.b * (1.0f - a);
+        }
+        memcpy((char *)out + tokens[i].offset, &c, sizeof(c));
+    }
+    g_free(all);
+    g_free(own);
 }
 
 /* Kolor nieprzezroczysty (#hex bez alfy itd.); false przy braku albo alfie < 1. */

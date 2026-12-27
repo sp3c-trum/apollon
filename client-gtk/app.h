@@ -13,6 +13,7 @@
 #include <adwaita.h>
 
 #include "mini_window.h"
+#include "settings_dialog.h"
 #include "window.h"
 
 G_BEGIN_DECLS
@@ -38,6 +39,7 @@ void apollon_app_set_options(ApollonApp *app, const char *ipc_name, const char *
 /* Do testów: okna (NULL = nie ma), połączenie z demonem, udane połączenia, odczyt biblioteki. */
 ApollonWindow *apollon_app_get_main_window(ApollonApp *app);
 ApollonMiniWindow *apollon_app_get_mini_window(ApollonApp *app);
+ApollonSettingsDialog *apollon_app_get_settings_dialog(ApollonApp *app);
 gboolean apollon_app_is_connected(ApollonApp *app);
 guint apollon_app_get_connections(ApollonApp *app);
 gboolean apollon_app_library_loaded(ApollonApp *app);

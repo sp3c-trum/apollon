@@ -734,6 +734,18 @@ test_playlist_m3u = executable(
 test('playlist-m3u', test_playlist_m3u, env: gui_test_env, timeout: 120, is_parallel: false,
   depends: po_targets[0])
 
+# Okno ustawień (M7.6): każda strona z wstrzykniętym gui_sender, zapis gui.ini,
+# miniatury motywów bez wymiany dostawcy CSS, licencje. --perf: czas otwarcia.
+test_settings_dialog = executable(
+  'test_settings_dialog',
+  'test_settings_dialog.c',
+  dependencies: [apollon_gui_core_dep, platform_dep],
+)
+test('settings-dialog', test_settings_dialog, env: gui_test_env, timeout: 180, is_parallel: false,
+  depends: po_targets[0])
+test('settings-dialog-perf', test_settings_dialog, args: ['--perf'], env: gui_test_env,
+  suite: 'perf', timeout: 120, is_parallel: false, depends: po_targets[0])
+
 # Wyszukiwanie globalne (M6.6): „Wyniki”, Esc, szybkie pisanie, Enter od razu,
 # klawiatura, menu kontekstowe, brak wyników, „Pokaż wszystkie”, odświeżenie.
 test_search_view = executable(

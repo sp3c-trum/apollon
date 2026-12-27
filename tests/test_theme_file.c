@@ -192,6 +192,22 @@ static void test_contrast(void)
     theme_header_clear(&h);
 }
 
+/* Kolory miniatury: z motywu, reszta z domyślnych; postać nieczytelna też z domyślnych. */
+static void test_colors(void)
+{
+    static const char defaults[] = ":root { --window-bg: #0E0F11; --text: #ECEDEF;"
+                                   " --surface: #141518; --accent-default: #F5A524; }";
+    static const char theme[] = ":root { --window-bg: #102030; --mój: #00FF00;"
+                                " --accent-default: var(--mój);"
+                                " --surface: color-mix(in srgb, red, blue); }";
+    theme_colors c;
+    theme_file_colors(theme, strlen(theme), defaults, &c);
+    CHECK(fabs(c.window_bg.r * 255.0 - 0x10) < 0.5 && fabs(c.window_bg.b * 255.0 - 0x30) < 0.5);
+    CHECK(fabs(c.accent.g * 255.0 - 0xFF) < 0.5 && c.accent.r < 0.01f);
+    CHECK(fabs(c.text.r * 255.0 - 0xEC) < 0.5);
+    CHECK(fabs(c.surface.r * 255.0 - 0x14) < 0.5);
+}
+
 int main(int argc, char **argv)
 {
     platform_console_init();
@@ -205,6 +221,7 @@ int main(int argc, char **argv)
     test_bom_crlf();
     test_ids();
     test_contrast();
+    test_colors();
     if (!failed)
         printf("theme-file: OK\n");
     return failed;

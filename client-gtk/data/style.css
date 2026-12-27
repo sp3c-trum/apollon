@@ -614,6 +614,11 @@ button.add-folder .button-content > * + * {
   min-width: 0;
 }
 
+.scan-card.in-settings {
+  margin: 12px 0 0 0;
+  min-width: 0;
+}
+
 .scan-card-title {
   font-size: 16px;
   font-weight: 700;
@@ -1083,7 +1088,8 @@ listview > row.drop-after {
   margin: 0 12px;
 }
 
-button.sidebar-new-playlist {
+button.sidebar-new-playlist,
+button.sidebar-settings {
   min-width: 28px;
   min-height: 28px;
   padding: 0;
@@ -1095,12 +1101,14 @@ button.sidebar-new-playlist {
   transition: background-color 150ms ease-out, color 150ms ease-out;
 }
 
-button.sidebar-new-playlist:hover {
+button.sidebar-new-playlist:hover,
+button.sidebar-settings:hover {
   background-color: var(--field-bg);
   color: var(--text);
 }
 
-button.sidebar-new-playlist:focus-visible {
+button.sidebar-new-playlist:focus-visible,
+button.sidebar-settings:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--focus-ring);
 }
@@ -1417,8 +1425,13 @@ window.apollon-main {
   margin: 28px 12px 8px 12px;
 }
 
+/* Dół panelu: stan połączenia i biblioteki, obok ustawienia. */
+.sidebar-footer {
+  margin-top: 8px;
+}
+
 .library-status {
-  margin: 16px 12px 0 12px;
+  margin: 8px 12px 0 12px;
 }
 
 /* Treść widoku: 32 px góra/dół, 40 px lewo/prawo; bloki co 24 px. */
@@ -2319,4 +2332,82 @@ cardrow > button.search-card:focus-visible button.cover-play {
 
 .search-all listview.search-all-list {
   padding: 0 32px 32px 32px;
+}
+
+/* ---- Ustawienia (M7.6) ----
+ * Wiersze i grupy rysuje libadwaita z naszych zmiennych; tu rozmiary z §3
+ * (jej nagłówki grup mają klasę .heading, u nas to tytuł widoku), siatka
+ * motywów i klawisze skrótów. */
+
+preferencespage {
+  font-size: 14px;
+}
+
+preferencesgroup > box > box.header .heading {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+preferencespage .subtitle,
+preferencesgroup .description {
+  font-size: 13px;
+}
+
+dialog viewswitcher label {
+  font-size: 12px;
+}
+
+.theme-grid > flowboxchild {
+  padding: 0 6px 12px 6px;
+}
+
+button.theme-tile {
+  padding: 8px;
+  border-radius: 14px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--text-2);
+  font-weight: 400;
+  transition: background-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+button.theme-tile:hover {
+  background-color: var(--raised);
+}
+
+button.theme-tile:checked {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+button.theme-tile:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+themepreview {
+  min-width: 128px;
+  min-height: 80px;
+  border-radius: 8px;
+}
+
+.theme-tile-name {
+  margin-top: 8px;
+}
+
+.theme-tile-problem {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--warning-color);
+}
+
+.keycap {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background-color: var(--raised);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
 }

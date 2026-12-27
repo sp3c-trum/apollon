@@ -730,3 +730,9 @@ char *ui_text_search_playlist(int64_t tracks)
     g_free(count);
     return out;
 }
+
+char *ui_text_theme_error(const char *name, int line)
+{
+    return line > 0 ? g_strdup_printf(_("Błąd w motywie %s, linia %d"), name, line)
+                    : g_strdup_printf(_("Nie można wczytać motywu %s"), name);
+}

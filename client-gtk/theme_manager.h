@@ -23,7 +23,8 @@
  * plik tymczasowy i zmianę nazwy) i usunięcie nie zmieniają motywu.
  *
  * Sygnały: "applied" (const char *id), "error" (const char *name, int line;
- * line 0 = pliku nie da się odczytać).
+ * line 0 = pliku nie da się odczytać), "changed" (lista przeczytana od nowa
+ * po zmianie w katalogu — wskaźniki z get_theme są już nieważne).
  */
 #ifndef APOLLON_GUI_THEME_MANAGER_H
 #define APOLLON_GUI_THEME_MANAGER_H
@@ -76,6 +77,24 @@ const theme_header *apollon_theme_manager_get_active(ApollonThemeManager *m);
 /* Lista: wbudowane, potem własne (po nazwie). */
 guint apollon_theme_manager_get_n_themes(ApollonThemeManager *m);
 const theme_header *apollon_theme_manager_get_theme(ApollonThemeManager *m, guint i);
+
+/*
+ * Kolory miniatury motywu (ustawienia), z tokenów w jego pliku: nic nie
+ * stosuje i nie rusza dostawcy ekranu. „auto” = kolory Ciemnego (drugą połowę
+ * daje "jasny"). FALSE, gdy motywu nie ma albo pliku nie da się odczytać.
+ */
+gboolean apollon_theme_manager_get_colors(ApollonThemeManager *m, const char *id,
+                                          theme_colors *out);
+
+/*
+ * Pierwszy błąd w pliku motywu: 0 = brak, > 0 = numer linii, < 0 = nie ma
+ * motywu albo pliku nie da się odczytać. Sprawdza tak samo jak apply(), ale
+ * nic nie zmienia; wynik pamięta do następnego przeglądu katalogu.
+ */
+int apollon_theme_manager_check(ApollonThemeManager *m, const char *id);
+
+/* Katalog własnych motywów; NULL = tylko wbudowane. */
+const char *apollon_theme_manager_get_dir(ApollonThemeManager *m);
 
 /* Skan katalogu od nowa (robi to też monitor). */
 void apollon_theme_manager_rescan(ApollonThemeManager *m);

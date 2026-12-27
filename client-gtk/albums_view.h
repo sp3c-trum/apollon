@@ -23,9 +23,6 @@
 
 G_BEGIN_DECLS
 
-#define APOLLON_TYPE_SCAN_CARD (apollon_scan_card_get_type())
-G_DECLARE_FINAL_TYPE(ApollonScanCard, apollon_scan_card, APOLLON, SCAN_CARD, GtkWidget)
-
 #define APOLLON_TYPE_ALBUMS_VIEW (apollon_albums_view_get_type())
 G_DECLARE_FINAL_TYPE(ApollonAlbumsView, apollon_albums_view, APOLLON, ALBUMS_VIEW, GtkWidget)
 

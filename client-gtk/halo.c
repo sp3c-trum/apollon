@@ -2,6 +2,8 @@
 
 #include <math.h>
 
+#include "animations.h"
+
 /* Pełny obieg w 8 s. */
 #define HALO_PERIOD_US 8000000.0
 
@@ -10,6 +12,7 @@ struct _ApollonHalo {
     GtkWidget *light[2];
     gboolean active;
     guint tick;
+    gulong animations_id; /* gui_animations_watch */
     gint64 last_frame;
     double phase;    /* 0…1 obiegu */
     double shown[2]; /* przesunięcie x, y z ostatniej alokacji */
@@ -77,21 +80,17 @@ static gboolean on_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer user)
     return G_SOURCE_CONTINUE;
 }
 
-static gboolean animations_enabled(GtkWidget *w)
-{
-    gboolean on = TRUE;
-    g_object_get(gtk_widget_get_settings(w), "gtk-enable-animations", &on, NULL);
-    return on;
-}
-
 static void update_tick(ApollonHalo *self)
 {
     GtkWidget *w = GTK_WIDGET(self);
-    const gboolean want = self->active && gtk_widget_get_mapped(w) && animations_enabled(w);
-    if (want && self->tick == 0) {
+    const gboolean want = self->active && gtk_widget_get_mapped(w);
+    /* Nasłuch tylko, gdy jest co ruszać: listy mają takich widżetów setki. */
+    gui_animations_watch(w, &self->animations_id, want ? G_CALLBACK(update_tick) : NULL);
+    const gboolean run = want && gui_animations_enabled(w);
+    if (run && self->tick == 0) {
         self->last_frame = 0;
         self->tick = gtk_widget_add_tick_callback(w, on_tick, NULL, NULL);
-    } else if (!want && self->tick != 0) {
+    } else if (!run && self->tick != 0) {
         gtk_widget_remove_tick_callback(w, self->tick);
         self->tick = 0;
     }
@@ -112,6 +111,7 @@ static void halo_unmap(GtkWidget *widget)
 static void halo_dispose(GObject *object)
 {
     ApollonHalo *self = APOLLON_HALO(object);
+    gui_animations_watch(GTK_WIDGET(self), &self->animations_id, NULL);
     if (self->tick != 0) {
         gtk_widget_remove_tick_callback(GTK_WIDGET(self), self->tick);
         self->tick = 0;

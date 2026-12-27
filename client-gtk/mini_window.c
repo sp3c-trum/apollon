@@ -6,6 +6,7 @@
 #include "library_query.h"
 #include "platform/window.h"
 #include "playback_controls.h"
+#include "shortcuts.h"
 #include "theme.h"
 #include "track_detail.h"
 #include "ui_text.h"
@@ -257,23 +258,16 @@ static gboolean shortcut_prev(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE;
 }
 
-static void add_shortcut(GtkShortcutController *c, const char *trigger, GtkShortcutFunc fn)
-{
-    gtk_shortcut_controller_add_shortcut(
-        c, gtk_shortcut_new(gtk_shortcut_trigger_parse_string(trigger),
-                            gtk_callback_action_new(fn, NULL, NULL)));
-}
-
 /* Jak w głównym oknie: capture, więc spacja nie wciska przycisku z fokusem. */
 static void install_shortcuts(ApollonMiniWindow *self)
 {
-    GtkEventController *c = gtk_shortcut_controller_new();
-    gtk_event_controller_set_propagation_phase(c, GTK_PHASE_CAPTURE);
-    GtkShortcutController *sc = GTK_SHORTCUT_CONTROLLER(c);
-    add_shortcut(sc, "space", shortcut_play_pause);
-    add_shortcut(sc, "<Control>Right", shortcut_next);
-    add_shortcut(sc, "<Control>Left", shortcut_prev);
-    gtk_widget_add_controller(GTK_WIDGET(self), c);
+    static const gui_shortcut_handler handlers[] = {
+        {"play-pause", shortcut_play_pause},
+        {"next", shortcut_next},
+        {"prev", shortcut_prev},
+    };
+    gui_shortcuts_install(GTK_WIDGET(self), GUI_SHORTCUT_MINI, GTK_PHASE_CAPTURE, handlers,
+                          G_N_ELEMENTS(handlers), NULL);
 }
 
 /* ---- sygnały sterowania --------------------------------------------------------- */

@@ -19,6 +19,7 @@
 #include "playlists_view.h"
 #include "queue_panel.h"
 #include "search_view.h"
+#include "shortcuts.h"
 #include "theme.h"
 #include "track_actions.h"
 #include "tracks_view.h"
@@ -1121,16 +1122,21 @@ static void on_folder_chosen(GObject *source, GAsyncResult *res, gpointer user)
     g_object_unref(win);
 }
 
-static void on_add_folder(ApollonAlbumsView *view, gpointer user)
+void apollon_window_choose_folder(ApollonWindow *win)
 {
-    (void)view;
-    ApollonWindow *win = user;
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
     GtkFileDialog *dialog = gtk_file_dialog_new();
     gtk_file_dialog_set_title(dialog, _("Wybierz folder z muzyką"));
     gtk_file_dialog_set_accept_label(dialog, _("Dodaj folder"));
     gtk_file_dialog_select_folder(dialog, GTK_WINDOW(win), NULL, on_folder_chosen,
                                   g_object_ref(win));
     g_object_unref(dialog);
+}
+
+static void on_add_folder(ApollonAlbumsView *view, gpointer user)
+{
+    (void)view;
+    apollon_window_choose_folder(user);
 }
 
 /* Czy upuszczone ścieżki to katalogi — dysk, więc poza wątkiem GTK. */
@@ -1404,9 +1410,21 @@ static void on_now_show_artist(ApollonNowView *view, gint64 artist_id, gpointer 
 
 /* ---- skróty ------------------------------------------------------------------ */
 
-/* Fokus w polu tekstowym (wyszukiwanie, filtr Utworów): klawisz należy do pola. */
-static gboolean focus_in_editable(ApollonWindow *win)
+/* Okno dialogowe nad treścią (ustawienia, potwierdzenia). */
+static gboolean dialog_open(ApollonWindow *win)
 {
+    return adw_application_window_get_visible_dialog(ADW_APPLICATION_WINDOW(win)) != NULL;
+}
+
+/*
+ * Klawisz należy do kogoś innego: do otwartego okna dialogowego (ustawienia,
+ * potwierdzenia — spacja przełącza tam opcję, Esc zamyka) albo do pola
+ * tekstowego z fokusem (wyszukiwanie, filtr Utworów).
+ */
+static gboolean keys_taken(ApollonWindow *win)
+{
+    if (dialog_open(win))
+        return TRUE;
     for (GtkWidget *w = gtk_root_get_focus(GTK_ROOT(win)); w != NULL;
          w = gtk_widget_get_parent(w)) {
         if (GTK_IS_EDITABLE(w))
@@ -1420,7 +1438,7 @@ static gboolean shortcut_play_pause(GtkWidget *widget, GVariant *args, gpointer 
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
-    if (focus_in_editable(win))
+    if (keys_taken(win))
         return FALSE;
     apollon_player_bar_play_pause(win->player_bar);
     return TRUE;
@@ -1432,7 +1450,7 @@ static gboolean shortcut_next(GtkWidget *widget, GVariant *args, gpointer user)
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
     /* W polu tekstowym Ctrl+strzałki przeskakują słowa. */
-    if (focus_in_editable(win))
+    if (keys_taken(win))
         return FALSE;
     apollon_player_bar_next(win->player_bar);
     return TRUE;
@@ -1443,7 +1461,7 @@ static gboolean shortcut_prev(GtkWidget *widget, GVariant *args, gpointer user)
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
-    if (focus_in_editable(win))
+    if (keys_taken(win))
         return FALSE;
     apollon_player_bar_prev(win->player_bar);
     return TRUE;
@@ -1454,6 +1472,8 @@ static gboolean shortcut_find(GtkWidget *widget, GVariant *args, gpointer user)
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (dialog_open(win))
+        return FALSE; /* ustawienia mają własne wyszukiwanie */
     /* Pole wyszukiwania jest w bibliotece: najpierw zwinąć „Teraz odtwarzane”. */
     if (win->now_open)
         set_now_open(win, FALSE);
@@ -1479,6 +1499,8 @@ static gboolean shortcut_escape(GtkWidget *widget, GVariant *args, gpointer user
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (dialog_open(win))
+        return FALSE;
     if (!win->now_open)
         return search_escape(win);
     apollon_window_close_now_playing(win);
@@ -1491,16 +1513,9 @@ static gboolean shortcut_menu(GtkWidget *widget, GVariant *args, gpointer user)
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
-    if (focus_in_editable(win))
+    if (keys_taken(win))
         return FALSE;
     return context_menu_open_for_focus(gtk_root_get_focus(GTK_ROOT(win)));
-}
-
-static void add_shortcut(GtkShortcutController *c, const char *trigger, GtkShortcutFunc fn)
-{
-    gtk_shortcut_controller_add_shortcut(
-        c, gtk_shortcut_new(gtk_shortcut_trigger_parse_string(trigger),
-                            gtk_callback_action_new(fn, NULL, NULL)));
 }
 
 /*
@@ -1510,17 +1525,16 @@ static void add_shortcut(GtkShortcutController *c, const char *trigger, GtkShort
  */
 static void install_shortcuts(ApollonWindow *win)
 {
-    GtkEventController *c = gtk_shortcut_controller_new();
-    gtk_event_controller_set_propagation_phase(c, GTK_PHASE_CAPTURE);
-    GtkShortcutController *sc = GTK_SHORTCUT_CONTROLLER(c);
-    add_shortcut(sc, "space", shortcut_play_pause);
-    add_shortcut(sc, "<Control>Right", shortcut_next);
-    add_shortcut(sc, "<Control>Left", shortcut_prev);
-    add_shortcut(sc, "<Control>f", shortcut_find);
-    add_shortcut(sc, "Escape", shortcut_escape);
-    add_shortcut(sc, "<Shift>F10", shortcut_menu);
-    add_shortcut(sc, "Menu", shortcut_menu);
-    gtk_widget_add_controller(GTK_WIDGET(win), c);
+    static const gui_shortcut_handler handlers[] = {
+        {"play-pause", shortcut_play_pause},
+        {"next", shortcut_next},
+        {"prev", shortcut_prev},
+        {"find", shortcut_find},
+        {"escape", shortcut_escape},
+        {"menu", shortcut_menu},
+    };
+    gui_shortcuts_install(GTK_WIDGET(win), GUI_SHORTCUT_WINDOW, GTK_PHASE_CAPTURE, handlers,
+                          G_N_ELEMENTS(handlers), NULL);
 }
 
 /* ---- klasa ----------------------------------------------------------------- */

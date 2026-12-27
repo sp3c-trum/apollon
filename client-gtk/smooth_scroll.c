@@ -1,5 +1,6 @@
 #include "smooth_scroll.h"
 
+#include "animations.h"
 #include "scroll_logic.h"
 
 typedef struct {
@@ -7,13 +8,6 @@ typedef struct {
     scroll_logic logic;
     guint tick;
 } smooth_scroll;
-
-static gboolean animations_enabled(GtkWidget *w)
-{
-    gboolean on = TRUE;
-    g_object_get(gtk_widget_get_settings(w), "gtk-enable-animations", &on, NULL);
-    return on;
-}
 
 static gboolean on_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer user)
 {
@@ -45,7 +39,7 @@ static gboolean on_scroll(GtkEventControllerScroll *ctrl, double dx, double dy, 
         return GDK_EVENT_PROPAGATE;
     const GdkModifierType mods =
         gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(ctrl));
-    if ((mods & (GDK_SHIFT_MASK | GDK_CONTROL_MASK)) != 0 || !animations_enabled(w) ||
+    if ((mods & (GDK_SHIFT_MASK | GDK_CONTROL_MASK)) != 0 || !gui_animations_enabled(w) ||
         !gtk_widget_get_mapped(w))
         return GDK_EVENT_PROPAGATE;
     GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(s->sw);

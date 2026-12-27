@@ -40,6 +40,9 @@ typedef struct {
 void notify_logic_init(notify_logic *l, bool enabled);
 void notify_logic_clear(notify_logic *l);
 
+/* Przełącznik w ustawieniach. Stan utworu śledzony jest zawsze, więc działa od razu. */
+void notify_logic_set_enabled(notify_logic *l, bool enabled);
+
 /* Rozłączenie z demonem: do następnego statusu nic nie wychodzi. */
 void notify_logic_disconnected(notify_logic *l);
 

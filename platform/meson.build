@@ -1,6 +1,7 @@
 # Jedyne miejsce na kod zależny od systemu: jedna implementacja na platformę.
 if host_machine.system() == 'windows'
   platform_sources = files(
+    'win32/desktop.c',
     'win32/dirs.c',
     'win32/file.c',
     'win32/ipc.c',
@@ -32,6 +33,7 @@ if host_machine.system() == 'windows'
   ]
 else
   platform_sources = files(
+    'posix/desktop.c',
     'posix/dirs.c',
     'posix/file.c',
     'posix/ipc.c',
