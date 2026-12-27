@@ -112,7 +112,7 @@ static void test_parse(void)
                         "http://radio.example/stream\n"
                         "c.flac";
     CHECK(m3u_parse(text, sizeof(text) - 1, &l) == M3U_OK);
-    CHECK(l.encoding == M3U_ENC_UTF8);
+    CHECK(l.encoding == TEXT_ENC_UTF8);
     CHECK(g_strcmp0(l.name, "Moja lista") == 0);
     CHECK(l.count == 4);
     CHECK(strcmp(l.entries[0].location, "C:\\Muzyka\\a.flac") == 0);
@@ -133,14 +133,14 @@ static void test_parse(void)
     /* BOM UTF-8. */
     const char bom[] = "\xEF\xBB\xBF#EXTM3U\n\xC5\x81zy.flac\n";
     CHECK(m3u_parse(bom, sizeof(bom) - 1, &l) == M3U_OK);
-    CHECK(l.encoding == M3U_ENC_UTF8_BOM && l.count == 1);
+    CHECK(l.encoding == TEXT_ENC_UTF8_BOM && l.count == 1);
     CHECK(strcmp(l.entries[0].location, "Łzy.flac") == 0);
     m3u_list_clear(&l);
 
     /* CP1250: „ąęł” = B9 EA B3, „Ł” = A3. */
     const char cp[] = "#EXTINF:1,Zesp\xF3\xB3 - \xA3zy\r\n\xB9\xEA\xB3.mp3\r\n";
     CHECK(m3u_parse(cp, sizeof(cp) - 1, &l) == M3U_OK);
-    CHECK(l.encoding == M3U_ENC_CP1250 && l.count == 1);
+    CHECK(l.encoding == TEXT_ENC_CP1250 && l.count == 1);
     CHECK(strcmp(l.entries[0].location, "ąęł.mp3") == 0);
     CHECK(g_strcmp0(l.entries[0].artist, "Zespół") == 0);
     CHECK(g_strcmp0(l.entries[0].title, "Łzy") == 0);
@@ -158,7 +158,7 @@ static void test_parse(void)
         g_free(u16);
         const int rc = m3u_parse(buf, n + 2, &l);
         g_free(buf);
-        CHECK(rc == M3U_OK && l.encoding == M3U_ENC_UTF16 && l.count == 1);
+        CHECK(rc == M3U_OK && l.encoding == TEXT_ENC_UTF16 && l.count == 1);
         CHECK(strcmp(l.entries[0].location, "żółw.flac") == 0);
         m3u_list_clear(&l);
     }
@@ -253,7 +253,7 @@ static void test_import(const char *dir)
     m3u = g_build_filename(dir, "listy", "stara.m3u", NULL);
     CHECK(write_bytes(m3u, cp, sizeof(cp) - 1));
     CHECK(m3u_import_file(m3u, &imp) == M3U_OK);
-    CHECK(imp.encoding == M3U_ENC_CP1250 && imp.found == 1 && imp.count == 1);
+    CHECK(imp.encoding == TEXT_ENC_CP1250 && imp.found == 1 && imp.count == 1);
     CHECK(g_strcmp0(imp.name, "stara") == 0);
     CHECK(uri_is(&imp, 0, dir, "Muzyka/Zespół/02 ąęł.mp3"));
     m3u_import_clear(&imp);
@@ -264,7 +264,7 @@ static void test_import(const char *dir)
     m3u = g_build_filename(dir, "listy", "bom.m3u8", NULL);
     CHECK(write_bytes(m3u, bom, sizeof(bom) - 1));
     CHECK(m3u_import_file(m3u, &imp) == M3U_OK);
-    CHECK(imp.encoding == M3U_ENC_UTF8_BOM && imp.found == 1);
+    CHECK(imp.encoding == TEXT_ENC_UTF8_BOM && imp.found == 1);
     CHECK(g_strcmp0(imp.name, "Z nagłówka") == 0);
     m3u_import_clear(&imp);
     g_free(m3u);

@@ -675,6 +675,22 @@ bieżącym krokiem i odhacz go po skończeniu.
   urządzenia tylko bez pDeviceID. Wybrane urządzenie po zniknięciu zmienia się
   na stałe na domyślne systemu (settings_changed z device_lost), bez powrotu.
   Ustawienia demona: tabela settings (migracja 8), daemon/settings_store.c.
+- Teksty (M8.1): common/lrc.c (parser, bez I/O) i daemon/lyrics.c (polecenie lyrics_get,
+  w wątku sesji jak library_*, działa bez bazy). Czytane na żądanie, NIE przez skaner
+  i nie do bazy: .lrc dorzucony po skanie działa od razu. Dodatni [offset:] = tekst
+  WCZEŚNIEJ (czas = znacznik − offset); czasy w wyniku mają go już doliczony. LRU 32 po
+  uri, ważność: istnienie, rozmiar i mtime .lrc i audio z platform_file_stat —
+  g_stat ma na Windowsie pełne sekundy i przeoczyłby szybką edycję o tym samym
+  rozmiarze. Powtórzone znaczniki mnożą tekst linii, więc lrc.c ma też limit sumy (plik 1 MiB urósłby do gigabajtów). USLT z ID3v2
+  libavformat oddaje jako "lyrics" (język und) albo "lyrics-[opis-]<język>". ID3 SYLT
+  (binarny) libavformat pomija, my też: własny parser ramek ID3v2.3/2.4 (synchsafe,
+  unsync, 4 kodowania, czas w ramkach MPEG) to ~150–200 linii na niezaufanych danych.
+  Wspólna detekcja kodowania .m3u i .lrc: common/text_encoding.c.
+- lyrics_get czeka na dysk, a odpowiedzi na jednym połączeniu idą w kolejności, więc GUI
+  NIE może wysyłać go głównym połączeniem (uśpiony HDD albo dysk sieciowy opóźniłby pauzę
+  i next o sekundy). M8.2: drugie połączenie „wolne” — ipc_async z rolą transient, events
+  false, otwierane leniwie, zamykane przy rozłączeniu głównego; M8.4 (sieć) też nim. Test
+  w apollond-ipc udaje wolny dysk zmienną APOLLON_TEST_LYRICS_DELAY_MS.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

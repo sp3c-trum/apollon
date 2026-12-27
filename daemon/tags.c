@@ -555,6 +555,62 @@ static gpointer silence_ffmpeg(gpointer unused)
     return NULL;
 }
 
+/* Plik otwarty dla libavformat; po file_close() (także po błędzie) nic nie zostaje. */
+typedef struct {
+    FILE *file;
+    AVIOContext *avio;
+    AVFormatContext *fmt;
+} media_file;
+
+static void file_close(media_file *m)
+{
+    avformat_close_input(&m->fmt);
+    if (m->avio != NULL) {
+        /* FFmpeg mógł podmienić bufor: zwalniamy ten, który ma kontekst. */
+        av_freep(&m->avio->buffer);
+        avio_context_free(&m->avio);
+    }
+    if (m->file != NULL)
+        fclose(m->file);
+    memset(m, 0, sizeof(*m));
+}
+
+/* Otwiera plik i czyta nagłówek (z nim tagi). Przy błędzie *m trzeba nadal zamknąć. */
+static int file_open(const char *path, media_file *m)
+{
+    memset(m, 0, sizeof(*m));
+
+    static GOnce quiet = G_ONCE_INIT;
+    g_once(&quiet, silence_ffmpeg, NULL);
+
+    /* g_fopen, nie fopen ani ścieżka dla FFmpeg: UTF-8 z polskimi znakami. */
+    m->file = g_fopen(path, "rb");
+    if (m->file == NULL)
+        return TAGS_ERR_IO;
+
+    unsigned char *buffer = av_malloc(AVIO_BUFFER_SIZE);
+    if (buffer != NULL)
+        m->avio = avio_alloc_context(buffer, AVIO_BUFFER_SIZE, 0, m->file, io_read, NULL, io_seek);
+    if (m->avio == NULL) {
+        av_free(buffer);
+        return TAGS_ERR_NOMEM;
+    }
+
+    m->fmt = avformat_alloc_context();
+    if (m->fmt == NULL)
+        return TAGS_ERR_NOMEM;
+    m->fmt->pb = m->avio;
+    m->fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
+
+    /* Ścieżka idzie tylko jako podpowiedź formatu (rozszerzenie); pliku nie otwiera. */
+    const int err = avformat_open_input(&m->fmt, path, NULL, NULL);
+    if (err < 0) {
+        m->fmt = NULL; /* avformat_open_input zwalnia kontekst przy błędzie */
+        return map_av_error(err);
+    }
+    return TAGS_OK;
+}
+
 int tags_read(const char *path, const char *root, tags_info **out)
 {
     if (out == NULL)
@@ -563,42 +619,12 @@ int tags_read(const char *path, const char *root, tags_info **out)
     if (path == NULL || path[0] == '\0')
         return TAGS_ERR_INVAL;
 
-    static GOnce quiet = G_ONCE_INIT;
-    g_once(&quiet, silence_ffmpeg, NULL);
-
-    /* g_fopen, nie fopen ani ścieżka dla FFmpeg: UTF-8 z polskimi znakami. */
-    FILE *file = g_fopen(path, "rb");
-    if (file == NULL)
-        return TAGS_ERR_IO;
-
-    int rc = TAGS_OK;
-    AVFormatContext *fmt = NULL;
-    AVIOContext *avio = NULL;
-    tags_info *t = NULL;
-    unsigned char *buffer = av_malloc(AVIO_BUFFER_SIZE);
-    if (buffer != NULL)
-        avio = avio_alloc_context(buffer, AVIO_BUFFER_SIZE, 0, file, io_read, NULL, io_seek);
-    if (avio == NULL) {
-        av_free(buffer);
-        rc = TAGS_ERR_NOMEM;
+    media_file m;
+    int rc = file_open(path, &m);
+    if (rc != TAGS_OK)
         goto out;
-    }
 
-    fmt = avformat_alloc_context();
-    if (fmt == NULL) {
-        rc = TAGS_ERR_NOMEM;
-        goto out;
-    }
-    fmt->pb = avio;
-    fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
-
-    /* Ścieżka idzie tylko jako podpowiedź formatu (rozszerzenie); pliku nie otwiera. */
-    int err = avformat_open_input(&fmt, path, NULL, NULL);
-    if (err < 0) {
-        fmt = NULL; /* avformat_open_input zwalnia kontekst przy błędzie */
-        rc = map_av_error(err);
-        goto out;
-    }
+    AVFormatContext *fmt = m.fmt;
     int audio = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
     if (audio < 0 || !header_complete(fmt->streams[audio])) {
         /*
@@ -608,7 +634,7 @@ int tags_read(const char *path, const char *root, tags_info **out)
          */
         fmt->probesize = TAGS_PROBE_SIZE;
         fmt->max_analyze_duration = TAGS_ANALYZE_US;
-        err = avformat_find_stream_info(fmt, NULL);
+        const int err = avformat_find_stream_info(fmt, NULL);
         if (err < 0) {
             rc = map_av_error(err);
             goto out;
@@ -620,24 +646,62 @@ int tags_read(const char *path, const char *root, tags_info **out)
         goto out;
     }
 
-    t = g_new0(tags_info, 1);
+    tags_info *t = g_new0(tags_info, 1);
     const AVStream *st = fmt->streams[audio];
     read_metadata(fmt, st, t);
     read_technical(fmt, st, t);
     tags_guess_from_path(t, path, root);
+    *out = t;
 
 out:
-    avformat_close_input(&fmt);
-    if (avio != NULL) {
-        /* FFmpeg mógł podmienić bufor: zwalniamy ten, który ma kontekst. */
-        av_freep(&avio->buffer);
-        avio_context_free(&avio);
+    file_close(&m);
+    return rc;
+}
+
+/* Dopisuje niepuste wartości klucza (`flags` = AV_DICT_IGNORE_SUFFIX: przedrostka). */
+static void add_lyrics(GPtrArray *texts, const AVDictionary *dict, const char *key, int flags)
+{
+    const AVDictionaryEntry *e = NULL;
+    while ((e = av_dict_get(dict, key, e, flags)) != NULL) {
+        char *text = tags_clean_text(e->value);
+        if (text != NULL)
+            g_ptr_array_add(texts, text);
     }
-    fclose(file);
-    if (rc != TAGS_OK) {
-        tags_free(t);
-        return rc;
+}
+
+int tags_read_lyrics(const char *path, char ***out)
+{
+    if (out == NULL)
+        return TAGS_ERR_INVAL;
+    *out = NULL;
+    if (path == NULL || path[0] == '\0')
+        return TAGS_ERR_INVAL;
+
+    media_file m;
+    const int rc = file_open(path, &m);
+    if (rc == TAGS_OK) {
+        /*
+         * Ramka USLT z ID3v2 przychodzi jako "lyrics" (język "und") albo
+         * "lyrics-[opis-]<język>", np. "lyrics-eng".
+         */
+        static const struct {
+            const char *key;
+            int flags;
+        } keys[] = {
+            {"LYRICS", 0},
+            {"UNSYNCEDLYRICS", 0},
+            {"lyrics-", AV_DICT_IGNORE_SUFFIX},
+        };
+        const int audio = av_find_best_stream(m.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+        GPtrArray *texts = g_ptr_array_new();
+        for (size_t i = 0; i < G_N_ELEMENTS(keys); i++) {
+            add_lyrics(texts, m.fmt->metadata, keys[i].key, keys[i].flags);
+            if (audio >= 0) /* Ogg trzyma komentarze przy strumieniu */
+                add_lyrics(texts, m.fmt->streams[audio]->metadata, keys[i].key, keys[i].flags);
+        }
+        g_ptr_array_add(texts, NULL);
+        *out = (char **)g_ptr_array_free(texts, FALSE);
     }
-    *out = t;
-    return TAGS_OK;
+    file_close(&m);
+    return rc;
 }

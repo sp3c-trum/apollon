@@ -28,6 +28,20 @@ int64_t platform_file_tell(FILE *file);
  */
 bool platform_path_case_insensitive(void);
 
+/* Odcisk zwykłego pliku: czy treść mogła się zmienić od ostatniego odczytu. */
+typedef struct {
+    int64_t size;
+    int64_t mtime; /* w najdrobniejszej jednostce systemu — tylko do porównań */
+} platform_file_stamp;
+
+/*
+ * Rozmiar i czas modyfikacji zwykłego pliku (ścieżka UTF-8; dowiązania są
+ * rozwijane). Dokładniejsze niż g_stat, które na Windowsie daje pełne sekundy.
+ * PLATFORM_OK, PLATFORM_ERR_IO (nie ma pliku albo to nie zwykły plik),
+ * PLATFORM_ERR_INVAL, PLATFORM_ERR_ENCODING.
+ */
+int platform_file_stat(const char *path, platform_file_stamp *out);
+
 /*
  * Nadaje plikowi (ścieżka UTF-8) atrybuty "ukryty" i "systemowy" — tak, jak
  * zapisuje Folder.jpg Windows Media Player. Do testów. PLATFORM_OK,

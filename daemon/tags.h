@@ -85,6 +85,14 @@ typedef struct {
  */
 int tags_read(const char *path, const char *root, tags_info **out);
 
+/*
+ * Same teksty utworu z tagów, bez okładki i analizy strumienia: LYRICS,
+ * UNSYNCEDLYRICS, potem pozostałe ramki USLT (ID3v2). *out to tablica w tej
+ * kolejności zakończona NULL-em (pusta, gdy tekstów brak); g_strfreev().
+ * Przy błędzie *out = NULL. Ramek SYLT libavformat nie czyta.
+ */
+int tags_read_lyrics(const char *path, char ***out);
+
 /* NULL wolno. */
 void tags_free(tags_info *t);
 

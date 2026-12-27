@@ -289,6 +289,7 @@ static int test_control(const char *tmp_dir)
     int code = -1;
     char *name = test_unique_name("ctl-sterowanie");
     char *polish = g_build_filename(tmp_dir, "zażółć gęślą jaźń.flac", NULL);
+    char *polish_lrc = g_build_filename(tmp_dir, "zażółć gęślą jaźń.lrc", NULL);
     char *data = NULL;
     char *out = NULL;
     gsize size = 0;
@@ -328,6 +329,18 @@ static int test_control(const char *tmp_dir)
     CHECK(STATUS_HAS(name, "stan:      pauza", "kolejka:   2/2", "sine_16_44.flac"));
     CHECK(OK(name, "prev")); /* początek utworu: poprzedni */
     CHECK(STATUS_HAS(name, "kolejka:   1/2"));
+
+    /* lyrics: .lrc obok pliku, bieżący utwór i plik podany wprost; bez tekstu kod 1. */
+    CHECK(FAILS(name, 1, "nie ma tekstu", "lyrics", polish));
+    CHECK(g_file_set_contents(polish_lrc, "[offset:500]\n[00:02.00]Zażółć\n", -1, NULL));
+    CHECK(CTL(name, &out, NULL, "lyrics") == 0);
+    CHECK(strcmp(g_strstrip(out), "[0:01.50] Zażółć") == 0);
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "lyrics", polish) == 0);
+    CHECK(strstr(out, "Zażółć") != NULL);
+    g_clear_pointer(&out, g_free);
+    CHECK(OK(name, "lyrics", "bieżący"));
+    CHECK(FAILS(name, 1, "nie ma takiego pliku", "lyrics", "local:C:/nie/ma.flac"));
 
     /* Głośność. */
     CHECK(OK(name, "volume", "40"));
@@ -384,6 +397,8 @@ out:
     kill_process(proc);
     g_remove(polish);
     g_free(polish);
+    g_remove(polish_lrc);
+    g_free(polish_lrc);
     g_free(data);
     g_free(out);
     g_free(name);

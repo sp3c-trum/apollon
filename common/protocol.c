@@ -50,6 +50,7 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_SETTINGS_GET] = "settings_get",
     [PROTOCOL_CMD_SETTINGS_SET] = "settings_set",
     [PROTOCOL_CMD_AUDIO_DEVICES] = "audio_devices",
+    [PROTOCOL_CMD_LYRICS_GET] = "lyrics_get",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -95,6 +96,12 @@ static const char *const error_names[PROTOCOL_ERROR_COUNT] = {
     [PROTOCOL_ERROR_CONFLICT] = "conflict",
 };
 
+static const char *const lyrics_source_names[PROTOCOL_LYRICS_SOURCE_COUNT] = {
+    [PROTOCOL_LYRICS_NONE] = "none",
+    [PROTOCOL_LYRICS_LRC] = "lrc",
+    [PROTOCOL_LYRICS_TAG] = "tag",
+};
+
 static const char *name_of(const char *const *names, unsigned count, unsigned value)
 {
     return value < count ? names[value] : NULL;
@@ -128,6 +135,11 @@ const char *protocol_state_name(protocol_state state)
 const char *protocol_error_name(protocol_error_code code)
 {
     return name_of(error_names, PROTOCOL_ERROR_COUNT, (unsigned)code);
+}
+
+const char *protocol_lyrics_source_name(protocol_lyrics_source source)
+{
+    return name_of(lyrics_source_names, PROTOCOL_LYRICS_SOURCE_COUNT, (unsigned)source);
 }
 
 protocol_error_code protocol_error_from_result(int result)
@@ -353,6 +365,8 @@ static bool command_valid(const protocol_command *c)
                c->has_position && in_range(c->position, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_CMD_SETTINGS_SET:
         return setting_valid(c);
+    case PROTOCOL_CMD_LYRICS_GET:
+        return protocol_uri_is_valid(c->uri);
     case PROTOCOL_CMD_SETTINGS_GET:
     case PROTOCOL_CMD_AUDIO_DEVICES:
     case PROTOCOL_CMD_LIBRARY_FOLDERS:
@@ -449,6 +463,16 @@ static bool response_valid(const protocol_response *r)
                 return false;
         }
         return true;
+    case PROTOCOL_RESULT_LYRICS:
+        if ((unsigned)r->lyrics_source >= PROTOCOL_LYRICS_SOURCE_COUNT ||
+            !in_range(r->lyrics_offset_ms, -PROTOCOL_MAX_ID, PROTOCOL_MAX_ID) ||
+            (r->line_count > 0 && r->lines == NULL))
+            return false;
+        for (size_t i = 0; i < r->line_count; i++) {
+            if (r->lines[i].text == NULL || !in_range(r->lines[i].time_ms, -1, PROTOCOL_MAX_ID))
+                return false;
+        }
+        return true;
     }
     return false;
 }
@@ -530,6 +554,11 @@ void protocol_response_clear(protocol_response *r)
     g_free(r->devices);
     r->devices = NULL;
     r->device_count = 0;
+    for (size_t i = 0; r->lines != NULL && i < r->line_count; i++)
+        free_str(r->lines[i].text);
+    g_free(r->lines);
+    r->lines = NULL;
+    r->line_count = 0;
     r->error_message = NULL;
     r->server = NULL;
     r->track.uri = NULL;
@@ -548,6 +577,7 @@ void protocol_message_free(protocol_message *msg)
     case PROTOCOL_MSG_COMMAND:
         free_str(msg->u.command.client);
         free_str(msg->u.command.path);
+        free_str(msg->u.command.uri);
         free_str(msg->u.command.name);
         free_str(msg->u.command.description);
         free_str(msg->u.command.setting.output_device);
@@ -924,6 +954,9 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
     case PROTOCOL_CMD_SETTINGS_SET:
         rc = parse_setting(args, c);
         break;
+    case PROTOCOL_CMD_LYRICS_GET:
+        rc = json_const_str(yyjson_obj_get(args, "uri"), &c->uri, PROTOCOL_ERR_ARGS);
+        break;
     case PROTOCOL_CMD_PLAYLIST_CREATE:
         rc = json_const_str(yyjson_obj_get(args, "name"), &c->name, PROTOCOL_ERR_ARGS);
         if (rc == PROTOCOL_OK)
@@ -1044,6 +1077,40 @@ static int parse_devices(yyjson_val *arr, protocol_response *r)
     return PROTOCOL_OK;
 }
 
+/* {"source","synced","offset_ms","lines":[{"time_ms","text"}]}. */
+static int parse_lyrics(yyjson_val *result, protocol_response *r)
+{
+    yyjson_val *arr = yyjson_obj_get(result, "lines");
+    yyjson_val *synced = yyjson_obj_get(result, "synced");
+    yyjson_val *source = yyjson_obj_get(result, "source");
+    const int known = json_lookup(source, lyrics_source_names, PROTOCOL_LYRICS_SOURCE_COUNT);
+    if (known < 0 || !yyjson_is_bool(synced) || !yyjson_is_arr(arr) ||
+        !json_i64(yyjson_obj_get(result, "offset_ms"), &r->lyrics_offset_ms))
+        return PROTOCOL_ERR_MESSAGE;
+    r->lyrics_source = (protocol_lyrics_source)known;
+    r->synced = yyjson_get_bool(synced);
+    const size_t count = yyjson_arr_size(arr);
+    if (count == 0)
+        return PROTOCOL_OK;
+    r->lines = g_try_malloc0_n(count, sizeof(protocol_lyrics_line));
+    if (r->lines == NULL)
+        return PROTOCOL_ERR_NOMEM;
+    size_t idx, max;
+    yyjson_val *item;
+    yyjson_arr_foreach(arr, idx, max, item)
+    {
+        protocol_lyrics_line *line = &r->lines[idx];
+        r->line_count = idx + 1;
+        if (!json_i64(yyjson_obj_get(item, "time_ms"), &line->time_ms))
+            return PROTOCOL_ERR_MESSAGE;
+        const int rc =
+            json_const_str(yyjson_obj_get(item, "text"), &line->text, PROTOCOL_ERR_MESSAGE);
+        if (rc != PROTOCOL_OK)
+            return rc;
+    }
+    return PROTOCOL_OK;
+}
+
 static int parse_result(yyjson_val *result, protocol_response *r)
 {
     if (yyjson_obj_get(result, "items") != NULL) {
@@ -1158,6 +1225,11 @@ static int parse_result(yyjson_val *result, protocol_response *r)
     if (yyjson_obj_get(result, "devices") != NULL) {
         r->result = PROTOCOL_RESULT_AUDIO_DEVICES;
         return parse_devices(yyjson_obj_get(result, "devices"), r);
+    }
+
+    if (yyjson_obj_get(result, "lines") != NULL) {
+        r->result = PROTOCOL_RESULT_LYRICS;
+        return parse_lyrics(result, r);
     }
 
     r->result = PROTOCOL_RESULT_NONE;
@@ -1498,6 +1570,9 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             (c->cmd == PROTOCOL_CMD_PLAYLIST_ADD || c->cmd == PROTOCOL_CMD_PLAYLIST_MOVE))
             chk(ok, yyjson_mut_obj_add_int(doc, args, "position", c->position));
         break;
+    case PROTOCOL_CMD_LYRICS_GET:
+        chk(ok, yyjson_mut_obj_add_str(doc, args, "uri", c->uri));
+        break;
     case PROTOCOL_CMD_SETTINGS_SET:
         chk(ok, yyjson_mut_obj_add_str(doc, args, "key", setting_names[c->setting_key]));
         if (c->setting_key == PROTOCOL_SETTING_PREV_RESTART_MS)
@@ -1631,6 +1706,21 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
         chk(ok, yyjson_mut_obj_add_val(doc, result, "devices", arr));
         break;
     }
+    case PROTOCOL_RESULT_LYRICS: {
+        chk(ok,
+            yyjson_mut_obj_add_str(doc, result, "source", lyrics_source_names[r->lyrics_source]));
+        chk(ok, yyjson_mut_obj_add_bool(doc, result, "synced", r->synced));
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "offset_ms", r->lyrics_offset_ms));
+        yyjson_mut_val *arr = yyjson_mut_arr(doc);
+        for (size_t i = 0; i < r->line_count; i++) {
+            yyjson_mut_val *obj = yyjson_mut_obj(doc);
+            chk(ok, yyjson_mut_obj_add_int(doc, obj, "time_ms", r->lines[i].time_ms));
+            chk(ok, yyjson_mut_obj_add_str(doc, obj, "text", r->lines[i].text));
+            chk(ok, yyjson_mut_arr_append(arr, obj));
+        }
+        chk(ok, yyjson_mut_obj_add_val(doc, result, "lines", arr));
+        break;
+    }
     case PROTOCOL_RESULT_NONE:
         break;
     }
@@ -1736,6 +1826,27 @@ void protocol_queue_trim(protocol_response *r, size_t budget)
     for (size_t i = keep; i < r->item_count; i++)
         queue_item_clear(&r->items[i]);
     r->item_count = keep;
+}
+
+bool protocol_lyrics_trim(protocol_response *r, size_t budget)
+{
+    if (r == NULL || r->lines == NULL)
+        return false;
+    /* {"time_ms":,"text":} + przecinek + liczba */
+    const size_t fixed = 20 + 1 + 20;
+    size_t used = 0;
+    size_t keep = 0;
+    while (keep < r->line_count) {
+        used += fixed + json_string_size(r->lines[keep].text);
+        if (used > budget)
+            break;
+        keep++;
+    }
+    const bool cut = keep < r->line_count;
+    for (size_t i = keep; i < r->line_count; i++)
+        free_str(r->lines[i].text);
+    r->line_count = keep;
+    return cut;
 }
 
 int protocol_serialize(const protocol_message *msg, char **out_line, size_t *out_len)

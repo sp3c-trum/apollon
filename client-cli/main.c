@@ -58,6 +58,7 @@ static const char usage_text[] =
     "  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"
     "  volume [0-100]    pokaż albo ustaw głośność\n"
     "  status            stan odtwarzania\n"
+    "  lyrics [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez argumentu: bieżący)\n"
     "  watch             zdarzenia na żywo, do Ctrl+C\n"
     "  library add <katalog>     dodaj folder z muzyką do biblioteki\n"
     "  library remove <katalog>  usuń folder (i jego utwory) z biblioteki\n"
@@ -435,6 +436,65 @@ static int cmd_status(const globals *g, char **args, int n)
     }
     protocol_message_free(status);
     ipc_client_free(c);
+    return code;
+}
+
+/* URI bieżącego utworu; *out zwalnia g_free(). */
+static int current_uri(ipc_client *c, char **out)
+{
+    protocol_message *status = NULL;
+    int code = request(c, "lyrics", command_of(PROTOCOL_CMD_STATUS), &status);
+    if (code == EXIT_OK && status->u.response.has_track) {
+        *out = g_strdup(status->u.response.track.uri);
+    } else if (code == EXIT_OK) {
+        fprintf(stderr, "apollonctl: lyrics: żaden utwór nie jest bieżący\n");
+        code = EXIT_REJECTED;
+    }
+    protocol_message_free(status);
+    return code;
+}
+
+static int cmd_lyrics(const globals *g, char **args, int n)
+{
+    char *uri = NULL;
+    int code = EXIT_OK;
+    if (n == 1 && g_str_has_prefix(args[0], "local:")) {
+        uri = g_strdup(args[0]);
+    } else if (n == 1 && strcmp(args[0], "bieżący") != 0) {
+        /* Plik; "C:/a.flac" wygląda jak URI, więc rozstrzyga sam prefiks local:. */
+        char **uris = NULL;
+        code = collect_uris(args, 1, &uris);
+        if (code != EXIT_OK)
+            return code;
+        uri = g_strdup(uris[0]);
+        g_strfreev(uris);
+    }
+
+    ipc_client *c = NULL;
+    protocol_message *reply = NULL;
+    code = connect_daemon(g, false, false, &c);
+    if (code == EXIT_OK && uri == NULL)
+        code = current_uri(c, &uri);
+    if (code == EXIT_OK) {
+        protocol_command cmd = command_of(PROTOCOL_CMD_LYRICS_GET);
+        cmd.uri = uri;
+        code = request(c, "lyrics", cmd, &reply);
+    }
+    if (code == EXIT_OK && reply->u.response.lyrics_source == PROTOCOL_LYRICS_NONE) {
+        fprintf(stderr, "apollonctl: lyrics: utwór nie ma tekstu (ani pliku .lrc, ani tagu)\n");
+        code = EXIT_REJECTED;
+    } else if (code == EXIT_OK) {
+        /* Opis na stderr, żeby samo stdout dało się zapisać jako tekst. */
+        char *source = ctl_format_lyrics_source(&reply->u.response);
+        char *text = ctl_format_lyrics(&reply->u.response);
+        fprintf(stderr, "źródło: %s\n", source);
+        fputs(text, stdout);
+        g_free(text);
+        g_free(source);
+    }
+    protocol_message_free(reply);
+    ipc_client_free(c);
+    g_free(uri);
     return code;
 }
 
@@ -1119,7 +1179,7 @@ static const command commands[] = {
     {"prev", 0, 0, cmd_prev},          {"seek", 1, 1, cmd_seek},    {"volume", 0, 1, cmd_volume},
     {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch},  {"quit", 0, 0, cmd_quit},
     {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},    {"search", 1, -1, cmd_search},
-    {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue},
+    {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue}, {"lyrics", 0, 1, cmd_lyrics},
 };
 
 static int run(int argc, char **argv)

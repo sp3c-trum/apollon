@@ -17,6 +17,7 @@
 #include "db.h"
 #include "db_read.h"
 #include "ipc_test_client.h"
+#include "lyrics.h"
 #include "platform/startup.h"
 #include "playlist_read.h"
 #include "uri.h"
@@ -1908,6 +1909,168 @@ out:
     return failed;
 }
 
+#define LYRICS_DELAY_MS 1000
+
+/* Wysyła lyrics_get dla uri; odpowiedź odbiera wołający. */
+static bool send_lyrics(test_client *tc, int64_t id, const char *uri)
+{
+    const protocol_message m = {
+        .kind = PROTOCOL_MSG_COMMAND,
+        .u.command = {.id = id, .cmd = PROTOCOL_CMD_LYRICS_GET, .uri = uri},
+    };
+    char *line = NULL;
+    const bool ok = protocol_serialize(&m, &line, NULL) == PROTOCOL_OK &&
+                    client_send_raw(tc, line, strlen(line));
+    g_free(line);
+    return ok;
+}
+
+/* Wynik lyrics_get: źródło, synced i pierwsza linia (NULL = bez linii). */
+static bool lyrics_are(test_client *tc, int64_t id, const char *uri, protocol_lyrics_source source,
+                       bool synced, int64_t time_ms, const char *first)
+{
+    protocol_message *msg = send_lyrics(tc, id, uri) ? client_recv_response(tc, id) : NULL;
+    bool ok = msg != NULL && msg->u.response.ok;
+    if (ok) {
+        const protocol_response *r = &msg->u.response;
+        ok = r->result == PROTOCOL_RESULT_LYRICS && r->lyrics_source == source &&
+             r->synced == synced &&
+             (first == NULL ? r->line_count == 0
+                            : r->line_count > 0 && r->lines[0].time_ms == time_ms &&
+                                  strcmp(r->lines[0].text, first) == 0);
+    }
+    protocol_message_free(msg);
+    return ok;
+}
+
+/*
+ * lyrics_get: .lrc dorzucony i zmieniony w trakcie, błędy, tekst ponad limit
+ * linii. Potem wolny dysk (APOLLON_TEST_LYRICS_DELAY_MS): lyrics_get na
+ * połączeniu A nie wstrzymuje pause na połączeniu B, a następne polecenie na A
+ * czeka — dlatego klient interaktywny ma do lyrics_get osobne połączenie.
+ */
+static int test_lyrics(void)
+{
+    if (audio_short == NULL) {
+        fprintf(stderr, "test_daemon_ipc: teksty pominięte, brak plików testowych\n");
+        return 0;
+    }
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("teksty");
+    char *base = g_dir_make_tmp("apollond-teksty-XXXXXX", NULL);
+    char *path = base != NULL ? g_build_filename(base, "żółw.flac", NULL) : NULL;
+    char *lrc = base != NULL ? g_build_filename(base, "żółw.lrc", NULL) : NULL;
+    char *uri = path != NULL ? uri_of(path) : NULL;
+    char *data = NULL;
+    char *big = NULL;
+    gsize len = 0;
+    test_client *slow = NULL; /* A */
+    test_client *fast = NULL; /* B */
+    protocol_message *msg = NULL;
+    GSubprocessLauncher *launcher = NULL;
+    GSubprocess *proc = NULL;
+    CHECK(uri != NULL);
+    CHECK(g_file_get_contents(audio_short, &data, &len, NULL) && write_bytes(path, data, len));
+
+    proc = spawn_daemon(name, NULL, false);
+    CHECK(proc != NULL);
+    fast = client_open_hello(name, "transient", "");
+    CHECK(fast != NULL);
+    CHECK(lyrics_are(fast, 2, uri, PROTOCOL_LYRICS_NONE, false, 0, NULL));
+    static const char first[] = "[offset:500]\n[00:02.00]Żółw\n";
+    CHECK(write_bytes(lrc, first, strlen(first)));
+    CHECK(lyrics_are(fast, 3, uri, PROTOCOL_LYRICS_LRC, true, 1500, "Żółw"));
+    static const char second[] = "Sam tekst\n";
+    CHECK(write_bytes(lrc, second, strlen(second)));
+    CHECK(lyrics_are(fast, 4, uri, PROTOCOL_LYRICS_LRC, false, -1, "Sam tekst"));
+    CHECK(client_command_fails(fast, 5, "{\"id\":5,\"cmd\":\"lyrics_get\"}",
+                               PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(client_command_fails(
+        fast, 6, "{\"id\":6,\"cmd\":\"lyrics_get\",\"args\":{\"uri\":\"subsonic:a/1\"}}",
+        PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(client_command_fails(
+        fast, 7, "{\"id\":7,\"cmd\":\"lyrics_get\",\"args\":{\"uri\":\"local:a.flac\"}}",
+        PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(client_command_fails(
+        fast, 8, "{\"id\":8,\"cmd\":\"lyrics_get\",\"args\":{\"uri\":\"local:C:/nie/ma.flac\"}}",
+        PROTOCOL_ERROR_NOT_FOUND));
+
+    /* Megabajt tekstu: przycięty, a odpowiedź i połączenie są całe. */
+    big = g_malloc(1024 * 1024);
+    for (size_t i = 0; i < 1024 * 1024; i++)
+        big[i] = i % 64 == 63 ? '\n' : 'a';
+    CHECK(write_bytes(lrc, big, 1024 * 1024));
+    CHECK(send_lyrics(fast, 9, uri));
+    msg = client_recv_response(fast, 9);
+    CHECK(msg != NULL && msg->u.response.ok);
+    CHECK(msg->u.response.line_count > 1000 && msg->u.response.line_count < 1024 * 1024 / 64);
+    g_clear_pointer(&msg, protocol_message_free);
+    client_close(fast);
+    fast = NULL;
+    CHECK(quit_daemon(name, proc));
+    g_clear_object(&proc);
+
+    /* Wolny dysk. */
+    CHECK(write_bytes(lrc, first, strlen(first)));
+    launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE);
+    g_subprocess_launcher_setenv(launcher, LYRICS_DELAY_ENV, G_STRINGIFY(LYRICS_DELAY_MS), TRUE);
+    const char *argv[] = {apollond_exe, "--output", "null", "--ipc-name", name, NULL};
+    proc = g_subprocess_launcher_spawnv(launcher, argv, NULL);
+    CHECK(proc != NULL);
+    fast = client_open_hello(name, "persistent", ",\"events\":false");
+    slow = client_open_hello(name, "transient", ",\"events\":false");
+    CHECK(fast != NULL && slow != NULL);
+    char *uris[] = {uri, uri, uri, uri, uri, NULL};
+    CHECK(command_ok(
+        fast, (protocol_command){
+                  .id = 2, .cmd = PROTOCOL_CMD_QUEUE_REPLACE, .uris = uris, .uri_count = 5}));
+
+    const gint64 start = g_get_monotonic_time();
+    CHECK(send_lyrics(slow, 3, uri));
+    CHECK(client_send(slow, "{\"id\":4,\"cmd\":\"status\"}"));
+    g_usleep(100 * 1000); /* demon na pewno zaczął już czytać */
+    CHECK(client_command_ok(fast, 3, "{\"id\":3,\"cmd\":\"pause\"}"));
+    const gint64 paused = g_get_monotonic_time() - start;
+    msg = client_recv_response(slow, 3);
+    const gint64 answered = g_get_monotonic_time() - start;
+    CHECK(msg != NULL && msg->u.response.ok && msg->u.response.line_count == 1);
+    g_clear_pointer(&msg, protocol_message_free);
+    /* Demon odpowiada na A najwcześniej po opóźnieniu, a pause wróciło przed nim. */
+    fprintf(stderr, "pause po %d ms, lyrics_get po %d ms\n", (int)(paused / 1000),
+            (int)(answered / 1000));
+    CHECK(paused < LYRICS_DELAY_MS * 1000);
+    CHECK(answered >= (LYRICS_DELAY_MS - 50) * 1000);
+    /* To samo połączenie zachowuje kolejność: status dopiero po tekście. */
+    msg = client_recv_response(slow, 4);
+    CHECK(msg != NULL && msg->u.response.state == PROTOCOL_STATE_PAUSED);
+    g_clear_pointer(&msg, protocol_message_free);
+
+    client_close(slow);
+    slow = NULL;
+    client_close(fast);
+    fast = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+out:
+    protocol_message_free(msg);
+    client_close(slow);
+    client_close(fast);
+    kill_daemon(proc);
+    g_clear_object(&launcher);
+    if (base != NULL)
+        remove_tree(base);
+    g_free(big);
+    g_free(data);
+    g_free(uri);
+    g_free(lrc);
+    g_free(path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -1948,6 +2111,7 @@ int main(int argc, char **argv)
         test_playlists,
         test_queue_memory,
         test_settings,
+        test_lyrics,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

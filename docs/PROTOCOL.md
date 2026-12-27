@@ -190,6 +190,7 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `settings_set` | `key` (napis), `value` (typ zależy od klucza) | — |
 | `audio_devices` | — | `devices` (tablica) |
 | `quit` | — | — |
+| `lyrics_get` | `uri` (utwór) | tekst utworu, patrz „Teksty utworów” |
 | `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
 | `library_remove_folder` | `path` | — |
 | `library_folders` | — | `folders` |
@@ -424,6 +425,43 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 {"id":55,"ok":true,"result":{"devices":[{"id":"{0.0.0.00000000}.{a1}","name":"Słuchawki (USB)","default":false}]}}
 ```
 
+### Teksty utworów
+
+`lyrics_get` oddaje tekst utworu o podanym `uri` (dowolnego pliku, także spoza biblioteki
+i kolejki). Demon czyta go z dysku na żądanie, w kolejności: plik `.lrc` obok utworu (ta
+sama nazwa, rozszerzenie dowolną wielkością liter), potem tagi `LYRICS`, `UNSYNCEDLYRICS`
+i ramki USLT z ID3v2 — z kilku pierwszy ze znacznikami czasu LRC, a bez takiego pierwszy
+niepusty. Plik `.lrc` pusty, bez żadnego tekstu albo nieczytelny liczy się jak brak.
+
+| Pole | Typ | Znaczenie |
+| --- | --- | --- |
+| `source` | napis | `"lrc"` (plik), `"tag"`, `"none"` (tekstu nie ma — to nie błąd) |
+| `synced` | bool | czy linie mają czasy |
+| `offset_ms` | liczba | `[offset:]` z tekstu, **już doliczony** do `time_ms`; dodatni = tekst wcześniej |
+| `lines` | tablica | linie: `time_ms` (rosnąco; −1, gdy `synced` jest `false`) i `text` |
+
+Pusty `text` to przerwa instrumentalna (z czasem) albo odstęp między zwrotkami (bez czasu).
+Tekst, który nie mieści się w limicie linii (ok. 768 KiB JSON-a), jest obcinany od końca,
+z ostrzeżeniem w dzienniku demona. Demon pamięta ostatnie teksty, ale sprawdza przy każdym
+pytaniu, czy plik `.lrc` i plik audio się nie zmieniły; zdarzenia o zmianie nie ma.
+
+Błędy: schemat inny niż `local:` albo ścieżka względna → `bad_args`; nie ma pliku audio →
+`not_found`.
+
+**Osobne połączenie na wolne polecenia.** `lyrics_get` czeka na dysk (uśpiony HDD, dysk
+sieciowy: nawet kilka sekund). Nie wstrzymuje odtwarzania ani innych klientów, ale odpowiedzi
+na jednym połączeniu wracają w kolejności poleceń, więc następne polecenia **tego samego**
+połączenia czekają razem z nim. Klient interaktywny powinien wysyłać `lyrics_get` — i ogólnie
+polecenia, które mogą czekać na dysk albo sieć — osobnym połączeniem z `hello`
+`"role":"transient","events":false`, żeby pauza i `next` nie stały za nimi w kolejce.
+
+```
+{"id":60,"cmd":"lyrics_get","args":{"uri":"local:C:/Muzyka/Łąka/żółw.flac"}}
+{"id":60,"ok":true,"result":{"source":"lrc","synced":true,"offset_ms":500,"lines":[{"time_ms":11500,"text":"Idzie żółw"},{"time_ms":15250,"text":""}]}}
+{"id":61,"ok":true,"result":{"source":"tag","synced":false,"offset_ms":0,"lines":[{"time_ms":-1,"text":"Idzie żółw"}]}}
+{"id":62,"ok":true,"result":{"source":"none","synced":false,"offset_ms":0,"lines":[]}}
+```
+
 ### Playlisty
 
 Playlisty żyją w bazie biblioteki (`DATABASE.md`, `playlists` i `playlist_items`). Pisze
@@ -469,7 +507,8 @@ Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state`
 `status`, `added` — wynik `queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`
 i `playlist_add`, `items` — wynik `queue_list`, `folder` — `library_add_folder`,
 `folders` — `library_folders`, `scan_id` — `library_scan`, `playlist_id` —
-`playlist_create`, `settings` — `settings_get`, `devices` — `audio_devices`.
+`playlist_create`, `settings` — `settings_get`, `devices` — `audio_devices`, `lines` —
+`lyrics_get`.
 
 ## 6. Zdarzenia
 

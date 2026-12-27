@@ -17,11 +17,13 @@ apollon_common = static_library(
   'apollon-common',
   'db_read.c',
   'library_query.c',
+  'lrc.c',
   'm3u.c',
   'paths.c',
   'protocol.c',
   'playlist_read.c',
   'search.c',
+  'text_encoding.c',
   'uri.c',
   dependencies: [glib_dep, yyjson_dep, sqlite_dep, platform_dep],
 )

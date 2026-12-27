@@ -18,6 +18,31 @@ bool platform_path_case_insensitive(void)
     return true;
 }
 
+int platform_file_stat(const char *path, platform_file_stamp *out)
+{
+    if (path == NULL || out == NULL)
+        return PLATFORM_ERR_INVAL;
+    gunichar2 *wide = g_utf8_to_utf16(path, -1, NULL, NULL, NULL);
+    if (wide == NULL)
+        return PLATFORM_ERR_ENCODING;
+    /* Uchwyt zamiast GetFileAttributesExW: rozwija dowiązania symboliczne. */
+    HANDLE file = CreateFileW((const wchar_t *)wide, FILE_READ_ATTRIBUTES,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    g_free(wide);
+    if (file == INVALID_HANDLE_VALUE)
+        return PLATFORM_ERR_IO;
+    BY_HANDLE_FILE_INFORMATION info;
+    const BOOL ok = GetFileType(file) == FILE_TYPE_DISK && GetFileInformationByHandle(file, &info);
+    CloseHandle(file);
+    if (!ok || (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        return PLATFORM_ERR_IO;
+    out->size = ((int64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+    out->mtime =
+        ((int64_t)info.ftLastWriteTime.dwHighDateTime << 32) | info.ftLastWriteTime.dwLowDateTime;
+    return PLATFORM_OK;
+}
+
 int platform_file_set_hidden_system(const char *path)
 {
     if (path == NULL)

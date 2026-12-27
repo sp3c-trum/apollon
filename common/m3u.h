@@ -23,6 +23,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "text_encoding.h"
+
 enum {
     M3U_OK = 0,
     M3U_ERR_INVAL = -1,    /* zły argument */
@@ -32,13 +34,6 @@ enum {
 };
 
 #define M3U_MAX_BYTES (16 * 1024 * 1024)
-
-typedef enum {
-    M3U_ENC_UTF8 = 0,
-    M3U_ENC_UTF8_BOM,
-    M3U_ENC_UTF16,
-    M3U_ENC_CP1250,
-} m3u_encoding;
 
 typedef struct {
     char *location;       /* wiersz ścieżki tak, jak w pliku (UTF-8, bez spacji na brzegach) */
@@ -51,7 +46,7 @@ typedef struct {
     m3u_entry *entries;
     size_t count;
     char *name; /* #PLAYLIST; NULL = brak */
-    m3u_encoding encoding;
+    text_encoding encoding;
 } m3u_list;
 
 /* Tekst pliku → wpisy. *out wyczyść m3u_list_clear() także po błędzie. */
@@ -73,7 +68,7 @@ typedef struct {
     size_t urls;    /* adresy internetowe — pominięte */
     size_t invalid; /* ścieżki, których nie da się rozwiązać — pominięte */
     char *name;     /* #PLAYLIST albo nazwa pliku bez rozszerzenia */
-    m3u_encoding encoding;
+    text_encoding encoding;
 } m3u_import;
 
 /* Czyta plik (ścieżka UTF-8) i rozwiązuje ścieżki. *out: m3u_import_clear(). */

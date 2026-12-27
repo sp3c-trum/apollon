@@ -17,6 +17,9 @@ znaczenie kolumny — zmień ten dokument, migrację i test jednocześnie.
   uruchomiony przez test nie dotyka bazy użytkownika.
 - SQLite ≥ 3.35, z FTS5 (pakiet `sqlite3` z MSYS2; test `db` to sprawdza).
 
+Tekstów utworów w bazie nie ma: demon czyta je z plików na żądanie (`lyrics_get`,
+`PROTOCOL.md` „Teksty utworów”).
+
 ### Kto pisze
 
 **Wyłącznie apollond.** Otwiera bazę do zapisu dopiero po zajęciu kanału IPC, więc

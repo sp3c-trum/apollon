@@ -756,6 +756,13 @@ static const char *const doc_examples[] = {
     "{\"id\":43,\"cmd\":\"queue_move\",\"args\":{\"from\":4,\"count\":2,\"to\":0}}",
     "{\"id\":43,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"blok albo cel "
     "poza kolejką\"}}",
+    "{\"id\":60,\"cmd\":\"lyrics_get\",\"args\":{\"uri\":\"local:C:/Muzyka/Łąka/żółw.flac\"}}",
+    "{\"id\":60,\"ok\":true,\"result\":{\"source\":\"lrc\",\"synced\":true,\"offset_ms\":500,"
+    "\"lines\":[{\"time_ms\":11500,\"text\":\"Idzie żółw\"},{\"time_ms\":15250,\"text\":\"\"}]}}",
+    "{\"id\":61,\"ok\":true,\"result\":{\"source\":\"tag\",\"synced\":false,\"offset_ms\":0,"
+    "\"lines\":[{\"time_ms\":-1,\"text\":\"Idzie żółw\"}]}}",
+    "{\"id\":62,\"ok\":true,\"result\":{\"source\":\"none\",\"synced\":false,\"offset_ms\":0,"
+    "\"lines\":[]}}",
     "{\"id\":46,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/b.mp3\"],"
     "\"position\":1,\"next\":true}}",
     "{\"id\":44,\"cmd\":\"queue_remove\",\"args\":{\"from\":1,\"count\":5,\"queue_version\":7}}",
@@ -1850,6 +1857,52 @@ static int test_fuzz(void)
     return 0;
 }
 
+/* lyrics_get: błędne pola i przycinanie do limitu linii. */
+static int test_lyrics_messages(void)
+{
+    protocol_message *got = NULL;
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"lyrics_get\"}", &got) == PROTOCOL_ERR_ARGS);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"lyrics_get\",\"args\":{\"uri\":\"zly\"}}", &got) ==
+          PROTOCOL_ERR_ARGS);
+    static const char *const bad[] = {
+        "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"x\",\"synced\":true,\"offset_ms\":0,"
+        "\"lines\":[]}}",
+        "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"lrc\",\"offset_ms\":0,\"lines\":[]}}",
+        "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"lrc\",\"synced\":true,\"offset_ms\":0,"
+        "\"lines\":[{\"time_ms\":-2,\"text\":\"a\"}]}}",
+        "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"lrc\",\"synced\":true,\"offset_ms\":0,"
+        "\"lines\":[{\"time_ms\":1,\"text\":\"a\"},7]}}",
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(bad); i++)
+        CHECK(parse_str(bad[i], &got) == PROTOCOL_ERR_MESSAGE && got == NULL);
+
+    /* Najgorsze napisy: znaki sterujące rosną w JSON-ie sześciokrotnie. */
+    enum { LINES = 40000 };
+    protocol_message m = {.kind = PROTOCOL_MSG_RESPONSE};
+    protocol_response *r = &m.u.response;
+    r->ok = true;
+    r->result = PROTOCOL_RESULT_LYRICS;
+    r->lyrics_source = PROTOCOL_LYRICS_TAG;
+    r->line_count = LINES;
+    r->lines = g_new0(protocol_lyrics_line, LINES);
+    for (int i = 0; i < LINES; i++) {
+        r->lines[i].time_ms = PROTOCOL_MAX_ID;
+        r->lines[i].text = g_strdup(i % 2 == 0 ? "\x01\x02\x03\"\\" : "");
+    }
+    char *line = NULL;
+    CHECK(protocol_serialize(&m, &line, NULL) == PROTOCOL_ERR_TOO_LONG);
+    CHECK(protocol_lyrics_trim(r, PROTOCOL_LYRICS_BYTES));
+    CHECK(r->line_count > 1000 && r->line_count < LINES);
+    size_t len = 0;
+    CHECK(protocol_serialize(&m, &line, &len) == PROTOCOL_OK);
+    CHECK(len <= PROTOCOL_LYRICS_BYTES + 256);
+    CHECK(!protocol_lyrics_trim(r, PROTOCOL_LYRICS_BYTES)); /* drugi raz nic nie tnie */
+    g_free(line);
+    protocol_response_clear(r);
+    CHECK(r->lines == NULL && r->line_count == 0);
+    return 0;
+}
+
 int main(void)
 {
     static int (*const tests[])(void) = {
@@ -1873,6 +1926,7 @@ int main(void)
         test_queue_list,
         test_playlist_messages,
         test_queue_edit_messages,
+        test_lyrics_messages,
     };
 
     for (size_t i = 0; i < G_N_ELEMENTS(tests); i++) {

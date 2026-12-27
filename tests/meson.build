@@ -57,6 +57,14 @@ test_m3u = executable(
 )
 test('m3u', test_m3u)
 
+# Teksty LRC (M8.1): znaczniki, offset, słowa, kodowania, limity. Sam CPU.
+test_lrc = executable(
+  'test_lrc',
+  'test_lrc.c',
+  dependencies: [common_dep],
+)
+test('lrc', test_lrc)
+
 # apollond bez okna konsoli, apollonctl konsolowy (nagłówek PE; poza Windows SKIP).
 test_subsystem = executable(
   'test_subsystem',
@@ -995,6 +1003,39 @@ if have_flac_files
   test('tags', test_tags, args: tags_test_args)
 else
   test('tags', test_tags, args: ['--skip'])
+endif
+
+# Teksty na żądanie (daemon/lyrics.h): .lrc przed tagami, wybór tagu, pamięć.
+test_lyrics = executable(
+  'test_lyrics',
+  'test_lyrics.c',
+  dependencies: apollond_core_dep,
+)
+if have_flac_files
+  lyrics_test_args = [
+    custom_target(
+      'lyrics.flac',
+      input: 'tags/lyrics.ffmeta',
+      output: 'lyrics.flac',
+      command: ffmpeg_gen + tags_sine + ['-i', '@INPUT@', '-map', '0:a', '-map_metadata', '1']
+        + tags_flac_args + ['@OUTPUT@'],
+    ),
+    tags_flac_files[-1], # tags_none.flac
+  ]
+  if have_mp3_files
+    lyrics_test_args += custom_target(
+      'lyrics.mp3',
+      input: 'tags/lyrics.ffmeta',
+      output: 'lyrics.mp3',
+      command: ffmpeg_gen + tags_sine + [
+        '-i', '@INPUT@', '-map', '0:a', '-map_metadata', '1',
+        '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', '-fflags', '+bitexact', '@OUTPUT@',
+      ],
+    )
+  endif
+  test('lyrics', test_lyrics, args: lyrics_test_args)
+else
+  test('lyrics', test_lyrics, args: ['--skip'])
 endif
 
 # Skaner biblioteki (daemon/scanner.h) i blokady daemon/library.h. Kopiuje

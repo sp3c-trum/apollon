@@ -80,6 +80,7 @@ typedef enum {
     PROTOCOL_CMD_SETTINGS_GET,
     PROTOCOL_CMD_SETTINGS_SET,
     PROTOCOL_CMD_AUDIO_DEVICES,
+    PROTOCOL_CMD_LYRICS_GET,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -139,6 +140,7 @@ typedef enum {
     PROTOCOL_RESULT_PLAYLIST,
     PROTOCOL_RESULT_SETTINGS,
     PROTOCOL_RESULT_AUDIO_DEVICES,
+    PROTOCOL_RESULT_LYRICS,
 } protocol_result_kind;
 
 /* queue_list: domyślna i największa liczba elementów na stronę. */
@@ -151,6 +153,9 @@ typedef enum {
  * PROTOCOL_MAX_LINE zostaje na resztę odpowiedzi.
  */
 #define PROTOCOL_QUEUE_PAGE_BYTES ((size_t)768 * 1024)
+
+/* lyrics_get: ile bajtów JSON-a mogą zająć linie tekstu; dalsze demon odcina. */
+#define PROTOCOL_LYRICS_BYTES ((size_t)768 * 1024)
 
 typedef struct {
     const char *uri;
@@ -205,6 +210,19 @@ typedef struct {
     bool is_default; /* domyślne urządzenie systemu w tej chwili */
 } protocol_audio_device;
 
+/* Skąd jest tekst utworu (wynik lyrics_get). */
+typedef enum {
+    PROTOCOL_LYRICS_NONE, /* tekstu nie ma */
+    PROTOCOL_LYRICS_LRC,  /* plik .lrc obok utworu */
+    PROTOCOL_LYRICS_TAG,  /* tag w pliku audio */
+    PROTOCOL_LYRICS_SOURCE_COUNT,
+} protocol_lyrics_source;
+
+typedef struct {
+    int64_t time_ms;  /* -1 w tekście niesynchronizowanym */
+    const char *text; /* "" = przerwa instrumentalna albo odstęp między zwrotkami */
+} protocol_lyrics_line;
+
 /* Liczniki skanu biblioteki (zdarzenia library_scan_*). */
 typedef struct {
     int64_t scan_id;
@@ -250,6 +268,9 @@ typedef struct {
     /* library_add_folder, library_remove_folder; playlist_set_cover (pole
      * wymagane, NULL = null: usuń własną okładkę) */
     const char *path;
+
+    /* lyrics_get */
+    const char *uri;
 
     /* queue_list: od którego elementu i najwyżej ile (1 … PROTOCOL_QUEUE_LIST_MAX);
      * protocol_parse() wstawia 0 i PROTOCOL_QUEUE_LIST_DEFAULT, gdy ich nie podano */
@@ -354,6 +375,14 @@ typedef struct {
     /* PROTOCOL_RESULT_AUDIO_DEVICES: `device_count` elementów (może być 0 i NULL) */
     protocol_audio_device *devices;
     size_t device_count;
+
+    /* PROTOCOL_RESULT_LYRICS: `line_count` linii (może być 0 i NULL);
+     * lyrics_offset_ms jest już doliczony do time_ms */
+    protocol_lyrics_source lyrics_source;
+    bool synced;
+    int64_t lyrics_offset_ms;
+    protocol_lyrics_line *lines;
+    size_t line_count;
 } protocol_response;
 
 typedef struct {
@@ -456,6 +485,12 @@ size_t protocol_queue_item_json_size(const protocol_queue_item *item);
 void protocol_queue_trim(protocol_response *r, size_t budget);
 
 /*
+ * Odcina końcowe linie wyniku lyrics_get, które nie mieszczą się w `budget`
+ * bajtach JSON-a. true, gdy coś odcięto.
+ */
+bool protocol_lyrics_trim(protocol_response *r, size_t budget);
+
+/*
  * Gotowa odpowiedź z błędem. `has_id == false` daje "id":null.
  * `message` może być NULL.
  */
@@ -475,6 +510,7 @@ const char *protocol_setting_name(protocol_setting key);
 const char *protocol_role_name(protocol_role role);
 const char *protocol_state_name(protocol_state state);
 const char *protocol_error_name(protocol_error_code code);
+const char *protocol_lyrics_source_name(protocol_lyrics_source source);
 
 /*
  * Czy klient po tym hello ma dostawać zdarzenia: jawne pole "events", a gdy go

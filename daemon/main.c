@@ -49,6 +49,7 @@
 #include "ipc_server.h"
 #include "library.h"
 #include "logfile.h"
+#include "lyrics.h"
 #include "media_link.h"
 #include "platform/ipc.h"
 #include "platform/startup.h"
@@ -197,6 +198,7 @@ static int run_play(const char *path, const char *backend)
 typedef struct {
     ipc_server *server;
     controller *ctl;
+    lyrics *lyrics;
     library *lib;                   /* NULL: biblioteka niedostępna */
     history *history;               /* NULL: bez biblioteki nie ma też historii */
     queue_store *queue_store;       /* NULL: kolejka nie jest zapamiętywana */
@@ -207,8 +209,27 @@ typedef struct {
 } daemon_ctx;
 
 /*
+ * lyrics_get: czyta dysk, więc w wątku klienta, nie kontrolera. Działa bez bazy
+ * i dla plików spoza biblioteki.
+ */
+static int on_lyrics(daemon_ctx *ctx, const protocol_command *cmd, protocol_response *resp)
+{
+    char *uri = (char *)cmd->uri;
+    char **canonical = NULL;
+    if (library_canonical_uris(ctx->lib, &uri, 1, &canonical) != LIBRARY_OK) {
+        resp->ok = false;
+        resp->error = PROTOCOL_ERROR_BAD_ARGS;
+        resp->error_message = g_strdup("ścieżka w adresie local: musi być bezwzględna");
+        return 0;
+    }
+    const int rc = lyrics_get(ctx->lyrics, canonical[0], resp);
+    g_strfreev(canonical);
+    return rc;
+}
+
+/*
  * Wołane równolegle z wątków klientów. Polecenia library_* idą do biblioteki
- * (sama pilnuje blokad), reszta do kolejki kontrolera.
+ * (sama pilnuje blokad), lyrics_get do lyrics.h, reszta do kolejki kontrolera.
  */
 static int on_command(void *user, const protocol_command *cmd, protocol_response *resp)
 {
@@ -222,6 +243,8 @@ static int on_command(void *user, const protocol_command *cmd, protocol_response
         }
         return library_command(ctx->lib, cmd, resp);
     }
+    if (cmd->cmd == PROTOCOL_CMD_LYRICS_GET)
+        return on_lyrics(ctx, cmd, resp);
     if (cmd->cmd == PROTOCOL_CMD_QUEUE_ADD || cmd->cmd == PROTOCOL_CMD_QUEUE_REPLACE ||
         cmd->cmd == PROTOCOL_CMD_QUEUE_INSERT || cmd->cmd == PROTOCOL_CMD_QUEUE_PLAY_NEXT) {
         /* Kolejka (a za nią historia) dostaje uri w postaci kanonicznej, tej
@@ -451,6 +474,7 @@ static int run_daemon(const daemon_options *o)
     daemon_ctx ctx = {0};
     ctx.saved_queue.queue_index = -1;
     ctx.settings = PROTOCOL_SETTINGS_DEFAULT;
+    ctx.lyrics = lyrics_new();
     const ipc_server_config config = {
         .name = name,
         .idle_timeout_ms = o->idle_timeout_ms,
@@ -535,6 +559,7 @@ static int run_daemon(const daemon_options *o)
     media_link_free(ctx.media); /* czyta bibliotekę: przed library_free */
     history_free(ctx.history);
     library_free(ctx.lib);
+    lyrics_free(ctx.lyrics);
     ipc_server_free(ctx.server);
     if (reason != LIFECYCLE_RUNNING)
         logfile_write(LOGFILE_INFO, "koniec pracy: %s", exit_reason_text(reason));

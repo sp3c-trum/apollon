@@ -10,28 +10,6 @@
 
 #define LOCAL_PREFIX "local:"
 
-/* ---- kodowanie ------------------------------------------------------------------------- */
-
-static char *to_utf8(const char *data, size_t len, m3u_encoding *enc)
-{
-    const unsigned char *u = (const unsigned char *)data;
-    if (len >= 3 && u[0] == 0xEF && u[1] == 0xBB && u[2] == 0xBF) {
-        *enc = M3U_ENC_UTF8_BOM;
-        return g_utf8_validate_len(data + 3, len - 3, NULL) ? g_strndup(data + 3, len - 3) : NULL;
-    }
-    if (len >= 2 && ((u[0] == 0xFF && u[1] == 0xFE) || (u[0] == 0xFE && u[1] == 0xFF))) {
-        *enc = M3U_ENC_UTF16;
-        return g_convert(data + 2, (gssize)(len - 2), "UTF-8",
-                         u[0] == 0xFF ? "UTF-16LE" : "UTF-16BE", NULL, NULL, NULL);
-    }
-    if (g_utf8_validate_len(data, len, NULL)) {
-        *enc = M3U_ENC_UTF8;
-        return g_strndup(data, len);
-    }
-    *enc = M3U_ENC_CP1250;
-    return g_convert(data, (gssize)len, "UTF-8", "CP1250", NULL, NULL, NULL);
-}
-
 /* ---- odczyt ------------------------------------------------------------------------------ */
 
 /* "http://", "rtsp://"… — schemat z co najmniej dwóch znaków ("C:/" to dysk). */
@@ -109,7 +87,7 @@ int m3u_parse(const char *data, size_t len, m3u_list *out)
     memset(out, 0, sizeof(*out));
     if (data == NULL && len > 0)
         return M3U_ERR_INVAL;
-    char *text = len > 0 ? to_utf8(data, len, &out->encoding) : g_strdup("");
+    char *text = len > 0 ? text_to_utf8(data, len, &out->encoding) : g_strdup("");
     if (text == NULL)
         return M3U_ERR_ENCODING;
 

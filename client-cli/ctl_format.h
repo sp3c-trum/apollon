@@ -57,6 +57,18 @@ char *ctl_format_status(const protocol_response *status);
  */
 char *ctl_format_event(const protocol_event *event);
 
+/*
+ * Tekst utworu (wynik lyrics_get), linia po linii, każda z '\n':
+ * "[1:02.50] Tekst", a niesynchronizowany bez czasu. g_free().
+ */
+char *ctl_format_lyrics(const protocol_response *lyrics);
+
+/*
+ * Opis źródła (bez '\n'): "plik .lrc, synchronizowany, offset +500 ms"
+ * albo "tag, niesynchronizowany". g_free().
+ */
+char *ctl_format_lyrics_source(const protocol_response *lyrics);
+
 /* Szerokość paska w linii postępu skanu (znaki między nawiasami). */
 #define CTL_SCAN_BAR_WIDTH 20
 

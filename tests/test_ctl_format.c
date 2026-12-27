@@ -381,11 +381,34 @@ static int test_batches(void)
     return 0;
 }
 
+static int test_format_lyrics(void)
+{
+    protocol_lyrics_line lines[] = {{0, "a"}, {62505, "ąę"}, {6000000, ""}, {-1, "zwykły"}};
+    protocol_response r = {.lyrics_source = PROTOCOL_LYRICS_LRC,
+                           .synced = true,
+                           .lyrics_offset_ms = 500,
+                           .lines = lines,
+                           .line_count = 4};
+    char *text = ctl_format_lyrics(&r);
+    CHECK(strcmp(text, "[0:00.00] a\n[1:02.50] ąę\n[100:00.00]\nzwykły\n") == 0);
+    g_free(text);
+    text = ctl_format_lyrics_source(&r);
+    CHECK(strcmp(text, "plik .lrc, synchronizowany, offset +500 ms") == 0);
+    g_free(text);
+    r.lyrics_source = PROTOCOL_LYRICS_TAG;
+    r.synced = false;
+    r.lyrics_offset_ms = 0;
+    text = ctl_format_lyrics_source(&r);
+    CHECK(strcmp(text, "tag, niesynchronizowany") == 0);
+    g_free(text);
+    return 0;
+}
+
 int main(void)
 {
     if (test_parse_time() != 0 || test_seek_target() != 0 || test_parse_volume() != 0 ||
         test_format_library() != 0 || test_format_search_hit() != 0 || test_format_time() != 0 ||
-        test_format_output() != 0 || test_batches() != 0)
+        test_format_output() != 0 || test_batches() != 0 || test_format_lyrics() != 0)
         return 1;
     printf("test_ctl_format: OK\n");
     return 0;

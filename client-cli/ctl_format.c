@@ -323,3 +323,30 @@ char *ctl_format_folder(const protocol_folder *f)
     g_free(when);
     return line;
 }
+
+char *ctl_format_lyrics(const protocol_response *lyrics)
+{
+    GString *out = g_string_new(NULL);
+    for (size_t i = 0; i < lyrics->line_count; i++) {
+        const protocol_lyrics_line *line = &lyrics->lines[i];
+        if (line->time_ms >= 0) {
+            const int64_t ms = line->time_ms;
+            g_string_append_printf(out, "[%" G_GINT64_FORMAT ":%02d.%02d]%s", (gint64)(ms / 60000),
+                                   (int)(ms / 1000 % 60), (int)(ms / 10 % 100),
+                                   line->text[0] != '\0' ? " " : "");
+        }
+        g_string_append(out, line->text);
+        g_string_append_c(out, '\n');
+    }
+    return g_string_free(out, FALSE);
+}
+
+char *ctl_format_lyrics_source(const protocol_response *lyrics)
+{
+    GString *out = g_string_new(lyrics->lyrics_source == PROTOCOL_LYRICS_LRC ? "plik .lrc" : "tag");
+    g_string_append(out, lyrics->synced ? ", synchronizowany" : ", niesynchronizowany");
+    if (lyrics->lyrics_offset_ms != 0)
+        g_string_append_printf(out, ", offset %+" G_GINT64_FORMAT " ms",
+                               (gint64)lyrics->lyrics_offset_ms);
+    return g_string_free(out, FALSE);
+}

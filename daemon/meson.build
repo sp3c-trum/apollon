@@ -40,6 +40,7 @@ apollond_core = static_library(
   'ipc_server.c',
   'lifecycle.c',
   'logfile.c',
+  'lyrics.c',
   'media_link.c',
   'media_logic.c',
   'output.c',

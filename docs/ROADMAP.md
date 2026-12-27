@@ -82,8 +82,8 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
 ## M8 — Teksty i ReplayGain
 
-- [ ] 1. Parser plików .lrc i odczyt tagu LYRICS.
-- [ ] 2. Widok tekstu przewijany w rytm utworu; kliknięcie linii przewija utwór w to miejsce.
+- [x] 1. Parser plików .lrc i odczyt tagu LYRICS. Bez GUI. `common/lrc.c` (powtórzone znaczniki, offset, znaczniki słów zachowane w strukturze, kodowania wspólne z M3U: `common/text_encoding.c`); demon czyta tekst na żądanie, nie skaner (`daemon/lyrics.c`: `.lrc` obok utworu, potem `LYRICS` / `UNSYNCEDLYRICS` / USLT, LRU 32 utworów unieważniane zmianą plików); polecenie `lyrics_get`, `apollonctl lyrics`. ID3 SYLT pominięte.
+- [ ] 2. Widok tekstu przewijany w rytm utworu; kliknięcie linii przewija utwór w to miejsce. `lyrics_get` idzie drugim, „wolnym” połączeniem GUI (ipc_async z rolą transient, bez zdarzeń, otwierane leniwie przy pierwszym tekście, zamykane przy rozłączeniu głównego) — inaczej uśpiony albo sieciowy dysk wstrzymałby pauzę i `next`; z tego samego połączenia skorzysta M8.4.
 - [ ] 3. ReplayGain z tagów, w trybie utworu i albumu.
 - [ ] 4. Opcjonalnie: pobieranie brakujących tekstów z LRCLIB z zapisem w cache.
 
