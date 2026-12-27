@@ -393,6 +393,35 @@ out:
     g_object_unref(np);
 }
 
+/* ---- pusta biblioteka ------------------------------------------------------------ */
+
+/* Wykonawcy i Utwory bez bazy: stan pusty dopiero po odczycie, nie przed nim. */
+static void test_empty(const char *path)
+{
+    fprintf(stderr, "pusta biblioteka\n");
+    ApollonLibrary *lib = apollon_library_new(path);
+    ApollonTracksView *tracks = g_object_new(APOLLON_TYPE_TRACKS_VIEW, NULL);
+    ApollonArtistsView *artists = g_object_new(APOLLON_TYPE_ARTISTS_VIEW, NULL);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(tracks));
+    gtk_box_append(GTK_BOX(box), GTK_WIDGET(artists));
+    GtkWindow *win = GTK_WINDOW(gtk_window_new());
+    gtk_window_set_child(win, box);
+    apollon_tracks_view_set_library(tracks, lib, NULL);
+    apollon_artists_view_set_library(artists, lib, NULL);
+    gtk_window_present(win);
+    CHECK(g_strcmp0(apollon_tracks_view_get_state(tracks), "list") == 0);
+    CHECK(g_strcmp0(apollon_artists_view_get_state(artists), "grid") == 0);
+    apollon_library_refresh(lib);
+    CHECK(spin_until(library_idle, lib, 10000));
+    CHECK(g_strcmp0(apollon_tracks_view_get_state(tracks), "empty") == 0);
+    CHECK(g_strcmp0(apollon_artists_view_get_state(artists), "empty") == 0);
+out:
+    gtk_window_destroy(win);
+    spin_for(50);
+    g_object_unref(lib);
+}
+
 /* ---- Utwory --------------------------------------------------------------------- */
 
 static void test_tracks_view(ApollonLibrary *lib)
@@ -433,6 +462,10 @@ static void test_tracks_view(ApollonLibrary *lib)
     /* Filtr: tytuł, wykonawca albo album, bez polskich znaków i wielkości liter. */
     apollon_tracks_view_set_filter(view, "wilga");
     CHECK(g_list_model_get_n_items(m) == 4);
+    /* Filtr bez trafień to nie pusta biblioteka. */
+    CHECK(g_strcmp0(apollon_tracks_view_get_state(view), "list") == 0);
+    apollon_tracks_view_set_filter(view, "xyzzy");
+    CHECK(g_strcmp0(apollon_tracks_view_get_state(view), "no-match") == 0);
     apollon_tracks_view_set_filter(view, "LAKA");
     CHECK(g_list_model_get_n_items(m) == 1 && g_strcmp0(track_title_at(m, 0), "Łąka") == 0);
     apollon_tracks_view_set_filter(view, "dwie plyty burza");
@@ -769,6 +802,7 @@ int main(int argc, char **argv)
         test_album_view(small);
         test_tracks_view(small);
         test_artists_view(small, d);
+        test_empty(big_path); /* tej bazy w tym przebiegu nie ma */
         goto out;
     }
 

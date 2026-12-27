@@ -57,20 +57,94 @@
       </object>
     </child>
     <child>
-      <object class="GtkScrolledWindow" id="scroll">
+      <object class="GtkStack" id="state_stack">
         <property name="vexpand">True</property>
-        <property name="hscrollbar-policy">never</property>
-        <property name="child">
-          <object class="GtkColumnView" id="table">
-            <property name="reorderable">False</property>
-            <accessibility>
-              <property name="label" translatable="yes">Utwory</property>
-            </accessibility>
-            <style>
-              <class name="track-table"/>
-            </style>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">list</property>
+            <property name="child">
+              <object class="GtkScrolledWindow" id="scroll">
+                <property name="vexpand">True</property>
+                <property name="hscrollbar-policy">never</property>
+                <property name="child">
+                  <object class="GtkColumnView" id="table">
+                    <property name="tab-behavior">item</property>
+                    <property name="reorderable">False</property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Utwory</property>
+                    </accessibility>
+                    <style>
+                      <class name="track-table"/>
+                    </style>
+                  </object>
+                </property>
+              </object>
+            </property>
           </object>
-        </property>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">empty</property>
+            <property name="child">
+              <object class="GtkScrolledWindow">
+                <property name="hscrollbar-policy">never</property>
+                <property name="child">
+                  <object class="ApollonEmptyState">
+                    <property name="icon-name">folder-symbolic</property>
+                    <property name="title" translatable="yes">Twoja biblioteka jest pusta</property>
+                    <property name="description" translatable="yes">Utwory pojawią się tu po dodaniu folderu z muzyką.</property>
+                    <child>
+                      <object class="GtkButton">
+                        <property name="halign">center</property>
+                        <property name="action-name">win.add-folder</property>
+                        <style>
+                          <class name="pill"/>
+                          <class name="primary"/>
+                          <class name="add-folder"/>
+                        </style>
+                        <property name="child">
+                          <object class="GtkBox">
+                            <style>
+                              <class name="button-content"/>
+                            </style>
+                            <child>
+                              <object class="GtkImage">
+                                <property name="icon-name">folder-symbolic</property>
+                                <property name="accessible-role">presentation</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Dodaj folder z muzyką</property>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="GtkStackPage">
+            <property name="name">no-match</property>
+            <property name="child">
+              <object class="GtkScrolledWindow">
+                <property name="hscrollbar-policy">never</property>
+                <property name="child">
+                  <object class="ApollonEmptyState">
+                    <property name="icon-name">system-search-symbolic</property>
+                    <property name="title" translatable="yes">Żaden utwór nie pasuje do filtra</property>
+                    <property name="description" translatable="yes">Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne.</property>
+                  </object>
+                </property>
+              </object>
+            </property>
+          </object>
+        </child>
       </object>
     </child>
   </template>

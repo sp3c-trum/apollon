@@ -28,6 +28,7 @@ struct _ApollonNowView {
     GtkWidget *artist_button, *album_button;
     GtkLabel *codec_badge, *format_badge, *channels_badge, *rg_badge;
     ApollonBackdrop *backdrop;
+    GtkWidget *cover_frame;
     GtkPicture *cover_picture;
     GtkImage *cover_placeholder;
     GtkWidget *prev_button, *play_button, *next_button, *mute_button;
@@ -158,7 +159,14 @@ static void load_big_cover(ApollonNowView *self)
     self->big_request = 0;
     g_free(self->big_hash);
     self->big_hash = g_strdup(self->cover_hash);
-    show_big(self, NULL);
+    /* Do czasu wczytania dużej: miniatura z paska, jeśli jest w pamięci — bez mignięcia ikony. */
+    GdkTexture *preview = NULL;
+    if (self->big_hash != NULL && self->covers != NULL)
+        preview = cover_cache_lookup(
+            self->covers, self->big_hash,
+            cover_cache_size_for_scale(gtk_widget_get_scale_factor(GTK_WIDGET(self))));
+    show_big(self, preview);
+    g_clear_object(&preview);
     if (self->big_hash == NULL || self->covers == NULL)
         return;
     request_big(self, COVER_LARGE);
@@ -509,6 +517,13 @@ ApollonQueuePanel *apollon_now_view_get_queue_panel(ApollonNowView *view)
     return view->queue_panel;
 }
 
+/* Ramka dużej okładki (cel przelotu, cover_flight.h). */
+GtkWidget *apollon_now_view_get_cover(ApollonNowView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_NOW_VIEW(view), NULL);
+    return view->cover_frame;
+}
+
 GtkWidget *apollon_now_view_get_child(ApollonNowView *view, const char *name)
 {
     g_return_val_if_fail(APOLLON_IS_NOW_VIEW(view), NULL);
@@ -661,6 +676,7 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
     BIND(format_badge);
     BIND(channels_badge);
     BIND(rg_badge);
+    BIND(cover_frame);
     BIND(cover_picture);
     BIND(cover_placeholder);
     BIND(prev_button);

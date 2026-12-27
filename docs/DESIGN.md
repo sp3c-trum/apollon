@@ -198,7 +198,14 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 | Wiersz playlisty | wiersz `GtkListView` | `.playlist-row` | jak wiersz utworu; niedostępny (pliku nie ma w bibliotece): tekst `text_muted`, miniatura 50 %, bez play, podpowiedź „Brak pliku”; linia wstawienia przy przeciąganiu: 2 px w akcencie u góry (`.drop-before`) albo u dołu (`.drop-after`) wiersza |
 
 Fokus klawiatury na przyciskach: pierścień 2 px `focus_ring` z odstępem 2 px (podwójny
-cień jak w arkuszu systemu). Fokus nie może zniknąć przez własny CSS.
+cień jak w arkuszu systemu). Fokus nie może zniknąć przez własny CSS. Ten sam pierścień
+mają karty, wiersze list, pola nazw, gałki suwaków i kafle motywów; wyjątkiem są pola
+tekstowe (pierścień w akcencie). Okładka w pasku ma pierścień jako `outline`, bo jej
+poświata zasłaniałaby cień.
+
+Tab zatrzymuje się na każdej liście i siatce raz (na elemencie), a w jej środku chodzą
+strzałki; samo wejście Tabem do panelu bocznego nie zmienia widoku. Test `focus`
+przechodzi Tabem główne ekrany w trzech motywach i szuka pierścienia w pikselach.
 
 ### Menu kontekstowe (M6.4)
 Jedno menu utworu we wszystkich listach (widok albumu, Utwory, strona playlisty, kolejka
@@ -338,6 +345,14 @@ pojawia się karta skanu: „Skanuję C:/Muzyka…”, przycisk „Przerwij”, 
 „4 512 z 10 023 plików · 120 nowych · albumy pojawiają się na bieżąco”. Pasek odtwarzania
 w stanie pustym: wyśrodkowany tekst „Nic nie gra — wybierz album, żeby zacząć”. Poświaty brak.
 
+### Stany puste i błędy (M7.4)
+Jeden widżet (`ApollonEmptyState`) w stylu pustej biblioteki: ikona w kole, tytuł, jedno
+zdanie co zrobić, ewentualnie przycisk. W panelu kolejki wersja `.compact`, bez koła.
+Mają go: Albumy, Wykonawcy, Utwory (także filtr bez trafień), Playlisty, pusta playlista,
+wyniki wyszukiwania, kolejka („Kolejka jest pusta”; gdy coś gra, a dalej nic nie ma:
+„Nic więcej w kolejce”), Statystyki (do M11) i brak połączenia z demonem. Widok nie pokazuje
+stanu pustego, zanim biblioteka zostanie odczytana.
+
 ### Miniodtwarzacz (`mini.png`, M5)
 Okno 380×140 px na `surface`: okładka 108 px z cieniem, tytuł, wykonawca, przyciski
 poprzedni / play / następny, cienki pasek postępu 3 px z czasem. W prawym górnym rogu
@@ -412,7 +427,12 @@ nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu. Żadnych em
 
 ## 10. Ruch
 
-- Najechanie, zmiana koloru: 150 ms ease-out.
+- Najechanie, zmiana koloru: 150 ms ease-out (pilnuje tego test `gtk-css`). Wyjątek:
+  podkreślenie linków pojawia się od razu, bo GTK nie przenika koloru podkreślenia
+  (przezroczyste rysuje jako czarne).
+- Otwarcie „Teraz odtwarzane”: strony przenikają się 250 ms, a okładka z paska rośnie
+  do dużej (`ApollonCoverFlight`: skala i krycie na węźle snapshot, bez układu); zwinięcie
+  odwrotnie. Przejście z widoku do albumu, wykonawcy albo wyszukiwania: bez lotu okładki.
 - Przejścia między widokami: domyślne `AdwNavigationView`.
 - Przełączanie widoków w panelu bocznym (Albumy, Wykonawcy, Utwory): bez
   animacji, od razu (jak w Spotify). Przenikanie rysowało oba pełne widoki

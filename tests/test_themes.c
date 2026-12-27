@@ -219,6 +219,11 @@ static bool mapped(void *w)
     return gtk_widget_get_mapped(w);
 }
 
+static bool toast_gone(void *overlay)
+{
+    return find_css_name(overlay, "toast") == NULL;
+}
+
 static bool ct_idle(void *ct)
 {
     return !apollon_cover_theme_is_busy(ct);
@@ -367,6 +372,8 @@ static void check_adwaita(test_window *t, guint32 raised, guint32 surface, guint
     }
     adw_toast_dismiss(toast_obj);
     g_object_unref(toast_obj);
+    /* Zamykany toast jeszcze znika: następne wywołanie znalazłoby jego, już zwalniany, widżet. */
+    CHECK(spin_until(toast_gone, t->overlay, 5000));
 
     g_snprintf(what, sizeof(what), "%s: GtkSwitch wł. (akcent motywu)", theme);
     expect_paint(t->sw, accent, what);

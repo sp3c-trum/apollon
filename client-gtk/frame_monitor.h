@@ -45,6 +45,9 @@ const frame_stats *frame_monitor_scroll(frame_monitor *fm);
 typedef enum { FRAME_PHASE_UPDATE, FRAME_PHASE_LAYOUT, FRAME_PHASE_PAINT } frame_monitor_phase_id;
 const frame_stats *frame_monitor_phase(frame_monitor *fm, frame_monitor_phase_id phase);
 
+/* Przerwa w zbieraniu klatek (między powtórzeniami scenariusza). */
+void frame_monitor_set_paused(frame_monitor *fm, bool paused);
+
 /* Liczba narysowanych klatek od utworzenia. */
 guint64 frame_monitor_frames(frame_monitor *fm);
 

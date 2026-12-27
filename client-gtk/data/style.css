@@ -415,11 +415,23 @@ button.toggle-icon:checked {
   font-weight: 600;
 }
 
-/* Fokus klawiatury: podwójny pierścień, nigdy nie znika (DESIGN.md §6). */
-button:focus-visible,
-.segmented > button:focus-visible {
+/* Fokus klawiatury: podwójny pierścień, nigdy nie znika (DESIGN.md §6). Podwojone
+ * :focus-visible wygrywa z „box-shadow: none” w regułach klas niżej w arkuszu. */
+button:focus-visible:focus-visible,
+.album-card button.cover-play:focus-visible,
+.now-controls button.play-button.large:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--window-bg), 0 0 0 4px var(--focus-ring);
+}
+
+/* Listy Adwaity (Ustawienia, dialogi) i przewijana treść bez elementów: obrys do wewnątrz,
+ * bo listy przycinają to, co wychodzi poza wiersz. Adwaita rysuje go w bladym akcencie. */
+list.boxed-list > row:focus-visible,
+label:focus-visible,
+editablelabel:focus-visible,
+scrolledwindow:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 /* ---- Karta albumu (siatka — M4.3) ---- */
@@ -598,6 +610,30 @@ button.add-folder .button-content > * + * {
   margin-top: 16px;
 }
 
+/* Wąski panel (kolejka): mniejsze koło, tytuł jak nazwa pozycji. */
+.empty-state.compact {
+  padding: 24px 12px;
+}
+
+.empty-state.compact > .empty-icon {
+  min-width: 56px;
+  min-height: 56px;
+}
+
+.empty-state.compact > .empty-icon image {
+  -gtk-icon-size: 24px;
+}
+
+.empty-state.compact > .empty-title {
+  margin-top: 16px;
+  font-size: 15px;
+}
+
+.empty-state.compact > .empty-description {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
 /* ---- Karta skanu ---- */
 
 .scan-card {
@@ -719,6 +755,7 @@ row.playing .track-cell {
   font-size: 13px;
   color: var(--text-muted);
   font-feature-settings: "tnum";
+  transition: opacity 150ms ease-out;
 }
 
 /* Ikona play w miejscu numeru (albo miniatury): widać przy najechaniu na wiersz. */
@@ -731,7 +768,7 @@ button.track-play {
   box-shadow: none;
   color: var(--text-strong);
   opacity: 0;
-  transition: opacity 150ms ease-out;
+  transition: opacity 150ms ease-out, background-color 150ms ease-out;
 }
 
 button.track-play image {
@@ -752,6 +789,7 @@ row:hover .eq-bars {
 .eq-bars {
   opacity: 0;
   min-height: 14px;
+  transition: opacity 150ms ease-out;
 }
 
 row.playing .eq-bars {
@@ -795,6 +833,7 @@ button.back-button {
   color: var(--text-2);
   font-size: 13px;
   font-weight: 600;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
 }
 
 button.back-button:hover {
@@ -851,6 +890,7 @@ button.artist-link {
   font-size: 14px;
   font-weight: 600;
   color: var(--text);
+  transition: color 150ms ease-out;
 }
 
 button.artist-link:hover {
@@ -909,6 +949,7 @@ columnview.track-table > header > button {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-muted);
+  transition: color 150ms ease-out;
 }
 
 columnview.track-table > header > button label {
@@ -1148,7 +1189,7 @@ button.row-more {
   box-shadow: none;
   color: var(--text-muted);
   opacity: 0;
-  transition: opacity 150ms ease-out;
+  transition: opacity 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out;
 }
 
 button.row-more image {
@@ -1324,6 +1365,13 @@ scale.volume:focus-visible > trough > slider {
   box-shadow: 0 1px 4px var(--shadow);
 }
 
+/* Sama gałka na torze ginie w Jasnym: fokus klawiatury to pierścień wokół niej. */
+scale.progress:focus-visible > trough > slider,
+scale.progress.large:focus-visible > trough > slider,
+scale.volume:focus-visible > trough > slider {
+  box-shadow: 0 0 0 2px var(--window-bg), 0 0 0 4px var(--focus-ring);
+}
+
 /* ---- Plakietka formatu ---- */
 
 .format-badge {
@@ -1444,11 +1492,6 @@ window.apollon-main {
   margin-top: 24px;
 }
 
-.view-placeholder {
-  font-size: 15px;
-  color: var(--text-muted);
-}
-
 /* Pasek odtwarzania: cała szerokość, min. 84 px. */
 .player-bar {
   min-height: 84px;
@@ -1494,7 +1537,15 @@ window.apollon-main {
   box-shadow: none;
 }
 
+/* Obrys, nie cień: poświata okładki (dziecka) zamalowałaby pierścień z cienia. */
+.player-bar button.cover-button:focus-visible:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 /* Utwór z albumem: klik w tytuł otwiera album (kursor ustawia player_bar.c). */
+/* Podkreślenie bez przejścia: GTK gubi krycie jego koloru (przezroczyste = czarne). */
 .player-bar .now-text.clickable:hover .item-title {
   text-decoration: underline;
 }
@@ -1689,6 +1740,13 @@ nowview.compact .now-stage > * + * {
 .now-cover {
   min-width: 400px;
   min-height: 400px;
+  border-radius: 18px;
+  background-color: var(--field-bg);
+  box-shadow: 0 24px 60px var(--shadow-strong);
+}
+
+/* Ta sama okładka w locie z paska (cover_flight.c): rozmiar daje alokacja, nie CSS. */
+.cover-flight {
   border-radius: 18px;
   background-color: var(--field-bg);
   box-shadow: 0 24px 60px var(--shadow-strong);
@@ -1918,6 +1976,11 @@ listview.queue-list > row {
   transition: background-color 150ms ease-out;
 }
 
+listview.queue-list > row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
 listview.queue-list > row:hover {
   background-color: var(--raised);
 }
@@ -1925,10 +1988,6 @@ listview.queue-list > row:hover {
 listview.queue-list .item-title {
   font-weight: 400;
   font-size: 15px;
-}
-
-.queue-empty {
-  margin: 8px 12px;
 }
 
 /* Panel kolejki po prawej stronie okna (M6.5, DESIGN.md §7): 340 px (szerokość
@@ -1985,11 +2044,9 @@ listview.queue-list .item-title {
   padding: 8px 12px;
 }
 
-.connection-failed .failed-box {
-  margin-top: 8px;
-}
-
-.connection-failed .failed-box > * + * {
+.connection-failed .log-path,
+.connection-failed .empty-state > .secondary,
+.connection-failed .empty-state > button {
   margin-top: 16px;
 }
 
@@ -2280,6 +2337,7 @@ button.search-more {
   color: var(--text-2);
   font-size: 13px;
   font-weight: 600;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
 }
 
 button.search-more:hover {

@@ -278,6 +278,7 @@ static void apollon_album_grid_init(ApollonAlbumGrid *grid)
     gtk_grid_view_set_max_columns(grid->view, 8);
     gtk_grid_view_set_min_columns(grid->view, 1);
     gtk_grid_view_set_single_click_activate(grid->view, TRUE);
+    gtk_grid_view_set_tab_behavior(grid->view, GTK_LIST_TAB_ITEM); /* po kartach strzałkami */
     gtk_widget_add_css_class(GTK_WIDGET(grid->view), "album-grid");
     gtk_accessible_update_property(GTK_ACCESSIBLE(grid->view), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    _("Albumy"), -1);

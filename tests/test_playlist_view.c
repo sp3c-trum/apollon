@@ -507,6 +507,33 @@ out:
     return;
 }
 
+/* Pusta playlista: komunikat zamiast listy i nagłówka kolumn (M7.4). */
+static bool shows_empty(ApollonPlaylistView *page)
+{
+    GtkWidget *w = GTK_WIDGET(page);
+    const bool empty = gtk_widget_get_visible(
+        GTK_WIDGET(gtk_widget_get_template_child(w, APOLLON_TYPE_PLAYLIST_VIEW, "empty_page")));
+    const bool columns = gtk_widget_get_visible(
+        GTK_WIDGET(gtk_widget_get_template_child(w, APOLLON_TYPE_PLAYLIST_VIEW, "columns")));
+    return empty && !columns;
+}
+
+static bool page_shows_empty(void *page)
+{
+    return shows_empty(page);
+}
+
+static void test_empty(ctx *c, int64_t empty, int64_t one)
+{
+    fprintf(stderr, "pusta playlista\n");
+    ApollonPlaylistView *page = open_page(c, empty);
+    CHECK(page != NULL && spin_until(page_shows_empty, page, 5000));
+    page = open_page(c, one);
+    CHECK(page != NULL && !shows_empty(page));
+out:
+    return;
+}
+
 static void test_unavailable(ctx *c, int64_t holes)
 {
     fprintf(stderr, "niedostępne pozycje\n");
@@ -873,6 +900,7 @@ int main(int argc, char **argv)
 
     test_create_rename(&c, d);
     test_mosaic(&c, zero, one, many);
+    test_empty(&c, first, one);
     test_unavailable(&c, holes);
     test_drop(&c, d, order);
     test_alt_keys(&c, d, alt);

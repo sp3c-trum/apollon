@@ -795,6 +795,16 @@ test('now-view', test_now_view, env: gui_test_env, timeout: 120, is_parallel: fa
 test('now-view-perf', test_now_view, args: ['--perf'], env: gui_test_env, suite: 'perf',
   timeout: 120, is_parallel: false, depends: po_targets[0])
 
+# Tab dookoła głównych ekranów i widoczny pierścień fokusu w trzech motywach.
+test_focus = executable(
+  'test_focus',
+  'test_focus.c',
+  'library_gen.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('focus', test_focus, env: gui_test_env, timeout: 300, is_parallel: false,
+  depends: po_targets[0])
+
 # Start GUI (APOLLON_STARTUP_TRACE): oś czasu, zimny i ciepły demon, mediana
 # z 5 przebiegów. Bez progów — do porównań przed/po.
 test_gui_startup = executable(

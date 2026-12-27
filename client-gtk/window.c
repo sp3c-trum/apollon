@@ -8,8 +8,11 @@
 #include "artist_page.h"
 #include "artists_view.h"
 #include "context_menu.h"
+#include "cover_flight.h"
+#include "empty_state.h"
 #include "glow.h"
 #include "gui_settings.h"
+#include "page_fade.h"
 #include "platform/window.h"
 #include "player_bar.h"
 #include "playlist_cover.h"
@@ -35,10 +38,11 @@ struct _ApollonWindow {
     GtkLabel *library_label;
     GtkStack *content_stack;
     GtkStack *view_stack;
-    AdwStatusPage *failed_page;
+    ApollonEmptyState *failed_page;
     GtkLabel *log_label;
     ApollonPlayerBar *player_bar;
-    GtkStack *main_stack;
+    ApollonPageFade *main_pages;
+    ApollonCoverFlight *cover_flight;
     ApollonNowView *now_view;
     gboolean now_open;
     GtkWidget *search_entry;
@@ -59,6 +63,7 @@ struct _ApollonWindow {
     AdwNavigationView *playlists_nav;
     ApollonPlaylistsView *playlists_view;
     GtkListBox *playlist_list;
+    GtkWidget *playlist_scroll;
     GtkButton *new_playlist_button;
     AdwOverlaySplitView *queue_split;
     ApollonQueuePanel *queue_panel;
@@ -224,8 +229,18 @@ gboolean apollon_window_set_view(ApollonWindow *win, const char *name)
     GtkListBoxRow *row = name != NULL ? row_for_view(win, name) : NULL;
     if (row == NULL || gtk_stack_get_child_by_name(win->view_stack, name) == NULL)
         return FALSE;
+    search_mode_off(win);                        /* w wynikach lista nie przyjmuje zaznaczenia */
     gtk_list_box_select_row(win->nav_list, row); /* -> on_nav_selected */
     return TRUE;
+}
+
+/* Klik albo Enter na wierszu panelu w czasie wyników (zwykle wystarcza zaznaczenie). */
+static void on_nav_activated(GtkListBox *list, GtkListBoxRow *row, gpointer user)
+{
+    (void)list;
+    ApollonWindow *win = user;
+    if (win->searching)
+        apollon_window_set_view(win, gtk_widget_get_name(GTK_WIDGET(row)));
 }
 
 static void bind_playlists(ApollonWindow *win);
@@ -234,22 +249,25 @@ static void bind_playlists(ApollonWindow *win);
 
 /*
  * „Wyniki” to strona "search" w view_stack bez wiersza w panelu: pierwsza
- * fraza zapamiętuje bieżący widok i odznacza panel (tryb SINGLE — BROWSE nie
- * pozwala odznaczyć), Esc albo pusta fraza wraca do niego, wybór widoku
+ * fraza zapamiętuje bieżący widok i odznacza panel (tryb NONE: GtkListBox
+ * zaznacza wiersz już przy wejściu Tabem, co kończyłoby wyniki; wybór robi wtedy
+ * dopiero klik albo Enter — on_nav_activated), Esc albo pusta fraza wraca do niego, wybór widoku
  * w panelu kończy wyniki. Stosy nawigacji Albumów, Wykonawców i Playlist
  * zostają nietknięte.
  */
+static void leave_now_playing(ApollonWindow *win);
+
 static void search_mode_on(ApollonWindow *win)
 {
     if (win->searching)
         return;
     if (win->now_open)
-        apollon_window_close_now_playing(win);
+        leave_now_playing(win);
     g_free(win->search_return);
     win->search_return = g_strdup(apollon_window_get_view(win));
     win->searching = TRUE;
-    gtk_list_box_set_selection_mode(win->nav_list, GTK_SELECTION_SINGLE);
     gtk_list_box_unselect_all(win->nav_list);
+    gtk_list_box_set_selection_mode(win->nav_list, GTK_SELECTION_NONE);
     gtk_stack_set_visible_child_name(win->view_stack, "search");
 }
 
@@ -642,6 +660,9 @@ static void sync_sidebar_selection(ApollonWindow *win)
         page != NULL && g_strcmp0(apollon_window_get_view(win), "playlists") == 0;
     const int64_t id = shown ? apollon_playlist_view_get_playlist(page) : 0;
     GtkListBoxRow *want = NULL;
+    /* Bez playlist Tab omija panel: GtkScrolledWindow łapałby fokus sam, bez wiersza. */
+    gtk_widget_set_can_focus(win->playlist_scroll,
+                             gtk_list_box_get_row_at_index(win->playlist_list, 0) != NULL);
     for (int i = 0;; i++) {
         GtkListBoxRow *row = gtk_list_box_get_row_at_index(win->playlist_list, i);
         if (row == NULL)
@@ -752,7 +773,7 @@ static void actions_go_album(gpointer user, int64_t album_id)
 {
     ApollonWindow *win = user;
     if (win->now_open)
-        apollon_window_close_now_playing(win);
+        leave_now_playing(win);
     apollon_window_open_album(win, album_id);
 }
 
@@ -760,7 +781,7 @@ static void actions_go_artist(gpointer user, int64_t artist_id)
 {
     ApollonWindow *win = user;
     if (win->now_open)
-        apollon_window_close_now_playing(win);
+        leave_now_playing(win);
     apollon_window_show_artist(win, artist_id);
 }
 
@@ -1133,6 +1154,14 @@ void apollon_window_choose_folder(ApollonWindow *win)
     g_object_unref(dialog);
 }
 
+/* win.add-folder: przyciski pustych Wykonawców i Utworów. */
+static void add_folder_action(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    apollon_window_choose_folder(user);
+}
+
 static void on_add_folder(ApollonAlbumsView *view, gpointer user)
 {
     (void)view;
@@ -1334,12 +1363,24 @@ static void actions_remove_from_queue(gpointer user, const int64_t *positions, s
 
 /* ---- „Teraz odtwarzane” ------------------------------------------------------ */
 
-static void set_now_open(ApollonWindow *win, gboolean open)
+/* Strony main_pages, w kolejności z window.ui. */
+enum { PAGE_LIBRARY, PAGE_NOW };
+
+/* fly: z przelotem okładki (otwarcie z okładki paska, zwinięcie); przejścia gdzie indziej bez. */
+static void set_now_open(ApollonWindow *win, gboolean open, gboolean fly)
 {
     if (win->now_open == open)
         return;
     win->now_open = open;
-    gtk_stack_set_visible_child_name(win->main_stack, open ? "now" : "library");
+    if (fly) {
+        GdkTexture *texture = NULL;
+        GtkWidget *small = apollon_player_bar_get_cover(win->player_bar, &texture);
+        apollon_cover_flight_play(win->cover_flight, small,
+                                  apollon_now_view_get_cover(win->now_view), texture, open);
+    } else {
+        apollon_cover_flight_cancel(win->cover_flight);
+    }
+    apollon_page_fade_set_page(win->main_pages, open ? PAGE_NOW : PAGE_LIBRARY);
     apollon_glow_set_strong(win->glow, open);
     apollon_now_view_set_active(win->now_view, open);
     g_object_notify_by_pspec(G_OBJECT(win), props[PROP_NOW_OPEN]);
@@ -1357,8 +1398,14 @@ void apollon_window_open_now_playing(ApollonWindow *win, gboolean queue)
         apollon_now_view_show_queue(win->now_view, TRUE);
     else if (narrow)
         apollon_now_view_show_queue(win->now_view, FALSE);
-    set_now_open(win, TRUE);
+    set_now_open(win, TRUE, !queue);
     gtk_widget_grab_focus(apollon_now_view_get_child(win->now_view, "play_button"));
+}
+
+/* Przejście do albumu, wykonawcy albo wyników: przenikanie bez przelotu okładki. */
+static void leave_now_playing(ApollonWindow *win)
+{
+    set_now_open(win, FALSE, FALSE);
 }
 
 void apollon_window_close_now_playing(ApollonWindow *win)
@@ -1366,7 +1413,7 @@ void apollon_window_close_now_playing(ApollonWindow *win)
     g_return_if_fail(APOLLON_IS_WINDOW(win));
     if (!win->now_open)
         return;
-    set_now_open(win, FALSE);
+    set_now_open(win, FALSE, TRUE);
     apollon_player_bar_focus_cover(win->player_bar);
 }
 
@@ -1397,14 +1444,14 @@ static void on_now_collapse(ApollonNowView *view, gpointer user)
 static void on_now_open_album(ApollonNowView *view, gint64 album_id, gpointer user)
 {
     (void)view;
-    apollon_window_close_now_playing(user);
+    leave_now_playing(user);
     apollon_window_open_album(user, album_id);
 }
 
 static void on_now_show_artist(ApollonNowView *view, gint64 artist_id, gpointer user)
 {
     (void)view;
-    apollon_window_close_now_playing(user);
+    leave_now_playing(user);
     apollon_window_show_artist(user, artist_id);
 }
 
@@ -1476,7 +1523,7 @@ static gboolean shortcut_find(GtkWidget *widget, GVariant *args, gpointer user)
         return FALSE; /* ustawienia mają własne wyszukiwanie */
     /* Pole wyszukiwania jest w bibliotece: najpierw zwinąć „Teraz odtwarzane”. */
     if (win->now_open)
-        set_now_open(win, FALSE);
+        set_now_open(win, FALSE, FALSE);
     /* Wąskie okno: panel z polem wyszukiwania jest schowany. */
     if (adw_overlay_split_view_get_collapsed(win->split_view))
         adw_overlay_split_view_set_show_sidebar(win->split_view, TRUE);
@@ -1637,7 +1684,9 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
         g_signal_new("play-track", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 1, G_TYPE_STRING);
 
+    g_type_ensure(APOLLON_TYPE_COVER_FLIGHT);
     g_type_ensure(APOLLON_TYPE_GLOW);
+    g_type_ensure(APOLLON_TYPE_PAGE_FADE);
     g_type_ensure(APOLLON_TYPE_PLAYER_BAR);
     g_type_ensure(APOLLON_TYPE_NOW_VIEW);
     g_type_ensure(APOLLON_TYPE_ALBUMS_VIEW);
@@ -1653,6 +1702,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
         g_signal_new("shuffle-uris", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                      NULL, G_TYPE_NONE, 1, G_TYPE_STRV);
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
+    g_type_ensure(APOLLON_TYPE_EMPTY_STATE);
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/window.ui");
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, glow);
@@ -1665,7 +1715,8 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, failed_page);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, log_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, player_bar);
-    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, main_stack);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, main_pages);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, cover_flight);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, now_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, search_entry);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, search_view);
@@ -1678,6 +1729,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, playlists_nav);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, playlists_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, playlist_list);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, playlist_scroll);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, new_playlist_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, import_playlist_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, queue_split);
@@ -1692,6 +1744,7 @@ static void apollon_window_init(ApollonWindow *win)
     gui_theme_attach(GTK_WIDGET(win->player_bar), TRUE);
     gui_theme_attach(GTK_WIDGET(win->now_view), TRUE);
     g_signal_connect(win->nav_list, "row-selected", G_CALLBACK(on_nav_selected), win);
+    g_signal_connect(win->nav_list, "row-activated", G_CALLBACK(on_nav_activated), win);
     g_signal_connect(win, "map", G_CALLBACK(on_map), NULL);
     /* Czarny margines CSD na Windowsie z GL (platform/window.h). */
     platform_window_hide_csd_margin(GTK_WINDOW(win));
@@ -1736,6 +1789,8 @@ static void apollon_window_init(ApollonWindow *win)
     GPropertyAction *show_queue =
         g_property_action_new("show-queue", win->queue_split, "show-sidebar");
     g_action_map_add_action(G_ACTION_MAP(win), G_ACTION(show_queue));
+    static const GActionEntry entries[] = {{.name = "add-folder", .activate = add_folder_action}};
+    g_action_map_add_action_entries(G_ACTION_MAP(win), entries, G_N_ELEMENTS(entries), win);
     g_object_unref(show_queue);
     g_signal_connect(win->queue_split, "notify::show-sidebar", G_CALLBACK(on_queue_shown), win);
     ApollonQueue *queue = apollon_queue_new();
@@ -1801,10 +1856,7 @@ void apollon_window_show_status(ApollonWindow *win, const ipc_async_status *st, 
 {
     g_return_if_fail(APOLLON_IS_WINDOW(win));
     if (st->state == IPC_ASYNC_FAILED) {
-        /* Opis AdwStatusPage to markup Pango, a przyczyna może zawierać ścieżkę z '&'. */
-        char *escaped = g_markup_escape_text(st->detail != NULL ? st->detail : "", -1);
-        adw_status_page_set_description(win->failed_page, escaped);
-        g_free(escaped);
+        apollon_empty_state_set_description(win->failed_page, st->detail);
         gtk_label_set_text(win->log_label, log_dir != NULL ? log_dir : "");
         gtk_stack_set_visible_child_name(win->content_stack, "failed");
     } else {

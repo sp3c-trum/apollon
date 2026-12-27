@@ -8,6 +8,7 @@
 #include "card_row.h"
 #include "context_menu.h"
 #include "cover_image.h"
+#include "empty_state.h"
 #include "list_drag.h"
 #include "playlist_cover.h"
 #include "playlists_view.h"
@@ -28,7 +29,7 @@ struct _ApollonSearchView {
     GtkLabel *best_title, *best_kind_label;
     GtkListView *top_list, *all_list;
     ApollonCardRow *albums_row, *artists_row, *playlists_row;
-    AdwStatusPage *empty_page;
+    ApollonEmptyState *empty_page;
 
     /* Okładka najlepszego wyniku: obraz (album, utwór, wykonawca) albo mozaika (playlista). */
     ApollonCoverImage *best_cover;
@@ -661,8 +662,8 @@ static void update(ApollonSearchView *view)
         const int rc = s != NULL ? apollon_search_get_error(s) : SEARCH_OK;
         g_free(view->empty_title);
         view->empty_title = ui_text_search_empty(phrase);
-        adw_status_page_set_title(view->empty_page, view->empty_title);
-        adw_status_page_set_description(
+        apollon_empty_state_set_title(view->empty_page, view->empty_title);
+        apollon_empty_state_set_description(
             view->empty_page,
             rc == SEARCH_OK || rc == SEARCH_ERR_NO_DB
                 ? _("Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne.")
@@ -904,6 +905,7 @@ static void apollon_search_view_class_init(ApollonSearchViewClass *klass)
 
     g_type_ensure(APOLLON_TYPE_CARD_ROW);
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
+    g_type_ensure(APOLLON_TYPE_EMPTY_STATE);
     gtk_widget_class_set_template_from_resource(wc, "/io/github/sp3c_trum/Apollon/search_view.ui");
     gtk_widget_class_bind_template_child(wc, ApollonSearchView, state_stack);
     gtk_widget_class_bind_template_child(wc, ApollonSearchView, scroll);

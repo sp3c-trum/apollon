@@ -427,6 +427,6 @@ Ustalone: nazwa, licencja MIT i start demona razem z GUI. Platforma: najpierw Wi
 
 - [x] Nazwa projektu: apollon (demon apollond, CLI apollonctl)
 - [x] Potwierdzenie GUI: GTK4 + libadwaita z motywami
-- [ ] Makiety głównego okna i miniodtwarzacza, przed M4
+- [x] Makiety głównego okna i miniodtwarzacza, przed M4
 - [x] Licencja: MIT
 - [x] Demon startuje razem z GUI

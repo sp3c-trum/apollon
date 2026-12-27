@@ -40,6 +40,7 @@ GListModel *apollon_artists_view_get_model(ApollonArtistsView *view); /* po sort
 GtkGridView *apollon_artists_view_get_grid(ApollonArtistsView *view);
 GPtrArray *apollon_artists_view_bound_cards(ApollonArtistsView *view); /* g_ptr_array_unref */
 const char *apollon_artists_view_get_summary(ApollonArtistsView *view);
+const char *apollon_artists_view_get_state(ApollonArtistsView *view); /* "grid" / "empty" */
 
 G_END_DECLS
 

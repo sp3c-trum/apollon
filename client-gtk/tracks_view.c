@@ -3,6 +3,7 @@
 #include <glib/gi18n.h>
 
 #include "context_menu.h"
+#include "empty_state.h"
 #include "list_drag.h"
 #include "smooth_scroll.h"
 #include "track_logic.h"
@@ -16,6 +17,7 @@ struct _ApollonTracksView {
     GtkWidget parent;
 
     GtkLabel *summary_label;
+    GtkStack *state_stack;
     GtkSearchEntry *filter_entry;
     GtkColumnView *table;
 
@@ -285,6 +287,22 @@ static void on_sorter_changed(GtkSorter *sorter, GtkSorterChange change, gpointe
     mark_sorted_header(view);
 }
 
+/*
+ * Tabela, pusta biblioteka albo filtr bez trafień. Przed pierwszym odczytem
+ * tabela: ekran pusty nie może mignąć przy starcie.
+ */
+static void update_state(ApollonTracksView *view)
+{
+    const char *state = "list";
+    if (view->library != NULL && apollon_library_get_error(view->library) != -1) {
+        if (g_list_model_get_n_items(apollon_library_get_tracks(view->library)) == 0)
+            state = "empty";
+        else if (g_list_model_get_n_items(G_LIST_MODEL(view->filtered)) == 0)
+            state = "no-match";
+    }
+    gtk_stack_set_visible_child_name(view->state_stack, state);
+}
+
 static gboolean filter_match(gpointer item, gpointer user)
 {
     ApollonTracksView *view = user;
@@ -311,6 +329,7 @@ static void apply_filter(ApollonTracksView *view, const char *text)
         gtk_filter_changed(GTK_FILTER(view->filter), GTK_FILTER_CHANGE_DIFFERENT);
         break;
     }
+    update_state(view);
 }
 
 static void on_search_changed(GtkSearchEntry *entry, gpointer user)
@@ -347,6 +366,7 @@ static void on_library_changed(ApollonLibrary *lib, gpointer user)
 {
     (void)lib;
     update_summary(user);
+    update_state(user);
 }
 
 void apollon_tracks_view_set_library(ApollonTracksView *view, ApollonLibrary *lib,
@@ -366,6 +386,7 @@ void apollon_tracks_view_set_library(ApollonTracksView *view, ApollonLibrary *li
         gtk_sort_list_model_set_model(view->sorted, apollon_library_get_tracks(lib));
     }
     update_summary(view);
+    update_state(view);
 }
 
 void apollon_tracks_view_set_now_playing(ApollonTracksView *view, ApollonNowPlaying *np)
@@ -429,6 +450,12 @@ const char *apollon_tracks_view_get_summary(ApollonTracksView *view)
 {
     g_return_val_if_fail(APOLLON_IS_TRACKS_VIEW(view), NULL);
     return gtk_label_get_text(view->summary_label);
+}
+
+const char *apollon_tracks_view_get_state(ApollonTracksView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_TRACKS_VIEW(view), NULL);
+    return gtk_stack_get_visible_child_name(view->state_stack);
 }
 
 void apollon_tracks_view_click_header(ApollonTracksView *view, ApollonTrackSort sort)
@@ -509,8 +536,10 @@ static void apollon_tracks_view_class_init(ApollonTracksViewClass *klass)
 
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_set_css_name(wc, "tracksview");
+    g_type_ensure(APOLLON_TYPE_EMPTY_STATE);
     gtk_widget_class_set_template_from_resource(wc, "/io/github/sp3c_trum/Apollon/tracks_view.ui");
     gtk_widget_class_bind_template_child(wc, ApollonTracksView, summary_label);
+    gtk_widget_class_bind_template_child(wc, ApollonTracksView, state_stack);
     gtk_widget_class_bind_template_child(wc, ApollonTracksView, filter_entry);
     gtk_widget_class_bind_template_child(wc, ApollonTracksView, table);
 }

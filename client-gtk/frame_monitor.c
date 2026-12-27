@@ -14,6 +14,7 @@ struct frame_monitor {
     gulong start_ids[G_N_ELEMENTS(start_phases)];
     gulong after_id, realize_id, unrealize_id;
 
+    bool paused;
     gint64 frame_start, last_paint, last_log;
     /* Koniec fazy update i layout w tej klatce (nasze handlery idą po GTK). */
     gint64 update_end, layout_end;
@@ -82,6 +83,8 @@ static void on_after_paint(GdkFrameClock *clock, gpointer user)
     (void)clock;
     frame_monitor *fm = user;
     const gint64 now = g_get_monotonic_time();
+    if (fm->paused)
+        return;
     fm->frames++;
     if (fm->frame_start != 0) {
         frame_stats_add(fm->work, (double)(now - fm->frame_start) / 1000.0);
@@ -167,6 +170,14 @@ frame_monitor *frame_monitor_new(GtkWidget *window)
     if (gtk_widget_get_realized(window))
         attach_clock(fm);
     return fm;
+}
+
+void frame_monitor_set_paused(frame_monitor *fm, bool paused)
+{
+    fm->paused = paused;
+    fm->frame_start = fm->update_end = fm->layout_end = 0;
+    /* Pierwszy odstęp liczy się od wznowienia: klatka startowa bywa najwolniejsza. */
+    fm->last_paint = paused ? 0 : g_get_monotonic_time();
 }
 
 void frame_monitor_free(frame_monitor *fm)

@@ -46,6 +46,8 @@ void apollon_tracks_view_set_filter(ApollonTracksView *view, const char *text);
 GListModel *apollon_tracks_view_get_model(ApollonTracksView *view); /* widoczne wiersze */
 GtkColumnView *apollon_tracks_view_get_table(ApollonTracksView *view);
 const char *apollon_tracks_view_get_summary(ApollonTracksView *view);
+const char *
+apollon_tracks_view_get_state(ApollonTracksView *view); /* "list", "empty", "no-match" */
 /* Kliknięcie nagłówka kolumny (jak myszą: drugi raz odwraca kierunek). */
 void apollon_tracks_view_click_header(ApollonTracksView *view, ApollonTrackSort sort);
 

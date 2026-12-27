@@ -34,6 +34,7 @@
 #include "app.h"
 #include "context_menu.h"
 #include "db.h"
+#include "empty_state.h"
 #include "gui_settings.h"
 #include "list_drag.h"
 #include "platform/startup.h"
@@ -1009,6 +1010,23 @@ out:
     return;
 }
 
+/* Pusta kolejka i koniec kolejki to dwa różne komunikaty (M7.4). */
+static void test_empty(ctx *c)
+{
+    fprintf(stderr, "pusta kolejka\n");
+    GtkStack *stack = GTK_STACK(apollon_queue_panel_get_child(side(c), "next_stack"));
+    ApollonEmptyState *state =
+        APOLLON_EMPTY_STATE(apollon_queue_panel_get_child(side(c), "empty_state"));
+    set_queue(c, 1, 900, 0, NULL);
+    CHECK(g_strcmp0(gtk_stack_get_visible_child_name(stack), "empty") == 0);
+    CHECK(g_strcmp0(apollon_empty_state_get_title(state), "Nic więcej w kolejce") == 0);
+    set_queue(c, 0, 901, -1, NULL);
+    CHECK(g_strcmp0(apollon_empty_state_get_title(state), "Kolejka jest pusta") == 0);
+    CHECK(apollon_empty_state_get_description(state)[0] != '\0');
+out:
+    return;
+}
+
 int main(int argc, char **argv)
 {
     platform_console_init();
@@ -1072,6 +1090,7 @@ int main(int argc, char **argv)
     test_clear(&c);
     test_sections(&c);
     test_no_jump(&c);
+    test_empty(&c);
 
 out:
     answer_all();

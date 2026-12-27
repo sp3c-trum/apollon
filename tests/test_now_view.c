@@ -12,6 +12,9 @@
  *    istniejące elementy to te same obiekty, przewinięcie bez zmian;
  *  - wąskie okno: panel kolejki zamiast środka; okładka pokazuje środek;
  *  - Tekst nieaktywny; tooltipy i etykiety dostępności przycisków z ikoną;
+ *  - ruch (M7.4): przelot okładki rusza, zawraca i kończy się, stara strona jest
+ *    potem odłączana; przy „Ogranicz animacje” zmiana jest natychmiastowa,
+ *    a okno z grającym albumem (halo, słupki) nie rysuje kolejnych klatek;
  *  - wyciszenie wspólne z paskiem (volume-before-mute).
  * Ostrzeżenia i critical GTK są fatalne. Bez ekranu: SKIP.
  */
@@ -27,12 +30,14 @@
 #include "backdrop.h"
 #include "cover_cache.h"
 #include "cover_colors.h"
+#include "cover_flight.h"
 #include "cover_theme.h"
 #include "db.h"
 #include "glow.h"
 #include "library_model.h"
 #include "now_playing.h"
 #include "now_view.h"
+#include "page_fade.h"
 #include "platform/startup.h"
 #include "player_bar.h"
 #include "theme.h"
@@ -211,11 +216,10 @@ static bool shown(ApollonWindow *win, const char *name)
     return gtk_widget_get_visible(w) && (parent == NULL || gtk_widget_get_visible(parent));
 }
 
-static const char *stack_page(ApollonWindow *win)
+static guint page_shown(ApollonWindow *win)
 {
-    GtkStack *s = GTK_STACK(
-        gtk_widget_get_template_child(GTK_WIDGET(win), APOLLON_TYPE_WINDOW, "main_stack"));
-    return gtk_stack_get_visible_child_name(s);
+    return apollon_page_fade_get_page(APOLLON_PAGE_FADE(
+        gtk_widget_get_template_child(GTK_WIDGET(win), APOLLON_TYPE_WINDOW, "main_pages")));
 }
 
 static ApollonGlow *glow_of(ApollonWindow *win)
@@ -226,13 +230,13 @@ static ApollonGlow *glow_of(ApollonWindow *win)
 
 static bool is_open(ApollonWindow *win)
 {
-    return apollon_window_get_now_open(win) && g_strcmp0(stack_page(win), "now") == 0 &&
+    return apollon_window_get_now_open(win) && page_shown(win) == 1 &&
            apollon_glow_get_strong(glow_of(win));
 }
 
 static bool is_closed(ApollonWindow *win)
 {
-    return !apollon_window_get_now_open(win) && g_strcmp0(stack_page(win), "library") == 0 &&
+    return !apollon_window_get_now_open(win) && page_shown(win) == 0 &&
            !apollon_glow_get_strong(glow_of(win));
 }
 
@@ -513,6 +517,117 @@ out:
     g_free(items);
     g_strfreev(strings);
     gtk_window_destroy(GTK_WINDOW(win));
+}
+
+/* ---- ruch (M7.4) ---------------------------------------------------------------- */
+
+static void count_paint(GdkFrameClock *clock, gpointer user)
+{
+    (void)clock;
+    (*(guint *)user)++;
+}
+
+/* Klatki okna w ciągu pół sekundy bez żadnej zmiany z zewnątrz. */
+static guint idle_frames(GtkWidget *win)
+{
+    guint n = 0;
+    GdkFrameClock *clock = gtk_widget_get_frame_clock(win);
+    const gulong id = g_signal_connect(clock, "after-paint", G_CALLBACK(count_paint), &n);
+    spin_for(500);
+    g_signal_handler_disconnect(clock, id);
+    return n;
+}
+
+static bool flight_done(void *f)
+{
+    return !apollon_cover_flight_is_running(f);
+}
+
+static bool fade_done(void *p)
+{
+    return !apollon_page_fade_is_running(p);
+}
+
+static bool not_mapped(void *w)
+{
+    return !gtk_widget_get_mapped(GTK_WIDGET(w));
+}
+
+static void test_motion(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying *np,
+                        const char *ini)
+{
+    fprintf(stderr, "ruch\n");
+    GtkSettings *gs = gtk_settings_get_default();
+    gboolean animations = TRUE;
+    g_object_get(gs, "gtk-enable-animations", &animations, NULL);
+    g_object_set(gs, "gtk-enable-animations", TRUE, NULL);
+
+    ApollonWindow *win = apollon_window_new(NULL, ini);
+    ctx c = {win, lib};
+    char *uri = uri_of("a1");
+    GBytes *pixels = g_bytes_new_static("\xff\x80\x20", 3);
+    GdkTexture *cover = gdk_memory_texture_new(1, 1, GDK_MEMORY_R8G8B8, pixels, 3);
+    apollon_window_set_library(win, lib, covers, np);
+    apollon_window_set_view(win, "albums");
+    apollon_player_bar_set_connected(apollon_window_get_player_bar(win), TRUE);
+    gtk_window_present(GTK_WINDOW(win));
+    CHECK(spin_until(is_mapped, win, 10000));
+    play(&c, "a1");
+    ApollonTrackItem *item = apollon_library_find_track(lib, uri);
+    CHECK(item != NULL);
+    apollon_now_playing_set(np, uri, FALSE, apollon_track_item_get_album_id(item), 0, 0);
+    spin_for(300);
+
+    GtkWidget *small =
+        apollon_player_bar_get_cover(apollon_window_get_player_bar(win), &(GdkTexture *){NULL});
+    GtkWidget *big = apollon_now_view_get_cover(apollon_window_get_now_view(win));
+    ApollonCoverFlight *flight = APOLLON_COVER_FLIGHT(
+        gtk_widget_get_template_child(GTK_WIDGET(win), APOLLON_TYPE_WINDOW, "cover_flight"));
+    ApollonPageFade *pages = APOLLON_PAGE_FADE(
+        gtk_widget_get_template_child(GTK_WIDGET(win), APOLLON_TYPE_WINDOW, "main_pages"));
+
+    /* Otwarcie: duża okładka czeka przezroczysta, po przelocie wraca; biblioteka odłączona. */
+    apollon_cover_flight_play(flight, small, big, cover, TRUE);
+    apollon_page_fade_set_page(pages, 1);
+    CHECK(apollon_cover_flight_is_running(flight) && apollon_page_fade_is_running(pages));
+    CHECK(gtk_widget_get_opacity(big) < 0.01);
+    CHECK(spin_until(flight_done, flight, 5000) && spin_until(fade_done, pages, 5000));
+    CHECK(gtk_widget_get_opacity(big) > 0.99);
+    CHECK(!gtk_widget_get_can_focus(gtk_widget_get_first_child(GTK_WIDGET(pages))));
+    CHECK(spin_until(not_mapped, small, 5000));
+
+    /* Zwinięcie zawrócone w połowie: kończy się na otwartym widoku, nic nie zostaje. */
+    apollon_cover_flight_play(flight, small, big, cover, FALSE);
+    apollon_page_fade_set_page(pages, 0);
+    spin_for(80);
+    apollon_cover_flight_play(flight, small, big, cover, TRUE);
+    apollon_page_fade_set_page(pages, 1);
+    CHECK(spin_until(flight_done, flight, 5000) && spin_until(fade_done, pages, 5000));
+    CHECK(apollon_page_fade_get_page(pages) == 1 && gtk_widget_get_mapped(big));
+    CHECK(gtk_widget_get_opacity(big) > 0.99);
+    apollon_page_fade_set_page(pages, 0);
+    CHECK(spin_until(not_mapped, big, 5000));
+
+    /* Grający album w siatce: halo i słupki ruszają okno co klatkę… */
+    CHECK(idle_frames(GTK_WIDGET(win)) > 5);
+    /* …a przy „Ogranicz animacje” okno stoi i wszystko zmienia się od razu. */
+    g_object_set(gs, "gtk-enable-animations", FALSE, NULL);
+    spin_for(700);
+    const guint frames = idle_frames(GTK_WIDGET(win));
+    if (frames > 2)
+        fprintf(stderr, "klatki przy ograniczonych animacjach: %u\n", frames);
+    CHECK(frames <= 2);
+    apollon_cover_flight_play(flight, small, big, cover, TRUE);
+    apollon_page_fade_set_page(pages, 1);
+    CHECK(!apollon_cover_flight_is_running(flight) && !apollon_page_fade_is_running(pages));
+
+out:
+    g_object_set(gs, "gtk-enable-animations", animations, NULL);
+    apollon_now_playing_set(np, NULL, FALSE, 0, 0, 0);
+    gtk_window_destroy(GTK_WINDOW(win));
+    g_object_unref(cover);
+    g_bytes_unref(pixels);
+    g_free(uri);
 }
 
 /* ---- pomiary (--perf, suite „perf”) ------------------------------------------- */
@@ -871,6 +986,7 @@ int main(int argc, char **argv)
     } else {
         test_view(lib, covers, np, ini);
         test_button_labels();
+        test_motion(lib, covers, np, ini);
         test_cover_theme(lib, covers, covers_dir, np, ini);
     }
 

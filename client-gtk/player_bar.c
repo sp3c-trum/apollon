@@ -268,6 +268,15 @@ void apollon_player_bar_set_volume_before_mute(ApollonPlayerBar *bar, int volume
     apollon_playback_controls_set_volume_before_mute(bar->controls, volume);
 }
 
+/* Ramka małej okładki i jej tekstura (bez referencji; NULL = brak okładki). */
+GtkWidget *apollon_player_bar_get_cover(ApollonPlayerBar *bar, GdkTexture **texture)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYER_BAR(bar), NULL);
+    GdkPaintable *p = gtk_image_get_paintable(bar->cover_image);
+    *texture = p != NULL && GDK_IS_TEXTURE(p) ? GDK_TEXTURE(p) : NULL;
+    return gtk_button_get_child(GTK_BUTTON(bar->cover_button));
+}
+
 gboolean apollon_player_bar_focus_cover(ApollonPlayerBar *bar)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYER_BAR(bar), FALSE);

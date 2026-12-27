@@ -139,6 +139,7 @@ static void apollon_playlist_picker_init(ApollonPlaylistPicker *p)
     g_signal_connect(f, "setup", G_CALLBACK(row_setup), p);
     g_signal_connect(f, "bind", G_CALLBACK(row_bind), p);
     p->list = GTK_LIST_VIEW(gtk_list_view_new(GTK_SELECTION_MODEL(g_object_ref(p->selection)), f));
+    gtk_list_view_set_tab_behavior(p->list, GTK_LIST_TAB_ITEM);
     gtk_list_view_set_single_click_activate(p->list, TRUE);
     gtk_widget_add_css_class(GTK_WIDGET(p->list), "playlist-picker-list");
     GtkWidget *scroll = gtk_scrolled_window_new();

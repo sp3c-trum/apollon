@@ -3,6 +3,7 @@
 #include <glib/gi18n.h>
 
 #include "album_grid.h"
+#include "empty_state.h"
 #include "scan_card.h"
 #include "ui_text.h"
 
@@ -360,6 +361,7 @@ static void apollon_albums_view_class_init(ApollonAlbumsViewClass *klass)
     g_type_ensure(APOLLON_TYPE_SCAN_CARD);
     g_type_ensure(APOLLON_TYPE_ALBUM_GRID);
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
+    g_type_ensure(APOLLON_TYPE_EMPTY_STATE);
     gtk_widget_class_set_template_from_resource(wc, "/io/github/sp3c_trum/Apollon/albums_view.ui");
     gtk_widget_class_bind_template_child(wc, ApollonAlbumsView, state_stack);
     gtk_widget_class_bind_template_child(wc, ApollonAlbumsView, summary_label);

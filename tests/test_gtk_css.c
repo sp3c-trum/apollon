@@ -354,6 +354,49 @@ static void test_audit(void)
     g_bytes_unref(css);
 }
 
+/*
+ * Czasy przejść (DESIGN.md §10): najechania 150 ms, wciśnięcie 80 ms, halo 400 ms,
+ * zmiana utworu 600 ms — zawsze ease-out. Zwraca liczbę odstępstw.
+ */
+static int audit_transitions(const char *text)
+{
+    static const char *const allowed[] = {"150ms ease-out", "80ms ease-out", "400ms ease-out",
+                                          "600ms ease-out"};
+    int found = 0;
+    for (const char *p = text; (p = strstr(p, "transition: ")) != NULL;) {
+        p += strlen("transition: ");
+        char *value = g_strndup(p, strcspn(p, ";}"));
+        char **parts = g_strsplit(value, ",", -1);
+        for (char **part = parts; *part != NULL; part++) {
+            bool ok = false;
+            for (size_t i = 0; i < G_N_ELEMENTS(allowed); i++)
+                ok = ok || g_str_has_suffix(g_strstrip(*part), allowed[i]);
+            if (!ok) {
+                fprintf(stderr, "style.css: przejście spoza DESIGN.md §10: %s\n", *part);
+                found++;
+            }
+        }
+        g_strfreev(parts);
+        g_free(value);
+    }
+    return found;
+}
+
+static void test_transitions(void)
+{
+    GBytes *css = g_resources_lookup_data("/io/github/sp3c_trum/Apollon/style.css",
+                                          G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+    char *text = g_strndup(g_bytes_get_data(css, NULL), g_bytes_get_size(css));
+    if (audit_transitions(text) != 0)
+        failed = 1;
+    if (audit_transitions("a { transition: color 200ms ease, opacity 150ms ease-out; }") != 1) {
+        fprintf(stderr, "audyt przejść nie łapie odstępstwa\n");
+        failed = 1;
+    }
+    g_free(text);
+    g_bytes_unref(css);
+}
+
 /* ---- wartości tokenów Ciemnego (przed i po rozdzieleniu ról) ------------------------- */
 
 typedef struct {
@@ -638,6 +681,7 @@ int main(int argc, char **argv)
                                                GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     gui_theme_install();
     test_audit();
+    test_transitions();
     test_token_values();
 
     GtkWidget *caption = g_object_ref_sink(gtk_label_new("12:34"));

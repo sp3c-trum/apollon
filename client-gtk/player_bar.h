@@ -65,6 +65,7 @@ void apollon_player_bar_set_volume_before_mute(ApollonPlayerBar *bar, int volume
 void apollon_player_bar_set_compact(ApollonPlayerBar *bar, gboolean compact);
 
 /* Fokus na okładce (powrót z „Teraz odtwarzane”); FALSE, gdy jej nie widać. */
+GtkWidget *apollon_player_bar_get_cover(ApollonPlayerBar *bar, GdkTexture **texture);
 gboolean apollon_player_bar_focus_cover(ApollonPlayerBar *bar);
 
 /* Sterowanie paska (bez własności). */

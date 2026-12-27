@@ -6,6 +6,7 @@
 
 #include "context_menu.h"
 #include "db_read.h"
+#include "empty_state.h"
 #include "list_drag.h"
 #include "m3u.h"
 #include "playlist_io.h"
@@ -29,6 +30,7 @@ struct _ApollonPlaylistView {
     GtkMenuButton *more_button;
     GtkScrolledWindow *scroll;
     GtkListView *list;
+    GtkWidget *columns, *empty_page; /* nagłówek kolumn i stan pusty zamiast listy */
 
     char *db_path;
     cover_cache *covers;
@@ -132,6 +134,10 @@ static void apply(ApollonPlaylistView *view, apollon_playlist_items *r)
     }
     update_header(view, &r->info);
     apollon_playlist_entries_merge(view->entries, r->items, r->count);
+    const gboolean empty = r->count == 0;
+    gtk_widget_set_visible(view->empty_page, empty);
+    gtk_widget_set_visible(view->columns, !empty);
+    gtk_widget_set_visible(GTK_WIDGET(view->scroll), !empty);
 }
 
 typedef struct {
@@ -968,6 +974,7 @@ static void apollon_playlist_view_class_init(ApollonPlaylistViewClass *klass)
     g_type_ensure(APOLLON_TYPE_PLAYLIST_COVER);
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_set_css_name(wc, "playlistview");
+    g_type_ensure(APOLLON_TYPE_EMPTY_STATE);
     gtk_widget_class_set_template_from_resource(wc,
                                                 "/io/github/sp3c_trum/Apollon/playlist_view.ui");
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, header);
@@ -981,6 +988,8 @@ static void apollon_playlist_view_class_init(ApollonPlaylistViewClass *klass)
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, more_button);
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, scroll);
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, list);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, columns);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, empty_page);
 }
 
 static void apollon_playlist_view_init(ApollonPlaylistView *view)

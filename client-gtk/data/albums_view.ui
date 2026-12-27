@@ -113,55 +113,10 @@
               <object class="GtkScrolledWindow">
                 <property name="hscrollbar-policy">never</property>
                 <property name="child">
-                  <object class="GtkBox">
-                    <property name="orientation">vertical</property>
-                    <property name="halign">center</property>
-                    <property name="valign">center</property>
-                    <style>
-                      <class name="empty-state"/>
-                    </style>
-                    <child>
-                      <object class="GtkBox">
-                        <property name="halign">center</property>
-                        <style>
-                          <class name="empty-icon"/>
-                        </style>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">folder-symbolic</property>
-                            <property name="hexpand">True</property>
-                            <property name="halign">center</property>
-                            <property name="valign">center</property>
-                            <property name="accessible-role">presentation</property>
-                          </object>
-                        </child>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel">
-                        <property name="label" translatable="yes">Twoja biblioteka jest pusta</property>
-                        <property name="justify">center</property>
-                        <property name="wrap">True</property>
-                        <property name="accessible-role">heading</property>
-                        <style>
-                          <class name="heading"/>
-                          <class name="large"/>
-                          <class name="empty-title"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkLabel">
-                        <property name="label" translatable="yes">Wskaż folder z muzyką. apollon przeskanuje go i pokaże albumy, wykonawców i okładki. Pliki zostają tam, gdzie są.</property>
-                        <property name="justify">center</property>
-                        <property name="wrap">True</property>
-                        <property name="max-width-chars">56</property>
-                        <style>
-                          <class name="body"/>
-                          <class name="empty-description"/>
-                        </style>
-                      </object>
-                    </child>
+                  <object class="ApollonEmptyState">
+                    <property name="icon-name">folder-symbolic</property>
+                    <property name="title" translatable="yes">Twoja biblioteka jest pusta</property>
+                    <property name="description" translatable="yes">Wskaż folder z muzyką. apollon przeskanuje go i pokaże albumy, wykonawców i okładki. Pliki zostają tam, gdzie są.</property>
                     <child>
                       <object class="GtkButton" id="add_button">
                         <property name="halign">center</property>

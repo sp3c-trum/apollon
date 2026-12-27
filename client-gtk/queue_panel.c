@@ -4,6 +4,7 @@
 
 #include "album_player.h"
 #include "context_menu.h"
+#include "empty_state.h"
 #include "list_drag.h"
 #include "queue_logic.h"
 #include "shortcuts.h"
@@ -22,6 +23,7 @@ struct _ApollonQueuePanel {
     GtkLabel *current_title, *current_artist, *next_label;
     GtkButton *clear_button;
     GtkStack *next_stack;
+    ApollonEmptyState *empty_state;
     GtkScrolledWindow *queue_scroller;
     GtkListView *queue_list;
 
@@ -119,6 +121,11 @@ static void update(ApollonQueuePanel *p)
     gtk_label_set_text(p->next_label, text);
     g_free(text);
     gtk_stack_set_visible_child_name(p->next_stack, n > 0 ? "list" : "empty");
+    const gboolean current = p->queue != NULL && apollon_queue_get_current(p->queue) != NULL;
+    apollon_empty_state_set_title(p->empty_state,
+                                  current ? _("Nic więcej w kolejce") : _("Kolejka jest pusta"));
+    apollon_empty_state_set_description(p->empty_state,
+                                        _("Odtwórz album albo dodaj utwory z menu „…”."));
     gtk_widget_set_sensitive(GTK_WIDGET(p->clear_button),
                              n > 0 && p->queue != NULL && apollon_queue_get_complete(p->queue));
     update_current(p);
@@ -622,6 +629,7 @@ static void apollon_queue_panel_class_init(ApollonQueuePanelClass *klass)
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(widget_class, "queuepanel");
+    g_type_ensure(APOLLON_TYPE_EMPTY_STATE);
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/queue_panel.ui");
     BIND(box);
@@ -633,6 +641,7 @@ static void apollon_queue_panel_class_init(ApollonQueuePanelClass *klass)
     BIND(next_label);
     BIND(clear_button);
     BIND(next_stack);
+    BIND(empty_state);
     BIND(queue_scroller);
     BIND(queue_list);
 }

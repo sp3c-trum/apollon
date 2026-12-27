@@ -3,6 +3,7 @@
 #include <glib/gi18n.h>
 
 #include "artist_card.h"
+#include "empty_state.h"
 #include "smooth_scroll.h"
 #include "ui_text.h"
 
@@ -10,6 +11,7 @@ struct _ApollonArtistsView {
     GtkWidget parent;
 
     GtkLabel *summary_label;
+    GtkStack *state_stack;
     GtkToggleButton *sort_name, *sort_plays, *sort_albums;
     GtkGridView *grid;
 
@@ -119,6 +121,15 @@ static void update_summary(ApollonArtistsView *view)
     g_free(text);
 }
 
+/* Siatka także przed pierwszym odczytem: ekran pusty nie może mignąć przy starcie. */
+static void update_state(ApollonArtistsView *view)
+{
+    const gboolean empty =
+        view->library != NULL && apollon_library_get_error(view->library) != -1 &&
+        g_list_model_get_n_items(apollon_library_get_artists(view->library)) == 0;
+    gtk_stack_set_visible_child_name(view->state_stack, empty ? "empty" : "grid");
+}
+
 static void on_library_changed(ApollonLibrary *lib, gpointer user)
 {
     ApollonArtistsView *view = user;
@@ -127,6 +138,7 @@ static void on_library_changed(ApollonLibrary *lib, gpointer user)
         apollon_library_commit_plays(lib);
     }
     update_summary(view);
+    update_state(view);
 }
 
 void apollon_artists_view_refresh_order(ApollonArtistsView *view)
@@ -178,6 +190,7 @@ void apollon_artists_view_set_library(ApollonArtistsView *view, ApollonLibrary *
         gtk_sort_list_model_set_model(view->sorted, apollon_library_get_artists(lib));
     }
     update_summary(view);
+    update_state(view);
 }
 
 void apollon_artists_view_set_now_playing(ApollonArtistsView *view, ApollonNowPlaying *np)
@@ -278,6 +291,12 @@ const char *apollon_artists_view_get_summary(ApollonArtistsView *view)
     return gtk_label_get_text(view->summary_label);
 }
 
+const char *apollon_artists_view_get_state(ApollonArtistsView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_ARTISTS_VIEW(view), NULL);
+    return gtk_stack_get_visible_child_name(view->state_stack);
+}
+
 /* ---- klasa ------------------------------------------------------------------------ */
 
 static void view_get_property(GObject *object, guint id, GValue *value, GParamSpec *pspec)
@@ -339,8 +358,10 @@ static void apollon_artists_view_class_init(ApollonArtistsViewClass *klass)
     wc->map = view_map;
     wc->unmap = view_unmap;
     gtk_widget_class_set_css_name(wc, "artistsview");
+    g_type_ensure(APOLLON_TYPE_EMPTY_STATE);
     gtk_widget_class_set_template_from_resource(wc, "/io/github/sp3c_trum/Apollon/artists_view.ui");
     gtk_widget_class_bind_template_child(wc, ApollonArtistsView, summary_label);
+    gtk_widget_class_bind_template_child(wc, ApollonArtistsView, state_stack);
     gtk_widget_class_bind_template_child(wc, ApollonArtistsView, sort_name);
     gtk_widget_class_bind_template_child(wc, ApollonArtistsView, sort_plays);
     gtk_widget_class_bind_template_child(wc, ApollonArtistsView, sort_albums);

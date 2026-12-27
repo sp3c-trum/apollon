@@ -71,7 +71,8 @@ enum { GEN_ALBUMS = 2000, GEN_PER_ALBUM = 10 };
 
 static int failed;
 static int over_budget;
-/* --only <grupa>: albums, artists, tracks, wheel, play, trans, accent, theme; NULL = wszystko. */
+/* --only <grupa>: albums, artists, tracks, wheel, play, trans, now, accent, theme; NULL = wszystko.
+ */
 static const char *only;
 
 static bool want(const char *group)
@@ -466,6 +467,29 @@ static void scenario_track_changes(frame_monitor *fm, ctx *c, const char *name, 
     report(fm, name, true);
 }
 
+/*
+ * Kolejne otwarcia i zwinięcia z przelotem okładki; liczy się samo przejście
+ * (400 ms), bo jedno otwarcie to za mało klatek na wiarygodne p95. Przerwy poza
+ * pomiarem: stara strona jest odłączana sekundę po przejściu (page_fade.c),
+ * więc każde następne startuje jak u użytkownika — ze strony odłączonej.
+ */
+static void scenario_now_cycles(frame_monitor *fm, ApollonWindow *win, const char *name)
+{
+    run_for(1500);
+    frame_monitor_reset(fm);
+    for (int k = 0; k < 12; k++) {
+        if (k % 2 == 0)
+            apollon_window_open_now_playing(win, FALSE);
+        else
+            apollon_window_close_now_playing(win);
+        run_for(400);
+        frame_monitor_set_paused(fm, true);
+        run_for(1300);
+        frame_monitor_set_paused(fm, false);
+    }
+    report(fm, name, true);
+}
+
 /* Sama zmiana kolorów w dostawcy CSS (bez zmiany utworu), 4× co 800 ms. */
 static void scenario_css_flips(frame_monitor *fm, ApollonWindow *win, const char *name)
 {
@@ -664,6 +688,9 @@ static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying 
         play_req pr = {&c, uri1};
         measure_change(fm, "Poświata: zmiana utworu", play_other, &pr, 900);
     }
+
+    if (want("trans") || want("now"))
+        scenario_now_cycles(fm, win, "Otwarcie i zwinięcie ×6");
 
     if (want("accent")) {
         /*

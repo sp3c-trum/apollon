@@ -3,6 +3,7 @@
 #include <glib/gi18n.h>
 
 #include "album_card.h"
+#include "empty_state.h"
 #include "playlist_cover.h"
 #include "ui_text.h"
 
@@ -137,7 +138,10 @@ static void update_summary(ApollonPlaylistsView *view)
     char *text = ui_text_playlists(n);
     gtk_label_set_text(view->summary_label, text);
     g_free(text);
-    gtk_stack_set_visible_child_name(view->state_stack, n > 0 ? "grid" : "empty");
+    /* Przed pierwszym odczytem siatka: ekran pusty nie może mignąć przy starcie. */
+    const gboolean loaded =
+        view->playlists != NULL && apollon_playlists_get_error(view->playlists) != -1;
+    gtk_stack_set_visible_child_name(view->state_stack, n > 0 || !loaded ? "grid" : "empty");
 }
 
 static void on_changed(ApollonPlaylists *pl, gpointer user)
@@ -219,6 +223,7 @@ static void apollon_playlists_view_class_init(ApollonPlaylistsViewClass *klass)
                                        0, NULL, NULL, NULL, G_TYPE_NONE, 0);
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_set_css_name(wc, "playlistsview");
+    g_type_ensure(APOLLON_TYPE_EMPTY_STATE);
     gtk_widget_class_set_template_from_resource(wc,
                                                 "/io/github/sp3c_trum/Apollon/playlists_view.ui");
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistsView, summary_label);

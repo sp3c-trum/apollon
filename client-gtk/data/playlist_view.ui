@@ -205,7 +205,7 @@
           </object>
         </child>
         <child>
-          <object class="GtkBox">
+          <object class="GtkBox" id="columns">
             <style>
               <class name="track-columns"/>
               <class name="playlist-columns"/>
@@ -291,6 +291,7 @@
         <property name="hscrollbar-policy">never</property>
         <property name="child">
           <object class="GtkListView" id="list">
+            <property name="tab-behavior">item</property>
             <accessibility>
               <property name="label" translatable="yes">Pozycje playlisty</property>
             </accessibility>
@@ -298,6 +299,20 @@
               <class name="track-list"/>
               <class name="playlist-list"/>
             </style>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkScrolledWindow" id="empty_page">
+        <property name="visible">False</property>
+        <property name="vexpand">True</property>
+        <property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="ApollonEmptyState">
+            <property name="icon-name">view-list-symbolic</property>
+            <property name="title" translatable="yes">Ta playlista jest pusta</property>
+            <property name="description" translatable="yes">Dodaj utwory z menu „…” przy utworze albo albumie, albo przeciągnij je na playlistę w panelu.</property>
           </object>
         </property>
       </object>

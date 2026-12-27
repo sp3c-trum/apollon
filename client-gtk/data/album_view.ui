@@ -261,6 +261,7 @@
             </child>
             <child>
               <object class="GtkListView" id="list">
+                <property name="tab-behavior">item</property>
                 <property name="vexpand">True</property>
                 <accessibility>
                   <property name="label" translatable="yes">Utwory albumu</property>

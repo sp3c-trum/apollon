@@ -14,7 +14,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   meson setup build-rel --buildtype=release -Db_ndebug=if-release, potem
   ./build-rel/client-gtk/apollon.exe
 - Płynność: meson test -C build-rel --suite perf gui-frames-perf albo
-  ./build-rel/tests/test_gui_frames.exe [--only albums|artists|tracks|wheel|play|trans];
+  ./build-rel/tests/test_gui_frames.exe [--only albums|artists|tracks|wheel|play|trans|now];
   w działającym GUI APOLLON_FRAME_STATS=1 (statystyki klatek co 5 s w dzienniku)
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
@@ -605,7 +605,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   testów), ApollonSearchView (search_view.c, korzeń AdwBreakpointBin — punkt
   przełamania liczy szerokość treści, nie okna), ApollonCardRow (card_row.c:
   tyle kart, ile mieści min-width z CSS; reszta child-visible FALSE).
-  Okno: strona "search" w view_stack, nav_list na czas wyników SINGLE bez
+  Okno: strona "search" w view_stack, nav_list na czas wyników NONE bez
   zaznaczenia; gui.ini nigdy nie dostaje "search" (zapisuje search_return).
   Enter przy zapytaniu w toku pamięta numer zlecenia i frazę — aktywuje
   dopiero wynik tej frazy. Esc wyników jest w skrócie okna (capture) tylko
@@ -634,6 +634,17 @@ bieżącym krokiem i odhacz go po skończeniu.
   zmian). apollon_theme_manager_check liczy błąd jak apply(), pamięta wynik do
   przeglądu katalogu. Zrzuty stron: APOLLON_TEST_SETTINGS_PNG=<katalog>
   ./build-rel/tests/test_settings_dialog.exe; czas otwarcia: settings-dialog-perf.
+- „Teraz odtwarzane” (M7.4): strony trzyma ApollonPageFade (page_fade.c), nie
+  GtkStack — odmapowanie starej strony przelicza style (~14 ms) i GtkStack robił to
+  w ostatniej klatce przenikania; tu stara strona jest parkowana i odmapowana 1 s
+  po ruchu. Lot okładki: cover_flight.c (tylko snapshot).
+- Fokus (M7.4): test `focus` (tests/test_focus.c, szeregowo, wymaga AKTYWNEGO okna,
+  inaczej SKIP; APOLLON_TEST_FOCUS_LIST=1 wypisuje przystanki) szuka pierścienia
+  w pikselach. Listy i siatki mają tab-behavior=item; GtkListBox zaznacza wiersz
+  przy samym wejściu Tabem, więc widok wybiera row-activated. GtkScrolledWindow bez
+  fokusowalnej treści sam bierze fokus — wyłączaj can-focus, nie focusable.
+- CSS: GTK 4.18 gubi alfę text-decoration-color (transparent = czarna kreska), więc
+  podkreślenia nie da się przenikać.
 - Skróty: jedyna lista to tabela w client-gtk/shortcuts.c (akcele aplikacji,
   kontrolery widżetów i strona „Skróty”). Nowy skrót = wpis + funkcja w tablicy
   wywołującego; brak jednego z nich to g_critical. Skróty okna działają w fazie
