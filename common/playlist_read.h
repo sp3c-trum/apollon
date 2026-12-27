@@ -37,6 +37,8 @@ typedef struct {
      */
     char *mosaic[4];
     int mosaic_count;
+    /* Własna okładka (playlist_set_cover): jest wtedy jedyną pozycją `mosaic`. */
+    bool custom_cover;
 } playlist_read_info;
 
 #define PLAYLIST_READ_MOSAIC 4

@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include <glib.h>
+#include <glib/gstdio.h>
 
 #include "covers.h"
 #include "db.h"
@@ -124,6 +125,7 @@ bool library_handles(protocol_cmd cmd)
     case PROTOCOL_CMD_PLAYLIST_ADD:
     case PROTOCOL_CMD_PLAYLIST_REMOVE:
     case PROTOCOL_CMD_PLAYLIST_MOVE:
+    case PROTOCOL_CMD_PLAYLIST_SET_COVER:
         return true;
     default:
         return false;
@@ -444,6 +446,66 @@ static void playlist_command(library *lib, const protocol_command *cmd, protocol
     g_strfreev(uris);
 }
 
+/* Obraz z pliku wybranego przez użytkownika → miniatury. Pod covers_lock skanera. */
+static bool prepare_playlist_cover(library *lib, const char *path, covers_info *info,
+                                   protocol_response *resp)
+{
+    GStatBuf st;
+    gchar *data = NULL;
+    gsize size = 0;
+    if (!g_path_is_absolute(path)) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS, g_strdup("ścieżka obrazu musi być bezwzględna"));
+        return false;
+    }
+    int rc = COVERS_OK;
+    /* Rozmiar przed wczytaniem: ktoś może wskazać film zamiast zdjęcia. */
+    if (g_stat(path, &st) == 0 && (guint64)st.st_size > COVERS_MAX_BYTES)
+        rc = COVERS_ERR_TOO_BIG;
+    else if (!g_file_get_contents(path, &data, &size, NULL)) {
+        fail(resp, PROTOCOL_ERROR_NOT_FOUND, g_strdup_printf("nie da się odczytać pliku %s", path));
+        return false;
+    }
+    if (rc == COVERS_OK) {
+        char hash[COVERS_HASH_LEN + 1];
+        char *dir = covers_dir_for_db(lib->db_path);
+        covers_hash((const uint8_t *)data, size, hash);
+        rc = covers_prepare((const uint8_t *)data, size, hash, dir, info);
+        g_free(dir);
+    }
+    g_free(data);
+    if (rc == COVERS_OK)
+        return true;
+    fail(resp,
+         rc == COVERS_ERR_FORMAT || rc == COVERS_ERR_TOO_BIG || rc == COVERS_ERR_INVAL
+             ? PROTOCOL_ERROR_BAD_ARGS
+             : PROTOCOL_ERROR_INTERNAL,
+         g_strdup_printf("okładka: %s", covers_error_text(rc)));
+    return false;
+}
+
+/*
+ * Własna okładka playlisty. Dekodowanie trwa (duże zdjęcie: setki ms), więc idzie
+ * przed db_lock; covers_lock trzymamy do zapisu wiersza, żeby sprzątanie po
+ * skanie nie skasowało świeżych miniatur. Kolejność blokad: covers_lock → db_lock.
+ */
+static void playlist_set_cover(library *lib, const protocol_command *cmd, protocol_response *resp)
+{
+    covers_info info = {0};
+    scanner_covers_lock(lib->scan);
+    if (cmd->path == NULL || prepare_playlist_cover(lib, cmd->path, &info, resp)) {
+        g_mutex_lock(&lib->db_lock);
+        const int rc =
+            db_playlist_set_cover(lib->d, cmd->playlist_id, cmd->path != NULL ? info.hash : NULL,
+                                  info.mime, info.width, info.height);
+        if (rc == DB_OK)
+            playlists_changed(lib, 0);
+        g_mutex_unlock(&lib->db_lock);
+        if (rc != DB_OK)
+            fail_playlist(resp, rc);
+    }
+    scanner_covers_unlock(lib->scan);
+}
+
 int library_command(library *lib, const protocol_command *cmd, protocol_response *resp)
 {
     if (lib == NULL || cmd == NULL || resp == NULL)
@@ -473,6 +535,9 @@ int library_command(library *lib, const protocol_command *cmd, protocol_response
     case PROTOCOL_CMD_PLAYLIST_REMOVE:
     case PROTOCOL_CMD_PLAYLIST_MOVE:
         playlist_command(lib, cmd, resp);
+        break;
+    case PROTOCOL_CMD_PLAYLIST_SET_COVER:
+        playlist_set_cover(lib, cmd, resp);
         break;
     default:
         fail(resp, PROTOCOL_ERROR_UNKNOWN_COMMAND, g_strdup("to nie polecenie biblioteki"));

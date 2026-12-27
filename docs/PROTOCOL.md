@@ -198,6 +198,7 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `playlist_create` | `name`, opcjonalnie `description` (napis albo `null`) | `playlist_id` |
 | `playlist_rename` | `id` (playlista), `name` | — |
 | `playlist_set_description` | `id`, `description` (napis albo `null`; pole wymagane) | — |
+| `playlist_set_cover` | `id`, `path` (niepusty napis albo `null`; pole wymagane) | — |
 | `playlist_delete` | `id` | — |
 | `playlist_add` | `id`, `uris` (niepusta tablica URI), opcjonalnie `position` (≥ 0) | `added` |
 | `playlist_remove` | `id`, `item_ids` (niepusta tablica id pozycji) | — |
@@ -437,6 +438,7 @@ a `id` nie zmienia się przy przenoszeniu.
 | `playlist_create` | Tworzy pustą playlistę. Białe znaki z brzegów nazwy są obcinane; nazwy mogą się powtarzać. Opis `""` albo `null` = brak. | nazwa pusta albo z samych białych znaków → `bad_args` |
 | `playlist_rename` | Zmienia nazwę (reguły jak przy `playlist_create`). | jak wyżej; nie ma playlisty → `not_found` |
 | `playlist_set_description` | Ustawia opis; `null` albo `""` usuwa go. | nie ma playlisty → `not_found` |
+| `playlist_set_cover` | Ustawia własną okładkę z pliku obrazu (JPEG albo PNG, najwyżej 32 MB i 64 Mpx; ścieżka bezwzględna w UTF-8) — zastępuje mozaikę z albumów; `null` usuwa ją i wraca mozaika. Demon robi miniatury przed odpowiedzią (jak dla okładek utworów, `DATABASE.md`), więc późniejsza zmiana albo usunięcie pliku niczego nie psuje. | ścieżka względna, plik nie jest JPEG ani PNG, uszkodzony albo za duży → `bad_args`; nie da się odczytać pliku, nie ma playlisty → `not_found` |
 | `playlist_delete` | Usuwa playlistę razem z jej pozycjami. | nie ma playlisty → `not_found` |
 | `playlist_add` | Wstawia utwory przed pozycją `position` (0 = na początek, liczba pozycji = na koniec), bez `position` na koniec. URI w postaci kanonicznej (§3); plik nie musi istnieć ani być w bibliotece — taka pozycja jest od razu niedostępna. `added` to liczba nowych pozycji. Duże listy klient dzieli jak `queue_add`. | `position` za końcem, URI `local:` ze ścieżką względną → `bad_args`; nie ma playlisty → `not_found` |
 | `playlist_remove` | Usuwa wskazane pozycje; pozostałe zachowują kolejność i dostają numery bez dziur. | powtórzone id → `bad_args`; nie ma playlisty albo któraś pozycja do niej nie należy → `not_found` |
@@ -459,6 +461,8 @@ Udana zmiana wysyła `playlists_changed` (§6) **przed** odpowiedzią na polecen
 {"id":38,"cmd":"playlist_remove","args":{"id":7,"item_ids":[13]}}
 {"id":39,"cmd":"playlist_delete","args":{"id":7}}
 {"id":39,"ok":false,"error":{"code":"not_found","message":"nie ma takiej playlisty albo pozycji"}}
+{"id":40,"cmd":"playlist_set_cover","args":{"id":7,"path":"C:/Zdjęcia/łąka.jpg"}}
+{"id":41,"cmd":"playlist_set_cover","args":{"id":7,"path":null}}
 ```
 
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
@@ -480,7 +484,7 @@ Dostają je klienci z `events` równym `true`.
 | `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed` | co ok. 250 ms w trakcie skanu |
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
 | `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej); ruch bieżącej pozycji niesie `track_changed` |
-| `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename` i `playlist_set_description` (lista playlist, ich nazwy i opisy); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
+| `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename`, `playlist_set_description` i `playlist_set_cover` (lista playlist, ich nazwy, opisy i okładki); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
 | `settings_changed` | `settings` (jak w `settings_get`), `device_lost` (bool) | udane `settings_set`, które coś zmieniło; `device_lost` = `true`, gdy wybrane urządzenie zniknęło i demon sam wrócił na domyślne |
 
 ```

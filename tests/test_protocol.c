@@ -726,6 +726,9 @@ static const char *const doc_examples[] = {
     "{\"id\":39,\"cmd\":\"playlist_delete\",\"args\":{\"id\":7}}",
     "{\"id\":39,\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":\"nie ma takiej "
     "playlisty albo pozycji\"}}",
+    "{\"id\":40,\"cmd\":\"playlist_set_cover\",\"args\":{\"id\":7,\"path\":\"C:/Zdjęcia/"
+    "łąka.jpg\"}}",
+    "{\"id\":41,\"cmd\":\"playlist_set_cover\",\"args\":{\"id\":7,\"path\":null}}",
     "{\"event\":\"playlists_changed\",\"playlist_id\":null,\"version\":1}",
     "{\"event\":\"playlists_changed\",\"playlist_id\":7,\"version\":2}",
     "{\"id\":5,\"cmd\":\"seek\",\"args\":{\"position_ms\":61500}}",
@@ -830,6 +833,10 @@ static int test_playlist_messages(void)
         "{\"id\":1,\"cmd\":\"playlist_rename\",\"args\":{\"name\":\"a\"}}",
         "{\"id\":1,\"cmd\":\"playlist_rename\",\"args\":{\"id\":0,\"name\":\"a\"}}",
         "{\"id\":1,\"cmd\":\"playlist_set_description\",\"args\":{\"id\":1}}",
+        "{\"id\":1,\"cmd\":\"playlist_set_cover\",\"args\":{\"id\":1}}",
+        "{\"id\":1,\"cmd\":\"playlist_set_cover\",\"args\":{\"id\":1,\"path\":\"\"}}",
+        "{\"id\":1,\"cmd\":\"playlist_set_cover\",\"args\":{\"id\":1,\"path\":5}}",
+        "{\"id\":1,\"cmd\":\"playlist_set_cover\",\"args\":{\"path\":null}}",
         "{\"id\":1,\"cmd\":\"playlist_delete\",\"args\":{\"id\":\"1\"}}",
         "{\"id\":1,\"cmd\":\"playlist_delete\",\"args\":{\"id\":-2}}",
         "{\"id\":1,\"cmd\":\"playlist_add\",\"args\":{\"id\":1,\"uris\":[]}}",

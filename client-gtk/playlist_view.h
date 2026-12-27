@@ -47,6 +47,12 @@ void apollon_playlist_view_refresh(ApollonPlaylistView *view);
 /* Nazwa w trybie edycji (nowa playlista, „Zmień nazwę”). */
 void apollon_playlist_view_start_rename(ApollonPlaylistView *view);
 
+/*
+ * Własna okładka z pliku JPEG albo PNG (to, co dzieje się po wyborze w oknie):
+ * playlist_set_cover; obraz czyta demon, jego odmowa to sygnał "error".
+ */
+void apollon_playlist_view_set_cover_file(ApollonPlaylistView *view, GFile *file);
+
 /* ---- do testów ---- */
 gboolean apollon_playlist_view_is_loading(ApollonPlaylistView *view);
 GListModel *apollon_playlist_view_get_entries(ApollonPlaylistView *view); /* ApollonPlaylistEntry */

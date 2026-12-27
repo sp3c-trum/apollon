@@ -75,6 +75,15 @@ typedef struct {
 
 typedef struct scanner scanner;
 
+/*
+ * Miniatury poza skanem (własna okładka playlisty): między lock a unlock skaner
+ * nie zapisuje ani nie sprząta katalogu okładek, więc plik zapisany przed
+ * wierszem w bazie nie zniknie. Skaner bierze tę blokadę poza transakcją;
+ * wołający też nie może mieć wtedy otwartej transakcji.
+ */
+void scanner_covers_lock(scanner *s);
+void scanner_covers_unlock(scanner *s);
+
 /* Otwiera połączenie z bazą i uruchamia (bezczynny) wątek. Zwolnić przez scanner_free(). */
 int scanner_new(const scanner_config *config, scanner **out);
 

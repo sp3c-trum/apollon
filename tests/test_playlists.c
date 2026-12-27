@@ -427,6 +427,17 @@ out:
 }
 
 /* Mozaika: okładki różnych albumów w kolejności pierwszego wystąpienia; cover pozycji. */
+static int64_t count_of(db *d, const char *sql)
+{
+    sqlite3_stmt *stmt = NULL;
+    int64_t n = -1;
+    if (sqlite3_prepare_v2(db_handle(d), sql, -1, &stmt, NULL) == SQLITE_OK &&
+        sqlite3_step(stmt) == SQLITE_ROW)
+        n = sqlite3_column_int64(stmt, 0);
+    sqlite3_finalize(stmt);
+    return n;
+}
+
 static int test_mosaic(const char *base)
 {
     int failed = 0;
@@ -498,6 +509,32 @@ static int test_mosaic(const char *base)
     CHECK(items[0].album_id > 0 && items[0].album_id == items[1].album_id &&
           strcmp(items[0].cover, "h2") == 0);
     CHECK(!items[2].available && items[2].album_id == 0 && items[2].cover == NULL);
+    CHECK(!info.custom_cover);
+    playlist_read_info_clear(&info);
+
+    /* Własna okładka zastępuje mozaikę, także na pustej playliście. */
+    CHECK(db_playlist_set_cover(d, many, "własna", "image/png", 5, 5) == DB_OK);
+    CHECK(db_playlist_set_cover(d, empty, "h5", "image/jpeg", 10, 10) == DB_OK);
+    CHECK(db_playlist_set_cover(d, 9999, "obca", "image/png", 5, 5) == DB_ERR_NOT_FOUND);
+    CHECK(playlist_read_get(conn, many, &found, &info, NULL, NULL) == DB_READ_OK);
+    CHECK(info.custom_cover && info.mosaic_count == 1 && strcmp(info.mosaic[0], "własna") == 0);
+    playlist_read_info_clear(&info);
+    CHECK(count_of(d, "SELECT count(*) FROM covers") == 6); /* bez „obca” */
+    /* Album 5 znika: jego okładkę trzyma jeszcze playlista; album 4 bez playlisty nie. */
+    CHECK(sqlite3_exec(db_handle(d), "DELETE FROM tracks WHERE uri GLOB 'local:C:/M/[45]-*'", NULL,
+                       NULL, NULL) == SQLITE_OK);
+    CHECK(count_of(d, "SELECT count(*) FROM covers WHERE hash = 'h5'") == 1);
+    CHECK(count_of(d, "SELECT count(*) FROM covers WHERE hash = 'h4'") == 0);
+    CHECK(count_of(d, "SELECT count(*) FROM albums") == 4);
+    /* Usunięta playlista i zdjęta okładka: nic nie zostaje; okładka utworów zostaje. */
+    CHECK(db_playlist_delete(d, empty) == DB_OK);
+    CHECK(count_of(d, "SELECT count(*) FROM covers WHERE hash = 'h5'") == 0);
+    CHECK(db_playlist_set_cover(d, many, "h0", "image/jpeg", 10, 10) == DB_OK);
+    CHECK(count_of(d, "SELECT count(*) FROM covers WHERE hash = 'własna'") == 0);
+    CHECK(db_playlist_set_cover(d, many, NULL, NULL, 0, 0) == DB_OK);
+    CHECK(count_of(d, "SELECT count(*) FROM covers WHERE hash = 'h0'") == 1);
+    CHECK(playlist_read_get(conn, many, &found, &info, NULL, NULL) == DB_READ_OK);
+    CHECK(!info.custom_cover && info.mosaic_count == 3);
 
 out:
     playlist_read_items_free(items, item_count);

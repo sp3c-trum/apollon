@@ -8,7 +8,8 @@
 
 #define INFO_SELECT                                                                                \
     "SELECT p.id, p.name, p.description, count(i.id),"                                             \
-    " count(i.id) - count(t.id), COALESCE(sum(t.duration_ms), 0), p.created_at, p.updated_at"      \
+    " count(i.id) - count(t.id), COALESCE(sum(t.duration_ms), 0), p.created_at, p.updated_at,"     \
+    " (SELECT hash FROM covers WHERE id = p.cover_id)"                                             \
     " FROM playlists p"                                                                            \
     " LEFT JOIN playlist_items i ON i.playlist_id = p.id"                                          \
     " LEFT JOIN tracks t ON t.uri = i.uri"
@@ -52,6 +53,8 @@ static int read_outside(sqlite3 *conn, playlist_read_info *p)
 /* Okładki albumów do mozaiki (playlist_read_info.mosaic). */
 static int read_mosaic(sqlite3 *conn, playlist_read_info *p)
 {
+    if (p->custom_cover)
+        return DB_READ_OK;
     sqlite3_stmt *stmt = NULL;
     int rc = sqlite3_prepare_v2(conn,
                                 "SELECT c.hash FROM playlist_items i"
@@ -84,6 +87,11 @@ static void read_info(sqlite3_stmt *stmt, playlist_read_info *p)
     p->duration_ms = sqlite3_column_int64(stmt, 5);
     p->created_at = sqlite3_column_int64(stmt, 6);
     p->updated_at = sqlite3_column_int64(stmt, 7);
+    char *cover = column_dup(stmt, 8);
+    if (cover != NULL) {
+        p->custom_cover = true;
+        p->mosaic[p->mosaic_count++] = cover;
+    }
 }
 
 int playlist_read_list(sqlite3 *conn, playlist_read_info **out, size_t *count)

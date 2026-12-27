@@ -94,6 +94,7 @@ typedef struct {
     protocol_cmd cmd;
     int64_t playlist_id;
     char *name;
+    char *path;
     GArray *ids; /* int64 */
     bool has_position;
     int64_t position;
@@ -108,6 +109,7 @@ static void sent_free(gpointer p)
 {
     sent_cmd *s = p;
     g_free(s->name);
+    g_free(s->path);
     g_array_unref(s->ids);
     g_free(s);
 }
@@ -119,6 +121,7 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
     s->cmd = cmd->cmd;
     s->playlist_id = cmd->playlist_id;
     s->name = g_strdup(cmd->name);
+    s->path = g_strdup(cmd->path);
     s->ids = g_array_new(FALSE, FALSE, sizeof(int64_t));
     if (cmd->item_id_count > 0)
         g_array_append_vals(s->ids, cmd->item_ids, (guint)cmd->item_id_count);
@@ -505,6 +508,48 @@ static void test_mosaic(ctx *c, int64_t zero, int64_t one, int64_t many)
     }
 out:
     return;
+}
+
+/* „Usuń własną okładkę”: czy wysłało polecenie (nieaktywne nie wysyła). */
+static bool remove_cover(ApollonPlaylistView *page)
+{
+    const guint before = sent->len;
+    gtk_widget_activate_action(GTK_WIDGET(page), "playlist.remove-cover", NULL);
+    return sent->len > before;
+}
+
+/* Własna okładka: polecenie z pliku, jeden kafel zamiast czterech, usunięcie. */
+static void test_custom_cover(ctx *c, db *d, int64_t many)
+{
+    fprintf(stderr, "własna okładka\n");
+    char *path = g_build_filename(g_get_tmp_dir(), "Okładka źdźbło.png", NULL);
+    GFile *file = g_file_new_for_path(path);
+    ApollonPlaylistView *page = open_page(c, many);
+    CHECK(page != NULL);
+    CHECK(!remove_cover(page)); /* nie ma czego usuwać */
+    apollon_playlist_view_set_cover_file(page, file);
+    sent_cmd *s = last_sent();
+    const bool right = s->cmd == PROTOCOL_CMD_PLAYLIST_SET_COVER && s->playlist_id == many &&
+                       g_strcmp0(s->path, path) == 0;
+    CHECK(right);
+    CHECK(db_playlist_set_cover(d, many, "h3", "image/jpeg", 10, 10) == DB_OK);
+    CHECK(changed(c, 0));
+    answer(s, true, 0, NULL);
+    CHECK(apollon_playlist_cover_get_tiles(apollon_playlist_view_get_cover(page)) == 1);
+    CHECK(sidebar_tiles(c, many) == 1);
+
+    CHECK(remove_cover(page));
+    s = last_sent();
+    CHECK(s->cmd == PROTOCOL_CMD_PLAYLIST_SET_COVER && s->playlist_id == many && s->path == NULL);
+    CHECK(db_playlist_set_cover(d, many, NULL, NULL, 0, 0) == DB_OK);
+    CHECK(changed(c, 0));
+    answer(s, true, 0, NULL);
+    CHECK(apollon_playlist_cover_get_tiles(apollon_playlist_view_get_cover(page)) == 4);
+    CHECK(sidebar_tiles(c, many) == 4);
+    CHECK(!remove_cover(page));
+out:
+    g_object_unref(file);
+    g_free(path);
 }
 
 /* Pusta playlista: komunikat zamiast listy i nagłówka kolumn (M7.4). */
@@ -900,6 +945,7 @@ int main(int argc, char **argv)
 
     test_create_rename(&c, d);
     test_mosaic(&c, zero, one, many);
+    test_custom_cover(&c, d, many);
     test_empty(&c, first, one);
     test_unavailable(&c, holes);
     test_drop(&c, d, order);

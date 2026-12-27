@@ -32,7 +32,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 8
+#define DB_SCHEMA_VERSION 9
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -230,11 +230,17 @@ int db_track_uris(db *d, void (*fn)(void *user, const char *uri), void *user);
  * błędzie nic się nie zmienia. Nazwa traci białe znaki z brzegów (Unicode);
  * pusta po tym → DB_ERR_INVAL. Opis NULL albo "" = brak (NULL w bazie).
  * Nieznana playlista albo pozycja spoza niej → DB_ERR_NOT_FOUND. Zmiana
- * zawartości, nazwy i opisu ustawia playlists.updated_at.
+ * zawartości, nazwy, opisu i okładki ustawia playlists.updated_at.
  */
 int db_playlist_create(db *d, const char *name, const char *description, int64_t *id);
 int db_playlist_rename(db *d, int64_t id, const char *name);
 int db_playlist_set_description(db *d, int64_t id, const char *description);
+/*
+ * Własna okładka (skrót i dane jak w db_cover_put, miniatury już zapisane);
+ * hash NULL = bez własnej (wraca mozaika). Jedna transakcja.
+ */
+int db_playlist_set_cover(db *d, int64_t id, const char *hash, const char *mime, int width,
+                          int height);
 /* Usuwa playlistę razem z jej pozycjami (ON DELETE CASCADE). */
 int db_playlist_delete(db *d, int64_t id);
 

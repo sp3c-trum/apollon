@@ -207,7 +207,7 @@ Przy domyślnej bazie to `%LOCALAPPDATA%\apollon\covers\`. Baza z `--db` albo
 - Przeznaczenie: 256 do siatek i list, 512 do większych kafelków i ekranów HiDPI, 1024 do
   widoku „Teraz odtwarzane” i rozmytego tła.
 - Przezroczystość PNG ląduje na białym tle.
-- Gdy wiersz jest w `covers`, wszystkie jego miniatury już są na dysku: skaner zapisuje
+- Gdy wiersz jest w `covers`, wszystkie jego miniatury już są na dysku: demon zapisuje
   je przed wierszem, przez plik tymczasowy i zmianę nazwy, więc czytelnik nie trafi na
   połowę pliku.
 - Miniatury bez wiersza w `covers` (np. po usunięciu folderu) skaner usuwa na końcu
@@ -381,7 +381,12 @@ odczycie biblioteki.
 | `name` | TEXT NOT NULL | nazwa bez białych znaków na brzegach, nigdy pusta; **duplikaty dozwolone** |
 | `description` | TEXT | opis; `NULL` = brak (nigdy `''`) |
 | `created_at` | INTEGER NOT NULL | |
-| `updated_at` | INTEGER NOT NULL | ostatnia zmiana nazwy, opisu albo zawartości |
+| `updated_at` | INTEGER NOT NULL | ostatnia zmiana nazwy, opisu, okładki albo zawartości |
+| `cover_id` | INTEGER → `covers`, ON DELETE SET NULL | własna okładka (`playlist_set_cover`); `NULL` = mozaika z albumów playlisty |
+
+Własna okładka ma wiersz w `covers` i miniatury jak okładki utworów. Oryginału apollon nie
+kopiuje, a skaner go nie zna: po ręcznym skasowaniu katalogu `covers` trzeba ją wybrać
+jeszcze raz.
 
 ### `playlist_items` — pozycje playlist
 
@@ -456,7 +461,7 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 - **Nie ma albumu bez utworów.** Gdy ostatni utwór albumu zostanie usunięty albo
   przeniesiony do innego albumu (zmiana tagów), album znika.
 - **Nie ma wykonawcy bez utworów i albumów.**
-- **Nie ma okładki, do której nie odwołuje się żaden utwór ani album.** Wyjątek: okładka
+- **Nie ma okładki, do której nie odwołuje się żaden utwór, album ani playlista.** Wyjątek: okładka
   zapisana przez skaner tuż przed utworem, którego zapis się nie powiódł.
 - **Okładka albumu to okładka jego pierwszego utworu, który ją ma** (wyżej, „Tożsamość
   albumu”). Album bez żadnego utworu z okładką ma `cover_id = NULL`.
@@ -501,3 +506,4 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | 6 | tabele `playlists` i `playlist_items`, indeks `playlist_items_order` |
 | 7 | tabele `queue_items` i `queue_state` (zapamiętana kolejka demona) |
 | 8 | tabela `settings` (ustawienia demona) |
+| 9 | `playlists.cover_id` (własna okładka), indeks `playlists_cover`, triggery `covers_keep_playlist`, `playlists_cover_update`, `playlists_cover_delete` |

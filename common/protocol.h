@@ -72,6 +72,7 @@ typedef enum {
     PROTOCOL_CMD_PLAYLIST_ADD,
     PROTOCOL_CMD_PLAYLIST_REMOVE,
     PROTOCOL_CMD_PLAYLIST_MOVE,
+    PROTOCOL_CMD_PLAYLIST_SET_COVER,
     PROTOCOL_CMD_QUEUE_INSERT,
     PROTOCOL_CMD_QUEUE_PLAY_NEXT,
     PROTOCOL_CMD_QUEUE_REMOVE,
@@ -246,7 +247,8 @@ typedef struct {
     /* queue_replace: od którego utworu nowej kolejki zacząć (0 … uri_count - 1) */
     int64_t play_index;
 
-    /* library_add_folder, library_remove_folder */
+    /* library_add_folder, library_remove_folder; playlist_set_cover (pole
+     * wymagane, NULL = null: usuń własną okładkę) */
     const char *path;
 
     /* queue_list: od którego elementu i najwyżej ile (1 … PROTOCOL_QUEUE_LIST_MAX);

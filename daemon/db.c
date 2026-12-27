@@ -303,9 +303,33 @@ static const char migration_8[] = "CREATE TABLE settings ("
                                   "  value TEXT NOT NULL"
                                   ");";
 
+/*
+ * Własna okładka playlisty (M6.8). Triggery migracji 1 i 2 kasują okładkę bez
+ * utworów i albumów, nie wiedząc o playlistach: covers_keep_playlist zatrzymuje
+ * samo to kasowanie (RAISE(IGNORE) w zagnieżdżonym triggerze pomija jeden krok,
+ * reszta idzie dalej). Okładka zdjęta z playlisty znika, gdy nic jej nie używa.
+ */
+#define DROP_OLD_PLAYLIST_COVER                                                                    \
+    "  DELETE FROM covers WHERE id = OLD.cover_id"                                                 \
+    "    AND NOT EXISTS (SELECT 1 FROM tracks WHERE cover_id = OLD.cover_id)"                      \
+    "    AND NOT EXISTS (SELECT 1 FROM albums WHERE cover_id = OLD.cover_id);"
+
+static const char migration_9[] =
+    "ALTER TABLE playlists ADD COLUMN cover_id INTEGER REFERENCES covers(id) ON DELETE SET NULL;"
+    "CREATE INDEX playlists_cover ON playlists(cover_id);"
+    "CREATE TRIGGER covers_keep_playlist BEFORE DELETE ON covers"
+    " WHEN EXISTS (SELECT 1 FROM playlists WHERE cover_id = OLD.id)"
+    " BEGIN SELECT RAISE(IGNORE); END;"
+    "CREATE TRIGGER playlists_cover_update AFTER UPDATE OF cover_id ON playlists"
+    " WHEN OLD.cover_id IS NOT NULL AND OLD.cover_id IS NOT NEW.cover_id"
+    " BEGIN" DROP_OLD_PLAYLIST_COVER "END;"
+    "CREATE TRIGGER playlists_cover_delete AFTER DELETE ON playlists"
+    " WHEN OLD.cover_id IS NOT NULL"
+    " BEGIN" DROP_OLD_PLAYLIST_COVER "END;";
+
 const db_migration db_migrations[] = {
-    {1, migration_1}, {2, migration_2}, {3, migration_3}, {4, migration_4},
-    {5, migration_5}, {6, migration_6}, {7, migration_7}, {8, migration_8},
+    {1, migration_1}, {2, migration_2}, {3, migration_3}, {4, migration_4}, {5, migration_5},
+    {6, migration_6}, {7, migration_7}, {8, migration_8}, {9, migration_9},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 
@@ -332,6 +356,7 @@ typedef enum {
     STMT_PLAYLIST_CREATE,
     STMT_PLAYLIST_RENAME,
     STMT_PLAYLIST_DESCRIBE,
+    STMT_PLAYLIST_COVER,
     STMT_PLAYLIST_DELETE,
     STMT_PLAYLIST_EXISTS,
     STMT_PLAYLIST_TOUCH,
@@ -419,6 +444,7 @@ static const char *const stmt_sql[STMT_COUNT] = {
     [STMT_PLAYLIST_RENAME] = "UPDATE playlists SET name = ?2, updated_at = ?3 WHERE id = ?1",
     [STMT_PLAYLIST_DESCRIBE] =
         "UPDATE playlists SET description = ?2, updated_at = ?3 WHERE id = ?1",
+    [STMT_PLAYLIST_COVER] = "UPDATE playlists SET cover_id = ?2, updated_at = ?3 WHERE id = ?1",
     [STMT_PLAYLIST_DELETE] = "DELETE FROM playlists WHERE id = ?1",
     [STMT_PLAYLIST_EXISTS] = "SELECT id FROM playlists WHERE id = ?1",
     [STMT_PLAYLIST_TOUCH] = "UPDATE playlists SET updated_at = ?2 WHERE id = ?1",
@@ -1614,6 +1640,34 @@ int db_playlist_set_description(db *d, int64_t id, const char *description)
     bind_text(stmt, 2, description);
     sqlite3_bind_int64(stmt, 3, now_seconds());
     return write_end(d, own, run_changes(d, stmt));
+}
+
+int db_playlist_set_cover(db *d, int64_t id, const char *hash, const char *mime, int width,
+                          int height)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PLAYLIST_COVER);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    int64_t cover = 0;
+    if (hash != NULL)
+        rc = db_cover_put(d, hash, mime, width, height, &cover);
+    if (rc == DB_OK) {
+        sqlite3_bind_int64(stmt, 1, id);
+        if (cover > 0)
+            sqlite3_bind_int64(stmt, 2, cover);
+        else
+            sqlite3_bind_null(stmt, 2);
+        sqlite3_bind_int64(stmt, 3, now_seconds());
+        rc = run_changes(d, stmt);
+    }
+    return write_end(d, own, rc);
 }
 
 int db_playlist_delete(db *d, int64_t id)

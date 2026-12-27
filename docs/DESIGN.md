@@ -194,7 +194,7 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 | Pole wyszukiwania | `GtkSearchEntry` | `.search` | tło `field_bg`; fokus: pierścień 2 px w akcencie |
 | Nagłówek sekcji | `GtkLabel` | `.label-caps` | patrz typografia |
 | Pasek postępu skanu | `GtkProgressBar` | `.scan-progress` | tor 6 px `control`, wypełnienie akcent |
-| Mozaika playlisty | `ApollonPlaylistCover` (węzeł `playlistcover`) | `.playlist-hero-cover`, `.playlist-card-cover`, `.sidebar-playlist-cover` | okładki pierwszych różnych albumów z okładką w kolejności playlisty: ≥ 4 → 2×2 z pierwszych czterech, 1–3 → okładka pierwszego, 0 → tło `field_bg` + ikona listy w `text_muted`; rysowana z miniatur 256/512, bez plików na dysku |
+| Mozaika playlisty | `ApollonPlaylistCover` (węzeł `playlistcover`) | `.playlist-hero-cover`, `.playlist-card-cover`, `.sidebar-playlist-cover` | okładki pierwszych różnych albumów z okładką w kolejności playlisty: ≥ 4 → 2×2 z pierwszych czterech, 1–3 → okładka pierwszego, 0 → tło `field_bg` + ikona listy w `text_muted`; własna okładka playlisty zastępuje mozaikę wszędzie; rysowana z miniatur 256/512, bez plików na dysku |
 | Wiersz playlisty | wiersz `GtkListView` | `.playlist-row` | jak wiersz utworu; niedostępny (pliku nie ma w bibliotece): tekst `text_muted`, miniatura 50 %, bez play, podpowiedź „Brak pliku”; linia wstawienia przy przeciąganiu: 2 px w akcencie u góry (`.drop-before`) albo u dołu (`.drop-after`) wiersza |
 
 Fokus klawiatury na przyciskach: pierścień 2 px `focus_ring` z odstępem 2 px (podwójny
@@ -261,10 +261,16 @@ element panelu (`raised`, `text_strong` 600). Widok „Playlisty” (korzeń): �
 Strona playlisty jak widok albumu: „‹ Playlisty”, mozaika 200 px (promień 12, cień
 i poświata jak okładka albumu), „PLAYLISTA” w akcencie, nazwa (`.title-album`, klik =
 zmiana nazwy w miejscu, Enter zatwierdza, Esc wraca), opis (`.body`, `text_2`, tylko gdy
-jest), „N utworów (K niedostępnych) · czas”, Odtwórz / Losowo / „…” (Zmień nazwę, Usuń
+jest), „N utworów (K niedostępnych) · czas”, Odtwórz / Losowo / „…” (Zmień nazwę,
+Zmień okładkę…, Usuń własną okładkę — aktywne, gdy playlista ją ma, Usuń
 playlistę — z potwierdzeniem, Eksportuj…). Lista: „# / miniatura / Tytuł / Wykonawca
 / Album / Dodano / Czas”, wiersze 44 px. Kolejność zmienia przeciąganie (wszystkie
 zaznaczone, jeśli łapany wiersz jest zaznaczony) i Alt+↑/↓; Delete usuwa zaznaczone.
+
+Okładka na stronie jest przyciskiem: klik otwiera wybór obrazu JPEG albo PNG. Najechanie
+i fokus klawiatury przyciemniają ją (`scrim_cover`) i pokazują u dołu pigułkę „Zmień
+okładkę” z ołówkiem (`play_bg` / `on_play`), krycie 150 ms. Obraz niekwadratowy jest
+przycinany do środka.
 
 Import i eksport M3U (M6.7):
 - Import: przycisk w panelu (okno wyboru, kilka plików naraz) albo plik .m3u/.m3u8

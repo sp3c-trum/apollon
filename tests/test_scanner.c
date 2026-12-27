@@ -150,12 +150,23 @@ static int search_count(const char *db_path, const char *phrase)
 }
 
 /* Spójność po przerwaniach: klucze obce i integralność pliku. */
+/*
+ * Świeże połączenie: w SQLite 3.55 integrity_check nie odświeża struktury FTS5
+ * w pamięci i na połączeniu, które nie czytało tracks_fts od zapisu skanera,
+ * zgłasza uszkodzenie poprawnej bazy.
+ */
 static bool db_consistent(db *d)
 {
-    char *check = q_text(d, "PRAGMA integrity_check");
+    db *fresh = NULL;
+    if (db_open(sqlite3_db_filename(db_handle(d), "main"), DB_READ_ONLY, &fresh) != DB_OK)
+        return false;
+    char *check = q_text(fresh, "PRAGMA integrity_check");
     const bool ok = check != NULL && strcmp(check, "ok") == 0 &&
-                    q_int(d, "SELECT count(*) FROM pragma_foreign_key_check") == 0;
+                    q_int(fresh, "SELECT count(*) FROM pragma_foreign_key_check") == 0;
+    if (!ok)
+        fprintf(stderr, "integrity_check: %s\n", check != NULL ? check : "(błąd)");
     g_free(check);
+    db_close(fresh);
     return ok;
 }
 
@@ -917,6 +928,129 @@ static int count_entries(const char *path)
     return n;
 }
 
+/* Własna okładka playlisty z bazy (g_free) i komplet jej miniatur; NULL = brak. */
+static char *pl_cover(const char *db_path, const char *covers_dir, int64_t id)
+{
+    sqlite3 *conn = NULL;
+    bool found = false;
+    playlist_read_info info = {0};
+    char *hash = NULL;
+    if (db_read_open(db_path, &conn) == DB_READ_OK &&
+        playlist_read_get(conn, id, &found, &info, NULL, NULL) == DB_READ_OK && found &&
+        info.custom_cover && info.mosaic_count == 1)
+        hash = g_strdup(info.mosaic[0]);
+    playlist_read_info_clear(&info);
+    sqlite3_close(conn);
+    for (int i = 0; hash != NULL && i < COVERS_SIZE_COUNT; i++) {
+        char *path = covers_thumb_path(covers_dir, hash, covers_sizes[i]);
+        if (!g_file_test(path, G_FILE_TEST_IS_REGULAR))
+            g_clear_pointer(&hash, g_free);
+        g_free(path);
+    }
+    return hash;
+}
+
+/* playlist_set_cover: kod błędu albo -1 przy ok. */
+static int set_cover(library *lib, int64_t id, const char *path)
+{
+    protocol_command c = {.cmd = PROTOCOL_CMD_PLAYLIST_SET_COVER, .playlist_id = id, .path = path};
+    protocol_response r = {0};
+    const int code = pl_call(lib, &c, &r) ? -1 : (int)r.error;
+    protocol_response_clear(&r);
+    return code;
+}
+
+/*
+ * Własna okładka playlisty (M6.8): miniatury powstają z pliku o polskiej nazwie,
+ * przeżywają sprzątanie po skanie i usunięcie utworów z tym samym obrazem,
+ * a błąd zostawia poprzednią. Zdjęta znika z bazy, a pliki — po skanie.
+ */
+static int test_playlist_cover(const char *base, const inputs *in)
+{
+    int failed = 0;
+    char *db_path = g_strdup_printf("%s/okladki-playlist/library.db", base);
+    char *dir = g_path_get_dirname(db_path);
+    char *root = g_strdup_printf("%s/Muzyka z okładką", base);
+    char *track = g_build_filename(root, "a.flac", NULL);
+    char *png = g_build_filename(dir, "Zdjęcie źdźbła.png", NULL);
+    char *covers_dir = covers_dir_for_db(db_path);
+    char *jpg = g_canonicalize_filename(in->cover_jpg, NULL); /* demon chce bezwzględnej */
+    char *first = NULL, *second = NULL, *now = NULL;
+    library *lib = NULL;
+    protocol_response r = {0};
+    pl_events ev = {0};
+    g_mutex_init(&ev.lock);
+    g_cond_init(&ev.cond);
+    ev.finished = g_array_new(FALSE, FALSE, sizeof(int64_t));
+
+    CHECK(copy_file(in->cover_flac, track) && copy_file(in->cover_png, png));
+    const library_config config = {.db_path = db_path, .emit = pl_emit, .user = &ev};
+    CHECK(library_new(&config, &lib) == LIBRARY_OK);
+    protocol_command create = {.cmd = PROTOCOL_CMD_PLAYLIST_CREATE, .name = "Z okładką"};
+    CHECK(pl_call(lib, &create, &r));
+    const int64_t id = r.playlist_id;
+    protocol_response_clear(&r);
+
+    CHECK(library_handles(PROTOCOL_CMD_PLAYLIST_SET_COVER));
+    CHECK(set_cover(lib, id, png) == -1);
+    CHECK((first = pl_cover(db_path, covers_dir, id)) != NULL);
+    CHECK(ev.playlist_events == 2); /* create i set_cover; skaner jeszcze nie ruszył */
+
+    /* Błędy: nic się nie zmienia, bez zdarzenia. */
+    char *missing = g_build_filename(dir, "nie ma.png", NULL);
+    const int e_missing = set_cover(lib, id, missing);
+    g_free(missing);
+    CHECK(e_missing == PROTOCOL_ERROR_NOT_FOUND);
+    CHECK(set_cover(lib, id, track) == PROTOCOL_ERROR_BAD_ARGS); /* to nie obraz */
+    CHECK(set_cover(lib, id, "zdjęcie.png") == PROTOCOL_ERROR_BAD_ARGS);
+    CHECK(set_cover(lib, id + 100, png) == PROTOCOL_ERROR_NOT_FOUND);
+    CHECK((now = pl_cover(db_path, covers_dir, id)) != NULL && strcmp(now, first) == 0);
+    CHECK(ev.playlist_events == 2);
+
+    /* Pełny skan sprząta miniatury bez wiersza: ta zostaje. */
+    protocol_command folder = {.cmd = PROTOCOL_CMD_LIBRARY_ADD_FOLDER, .path = root};
+    CHECK(pl_call(lib, &folder, &r));
+    protocol_response_clear(&r);
+    CHECK(pl_scan(lib, &ev));
+    g_free(now);
+    CHECK((now = pl_cover(db_path, covers_dir, id)) != NULL && strcmp(now, first) == 0);
+
+    /* Ten sam obraz co w utworze; usunięcie folderu nie zabiera go playliście. */
+    CHECK(set_cover(lib, id, jpg) == -1);
+    CHECK((second = pl_cover(db_path, covers_dir, id)) != NULL && strcmp(second, first) != 0);
+    folder.cmd = PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER;
+    CHECK(pl_call(lib, &folder, &r));
+    protocol_response_clear(&r);
+    CHECK(pl_scan(lib, &ev));
+    g_free(now);
+    CHECK((now = pl_cover(db_path, covers_dir, id)) != NULL && strcmp(now, second) == 0);
+    CHECK(count_entries(covers_dir) == COVERS_SIZE_COUNT); /* pierwsza posprzątana */
+
+    CHECK(set_cover(lib, id, NULL) == -1);
+    g_free(now);
+    CHECK((now = pl_cover(db_path, covers_dir, id)) == NULL);
+    CHECK(pl_scan(lib, &ev));
+    CHECK(count_entries(covers_dir) == 0);
+
+out:
+    protocol_response_clear(&r);
+    library_free(lib);
+    g_array_unref(ev.finished);
+    g_cond_clear(&ev.cond);
+    g_mutex_clear(&ev.lock);
+    g_free(now);
+    g_free(second);
+    g_free(first);
+    g_free(jpg);
+    g_free(covers_dir);
+    g_free(png);
+    g_free(track);
+    g_free(root);
+    g_free(dir);
+    g_free(db_path);
+    return failed;
+}
+
 /* Czy są wszystkie miniatury okładki o tym id (skrót z bazy). */
 static bool thumbs_exist(db *d, const char *dir, int64_t cover_id)
 {
@@ -1178,7 +1312,8 @@ int main(int argc, char **argv)
         failed = base == NULL || test_incremental(base, &in, SCANNER_DEFAULT_BATCH) != 0 ||
                  test_incremental(base, &in, 2) != 0 || test_perf_and_cancel(base, &in) != 0 ||
                  test_cancel_keeps(base, &in) != 0 || test_covers(base, &in) != 0 ||
-                 test_library_locks(base) != 0 || test_playlist_availability(base, &in) != 0;
+                 test_library_locks(base) != 0 || test_playlist_availability(base, &in) != 0 ||
+                 test_playlist_cover(base, &in) != 0;
         if (base != NULL)
             remove_tree(base);
         g_free(base);

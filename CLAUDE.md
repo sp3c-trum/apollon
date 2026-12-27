@@ -97,6 +97,9 @@ bieżącym krokiem i odhacz go po skończeniu.
   czyta z tracks). apollonctl search czyta bazę sam (--db, domyślnie jak
   demon: APOLLON_DB). FTS5 zrzuca dane przy każdym SAVEPOINT (db_track_put),
   co kosztuje ok. 0,4 ms na zapisany utwór.
+- PRAGMA integrity_check w testach tylko na świeżym połączeniu: SQLite 3.55 nie odświeża
+  przy niej struktury FTS5 i po zapisie z innego połączenia zgłasza uszkodzenie
+  poprawnej bazy (MATCH odświeża, więc wyszukiwanie jest bezpieczne).
 - Historia (daemon/history.c, tabela plays): kontroler zgłasza koniec każdego
   odtworzenia callbackiem played (controller_play, powód z end_reason w
   controller.c); history_record tylko kolejkuje, zapis robi wątek historii
@@ -614,6 +617,13 @@ bieżącym krokiem i odhacz go po skończeniu.
   Karta playlisty z playlists_view.c (apollon_playlist_card_new/_bind)
   służy też wynikom. ApollonSquare w karcie najlepszego wyniku dawał
   ostrzeżenie GTK (min > nat) — okładka ma stały rozmiar z CSS.
+- Własna okładka playlisty (M6.8): playlists.cover_id (migracja 9); common/playlist_read
+  oddaje ją jako jedyną pozycję `mosaic` (custom_cover), więc widoki nic o niej nie
+  wiedzą. Plik czyta demon (playlist_set_cover w daemon/library.c): miniatury PRZED
+  wierszem w covers, całość pod scanner_covers_lock (sprzątanie po skanie), kolejność
+  blokad covers_lock → db_lock. Trigger covers_keep_playlist (RAISE(IGNORE)) chroni ją
+  przed triggerami sprzątającymi migracji 1–2 — nowe odwołanie do covers musi zrobić
+  to samo.
 - M3U (M6.7): common/m3u.c (bez GTK; test m3u) — kodowanie: BOM UTF-8/UTF-16,
   poprawny UTF-8, inaczej CP1250 przez g_convert; \ to separator na każdym
   systemie; „\Muzyka\a.flac” bierze dysk pliku .m3u; „C:plik” i http(s) są

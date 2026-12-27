@@ -57,6 +57,8 @@ struct _ApollonPlaylistView {
     AdwSwitchRow *export_relative;
     GCancellable *exporting; /* wybór pliku i zapis */
     guint exports_pending;   /* zapisy w toku (testy) */
+
+    GCancellable *choosing_cover; /* otwarte okno wyboru okładki */
 };
 
 /* Ostatni wybór „Ścieżki względne” w tym procesie. */
@@ -116,6 +118,8 @@ static void update_header(ApollonPlaylistView *view, const playlist_read_info *i
     for (int i = 0; i < info->mosaic_count; i++)
         mosaic[i] = info->mosaic[i];
     apollon_playlist_cover_set(view->cover, view->covers, mosaic);
+    GAction *remove = g_action_map_lookup_action(G_ACTION_MAP(view->actions), "remove-cover");
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(remove), info->custom_cover);
     const gboolean any = info->items > info->unavailable;
     gtk_widget_set_sensitive(GTK_WIDGET(view->play_button), any);
     gtk_widget_set_sensitive(GTK_WIDGET(view->shuffle_button), any);
@@ -651,6 +655,91 @@ static void act_delete(GSimpleAction *a, GVariant *p, gpointer user)
     adw_dialog_present(dialog, GTK_WIDGET(view));
 }
 
+/* ---- własna okładka (M6.8) ---- */
+
+/* path NULL = bez własnej okładki. */
+static void send_cover(ApollonPlaylistView *view, const char *path)
+{
+    if (view->playlist_id <= 0)
+        return;
+    protocol_command cmd = {
+        .cmd = PROTOCOL_CMD_PLAYLIST_SET_COVER,
+        .playlist_id = view->playlist_id,
+        .path = path,
+    };
+    send(view, &cmd, REPLY_OTHER);
+}
+
+void apollon_playlist_view_set_cover_file(ApollonPlaylistView *view, GFile *file)
+{
+    g_return_if_fail(APOLLON_IS_PLAYLIST_VIEW(view) && G_IS_FILE(file));
+    char *path = g_file_get_path(file);
+    if (path != NULL)
+        send_cover(view, path);
+    else /* np. telefon podłączony przez MTP */
+        g_signal_emit(view, signals[SIGNAL_ERROR], 0, _("Ten plik nie leży na dysku"));
+    g_free(path);
+}
+
+typedef struct {
+    GWeakRef view;
+    int64_t playlist_id; /* strona mogła w tym czasie pokazać inną playlistę */
+} cover_ctx;
+
+static void on_cover_file(GObject *source, GAsyncResult *res, gpointer user)
+{
+    cover_ctx *ctx = user;
+    ApollonPlaylistView *view = g_weak_ref_get(&ctx->view);
+    GFile *file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(source), res, NULL);
+    if (view != NULL) {
+        g_clear_object(&view->choosing_cover);
+        if (file != NULL && view->playlist_id == ctx->playlist_id)
+            apollon_playlist_view_set_cover_file(view, file);
+        g_object_unref(view);
+    }
+    g_clear_object(&file);
+    g_weak_ref_clear(&ctx->view);
+    g_free(ctx);
+}
+
+static void act_set_cover(GSimpleAction *a, GVariant *p, gpointer user)
+{
+    (void)a;
+    (void)p;
+    ApollonPlaylistView *view = user;
+    if (view->choosing_cover != NULL || view->playlist_id <= 0)
+        return;
+    GtkFileFilter *f = gtk_file_filter_new();
+    /* Translators: filtr w oknie wyboru pliku. */
+    gtk_file_filter_set_name(f, _("Obrazy JPEG i PNG"));
+    gtk_file_filter_add_suffix(f, "jpg");
+    gtk_file_filter_add_suffix(f, "jpeg");
+    gtk_file_filter_add_suffix(f, "png");
+    GListStore *filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
+    g_list_store_append(filters, f);
+    g_object_unref(f);
+    GtkFileDialog *fd = gtk_file_dialog_new();
+    /* Translators: tytuł okna wyboru pliku. */
+    gtk_file_dialog_set_title(fd, _("Wybierz okładkę playlisty"));
+    gtk_file_dialog_set_filters(fd, G_LIST_MODEL(filters));
+    g_object_unref(filters);
+    cover_ctx *ctx = g_new0(cover_ctx, 1);
+    g_weak_ref_init(&ctx->view, view);
+    ctx->playlist_id = view->playlist_id;
+    view->choosing_cover = g_cancellable_new();
+    GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(view));
+    gtk_file_dialog_open(fd, GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : NULL, view->choosing_cover,
+                         on_cover_file, ctx);
+    g_object_unref(fd);
+}
+
+static void act_remove_cover(GSimpleAction *a, GVariant *p, gpointer user)
+{
+    (void)a;
+    (void)p;
+    send_cover(user, NULL);
+}
+
 /* ---- eksport M3U (M6.7) ---- */
 
 typedef struct {
@@ -795,6 +884,8 @@ static const GActionEntry action_entries[] = {
     {.name = "rename", .activate = act_rename},
     {.name = "delete", .activate = act_delete},
     {.name = "export", .activate = act_export},
+    {.name = "set-cover", .activate = act_set_cover},
+    {.name = "remove-cover", .activate = act_remove_cover},
 };
 
 /* ---- API ---------------------------------------------------------------------------------- */
@@ -930,6 +1021,9 @@ static void view_dispose(GObject *object)
     if (view->exporting != NULL)
         g_cancellable_cancel(view->exporting);
     g_clear_object(&view->exporting);
+    if (view->choosing_cover != NULL)
+        g_cancellable_cancel(view->choosing_cover);
+    g_clear_object(&view->choosing_cover);
     if (view->list != NULL)
         gtk_list_view_set_model(view->list, NULL);
     gtk_widget_dispose_template(GTK_WIDGET(view), APOLLON_TYPE_PLAYLIST_VIEW);

@@ -480,9 +480,18 @@ static void shoot_theme(scene *sc)
     take(w, NULL, "Wykonawcy");
     apollon_window_open_playlist(win, sc->playlist_id, FALSE);
     take(w, NULL, "Playlista");
+    /* „Zmień okładkę” pokazuje się na najechanie albo fokus klawiatury. */
+    ApollonPlaylistView *page = apollon_window_get_playlist_page(win);
+    if (page != NULL) {
+        GtkWidget *cover = GTK_WIDGET(apollon_playlist_view_get_cover(page));
+        GtkWidget *button = gtk_widget_get_ancestor(cover, GTK_TYPE_BUTTON);
+        gtk_widget_set_state_flags(button, GTK_STATE_FLAG_PRELIGHT, FALSE);
+        run_for(300);
+        take(w, NULL, "Playlista - zmiana okładki");
+        gtk_widget_unset_state_flags(button, GTK_STATE_FLAG_PRELIGHT);
+    }
 
     /* Dialog: usunięcie playlisty (AdwAlertDialog). */
-    ApollonPlaylistView *page = apollon_window_get_playlist_page(win);
     if (page != NULL) {
         gtk_widget_activate_action(GTK_WIDGET(page), "playlist.delete", NULL);
         take(w, NULL, "Dialog");

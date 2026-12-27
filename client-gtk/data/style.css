@@ -1021,7 +1021,6 @@ playlistcover .cover-placeholder {
 .playlist-hero-cover {
   min-width: 200px;
   min-height: 200px;
-  margin-right: 32px;
   border-radius: 12px;
   box-shadow: 0 12px 32px var(--shadow),
               0 0 48px color-mix(in srgb, var(--accent) 22%, transparent);
@@ -1029,6 +1028,44 @@ playlistcover .cover-placeholder {
 
 .playlist-hero-cover .cover-placeholder {
   -gtk-icon-size: 64px;
+}
+
+/* Okładka jest przyciskiem „Zmień okładkę”; podpowiedź na najechanie i fokus. */
+button.playlist-cover-button {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  margin-right: 32px;
+  border-radius: 12px;
+  background: none;
+  box-shadow: none;
+}
+
+/* Obrys, nie cień: jak okładka w pasku (poświata dziecka przykryłaby pierścień). */
+button.playlist-cover-button:focus-visible:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.playlist-cover-button .cover-edit {
+  border-radius: 12px;
+  background-color: var(--scrim-cover);
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+
+.playlist-cover-button:hover .cover-edit,
+.playlist-cover-button:focus-visible .cover-edit {
+  opacity: 1;
+}
+
+.playlist-cover-button .cover-edit-pill {
+  margin-bottom: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background-color: var(--play-bg);
+  color: var(--on-play);
 }
 
 .playlist-card .playlist-card-cover {

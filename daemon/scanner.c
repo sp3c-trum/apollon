@@ -23,6 +23,7 @@
 struct scanner {
     char *db_path;
     char *covers_dir;
+    GMutex covers_lock; /* katalog miniatur: scanner_covers_lock() */
     int progress_ms;
     int batch_size;
     void (*report)(void *user, const scanner_stats *s, bool finished);
@@ -275,7 +276,9 @@ static const cover_result *prepare_image(scan_run *r, const uint8_t *data, size_
 
     cover_result *res = g_new0(cover_result, 1);
     r->st.covers_decoded++;
+    g_mutex_lock(&r->s->covers_lock);
     const int rc = covers_prepare(data, size, hash, r->s->covers_dir, &res->info);
+    g_mutex_unlock(&r->s->covers_lock);
     res->ok = rc == COVERS_OK;
     r->st.covers_generated += res->info.generated;
     if (!res->ok) {
@@ -350,16 +353,18 @@ static bool hash_known(void *user, const char *hash)
 
 /*
  * Usuwa miniatury okładek, których nie ma już w bazie. Miniatury powstają
- * przed wierszem w `covers`, a pisze je tylko ten wątek, więc po skończonym
- * skanie każda potrzebna ma swój wiersz.
+ * przed wierszem w `covers`, a pisze je ten wątek albo playlist_set_cover pod
+ * covers_lock, więc tu, po skończonym skanie, każda potrzebna ma swój wiersz.
  */
 static void sweep_covers(scan_run *r)
 {
     GHashTable *known = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     int removed = 0;
+    g_mutex_lock(&r->s->covers_lock);
     const int dr = db_cover_hashes(r->s->d, add_hash, known);
     const int cr =
         dr == DB_OK ? covers_sweep(r->s->covers_dir, hash_known, known, &removed) : COVERS_OK;
+    g_mutex_unlock(&r->s->covers_lock);
     if (dr != DB_OK)
         logfile_write(LOGFILE_WARNING, "skaner: nie da się odczytać okładek z bazy: %s",
                       db_error_text(dr));
@@ -726,6 +731,7 @@ int scanner_new(const scanner_config *config, scanner **out)
     s->busy = config->busy;
     s->user = config->user;
     g_mutex_init(&s->lock);
+    g_mutex_init(&s->covers_lock);
     g_cond_init(&s->cond);
     atomic_init(&s->cancel, false);
 
@@ -735,6 +741,7 @@ int scanner_new(const scanner_config *config, scanner **out)
         logfile_write(LOGFILE_ERROR, "skaner: nie da się otworzyć bazy %s: %s", s->db_path,
                       db_error_text(rc));
         g_mutex_clear(&s->lock);
+        g_mutex_clear(&s->covers_lock);
         g_cond_clear(&s->cond);
         g_free(s->db_path);
         g_free(s->covers_dir);
@@ -744,6 +751,16 @@ int scanner_new(const scanner_config *config, scanner **out)
     s->thread = g_thread_new("apollon-skaner", scanner_thread, s);
     *out = s;
     return SCANNER_OK;
+}
+
+void scanner_covers_lock(scanner *s)
+{
+    g_mutex_lock(&s->covers_lock);
+}
+
+void scanner_covers_unlock(scanner *s)
+{
+    g_mutex_unlock(&s->covers_lock);
 }
 
 int scanner_start(scanner *s, int64_t *scan_id)
@@ -794,6 +811,7 @@ void scanner_free(scanner *s)
 
     db_close(s->d);
     g_mutex_clear(&s->lock);
+    g_mutex_clear(&s->covers_lock);
     g_cond_clear(&s->cond);
     g_free(s->db_path);
     g_free(s->covers_dir);

@@ -42,6 +42,7 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_PLAYLIST_ADD] = "playlist_add",
     [PROTOCOL_CMD_PLAYLIST_REMOVE] = "playlist_remove",
     [PROTOCOL_CMD_PLAYLIST_MOVE] = "playlist_move",
+    [PROTOCOL_CMD_PLAYLIST_SET_COVER] = "playlist_set_cover",
     [PROTOCOL_CMD_QUEUE_INSERT] = "queue_insert",
     [PROTOCOL_CMD_QUEUE_PLAY_NEXT] = "queue_play_next",
     [PROTOCOL_CMD_QUEUE_REMOVE] = "queue_remove",
@@ -337,6 +338,9 @@ static bool command_valid(const protocol_command *c)
         return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) && c->name != NULL;
     case PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION:
         return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) && c->has_description;
+    case PROTOCOL_CMD_PLAYLIST_SET_COVER:
+        return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) &&
+               (c->path == NULL || c->path[0] != '\0');
     case PROTOCOL_CMD_PLAYLIST_DELETE:
         return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID);
     case PROTOCOL_CMD_PLAYLIST_ADD:
@@ -931,13 +935,19 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
     case PROTOCOL_CMD_PLAYLIST_ADD:
     case PROTOCOL_CMD_PLAYLIST_REMOVE:
     case PROTOCOL_CMD_PLAYLIST_MOVE:
+    case PROTOCOL_CMD_PLAYLIST_SET_COVER:
         if (!json_i64(yyjson_obj_get(args, "id"), &c->playlist_id))
             return PROTOCOL_ERR_ARGS;
         if (c->cmd == PROTOCOL_CMD_PLAYLIST_RENAME)
             rc = json_const_str(yyjson_obj_get(args, "name"), &c->name, PROTOCOL_ERR_ARGS);
         else if (c->cmd == PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION)
             rc = parse_description(args, c);
-        else if (c->cmd == PROTOCOL_CMD_PLAYLIST_ADD) {
+        else if (c->cmd == PROTOCOL_CMD_PLAYLIST_SET_COVER) {
+            /* null usuwa okładkę, więc brak pola to błąd, nie null. */
+            yyjson_val *path = yyjson_obj_get(args, "path");
+            if (!yyjson_is_null(path))
+                rc = json_const_str(path, &c->path, PROTOCOL_ERR_ARGS);
+        } else if (c->cmd == PROTOCOL_CMD_PLAYLIST_ADD) {
             rc = parse_queue_add(args, c);
             if (rc == PROTOCOL_OK)
                 rc = parse_position(args, c);
@@ -1464,11 +1474,14 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
     case PROTOCOL_CMD_PLAYLIST_ADD:
     case PROTOCOL_CMD_PLAYLIST_REMOVE:
     case PROTOCOL_CMD_PLAYLIST_MOVE:
+    case PROTOCOL_CMD_PLAYLIST_SET_COVER:
         chk(ok, yyjson_mut_obj_add_int(doc, args, "id", c->playlist_id));
         if (c->cmd == PROTOCOL_CMD_PLAYLIST_RENAME)
             chk(ok, yyjson_mut_obj_add_str(doc, args, "name", c->name));
         if (c->cmd == PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION)
             add_opt_str(doc, args, "description", c->description, ok);
+        if (c->cmd == PROTOCOL_CMD_PLAYLIST_SET_COVER)
+            add_opt_str(doc, args, "path", c->path, ok);
         if (c->cmd == PROTOCOL_CMD_PLAYLIST_ADD) {
             yyjson_mut_val *uris = yyjson_mut_arr(doc);
             for (size_t i = 0; i < c->uri_count; i++)

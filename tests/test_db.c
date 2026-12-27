@@ -824,6 +824,13 @@ static int test_album_cover(const char *base)
     CHECK(db_setting_get(d, "prev_restart_ms", &setting) == DB_OK);
     CHECK(g_strcmp0(setting, "5000") == 0);
     CHECK(q_int(d, "SELECT count(*) FROM settings") == 1);
+    /* Migracja 9 dokłada własną okładkę: istniejące playlisty jej nie mają. */
+    CHECK(sqlite3_exec(db_handle(d),
+                       "INSERT INTO playlists(name, created_at, updated_at) VALUES('P', 1, 1)",
+                       NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 9) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM playlists WHERE cover_id IS NULL") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM settings") == 1);
     db_close(d);
     d = NULL;
 

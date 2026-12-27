@@ -16,6 +16,14 @@
         <attribute name="action">playlist.rename</attribute>
       </item>
       <item>
+        <attribute name="label" translatable="yes">Zmień okładkę…</attribute>
+        <attribute name="action">playlist.set-cover</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Usuń własną okładkę</attribute>
+        <attribute name="action">playlist.remove-cover</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">Usuń playlistę</attribute>
         <attribute name="action">playlist.delete</attribute>
       </item>
@@ -71,11 +79,57 @@
               <class name="album-hero"/>
             </style>
             <child>
-              <object class="ApollonPlaylistCover" id="cover">
+              <object class="GtkButton" id="cover_button">
                 <property name="valign">start</property>
+                <property name="action-name">playlist.set-cover</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Zmień okładkę playlisty</property>
+                </accessibility>
                 <style>
-                  <class name="playlist-hero-cover"/>
+                  <class name="playlist-cover-button"/>
                 </style>
+                <property name="child">
+                  <object class="GtkOverlay">
+                    <property name="child">
+                      <object class="ApollonPlaylistCover" id="cover">
+                        <style>
+                          <class name="playlist-hero-cover"/>
+                        </style>
+                      </object>
+                    </property>
+                    <child type="overlay">
+                      <object class="GtkBox">
+                        <property name="can-target">False</property>
+                        <style>
+                          <class name="cover-edit"/>
+                        </style>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="halign">center</property>
+                            <property name="valign">end</property>
+                            <property name="hexpand">True</property>
+                            <property name="vexpand">True</property>
+                            <style>
+                              <class name="button-content"/>
+                              <class name="cover-edit-pill"/>
+                            </style>
+                            <child>
+                              <object class="GtkImage">
+                                <property name="icon-name">document-edit-symbolic</property>
+                                <property name="accessible-role">presentation</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Zmień okładkę</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </property>
               </object>
             </child>
             <child>
