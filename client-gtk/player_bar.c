@@ -10,6 +10,7 @@ struct _ApollonPlayerBar {
     GtkWidget parent;
 
     GtkStack *bar_stack;
+    GtkWidget *zones; /* GtkCenterBox: okładka | sterowanie | prawa strona */
     GtkWidget *now_box, *cover_button;
     GtkImage *cover_image, *cover_placeholder;
     GtkLabel *title_label, *subtitle_label, *time_label, *duration_label, *format_badge;
@@ -384,6 +385,33 @@ static void apollon_player_bar_finalize(GObject *object)
     G_OBJECT_CLASS(apollon_player_bar_parent_class)->finalize(object);
 }
 
+/*
+ * Tab od lewej do prawej: okładka, sterowanie z suwakiem, prawa strona. GTK
+ * porządkuje dzieci według środka w pionie, a blok sterowania ma go o ułamek
+ * piksela niżej niż boki, więc bez tego trafiał na koniec.
+ */
+static gboolean bar_focus(GtkWidget *widget, GtkDirectionType direction)
+{
+    ApollonPlayerBar *self = APOLLON_PLAYER_BAR(widget);
+    const gboolean forward = direction == GTK_DIR_TAB_FORWARD;
+    if ((!forward && direction != GTK_DIR_TAB_BACKWARD) || !gtk_widget_get_mapped(self->zones))
+        return GTK_WIDGET_CLASS(apollon_player_bar_parent_class)->focus(widget, direction);
+    GtkCenterBox *box = GTK_CENTER_BOX(self->zones);
+    GtkWidget *zones[3] = {gtk_center_box_get_start_widget(box),
+                           gtk_center_box_get_center_widget(box),
+                           gtk_center_box_get_end_widget(box)};
+    GtkRoot *root = gtk_widget_get_root(widget);
+    GtkWidget *focus = root != NULL ? gtk_root_get_focus(root) : NULL;
+    int i = forward ? 0 : 2;
+    for (int z = 0; focus != NULL && z < 3; z++)
+        if (focus == zones[z] || gtk_widget_is_ancestor(focus, zones[z]))
+            i = z;
+    for (; i >= 0 && i < 3; i += forward ? 1 : -1)
+        if (gtk_widget_child_focus(zones[i], direction))
+            return TRUE;
+    return FALSE;
+}
+
 static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
 {
     GObjectClass *object_class = G_OBJECT_CLASS(klass);
@@ -422,9 +450,11 @@ static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(widget_class, "playerbar");
+    widget_class->focus = bar_focus;
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/player_bar.ui");
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, bar_stack);
+    gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, zones);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, now_box);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, cover_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, cover_image);

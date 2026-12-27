@@ -166,6 +166,10 @@ window {
   color: var(--surface);
 }
 
+.theme-probe-raised {
+  color: var(--raised);
+}
+
 /*
  * Okno bez cienia CSD: margin 0 i cienka ramka wewnętrznym cieniem 1 px.
  * Sam margin 0 nie usuwa marginesu okna — GTK 4.18 zawsze dokłada co najmniej
@@ -519,17 +523,19 @@ gridview.album-grid > child:focus-visible button.cover-play {
   opacity: var(--halo-opacity-paused);
 }
 
+/* Światło jest o promień obiegu (6 px) mniejsze od okładki z każdej strony
+ * (halo.c), więc spread = 6 + 2 px, a róg 10 px okładki to tu 4 px. */
 .album-card .halo-light {
   padding-left: 6px;
-  border-radius: 10px;
+  border-radius: 4px;
 }
 
 .album-card .halo-light.halo-a {
-  box-shadow: 0 0 24px 2px color-mix(in srgb, var(--accent) 62%, transparent);
+  box-shadow: 0 0 24px 8px color-mix(in srgb, var(--accent) 62%, transparent);
 }
 
 .album-card .halo-light.halo-b {
-  box-shadow: 0 0 24px 2px color-mix(in srgb, var(--glow-2) 60%, transparent);
+  box-shadow: 0 0 24px 8px color-mix(in srgb, var(--glow-2) 60%, transparent);
 }
 
 gridview.album-grid {
@@ -952,8 +958,13 @@ columnview.track-table > header > button {
   transition: color 150ms ease-out;
 }
 
-columnview.track-table > header > button label {
-  font-size: 12px;
+/* Adwaita przygasza tu tekst do 40 % i pogrubia: wszystko z naszego nagłówka. */
+columnview.track-table > header > button > box,
+columnview.track-table > header > button:hover > box,
+columnview.track-table > header > button:active > box {
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
 }
 
 columnview.track-table > header > button:hover {
@@ -1207,9 +1218,13 @@ button.row-more:hover {
   background-color: var(--raised);
 }
 
-/* Nagłówek kolumn playlisty: miejsce na „…” wierszy. */
+/* Nagłówek kolumn playlisty i albumu: miejsce na „…” wierszy. */
 .row-more-spacer {
   min-width: 28px;
+}
+
+.album-columns > .row-more-spacer {
+  margin-left: 12px;
 }
 
 .track-row > button.row-more {

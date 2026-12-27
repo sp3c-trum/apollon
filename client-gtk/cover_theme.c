@@ -72,9 +72,9 @@ static void apply(ApollonCoverTheme *self, const cover_palette *palette, GBytes 
     g_clear_pointer(&self->backdrop_raw, g_bytes_unref);
     self->backdrop_raw = backdrop_raw;
 
-    GdkRGBA bgs_gdk[2];
-    const int n = gui_theme_backgrounds(bgs_gdk, 2);
-    cover_rgb bgs[2];
+    GdkRGBA bgs_gdk[GUI_THEME_BACKGROUNDS];
+    const int n = gui_theme_backgrounds(bgs_gdk, GUI_THEME_BACKGROUNDS);
+    cover_rgb bgs[GUI_THEME_BACKGROUNDS];
     for (int i = 0; i < n; i++)
         bgs[i] = from_gdk(&bgs_gdk[i]);
 

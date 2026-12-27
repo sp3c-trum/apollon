@@ -432,6 +432,7 @@ static bool open_menu(GtkWidget *w)
 
 static void close_menu(ctx *c)
 {
+    spin_for(20); /* menu pokazuje się w idle (track_actions.c) */
     GtkPopover *p = apollon_track_actions_get_popover(actions(c));
     if (p != NULL)
         gtk_popover_popdown(p);
@@ -1097,6 +1098,21 @@ static bool row_focused(void *data)
                          g_strcmp0(gtk_widget_get_css_name(f), "cell") == 0);
 }
 
+/*
+ * Okienko menu ma pełną wysokość treści. GTK pokazuje separatory sekcji dopiero
+ * po zbudowaniu menu; otwarte wcześniej okienko zostawało za niskie.
+ */
+static bool menu_full_height(void *data)
+{
+    ctx *c = data;
+    GtkWidget *p = GTK_WIDGET(apollon_track_actions_get_popover(actions(c)));
+    int nat = 0;
+    if (p == NULL || !gtk_widget_get_mapped(p) || gtk_widget_get_height(p) == 0)
+        return false;
+    gtk_widget_measure(p, GTK_ORIENTATION_VERTICAL, -1, NULL, &nat, NULL, NULL);
+    return gtk_widget_get_height(p) >= nat;
+}
+
 static void test_shift_f10(ctx *c)
 {
     char **want = NULL;
@@ -1112,6 +1128,9 @@ static void test_shift_f10(ctx *c)
     CHECK(apollon_track_actions_get_popover(actions(c)) != NULL);
     want = model_uris(G_LIST_MODEL(tracks_sel(c)), 4, 5);
     CHECK(same_strv(apollon_track_actions_get_target(actions(c))->uris, want));
+    CHECK(spin_until(menu_full_height, c, 5000));
+    spin_for(100);
+    CHECK(menu_full_height(c)); /* separator nie dochodzi po otwarciu */
     close_menu(c);
     /* Klawisz Menu robi to samo (fokus wraca na wiersz po zamknięciu menu). */
     CHECK((cell = tracks_cell(c, 4)) != NULL);

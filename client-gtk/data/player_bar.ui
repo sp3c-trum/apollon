@@ -46,7 +46,7 @@
           <object class="GtkStackPage">
             <property name="name">playing</property>
             <property name="child">
-              <object class="GtkCenterBox">
+              <object class="GtkCenterBox" id="zones">
                 <property name="shrink-center-last">False</property>
                 <property name="start-widget">
                   <object class="GtkBox">

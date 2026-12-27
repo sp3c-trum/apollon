@@ -833,15 +833,16 @@ static cover_rgb rgb_of(const GdkRGBA *c)
     return (cover_rgb){c->red, c->green, c->blue};
 }
 
-/* Akcent czytelny na obu tłach motywu, on_accent ≥ 4,5:1. */
+/* Akcent czytelny na wszystkich tłach motywu, on_accent ≥ 4,5:1. */
 static bool readable(const gui_theme_colors *c)
 {
-    GdkRGBA bgs[2];
-    const int n = gui_theme_backgrounds(bgs, 2);
+    GdkRGBA bgs[GUI_THEME_BACKGROUNDS];
+    const int n = gui_theme_backgrounds(bgs, GUI_THEME_BACKGROUNDS);
     for (int i = 0; i < n; i++)
         if (cover_colors_contrast(rgb_of(&c->accent), rgb_of(&bgs[i])) < 4.5)
             return false;
-    return n == 2 && cover_colors_contrast(rgb_of(&c->accent), rgb_of(&c->on_accent)) >= 4.5;
+    return n == GUI_THEME_BACKGROUNDS &&
+           cover_colors_contrast(rgb_of(&c->accent), rgb_of(&c->on_accent)) >= 4.5;
 }
 
 static void test_cover_theme(ApollonLibrary *lib, cover_cache *covers, const char *covers_dir,

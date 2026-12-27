@@ -171,6 +171,13 @@ static void text_on_revision(GObject *track, GParamSpec *pspec, gpointer user)
     text_update(GTK_INSCRIPTION(user), APOLLON_TRACK_ITEM(track));
 }
 
+/* Rok, czas i data: do prawej, komórki i nagłówek. */
+static gboolean column_is_numeric(ApollonTrackSort column)
+{
+    return column == APOLLON_TRACK_SORT_YEAR || column == APOLLON_TRACK_SORT_DURATION ||
+           column == APOLLON_TRACK_SORT_ADDED;
+}
+
 static void text_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
 {
     const ApollonTrackSort column =
@@ -185,9 +192,7 @@ static void text_setup(GtkSignalListItemFactory *f, GObject *object, gpointer us
     GtkWidget *label = gtk_inscription_new(NULL);
     GtkInscription *cell = GTK_INSCRIPTION(label);
     gtk_inscription_set_text_overflow(cell, GTK_INSCRIPTION_OVERFLOW_ELLIPSIZE_END);
-    const gboolean numeric = column == APOLLON_TRACK_SORT_YEAR ||
-                             column == APOLLON_TRACK_SORT_DURATION ||
-                             column == APOLLON_TRACK_SORT_ADDED;
+    const gboolean numeric = column_is_numeric(column);
     const guint chars = column == APOLLON_TRACK_SORT_YEAR       ? 4
                         : column == APOLLON_TRACK_SORT_DURATION ? 7
                         : column == APOLLON_TRACK_SORT_ADDED    ? 11
@@ -241,15 +246,48 @@ static ApollonTrackSort column_sort(ApollonTracksView *view, GtkColumnViewColumn
     return APOLLON_TRACK_SORT_ARTIST;
 }
 
+static GtkWidget *find_header(ApollonTracksView *view)
+{
+    GtkWidget *header = gtk_widget_get_first_child(GTK_WIDGET(view->table));
+    while (header != NULL && g_strcmp0(gtk_widget_get_css_name(header), "header") != 0)
+        header = gtk_widget_get_next_sibling(header);
+    return header;
+}
+
+/*
+ * Nagłówki kolumn liczbowych do prawej, nad liczbami. GTK nie ma do tego API:
+ * tytuł i strzałka sortowania leżą w jedynym dziecku (box) przycisku nagłówka.
+ * Strzałka zajmuje miejsce także ukryta, więc idzie przed tytuł.
+ */
+static void align_headers(ApollonTracksView *view)
+{
+    GtkWidget *header = find_header(view);
+    if (header == NULL)
+        return;
+    GListModel *columns = gtk_column_view_get_columns(view->table);
+    guint i = 0;
+    for (GtkWidget *b = gtk_widget_get_first_child(header); b != NULL;
+         b = gtk_widget_get_next_sibling(b), i++) {
+        GtkColumnViewColumn *col = g_list_model_get_item(columns, i);
+        GtkWidget *box = gtk_widget_get_first_child(b);
+        for (int s = APOLLON_TRACK_SORT_TITLE; s <= APOLLON_TRACK_SORT_ADDED; s++)
+            if (col != NULL && box != NULL && view->columns[s] == col &&
+                column_is_numeric((ApollonTrackSort)s)) {
+                gtk_widget_set_halign(box, GTK_ALIGN_END);
+                GtkWidget *title = gtk_widget_get_first_child(box);
+                gtk_widget_insert_before(title, box, NULL);
+            }
+        g_clear_object(&col);
+    }
+}
+
 /*
  * Aktywny nagłówek dostaje .sorted (DESIGN.md: text 600 + strzałka). GTK nie
  * daje do nich API: nagłówki to dzieci węzła `header` w kolejności kolumn.
  */
 static void mark_sorted_header(ApollonTracksView *view)
 {
-    GtkWidget *header = gtk_widget_get_first_child(GTK_WIDGET(view->table));
-    while (header != NULL && g_strcmp0(gtk_widget_get_css_name(header), "header") != 0)
-        header = gtk_widget_get_next_sibling(header);
+    GtkWidget *header = find_header(view);
     if (header == NULL)
         return;
     GListModel *columns = gtk_column_view_get_columns(view->table);
@@ -589,6 +627,7 @@ static void apollon_tracks_view_init(ApollonTracksView *view)
     add_column(view, _("Rok"), APOLLON_TRACK_SORT_YEAR, FALSE, "year");
     add_column(view, _("Czas"), APOLLON_TRACK_SORT_DURATION, FALSE, "duration");
     add_column(view, _("Dodano"), APOLLON_TRACK_SORT_ADDED, FALSE, "added");
+    align_headers(view);
 
     /* „…”: menu wiersza (bez nagłówka i sortowania). */
     GtkListItemFactory *more = gtk_signal_list_item_factory_new();

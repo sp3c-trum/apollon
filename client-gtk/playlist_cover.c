@@ -106,6 +106,15 @@ int apollon_playlist_cover_get_tiles(ApollonPlaylistCover *self)
     return self->tiles;
 }
 
+gboolean apollon_playlist_cover_is_loaded(ApollonPlaylistCover *self)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYLIST_COVER(self), FALSE);
+    for (int i = 0; i < self->tiles; i++)
+        if (self->texture[i] == NULL)
+            return FALSE;
+    return self->tiles > 0;
+}
+
 /* Tekstura „cover” w prostokącie `cell`. */
 static void draw_texture(GtkSnapshot *snapshot, GdkTexture *texture, graphene_rect_t cell)
 {
@@ -192,6 +201,8 @@ static void apollon_playlist_cover_class_init(ApollonPlaylistCoverClass *klass)
 
 static void apollon_playlist_cover_init(ApollonPlaylistCover *self)
 {
+    /* Z szablonu (.ui, nagłówek strony playlisty) nikt nie woła _new(): duża miniatura. */
+    self->thumb_size = 512;
     gtk_widget_set_overflow(GTK_WIDGET(self), GTK_OVERFLOW_HIDDEN);
     self->placeholder = gtk_image_new_from_icon_name("view-list-symbolic");
     gtk_widget_add_css_class(self->placeholder, "cover-placeholder");

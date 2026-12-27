@@ -441,6 +441,7 @@ static ApollonTrackActions *actions(ctx *c)
 
 static void close_menu(ctx *c)
 {
+    spin_for(20); /* menu pokazuje się w idle (track_actions.c) */
     GtkPopover *p = apollon_track_actions_get_popover(actions(c));
     if (p != NULL)
         gtk_popover_popdown(p);

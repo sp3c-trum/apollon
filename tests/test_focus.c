@@ -218,6 +218,20 @@ static bool is_active(void *w)
     return gtk_window_is_active(GTK_WINDOW(w));
 }
 
+/* Strefa paska odtwarzania (0 okładka, 1 sterowanie, 2 prawa strona); -1 = poza paskiem. */
+static int bar_zone(GtkWidget *w)
+{
+    for (GtkWidget *p; (p = gtk_widget_get_parent(w)) != NULL; w = p) {
+        if (!GTK_IS_CENTER_BOX(p) || gtk_widget_get_ancestor(p, APOLLON_TYPE_PLAYER_BAR) == NULL)
+            continue;
+        GtkCenterBox *box = GTK_CENTER_BOX(p);
+        return w == gtk_center_box_get_start_widget(box)    ? 0
+               : w == gtk_center_box_get_center_widget(box) ? 1
+                                                            : 2;
+    }
+    return -1;
+}
+
 /* Tab od początku okna, aż wróci do pierwszego elementu. Zwraca liczbę kroków. */
 static int walk(run *r, GtkWindow *win, const char *screen)
 {
@@ -233,6 +247,7 @@ static int walk(run *r, GtkWindow *win, const char *screen)
     GtkWidget *first = NULL, *previous = NULL;
     int steps = 0;
     bool back = false;
+    int zone = -1;
     for (; steps < MAX_STEPS; steps++) {
         g_signal_emit_by_name(win, "move-focus", GTK_DIR_TAB_FORWARD);
         spin_for(5);
@@ -253,6 +268,13 @@ static int walk(run *r, GtkWindow *win, const char *screen)
             break;
         }
         CHECK(gtk_widget_get_mapped(focus) && gtk_widget_is_sensitive(focus));
+        /* Pasek: od lewej do prawej. */
+        const int z = bar_zone(focus);
+        if (z >= 0 && z < zone) {
+            fprintf(stderr, "%s, %s: Tab w pasku cofa się na %s\n", r->theme, screen, sig);
+            failed = 1;
+        }
+        zone = MAX(z, zone);
         previous = focus;
         if (g_hash_table_add(r->seen, g_strdup(sig)))
             check_ring(r, win, focus, screen, sig);
@@ -301,6 +323,12 @@ typedef struct {
     int64_t album_id, artist_id, playlist_id;
 } scene;
 
+static bool hero_loaded(void *win)
+{
+    ApollonPlaylistView *page = apollon_window_get_playlist_page(win);
+    return page != NULL && apollon_playlist_cover_is_loaded(apollon_playlist_view_get_cover(page));
+}
+
 static void test_theme(scene *sc, run *r)
 {
     ApollonWindow *win = sc->win;
@@ -329,6 +357,8 @@ static void test_theme(scene *sc, run *r)
     adw_navigation_view_pop_to_tag(apollon_window_get_nav(win, "artists"), "root");
     apollon_window_open_playlist(win, sc->playlist_id, FALSE);
     spin_for(400);
+    /* Nagłówek ma okładki, nie samo tło (widżet z szablonu bez rozmiaru miniatury). */
+    CHECK(spin_until(hero_loaded, win, 5000));
     walk(r, w, "Playlista");
     adw_navigation_view_pop_to_tag(apollon_window_get_nav(win, "playlists"), "root");
 

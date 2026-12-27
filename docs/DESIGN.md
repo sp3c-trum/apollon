@@ -6,7 +6,7 @@ i ten dokument się różnią, **rozstrzyga ten dokument**: makiety to obrazki p
 
 Kierunek: ciemny, „studyjny” układ z panelem bocznym (jak Spotify) i delikatną
 **poświatą w kolorach okładki** grającego utworu. Ciemny motyw jest domyślny i najważniejszy;
-jasny dojdzie jako jeden z motywów w M7.
+oprócz niego są Jasny, Czarny OLED i Automatyczny (wg trybu Windows).
 
 ## 0. Zasady nadrzędne
 

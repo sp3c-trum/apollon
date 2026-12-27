@@ -320,7 +320,7 @@ static void write_sheet(void)
     cairo_set_source_rgb(cr, 0.5, 0.5, 0.52);
     cairo_paint(cr);
     cairo_set_source_rgb(cr, 1, 1, 1);
-    char *title = g_strdup_printf("apollon — motyw „%s” (M7.5)", theme_id);
+    char *title = g_strdup_printf("apollon — motyw „%s”", theme_id);
     text(cr, GAP, 14, title, 24, TRUE);
     g_free(title);
     if (variants_bar)

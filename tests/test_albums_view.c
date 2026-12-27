@@ -15,8 +15,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <adwaita.h>
 #include <glib/gstdio.h>
-#include <gtk/gtk.h>
 
 #include "album_card.h"
 #include "albums_view.h"
@@ -329,6 +329,37 @@ static ApollonAlbumCard *playing_card(ApollonAlbumsView *view)
     return card;
 }
 
+static GtkWidget *find_class(GtkWidget *root, const char *css_class)
+{
+    if (gtk_widget_has_css_class(root, css_class))
+        return root;
+    GtkWidget *found = NULL;
+    for (GtkWidget *w = gtk_widget_get_first_child(root); w != NULL && found == NULL;
+         w = gtk_widget_get_next_sibling(w))
+        found = find_class(w, css_class);
+    return found;
+}
+
+/* Światła halo w całości pod okładką: GTK nie rysuje cienia pod samym światłem,
+ * więc wystające odsłania ciemną szczelinę. */
+static bool halo_covered(ApollonAlbumCard *card)
+{
+    GtkWidget *halo = find_class(GTK_WIDGET(card), "halo");
+    if (halo == NULL)
+        return false;
+    const float w = (float)gtk_widget_get_width(halo), h = (float)gtk_widget_get_height(halo);
+    int lights = 0;
+    for (GtkWidget *l = gtk_widget_get_first_child(halo); l != NULL;
+         l = gtk_widget_get_next_sibling(l), lights++) {
+        graphene_rect_t b;
+        if (!gtk_widget_compute_bounds(l, halo, &b) || b.origin.x < -0.01f || b.origin.y < -0.01f ||
+            b.origin.x + b.size.width > w + 0.01f || b.origin.y + b.size.height > h + 0.01f ||
+            b.size.width < w / 2)
+            return false;
+    }
+    return lights == 2;
+}
+
 static int count_playing(ApollonAlbumsView *view, int64_t *which)
 {
     GPtrArray *cards = apollon_albums_view_bound_cards(view);
@@ -465,8 +496,13 @@ static void test_view(const char *base)
               !gtk_widget_has_css_class(GTK_WIDGET(pc), "paused"));
         /* Bez plakietki: na karcie nie ma już napisu „Teraz gra”. */
         CHECK(pc != NULL && !widget_has_text(GTK_WIDGET(pc), "Teraz gra"));
-        if (pc != NULL && gtk_widget_get_mapped(GTK_WIDGET(pc)))
+        if (pc != NULL && gtk_widget_get_mapped(GTK_WIDGET(pc))) {
             CHECK(apollon_album_card_halo_animating(pc));
+            for (int i = 0; i < 5; i++) {
+                spin_for(60);
+                CHECK(halo_covered(pc));
+            }
+        }
         /* Pauza: .paused, halo stoi. */
         apollon_now_playing_set(np, "local:C:/Muzyka/x.flac", TRUE, first_id, 0, 0);
         CHECK(pc != NULL && gtk_widget_has_css_class(GTK_WIDGET(pc), "paused") &&
@@ -539,6 +575,7 @@ int main(int argc, char **argv)
     }
     g_log_set_always_fatal(G_LOG_LEVEL_WARNING | G_LOG_LEVEL_CRITICAL);
     /* Arkusz aplikacji: wymiary kart (min-width, odstępy) jak w apollon.exe. */
+    adw_init(); /* jak w aplikacji: arkusz Adwaity pod naszym (wymiary z CSS, halo) */
     GtkCssProvider *css = gtk_css_provider_new();
     gtk_css_provider_load_from_resource(css, "/io/github/sp3c_trum/Apollon/style.css");
     gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(css),

@@ -56,9 +56,10 @@ gboolean gui_theme_set_dynamic(const gui_theme_colors *cur, const gui_theme_colo
 
 /*
  * Tła motywu, na których leży tekst w akcencie: [0] = --window-bg,
- * [1] = --surface (wartości z arkusza, nie stałe w C). Zwraca liczbę
- * wpisanych (≤ max).
+ * [1] = --surface, [2] = --raised (karta TERAZ w panelu kolejki); wartości
+ * z arkusza, nie stałe w C. Zwraca liczbę wpisanych (≤ max).
  */
+#define GUI_THEME_BACKGROUNDS 3
 int gui_theme_backgrounds(GdkRGBA *bgs, int max);
 
 /*

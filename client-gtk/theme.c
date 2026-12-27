@@ -11,8 +11,9 @@ static char *loaded; /* treść ostatnio wczytana do dostawcy */
  * = zmienna tła (.theme-probe-* w style.css). Niezakorzeniony widżet jest
  * sam dla siebie korzeniem, więc :root ze style.css go obejmuje.
  */
-static GtkWidget *probes[2];
-static const char *const probe_classes[2] = {"theme-probe-window", "theme-probe-surface"};
+static GtkWidget *probes[GUI_THEME_BACKGROUNDS];
+static const char *const probe_classes[GUI_THEME_BACKGROUNDS] = {
+    "theme-probe-window", "theme-probe-surface", "theme-probe-raised"};
 
 void gui_theme_install(void)
 {

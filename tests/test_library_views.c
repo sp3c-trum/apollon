@@ -424,6 +424,23 @@ out:
 
 /* ---- Utwory --------------------------------------------------------------------- */
 
+/* Nagłówek kolumny (przycisk) o danym tytule; NULL = nie ma. */
+static GtkWidget *header_box(ApollonTracksView *view, const char *title)
+{
+    GtkWidget *h = gtk_widget_get_first_child(GTK_WIDGET(apollon_tracks_view_get_table(view)));
+    while (h != NULL && g_strcmp0(gtk_widget_get_css_name(h), "header") != 0)
+        h = gtk_widget_get_next_sibling(h);
+    for (GtkWidget *b = h != NULL ? gtk_widget_get_first_child(h) : NULL; b != NULL;
+         b = gtk_widget_get_next_sibling(b)) {
+        GtkWidget *box = gtk_widget_get_first_child(b);
+        for (GtkWidget *l = box != NULL ? gtk_widget_get_first_child(box) : NULL; l != NULL;
+             l = gtk_widget_get_next_sibling(l))
+            if (GTK_IS_LABEL(l) && g_strcmp0(gtk_label_get_text(GTK_LABEL(l)), title) == 0)
+                return box;
+    }
+    return NULL;
+}
+
 static void test_tracks_view(ApollonLibrary *lib)
 {
     GtkWindow *win = NULL;
@@ -438,6 +455,14 @@ static void test_tracks_view(ApollonLibrary *lib)
     gtk_window_set_child(win, GTK_WIDGET(view));
     g_signal_connect(view, "play-track", G_CALLBACK(on_play_track), &log);
     apollon_tracks_view_set_library(view, lib, NULL);
+    /* Nagłówki liczb do prawej, jak liczby pod nimi; tekstowe do lewej. */
+    static const char *const numeric[] = {"Rok", "Czas", "Dodano"};
+    for (size_t i = 0; i < G_N_ELEMENTS(numeric); i++) {
+        GtkWidget *box = header_box(view, numeric[i]);
+        CHECK(box != NULL && gtk_widget_get_halign(box) == GTK_ALIGN_END);
+        CHECK(GTK_IS_LABEL(gtk_widget_get_last_child(box))); /* strzałka przed tytułem */
+    }
+    CHECK(gtk_widget_get_halign(header_box(view, "Tytuł")) != GTK_ALIGN_END);
     apollon_tracks_view_set_now_playing(view, np);
     gtk_window_present(win);
     spin_for(100);

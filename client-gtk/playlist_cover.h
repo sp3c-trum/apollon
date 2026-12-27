@@ -18,7 +18,7 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE(ApollonPlaylistCover, apollon_playlist_cover, APOLLON, PLAYLIST_COVER,
                      GtkWidget)
 
-/* thumb_size: miniatura do wczytania (256 albo 512, cover_cache). */
+/* thumb_size: miniatura do wczytania (256 albo 512, cover_cache); z szablonu .ui: 512. */
 GtkWidget *apollon_playlist_cover_new(int thumb_size);
 
 /*
@@ -31,6 +31,8 @@ void apollon_playlist_cover_set(ApollonPlaylistCover *self, cover_cache *covers,
 
 /* Liczba kafli: 0, 1 albo 4 (testy). */
 int apollon_playlist_cover_get_tiles(ApollonPlaylistCover *self);
+/* Wszystkie kafle mają wczytane tekstury (testy). */
+gboolean apollon_playlist_cover_is_loaded(ApollonPlaylistCover *self);
 
 G_END_DECLS
 

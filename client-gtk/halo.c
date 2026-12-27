@@ -54,14 +54,22 @@ static void halo_allocate(GtkWidget *widget, int width, int height, int baseline
     (void)baseline;
     ApollonHalo *self = APOLLON_HALO(widget);
     double x, y;
-    light_offset(self, orbit_radius(self), &x, &y);
+    const double r = orbit_radius(self);
+    light_offset(self, r, &x, &y);
     self->shown[0] = x;
     self->shown[1] = y;
     for (int i = 0; i < 2; i++) {
         const float sign = i == 0 ? 1.0f : -1.0f;
-        GskTransform *at =
-            gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(sign * (float)x, sign * (float)y));
-        gtk_widget_allocate(self->light[i], width, height, -1, at);
+        /*
+         * GTK nie rysuje cienia pod samym prostokątem światła, więc światło jest
+         * o promień obiegu mniejsze od okładki: przesunięte nigdy spod niej nie
+         * wychodzi i nie odsłania ciemnej szczeliny. Zasięg cienia wyrównuje
+         * spread w style.css.
+         */
+        GskTransform *at = gsk_transform_translate(
+            NULL, &GRAPHENE_POINT_INIT((float)r + sign * (float)x, (float)r + sign * (float)y));
+        gtk_widget_allocate(self->light[i], MAX(width - 2 * (int)r, 0), MAX(height - 2 * (int)r, 0),
+                            -1, at);
     }
 }
 

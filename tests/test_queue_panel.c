@@ -1014,6 +1014,8 @@ out:
 static void test_empty(ctx *c)
 {
     fprintf(stderr, "pusta kolejka\n");
+    char *uris[] = {uri_of(25, 0), NULL};
+    ApollonTrackDrag *tracks = apollon_track_drag_new_tracks(uris);
     GtkStack *stack = GTK_STACK(apollon_queue_panel_get_child(side(c), "next_stack"));
     ApollonEmptyState *state =
         APOLLON_EMPTY_STATE(apollon_queue_panel_get_child(side(c), "empty_state"));
@@ -1023,8 +1025,16 @@ static void test_empty(ctx *c)
     set_queue(c, 0, 901, -1, NULL);
     CHECK(g_strcmp0(apollon_empty_state_get_title(state), "Kolejka jest pusta") == 0);
     CHECK(apollon_empty_state_get_description(state)[0] != '\0');
+    /* Upuszczenie na pustą kolejkę: wstawienie na początek. */
+    const guint before = sent->len;
+    CHECK(drop_on(apollon_queue_panel_get_child(side(c), "box"), tracks, 200.0));
+    sent_cmd *s = wait_sent(before, PROTOCOL_CMD_QUEUE_INSERT);
+    CHECK(s != NULL && s->position == 0 && s->has_version && s->version == 901);
+    CHECK(g_strv_length(s->uris) == 1 && g_strcmp0(s->uris[0], uris[0]) == 0);
+    answer(s, NULL);
 out:
-    return;
+    apollon_track_drag_free(tracks);
+    g_free(uris[0]);
 }
 
 int main(int argc, char **argv)

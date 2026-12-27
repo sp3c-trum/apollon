@@ -643,6 +643,11 @@ bieżącym krokiem i odhacz go po skończeniu.
   w pikselach. Listy i siatki mają tab-behavior=item; GtkListBox zaznacza wiersz
   przy samym wejściu Tabem, więc widok wybiera row-activated. GtkScrolledWindow bez
   fokusowalnej treści sam bierze fokus — wyłączaj can-focus, nie focusable.
+- Menu z sekcjami (track_actions.c) otwieraj w g_idle_add po zbudowaniu: GTK pokazuje
+  separatory dopiero w idle, a otwartego okienka już nie powiększa (ucięta ostatnia
+  pozycja). GtkCenterBox: Tab idzie wg środka dzieci w pionie — pasek ma własny
+  focus (bar_focus). Adwaita stylizuje `columnview > header > button > box`
+  (kolor 40 %, 700), nie sam przycisk. Test z wymiarami z CSS musi wołać adw_init().
 - CSS: GTK 4.18 gubi alfę text-decoration-color (transparent = czarna kreska), więc
   podkreślenia nie da się przenikać.
 - Skróty: jedyna lista to tabela w client-gtk/shortcuts.c (akcele aplikacji,

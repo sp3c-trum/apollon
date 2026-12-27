@@ -9,6 +9,7 @@
 #include "queue_logic.h"
 #include "shortcuts.h"
 #include "smooth_scroll.h"
+#include "theme.h"
 #include "track_menu_logic.h"
 #include "ui_text.h"
 
@@ -649,6 +650,8 @@ static void apollon_queue_panel_class_init(ApollonQueuePanelClass *klass)
 static void apollon_queue_panel_init(ApollonQueuePanel *p)
 {
     gtk_widget_init_template(GTK_WIDGET(p));
+    /* Karta TERAZ w kolorach okładki także w panelu bocznym (DESIGN.md §2). */
+    gui_theme_attach(p->current_row, TRUE);
     smooth_scroll_attach(p->queue_scroller);
 
     p->selection = gtk_multi_selection_new(NULL);

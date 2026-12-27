@@ -23,6 +23,7 @@ struct _ApollonTrackActions {
     track_target *target;
     GMenu *menu;
     GtkWidget *popover;
+    guint popup_id;    /* menu czeka na pokazanie (popup_later) */
     AdwDialog *dialog; /* dialog duplikatów albo wybór playlisty */
 };
 
@@ -631,8 +632,27 @@ static void on_popover_closed(GtkPopover *popover, gpointer user)
     g_idle_add(unparent_later, g_object_ref(popover));
 }
 
+/*
+ * GTK pokazuje separatory sekcji dopiero w idle po zbudowaniu menu, a okienka
+ * popovera, które już stoi, potem nie powiększa — ostatnia pozycja była ucięta
+ * o wysokość separatora. Ten idle powstaje po tamtym, więc rusza po nim.
+ */
+static gboolean popup_later(gpointer user)
+{
+    ApollonTrackActions *a = user;
+    a->popup_id = 0;
+    if (a->popover != NULL)
+        gtk_popover_popup(GTK_POPOVER(a->popover));
+    return G_SOURCE_REMOVE;
+}
+
 static void close_popover(ApollonTrackActions *a)
 {
+    if (a->popup_id != 0) {
+        /* Jeszcze niepokazane: "closed" nie przyjdzie. */
+        g_clear_handle_id(&a->popup_id, g_source_remove);
+        g_clear_pointer(&a->popover, gtk_widget_unparent);
+    }
     if (a->popover != NULL)
         gtk_popover_popdown(GTK_POPOVER(a->popover));
 }
@@ -694,7 +714,7 @@ gboolean apollon_track_actions_open(ApollonTrackActions *a, GtkWidget *anchor,
     gtk_popover_set_pointing_to(GTK_POPOVER(popover), &(GdkRectangle){(int)p.x, (int)p.y, 1, 1});
     g_signal_connect(popover, "closed", G_CALLBACK(on_popover_closed), a);
     a->popover = popover;
-    gtk_popover_popup(GTK_POPOVER(popover));
+    a->popup_id = g_idle_add(popup_later, a);
     return TRUE;
 }
 
