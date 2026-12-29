@@ -1807,6 +1807,22 @@ static bool settings_are(test_client *tc, int64_t id, int prev_ms, bool restore)
     return ok;
 }
 
+/* Ustawienia ReplayGain według settings_get. */
+static bool gains_are(test_client *tc, int64_t id, protocol_replaygain_mode mode, double preamp,
+                      double untagged)
+{
+    char *json = g_strdup_printf("{\"id\":%lld,\"cmd\":\"settings_get\"}", (long long)id);
+    const bool sent = client_send(tc, json);
+    g_free(json);
+    protocol_message *msg = sent ? client_recv_response(tc, id) : NULL;
+    const protocol_response *r = msg != NULL ? &msg->u.response : NULL;
+    const bool ok = r != NULL && r->ok && r->settings.replaygain == mode &&
+                    r->settings.replaygain_preamp_db == preamp &&
+                    r->settings.replaygain_untagged_db == untagged;
+    protocol_message_free(msg);
+    return ok;
+}
+
 /*
  * Ustawienia z prawdziwego demona: zdarzenie przed odpowiedzią, zapis przeżywa
  * restart; bez restore_queue start jest z pustą kolejką, ale zapamiętana
@@ -1868,6 +1884,19 @@ static int test_settings(void)
                                             .cmd = PROTOCOL_CMD_SETTINGS_SET,
                                             .setting_key = PROTOCOL_SETTING_RESTORE_QUEUE,
                                             .setting = {.restore_queue = false}}));
+    CHECK(gains_are(tc, 5, PROTOCOL_REPLAYGAIN_AUTO, 0.0, 0.0));
+    CHECK(command_ok(tc, (protocol_command){.id = 6,
+                                            .cmd = PROTOCOL_CMD_SETTINGS_SET,
+                                            .setting_key = PROTOCOL_SETTING_REPLAYGAIN,
+                                            .setting = {.replaygain = PROTOCOL_REPLAYGAIN_ALBUM}}));
+    CHECK(command_ok(tc, (protocol_command){.id = 7,
+                                            .cmd = PROTOCOL_CMD_SETTINGS_SET,
+                                            .setting_key = PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB,
+                                            .setting = {.replaygain_preamp_db = -2.5}}));
+    CHECK(command_ok(tc, (protocol_command){.id = 8,
+                                            .cmd = PROTOCOL_CMD_SETTINGS_SET,
+                                            .setting_key = PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB,
+                                            .setting = {.replaygain_untagged_db = -8.0}}));
     client_close(tc);
     tc = NULL;
     CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
@@ -1879,6 +1908,7 @@ static int test_settings(void)
     tc = client_open_hello(name, "persistent", ",\"events\":false");
     CHECK(tc != NULL);
     CHECK(settings_are(tc, 2, 5000, false));
+    CHECK(gains_are(tc, 9, PROTOCOL_REPLAYGAIN_ALBUM, -2.5, -8.0));
     CHECK(status_is(tc, 3, PROTOCOL_STATE_STOPPED, -1, 0, 0, 0));
     CHECK(command_ok(tc, (protocol_command){.id = 4,
                                             .cmd = PROTOCOL_CMD_SETTINGS_SET,

@@ -172,6 +172,20 @@ static const char *state_text(protocol_state state)
     }
 }
 
+/* "-6,50 dB (album)"; NULL, gdy wzmocnienia nie ma (wyłączone, nic nie otwarte). */
+static char *replaygain_text(const protocol_replaygain *g)
+{
+    if (!g->applied)
+        return NULL;
+    char value[G_ASCII_DTOSTR_BUF_SIZE];
+    g_ascii_formatd(value, sizeof(value), "%+.2f", g->db);
+    g_strdelimit(value, ".", ',');
+    const char *mode = g->mode == PROTOCOL_REPLAYGAIN_USED_ALBUM   ? "album"
+                       : g->mode == PROTOCOL_REPLAYGAIN_USED_TRACK ? "utwór"
+                                                                   : "bez tagów";
+    return g_strdup_printf("%s dB (%s)", value, mode);
+}
+
 /* "flac, 44100 Hz, 2 kan., 16 bit"; NULL, gdy format nie jest znany. */
 static char *track_format(const protocol_track *t)
 {
@@ -216,6 +230,10 @@ char *ctl_format_status(const protocol_response *r)
         if (format != NULL)
             g_string_append_printf(s, "format:    %s\n", format);
         g_free(format);
+        char *gain = replaygain_text(&r->track.replaygain);
+        if (gain != NULL)
+            g_string_append_printf(s, "ReplayGain: %s\n", gain);
+        g_free(gain);
     }
     return g_string_free(s, FALSE);
 }
@@ -274,6 +292,12 @@ char *ctl_format_event(const protocol_event *e)
     case PROTOCOL_EVENT_SETTINGS_CHANGED:
         return g_strdup(e->device_lost ? "urządzenie wyjściowe zniknęło, gra domyślne systemu"
                                        : "ustawienia zmienione");
+    case PROTOCOL_EVENT_REPLAYGAIN_CHANGED: {
+        char *gain = replaygain_text(&e->replaygain);
+        char *line = g_strdup_printf("ReplayGain: %s", gain != NULL ? gain : "wyłączony");
+        g_free(gain);
+        return line;
+    }
     default:
         return NULL;
     }

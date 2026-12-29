@@ -8,6 +8,7 @@
  * znakami w nazwach. Przypadek wydajnościowy wypisuje czasy na stdout
  * (testlog.txt) — bez progu, tylko do porównań.
  */
+#include <math.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -28,6 +29,7 @@
 #include "playlist_read.h"
 #include "scanner.h"
 #include "search.h"
+#include "tags.h"
 
 #define EXIT_SKIP 77
 
@@ -383,6 +385,22 @@ static int test_incremental(const char *base, const inputs *in, int batch_size)
     print_stats("bez zmian", &st);
     CHECK(st.total == expected && st.scanned == expected);
     CHECK(st.tags_read == 0 && st.changed == 0 && st.removed == 0 && st.failed == 0);
+
+    /* 2a. Wiersz czytany starszą wersją reguł: sam ReplayGain tego jednego pliku. */
+    text = q_text(d, "SELECT uri FROM tracks WHERE path LIKE '%%/01 pl.flac'");
+    const replaygain_tags wrong = {
+        .track_gain = -6.0, .track_peak = NAN, .album_gain = -7.0, .album_peak = NAN};
+    CHECK(db_track_retag(d, text, &wrong, 0) == DB_OK);
+    g_clear_pointer(&text, g_free);
+    CHECK(scan_once(s, &w, &st) == 0);
+    print_stats("nowa wersja tagów", &st);
+    CHECK(st.tags_read == 1 && st.changed == 1 && st.removed == 0 && st.failed == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE path LIKE '%%/01 pl.flac'"
+                   " AND rg_track_gain = -6.5 AND abs(rg_track_peak - 0.988123) < 1e-5"
+                   " AND rg_album_gain = -7.25 AND rg_album_peak = 1.0") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE tags_version <> %d", TAGS_VERSION) == 0);
+    CHECK(scan_once(s, &w, &st) == 0);
+    CHECK(st.tags_read == 0 && st.changed == 0);
 
     /* 3. Zmiana jednego pliku (inna treść: inny rozmiar i czas). */
     CHECK(copy_file(in->none, changed_file));
@@ -1281,6 +1299,99 @@ out:
     return failed;
 }
 
+static bool finished_reached(pl_events *ev, guint count, gint64 wait_us)
+{
+    const gint64 deadline = g_get_monotonic_time() + wait_us;
+    g_mutex_lock(&ev->lock);
+    while (ev->finished->len < count && g_cond_wait_until(&ev->cond, &ev->lock, deadline))
+        ;
+    const bool reached = ev->finished->len >= count;
+    g_mutex_unlock(&ev->lock);
+    return reached;
+}
+
+/*
+ * Baza sprzed zmiany reguł odczytu tagów: start demona zleca jeden skan, który
+ * poprawia sam ReplayGain; następny start już nie.
+ */
+static int test_rescan_tags(const char *base, const inputs *in)
+{
+    int failed = 0;
+    char *db_path = g_strdup_printf("%s/wersja-tagów.db", base);
+    char *root = g_strdup_printf("%s/Stare tagi", base);
+    char *file = g_build_filename(root, "Żółw.flac", NULL);
+    char *uri = NULL, *before = NULL, *after = NULL;
+    static const char rest[] =
+        "SELECT json_array(id, title, artist, album_id, cover_id, mtime_us, size, added_at,"
+        " updated_at) FROM tracks";
+    library *lib = NULL;
+    db *d = NULL;
+    protocol_response r = {0};
+    int version = -1;
+    pl_events ev = {0};
+    g_mutex_init(&ev.lock);
+    g_cond_init(&ev.cond);
+    ev.finished = g_array_new(FALSE, FALSE, sizeof(int64_t));
+
+    CHECK(copy_file(in->pl, file));
+    const library_config config = {.db_path = db_path, .emit = pl_emit, .user = &ev};
+
+    /* Pusta biblioteka: nie ma czego skanować, znacznik od razu. */
+    CHECK(library_new(&config, &lib) == LIBRARY_OK);
+    library_rescan_tags(lib);
+    CHECK(db_open(db_path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_get_tags_scanned(d, &version) == DB_OK && version == TAGS_VERSION);
+    protocol_command add_folder = {.cmd = PROTOCOL_CMD_LIBRARY_ADD_FOLDER, .path = root};
+    CHECK(pl_call(lib, &add_folder, &r));
+    protocol_response_clear(&r);
+    CHECK(pl_scan(lib, &ev));
+    library_free(lib);
+    lib = NULL;
+
+    /* Stan po migracji 10: wersja 0 i ucięta wartość, bez znacznika. */
+    const replaygain_tags wrong = {
+        .track_gain = -6.0, .track_peak = NAN, .album_gain = NAN, .album_peak = NAN};
+    uri = q_text(d, "SELECT uri FROM tracks");
+    CHECK(uri != NULL && db_track_retag(d, uri, &wrong, 0) == DB_OK);
+    CHECK(db_set_tags_scanned(d, 0) == DB_OK);
+    before = q_text(d, rest);
+    CHECK(before != NULL && q_int(d, "SELECT cover_id FROM tracks") > 0);
+
+    g_array_set_size(ev.finished, 0);
+    CHECK(library_new(&config, &lib) == LIBRARY_OK);
+    library_rescan_tags(lib);
+    CHECK(finished_reached(&ev, 1, WAIT_US));
+    CHECK(q_int(d,
+                "SELECT count(*) FROM tracks WHERE rg_track_gain = -6.5"
+                " AND rg_album_gain = -7.25 AND tags_version = %d",
+                TAGS_VERSION) == 1);
+    after = q_text(d, rest);
+    CHECK(g_strcmp0(before, after) == 0);
+    CHECK(db_get_tags_scanned(d, &version) == DB_OK && version == TAGS_VERSION);
+    library_free(lib);
+    lib = NULL;
+
+    g_array_set_size(ev.finished, 0);
+    CHECK(library_new(&config, &lib) == LIBRARY_OK);
+    library_rescan_tags(lib);
+    CHECK(!finished_reached(&ev, 1, 300 * 1000));
+
+out:
+    protocol_response_clear(&r);
+    library_free(lib);
+    db_close(d);
+    g_array_unref(ev.finished);
+    g_cond_clear(&ev.cond);
+    g_mutex_clear(&ev.lock);
+    g_free(before);
+    g_free(after);
+    g_free(uri);
+    g_free(file);
+    g_free(root);
+    g_free(db_path);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     platform_console_init();
@@ -1313,7 +1424,7 @@ int main(int argc, char **argv)
                  test_incremental(base, &in, 2) != 0 || test_perf_and_cancel(base, &in) != 0 ||
                  test_cancel_keeps(base, &in) != 0 || test_covers(base, &in) != 0 ||
                  test_library_locks(base) != 0 || test_playlist_availability(base, &in) != 0 ||
-                 test_playlist_cover(base, &in) != 0;
+                 test_playlist_cover(base, &in) != 0 || test_rescan_tags(base, &in) != 0;
         if (base != NULL)
             remove_tree(base);
         g_free(base);

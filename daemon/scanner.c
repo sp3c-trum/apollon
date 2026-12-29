@@ -67,6 +67,7 @@ typedef struct {
     char *uri;
     int64_t mtime_us;
     int64_t size;
+    int tags_version;
 } known_file;
 
 /* Wynik obróbki jednego obrazu albo okładki katalogu (pamięć podręczna skanu). */
@@ -77,6 +78,13 @@ typedef struct {
 
 /* Odczytany utwór czekający na zapis w paczce. */
 typedef struct {
+    /*
+     * Sam ReplayGain do poprawienia w istniejącym wierszu (plik bez zmian, ale
+     * czytany starszą wersją): retag_uri zamiast tags i pól okładki.
+     */
+    char *retag_uri;
+    replaygain_tags rg;
+
     tags_info *tags; /* bez bajtów okładki (tags_drop_cover) */
     bool has_cover;
     covers_info cover;
@@ -119,6 +127,7 @@ static void known_file_free(gpointer p)
 static void batch_item_free(gpointer p)
 {
     batch_item *b = p;
+    g_free(b->retag_uri);
     tags_free(b->tags);
     g_free(b->path);
     g_free(b);
@@ -408,6 +417,7 @@ static void fill_track(db_track *t, const batch_item *b, const char *uri)
     t->rg_track_peak = in->rg_track_peak;
     t->rg_album_gain = in->rg_album_gain;
     t->rg_album_peak = in->rg_album_peak;
+    t->tags_version = TAGS_VERSION;
 }
 
 /* Zapisuje paczkę w jednej transakcji. Utwór, którego nie da się zapisać, to `failed`. */
@@ -430,6 +440,17 @@ static void flush_batch(scan_run *r)
     int64_t written = 0;
     for (guint i = 0; i < r->batch->len; i++) {
         const batch_item *b = g_ptr_array_index(r->batch, i);
+        if (b->retag_uri != NULL) {
+            rc = db_track_retag(d, b->retag_uri, &b->rg, TAGS_VERSION);
+            if (rc == DB_OK) {
+                written++;
+            } else {
+                r->st.failed++;
+                logfile_write(LOGFILE_WARNING, "skaner: nie da się poprawić tagów %s: %s", b->path,
+                              db_error_text(rc));
+            }
+            continue;
+        }
         char *uri = NULL;
         if (protocol_uri_from_path(b->path, &uri) != PROTOCOL_OK) {
             r->st.failed++;
@@ -511,13 +532,35 @@ static void remove_missing(scan_run *r, GPtrArray *uris)
 /* ---- porównanie z bazą ------------------------------------------------- */
 
 static void collect_known(void *user, const char *uri, const char *path, int64_t mtime_us,
-                          int64_t size)
+                          int64_t size, int tags_version)
 {
     known_file *k = g_new0(known_file, 1);
     k->uri = g_strdup(uri);
     k->mtime_us = mtime_us;
     k->size = size;
+    k->tags_version = tags_version;
     g_hash_table_replace(user, g_strdup(path), k);
+}
+
+/*
+ * Plik bez zmian, ale z tagami czytanymi starszą wersją reguł (TAGS_VERSION):
+ * same wartości ReplayGain. Nieudany odczyt zostawia wiersz do następnego skanu.
+ */
+static void retag_file(scan_run *r, const char *path, const known_file *k)
+{
+    batch_item *b = g_new0(batch_item, 1);
+    b->path = g_strdup(path);
+    r->st.tags_read++;
+    const int rc = tags_read_replaygain(path, &b->rg);
+    if (rc != TAGS_OK) {
+        r->st.failed++;
+        logfile_write(LOGFILE_INFO, "skaner: ReplayGain bez zmian %s: %s", path,
+                      tags_error_text(rc));
+        batch_item_free(b);
+        return;
+    }
+    b->retag_uri = g_strdup(k->uri);
+    g_ptr_array_add(r->batch, b);
 }
 
 static void process_folder(scan_run *r, folder_scan *f)
@@ -535,6 +578,8 @@ static void process_folder(scan_run *r, folder_scan *f)
         const found_file *file = g_ptr_array_index(f->files, i);
         const known_file *k = g_hash_table_lookup(known, file->path);
         const bool same = k != NULL && k->mtime_us == file->mtime_us && k->size == file->size;
+        if (same && k->tags_version < TAGS_VERSION)
+            retag_file(r, file->path, k);
         /* Plik jest na dysku: cokolwiek się z nim stanie, nie trafi do usuwanych. */
         g_hash_table_remove(known, file->path);
         r->st.scanned++;
@@ -641,6 +686,8 @@ static void run_scan(scanner *s, int64_t id)
     flush_batch(&r);
     if (!cancelled(&r))
         sweep_covers(&r);
+    if (!cancelled(&r))
+        db_set_tags_scanned(s->d, TAGS_VERSION);
 
     r.st.cancelled = r.stopped;
     logfile_write(LOGFILE_INFO,

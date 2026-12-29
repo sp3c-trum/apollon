@@ -703,6 +703,23 @@ bieżącym krokiem i odhacz go po skończeniu.
   .placing. compute_bounds względem widżetu liczy od jego treści, bez paddingu — cel
   przewinięcia odejmuje początek pudełka listy. Test: „placed” dopiero, gdy strona ma
   rozmiar (przed pierwszym układem wszystko jest zerem i warunek przechodzi).
+- ReplayGain (M8.3): daemon/replaygain.c (czysty wybór), stosuje daemon/player.c. Próbki
+  źródła są mnożone przez `baked` w wątku dekodującym (stałe do końca utworu, więc granica
+  utworów jest dokładna co do próbki), a callback mnoży przez głośność × `correction`.
+  Zmiana ustawień rusza tylko `correction` — inaczej 0,5 s z bufora grałoby po staremu.
+  Cała droga próbek to float32, bez liczb całkowitych; > 1,0 obcina miniaudio po callbacku
+  (noClip = false), test gapless „+6 dB na 0 dBFS”. Nie ustawiaj noClip.
+- Kontroler czyta ReplayGain tylko z bazy (własne połączenie do odczytu w main.c, nie
+  db_lock). Plik spoza biblioteki czyta wątek dekodujący (player_gain.probe) przed
+  pierwszą próbką: track_changed niesie wtedy „bez tagów”, a prawdziwa wartość przychodzi
+  w replaygain_changed. Tryb grającego utworu nie zmienia się przy edycji kolejki, tylko
+  przygotowanego następnego (refresh_next_gain).
+- TAGS_VERSION (daemon/tags.h) podnieś, gdy zmieniasz czytanie ReplayGain: demon sam zleci
+  raz skan, który w niezmienionych plikach czyta tylko to (tracks.tags_version, znacznik
+  tags_version w settings). Zmiana innych pól wymaga rozszerzenia db_track_retag.
+  av_find_best_stream bez avformat_find_stream_info nie widzi audio we FLAC z okładką.
+- ninja -C build bez celu nie generuje plików audio testów: dodaj meson-test-prereq albo
+  użyj meson test bez --no-rebuild.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

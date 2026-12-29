@@ -11,6 +11,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "protocol.h"
+
 /*
  * Ustawia gettext dla domeny "apollon": katalog tłumaczeń względem pliku
  * .exe (ui_text_locale_dir) i polski jako ostatni język na liście, bo
@@ -185,8 +187,12 @@ char *ui_text_sample_format(int bits_per_sample, int sample_rate, int bitrate_kb
 /* "Mono", "Stereo", "6 kanałów"; channels <= 0 → NULL. g_free(). */
 char *ui_text_channels(int channels);
 
-/* "ReplayGain −6,5 dB" (znak U+2212, przecinek), "ReplayGain +1,0 dB". g_free(). */
-char *ui_text_replaygain(double gain_db);
+/*
+ * Plakietka zastosowanego wzmocnienia: "ReplayGain −6,5 dB · album" (znak U+2212,
+ * przecinek) albo "· utwór"; bez tagów "· bez tagów", a przy 0 dB NULL. Wyłączone:
+ * NULL. g_free().
+ */
+char *ui_text_replaygain(const protocol_replaygain *g);
 
 /* Przesunięcie tekstu utworu: "+0,5 s", "−1,0 s" (U+2212), 0 → "0,0 s". g_free(). */
 char *ui_text_lyrics_shift(int64_t ms);

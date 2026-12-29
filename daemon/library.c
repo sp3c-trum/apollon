@@ -31,6 +31,7 @@
 #include "logfile.h"
 #include "platform/file.h"
 #include "scanner.h"
+#include "tags.h"
 #include "uri.h"
 
 struct library {
@@ -264,6 +265,36 @@ static void start_scan(library *lib, protocol_response *resp)
     }
     resp->result = PROTOCOL_RESULT_SCAN;
     resp->scan_id = id;
+}
+
+void library_rescan_tags(library *lib)
+{
+    if (lib == NULL)
+        return;
+    int version = 0;
+    size_t count = 0;
+    db_folder *list = NULL;
+    g_mutex_lock(&lib->db_lock);
+    int rc = db_get_tags_scanned(lib->d, &version);
+    if (rc == DB_OK && version < TAGS_VERSION) {
+        rc = db_folder_list(lib->d, &list, &count);
+        /* Pusta biblioteka: wszystko, co do niej trafi, przeczyta już bieżąca wersja. */
+        if (rc == DB_OK && count == 0)
+            rc = db_set_tags_scanned(lib->d, TAGS_VERSION);
+    }
+    db_folder_list_free(list, count);
+    g_mutex_unlock(&lib->db_lock);
+    if (rc != DB_OK)
+        logfile_write(LOGFILE_WARNING, "biblioteka: wersja odczytu tagów: %s", db_error_text(rc));
+    if (rc != DB_OK || count == 0)
+        return;
+
+    /* Flagę zapisuje skaner po skończonym skanie. */
+    logfile_write(LOGFILE_INFO, "biblioteka: ponowny odczyt ReplayGain (wersja tagów %d → %d)",
+                  version, TAGS_VERSION);
+    g_mutex_lock(&lib->ops);
+    scanner_start(lib->scan, NULL);
+    g_mutex_unlock(&lib->ops);
 }
 
 /*

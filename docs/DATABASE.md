@@ -1,6 +1,6 @@
 # apollon — baza biblioteki
 
-Wersja schematu: **8**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
+Wersja schematu: **10**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
 jako SQL). Testy: `tests/test_db.c`.
 
 Ten dokument to kontrakt, tak jak `PROTOCOL.md`. GUI czyta bazę bezpośrednio z SQLite,
@@ -79,7 +79,9 @@ W C wszystko to robi `db_open(path, DB_READ_ONLY, &d)` w demonie, a w klientach
   liter z `tracks.uri`, gdy utwór biblioteki różni się tylko nią (`PROTOCOL.md` §3).
   Dlatego `uri` w `tracks`, `plays` i `playlist_items` porównuje się zwykłym `=`.
 - ReplayGain: zysk w dB (`REAL`, np. `-6.5`), szczyt jako współczynnik amplitudy
-  (`REAL`, 1.0 = pełna skala).
+  (`REAL`, 1.0 = pełna skala). Wartości niepoprawne w tagach (śmieci po liczbie,
+  |zysk| > 60 dB, szczyt ≤ 0 albo > 100) to `NULL`. Zastosowane wzmocnienie liczy demon
+  i podaje w protokole (`replaygain_db`); klient nie wyprowadza go z tych kolumn.
 
 ### Klucz tożsamości (`key`)
 
@@ -258,12 +260,22 @@ Przy domyślnej bazie to `%LOCALAPPDATA%\apollon\covers\`. Baza z `--db` albo
 | `bitrate_kbps` | INTEGER | |
 | `rg_track_gain`, `rg_track_peak` | REAL | ReplayGain utworu |
 | `rg_album_gain`, `rg_album_peak` | REAL | ReplayGain albumu |
+| `tags_version` | INTEGER NOT NULL | wersja reguł, którymi czytano tagi (`TAGS_VERSION`, niżej); 0 = sprzed migracji 10 |
 | `cover_id` | INTEGER → `covers`, ON DELETE SET NULL | okładka utworu |
 | `added_at` | INTEGER NOT NULL | pierwsze dodanie; zostaje przy aktualizacji |
 | `updated_at` | INTEGER NOT NULL | ostatni zapis tagów |
 | `search_title` | TEXT | `title` po `search_fold()` (wyszukiwanie, niżej) |
 | `search_artist` | TEXT | `artist`, a gdy `album_artist` jest inny — oba, po `search_fold()` |
 | `search_album` | TEXT | `album` po `search_fold()` |
+
+**Ponowny odczyt tagów** (migracja 10). Skan przyrostowy pomija pliki o tym samym `mtime`
+i rozmiarze, więc poprawka w czytaniu tagów nie dotarłaby do nich. Gdy `tags_version`
+wiersza jest niższa niż `TAGS_VERSION` (`daemon/tags.h`), skan czyta z niezmienionego pliku
+sam ReplayGain i poprawia tylko `rg_*` i `tags_version` (`db_track_retag`): id, tytuły,
+okładki, indeks wyszukiwania i historia zostają. Pliku, którego nie da się przeczytać,
+dotyczy to przy następnym skanie. Demon zleca taki skan sam, raz: na starcie, gdy
+biblioteka ma foldery, a w `settings` nie ma `tags_version` równej bieżącej. Wiersz ten
+zapisuje dopiero skończony, nieprzerwany skan.
 
 Teksty tagów (`artist`, `album` …) są zapisane dosłownie, do wyświetlania. Do grupowania
 służą `artist_id` i `album_id`.
@@ -456,6 +468,9 @@ i zmieniają przez `settings_set` (`PROTOCOL.md`).
 Brak wiersza oznacza wartość domyślną, więc nowe ustawienie nie wymaga migracji. Pisze ją
 wątek `daemon/settings_store.c`, czyta raz, przy starcie demona; wartość spoza protokołu
 jest pomijana z wpisem w dzienniku.
+
+Jeden wiersz nie jest ustawieniem i nie widać go w protokole: `tags_version`, wersja reguł
+odczytu tagów, z którą biblioteka przeszła już pełny skan („Ponowny odczyt tagów” wyżej).
 
 ## 4. Niezmienniki
 

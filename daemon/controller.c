@@ -73,6 +73,29 @@ typedef struct {
     int rc;
 } request;
 
+/*
+ * Odczyt ReplayGain z pliku spoza biblioteki. Robi go wątek dekodujący
+ * (player_gain.probe), a wynik zabiera potem kontroler; oba trzymają referencję.
+ * `settings`, `done` i `tags` pod `lock`.
+ */
+typedef struct {
+    gatomicrefcount refs;
+    bool (*read)(void *user, const char *path, replaygain_tags *out);
+    void *user;
+    GMutex lock;
+    protocol_settings settings; /* tylko pola replaygain*; bieżące aż do `done` */
+    replaygain_tags tags;
+    bool done;
+} gain_probe;
+
+/* Wzmocnienie jednego utworu (bieżącego albo przygotowanego następnego). */
+typedef struct {
+    replaygain_track track;
+    bool same_album;   /* tryb auto: rozstrzygnięte sąsiedztwo w kolejce */
+    gain_probe *probe; /* czeka na odczyt z pliku; NULL = tagi już znane */
+    replaygain_result result;
+} track_gain;
+
 /* To, co klienci widzą w zdarzeniach; porównywane przed i po każdej zmianie. */
 typedef struct {
     protocol_state state;
@@ -80,6 +103,7 @@ typedef struct {
     bool info_valid;
     int volume;
     uint64_t queue_version;
+    protocol_replaygain replaygain;
     bool active; /* dla callbacku playback: gra albo pauza, ale nie pauza po odtworzeniu */
 } snapshot;
 
@@ -119,6 +143,9 @@ struct controller {
     uint64_t track_serial;
     uint64_t gapless_count;
 
+    track_gain gain;      /* bieżącego; liczy się tylko przy info_valid */
+    track_gain next_gain; /* przygotowanego następnego */
+
     /* Pauza po controller_restore(): do pierwszego grania nie liczy się jako odtwarzanie. */
     bool parked;
 
@@ -156,6 +183,17 @@ static bool is_active(const controller *c)
     return c->state != PROTOCOL_STATE_STOPPED && !c->parked;
 }
 
+/* Wzmocnienie bieżącego utworu; nieotwarty jeszcze żadnego nie ma. */
+static protocol_replaygain current_replaygain(const controller *c)
+{
+    return c->info_valid ? c->gain.result.info : (protocol_replaygain){0};
+}
+
+static bool replaygain_equal(const protocol_replaygain *a, const protocol_replaygain *b)
+{
+    return a->applied == b->applied && a->mode == b->mode && a->db == b->db;
+}
+
 static snapshot take_snapshot(const controller *c)
 {
     return (snapshot){
@@ -164,6 +202,7 @@ static snapshot take_snapshot(const controller *c)
         .info_valid = c->info_valid,
         .volume = c->volume,
         .queue_version = queue_version(c->q),
+        .replaygain = current_replaygain(c),
         .active = is_active(c),
     };
 }
@@ -181,6 +220,7 @@ static void fill_track(const controller *c, protocol_track *t)
         t->channels = c->channels;
         t->bits_per_sample = c->bits_per_sample;
         t->codec = c->codec;
+        t->replaygain = current_replaygain(c);
     }
 }
 
@@ -265,6 +305,14 @@ static void publish(controller *c, const snapshot *before)
         if (ev.has_track)
             fill_track(c, &ev.track);
         emit(c, &ev);
+    } else {
+        const protocol_replaygain now = current_replaygain(c);
+        if (!replaygain_equal(&now, &before->replaygain)) {
+            memset(&ev, 0, sizeof(ev));
+            ev.type = PROTOCOL_EVENT_REPLAYGAIN_CHANGED;
+            ev.replaygain = now;
+            emit(c, &ev);
+        }
     }
     if (c->state != before->state) {
         memset(&ev, 0, sizeof(ev));
@@ -339,11 +387,156 @@ static void finish_play(controller *c, end_reason reason)
     c->config.played(c->config.user, &play);
 }
 
+/* ---- ReplayGain --------------------------------------------------------- */
+
+static void gain_probe_unref(void *user)
+{
+    gain_probe *p = user;
+    if (p == NULL || !g_atomic_ref_count_dec(&p->refs))
+        return;
+    g_mutex_clear(&p->lock);
+    g_free(p);
+}
+
+/* Wątek dekodujący: czyta tagi pliku i liczy wzmocnienie z bieżących ustawień. */
+static float gain_probe_run(void *user, const char *path)
+{
+    gain_probe *p = user;
+    replaygain_tags tags = REPLAYGAIN_TAGS_NONE;
+    if (!p->read(p->user, path, &tags))
+        tags = REPLAYGAIN_TAGS_NONE;
+    g_mutex_lock(&p->lock);
+    p->tags = tags;
+    p->done = true;
+    /* Album pliku spoza biblioteki jest nieznany: auto = utwór. */
+    const float linear = replaygain_resolve(&p->settings, &tags, false).linear;
+    g_mutex_unlock(&p->lock);
+    return linear;
+}
+
+static void track_gain_clear(track_gain *g)
+{
+    gain_probe_unref(g->probe);
+    *g = (track_gain){.track = {.tags = REPLAYGAIN_TAGS_NONE}, .result = {.linear = 1.0f}};
+}
+
+/* Album utworu na pozycji kolejki; 0 = brak pozycji, albumu albo utworu w bibliotece. */
+static int64_t album_at(const controller *c, int64_t index)
+{
+    const char *uri = queue_at(c->q, index);
+    replaygain_track t;
+    if (uri == NULL || c->config.track_gain == NULL ||
+        !c->config.track_gain(c->config.user, uri, &t))
+        return 0;
+    return t.album_id;
+}
+
+/* Tryb auto pyta o sąsiadów; w innych trybach ich nie szukamy. */
+static void find_neighbours(controller *c, track_gain *g, int64_t index)
+{
+    const int64_t album = g->track.album_id;
+    g->same_album = c->settings.replaygain == PROTOCOL_REPLAYGAIN_AUTO && album > 0 &&
+                    (replaygain_same_album(album_at(c, index - 1), album, 0) ||
+                     replaygain_same_album(0, album, album_at(c, index + 1)));
+}
+
+/*
+ * Wzmocnienie utworu na pozycji `index`, zanim dostanie go odtwarzacz. Pliku
+ * spoza biblioteki nie czytamy tu: do odczytu w wątku dekodującym obowiązuje
+ * wartość jak dla utworu bez tagów, ale nie zagra jej żadna próbka. *out: dla
+ * player_open_on() albo player_set_next().
+ */
+static void gain_begin(controller *c, track_gain *g, int64_t index, player_gain *out)
+{
+    track_gain_clear(g);
+    const char *uri = queue_at(c->q, index);
+    const bool known = uri != NULL && c->config.track_gain != NULL &&
+                       c->config.track_gain(c->config.user, uri, &g->track);
+    if (known) {
+        find_neighbours(c, g, index);
+    } else {
+        g->track = (replaygain_track){.tags = REPLAYGAIN_TAGS_NONE};
+        if (c->config.file_gain != NULL) {
+            gain_probe *p = g_new0(gain_probe, 1);
+            g_atomic_ref_count_init(&p->refs);
+            g_mutex_init(&p->lock);
+            p->read = c->config.file_gain;
+            p->user = c->config.user;
+            p->settings = c->settings;
+            p->settings.output_device = NULL;
+            g->probe = p;
+        }
+    }
+    g->result = replaygain_resolve(&c->settings, &g->track.tags, g->same_album);
+    *out = (player_gain){.gain = g->result.linear};
+    if (g->probe != NULL) {
+        g_atomic_ref_count_inc(&g->probe->refs); /* odtwarzacza; oddaje ją przez release */
+        out->probe = gain_probe_run;
+        out->release = gain_probe_unref;
+        out->user = g->probe;
+    }
+}
+
+/* Zabiera wynik odczytu z pliku, gdy już jest. */
+static void gain_collect(controller *c, track_gain *g)
+{
+    if (g->probe == NULL)
+        return;
+    g_mutex_lock(&g->probe->lock);
+    const bool done = g->probe->done;
+    if (done)
+        g->track.tags = g->probe->tags;
+    g_mutex_unlock(&g->probe->lock);
+    if (!done)
+        return;
+    gain_probe_unref(g->probe);
+    g->probe = NULL;
+    g->result = replaygain_resolve(&c->settings, &g->track.tags, g->same_album);
+}
+
+/*
+ * Liczy wzmocnienie od nowa po zmianie ustawień albo sąsiadów. Zwraca wartość dla
+ * player_set_gains(); 0 = odtwarzacz niczego nie zmienia, bo utwór dopiero czeka
+ * na odczyt z pliku i ten sam weźmie nowe ustawienia.
+ */
+static float gain_refresh(controller *c, track_gain *g)
+{
+    gain_collect(c, g);
+    g->result = replaygain_resolve(&c->settings, &g->track.tags, g->same_album);
+    if (g->probe == NULL)
+        return g->result.linear;
+    g_mutex_lock(&g->probe->lock);
+    const bool done = g->probe->done;
+    if (!done) {
+        g->probe->settings = c->settings;
+        g->probe->settings.output_device = NULL;
+    }
+    g_mutex_unlock(&g->probe->lock);
+    if (!done)
+        return 0.0f;
+    /* Odczyt skończył się przed chwilą, jeszcze ze starymi ustawieniami. */
+    gain_collect(c, g);
+    return g->result.linear;
+}
+
+/* Sąsiedzi przygotowanego następnego mogli się zmienić (edycja kolejki). */
+static void refresh_next_gain(controller *c)
+{
+    const float before = c->next_gain.result.linear;
+    find_neighbours(c, &c->next_gain, queue_index(c->q) + 1);
+    const float next = gain_refresh(c, &c->next_gain);
+    /* Przejście w tej chwili (ERR_NEXT): utwór zostaje z tym, z czym zaczął. */
+    if (next > 0.0f && next != before &&
+        player_set_gains(c->pl, c->track_serial, 0.0f, next) != PLAYER_OK)
+        c->next_gain.result.linear = before;
+}
+
 /* Kontroler zapomina przygotowany następny (odtwarzacz już go nie ma albo go zużył). */
 static void forget_prepared(controller *c)
 {
     c->next_prepared = false;
     g_clear_pointer(&c->prepared_uri, g_free);
+    track_gain_clear(&c->next_gain);
 }
 
 static void close_track(controller *c, end_reason reason)
@@ -359,6 +552,10 @@ static void close_track(controller *c, end_reason reason)
                       (unsigned long long)st.underruns);
     player_close(c->pl);
     c->pl = NULL;
+    /* Odczyt, którego wątek dekodujący nie zdążył zrobić, już się nie odbędzie. */
+    gain_collect(c, &c->gain);
+    gain_probe_unref(c->gain.probe);
+    c->gain.probe = NULL;
     forget_prepared(c);
 }
 
@@ -369,15 +566,23 @@ static void close_track(controller *c, end_reason reason)
  */
 static void prepare_next(controller *c)
 {
-    if (c->pl == NULL || c->next_prepared)
+    if (c->pl == NULL)
         return;
+    if (c->next_prepared) {
+        refresh_next_gain(c);
+        return;
+    }
     const char *uri = queue_at(c->q, queue_index(c->q) + 1);
     char *path = NULL;
     if (uri == NULL || protocol_uri_to_path(uri, &path) != PROTOCOL_OK)
         return;
-    c->next_prepared = player_set_next(c->pl, path) == PLAYER_OK;
+    player_gain gain;
+    gain_begin(c, &c->next_gain, queue_index(c->q) + 1, &gain);
+    c->next_prepared = player_set_next(c->pl, path, &gain) == PLAYER_OK;
     if (c->next_prepared)
         c->prepared_uri = g_strdup(uri);
+    else
+        track_gain_clear(&c->next_gain);
     g_free(path);
 }
 
@@ -429,6 +634,11 @@ static bool sync_transition(controller *c, end_reason reason)
     c->listened_rate = (int)st.sample_rate;
     c->position_dirty = true;
 
+    /* Utwór gra ze wzmocnieniem, z którym był przygotowany. */
+    track_gain_clear(&c->gain);
+    c->gain = c->next_gain;
+    c->next_gain.probe = NULL; /* referencja przeszła do c->gain */
+    gain_collect(c, &c->gain);
     forget_prepared(c);
     prepare_next(c);
     return true;
@@ -455,7 +665,9 @@ static int open_current(controller *c, bool playing)
         return PLAYER_ERR_IO;
 
     player *pl = NULL;
-    int rc = player_open_on(path, c->backend, c->settings.output_device, &pl);
+    player_gain gain;
+    gain_begin(c, &c->gain, queue_index(c->q), &gain);
+    int rc = player_open_on(path, c->backend, c->settings.output_device, &gain, &pl);
     g_free(path);
     if (rc != PLAYER_OK)
         return rc;
@@ -786,8 +998,10 @@ static void resync_next(controller *c)
         return;
     const char *want = queue_at(c->q, queue_index(c->q) + 1);
     if (c->next_prepared) {
-        if (want != NULL && strcmp(want, c->prepared_uri) == 0)
+        if (want != NULL && strcmp(want, c->prepared_uri) == 0) {
+            refresh_next_gain(c);
             return;
+        }
         if (player_clear_next(c->pl) == PLAYER_ERR_NEXT) {
             /*
              * Odtwarzacz zdążył przejść do starego następnego między
@@ -1091,6 +1305,52 @@ static void cmd_set_device(controller *c, const char *device, protocol_response 
     setting_changed(c, PROTOCOL_SETTING_OUTPUT_DEVICE, false);
 }
 
+/*
+ * Nowe ustawienia ReplayGain w grającym i przygotowanym utworze, od razu.
+ * Sąsiadów bieżącego sprawdzamy tylko po zmianie trybu: samo przedwzmocnienie nie
+ * może przełączyć albumu na utwór, gdy kolejkę zdążono zmienić.
+ */
+static void apply_replaygain(controller *c, bool mode_changed)
+{
+    for (int tries = 0; tries < 3; tries++) {
+        if (mode_changed)
+            find_neighbours(c, &c->gain, queue_index(c->q));
+        const float current = gain_refresh(c, &c->gain);
+        float next = 0.0f;
+        if (c->next_prepared) {
+            find_neighbours(c, &c->next_gain, queue_index(c->q) + 1);
+            next = gain_refresh(c, &c->next_gain);
+        }
+        if (c->pl == NULL || player_set_gains(c->pl, c->track_serial, current, next) == PLAYER_OK)
+            return;
+        /* Odtwarzacz przeszedł właśnie dalej: to samo dla nowego utworu. */
+        sync_transition(c, END_COMPLETED);
+    }
+}
+
+static void cmd_set_replaygain(controller *c, const protocol_command *cmd)
+{
+    const protocol_settings *value = &cmd->setting;
+    protocol_settings *now = &c->settings;
+    const bool mode_changed =
+        cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN && value->replaygain != now->replaygain;
+    if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN) {
+        if (!mode_changed)
+            return;
+        now->replaygain = value->replaygain;
+    } else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB) {
+        if (value->replaygain_preamp_db == now->replaygain_preamp_db)
+            return;
+        now->replaygain_preamp_db = value->replaygain_preamp_db;
+    } else {
+        if (value->replaygain_untagged_db == now->replaygain_untagged_db)
+            return;
+        now->replaygain_untagged_db = value->replaygain_untagged_db;
+    }
+    setting_changed(c, cmd->setting_key, false);
+    apply_replaygain(c, mode_changed);
+}
+
 /* Ta sama wartość: zwykłe ok, bez zdarzenia i bez zapisu. */
 static void cmd_settings_set(controller *c, const protocol_command *cmd, protocol_response *resp)
 {
@@ -1111,6 +1371,11 @@ static void cmd_settings_set(controller *c, const protocol_command *cmd, protoco
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         if (g_strcmp0(value->output_device, c->settings.output_device) != 0)
             cmd_set_device(c, value->output_device, resp);
+        break;
+    case PROTOCOL_SETTING_REPLAYGAIN:
+    case PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB:
+    case PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB:
+        cmd_set_replaygain(c, cmd);
         break;
     default:
         fail(resp, PROTOCOL_ERROR_BAD_ARGS, "nieznane ustawienie");
@@ -1404,6 +1669,11 @@ static gpointer controller_thread(gpointer data)
         request *r;
         if (c->state == PROTOCOL_STATE_PLAYING)
             r = g_async_queue_timeout_pop(c->inbox, CONTROLLER_TICK_US);
+        else if (c->gain.probe != NULL)
+            /* Pauza po otwarciu: wątek dekodujący czyta tagi, wynik trzeba ogłosić. */
+            r = g_async_queue_timeout_pop(
+                c->inbox, save_wait >= 0 ? (guint64)CLAMP(save_wait, 1, CONTROLLER_TICK_US)
+                                         : CONTROLLER_TICK_US);
         else if (save_wait >= 0)
             r = g_async_queue_timeout_pop(c->inbox, (guint64)MAX(save_wait, 1));
         else
@@ -1454,6 +1724,11 @@ static gpointer controller_thread(gpointer data)
 
         if (c->state == PROTOCOL_STATE_PLAYING)
             tick(c);
+        if (c->gain.probe != NULL) {
+            const snapshot before = take_snapshot(c);
+            gain_collect(c, &c->gain);
+            publish(c, &before);
+        }
         persist(c);
     }
     return NULL;
@@ -1512,6 +1787,8 @@ int controller_new(const controller_config *config, controller **out)
     c->total_frames = -1;
     c->saved_index = -1;
     c->inbox = g_async_queue_new();
+    track_gain_clear(&c->gain);
+    track_gain_clear(&c->next_gain);
 
     if (queue_new(&c->q) != QUEUE_OK) {
         controller_free(c);
@@ -1621,6 +1898,8 @@ void controller_free(controller *c)
 
     controller_stop(c);
     g_free(c->prepared_uri);
+    track_gain_clear(&c->gain);
+    track_gain_clear(&c->next_gain);
     queue_free(c->q);
     g_async_queue_unref(c->inbox);
     g_free(c->backend);

@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 #include "protocol.h"
+#include "replaygain.h"
 
 enum {
     CONTROLLER_OK = 0,
@@ -98,6 +99,18 @@ typedef struct {
     void (*played)(void *user, const controller_play *play);
     void (*save)(void *user, const controller_saved *saved);
     void (*setting)(void *user, protocol_setting key, const protocol_settings *now);
+
+    /*
+     * ReplayGain; NULL = każdy utwór jak bez tagów.
+     *
+     * track_gain: tagi i album utworu z biblioteki (wypełnia *out), false = nie ma
+     * go tam. Z wątku kontrolera, więc tylko krótki odczyt z bazy, nigdy z pliku.
+     * file_gain: tagi z samego pliku spoza biblioteki, false = nie dało się
+     * odczytać. Z wątku dekodującego, zanim pierwsza próbka trafi do bufora: może
+     * czekać na dysk. Bywa wołane równolegle z innymi callbackami.
+     */
+    bool (*track_gain)(void *user, const char *uri, replaygain_track *out);
+    bool (*file_gain)(void *user, const char *path, replaygain_tags *out);
     void *user;
 } controller_config;
 

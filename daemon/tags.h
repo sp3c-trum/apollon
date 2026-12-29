@@ -21,6 +21,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "replaygain.h"
+
+/*
+ * Wersja reguł odczytu tagów, zapisywana przy każdym utworze (tracks.tags_version).
+ * Podnieść, gdy zmienia się to, jak czytamy ReplayGain: następny skan przeczyta go
+ * jeszcze raz w plikach bez zmian. 1 = przecinek dziesiętny, odrzucanie śmieci.
+ * Zmiana reguł innych pól wymaga też rozszerzenia db_track_retag().
+ */
+#define TAGS_VERSION 1
+
 enum {
     TAGS_OK = 0,
     TAGS_ERR_INVAL = -1,  /* błędny argument */
@@ -92,6 +102,12 @@ int tags_read(const char *path, const char *root, tags_info **out);
  * Przy błędzie *out = NULL. Ramek SYLT libavformat nie czyta.
  */
 int tags_read_lyrics(const char *path, char ***out);
+
+/*
+ * Same wartości ReplayGain, bez okładki, analizy strumienia i reszty tagów.
+ * Brak tagu: NAN. Przy błędzie w *out same NAN.
+ */
+int tags_read_replaygain(const char *path, replaygain_tags *out);
 
 /* NULL wolno. */
 void tags_free(tags_info *t);

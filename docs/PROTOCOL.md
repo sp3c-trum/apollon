@@ -99,6 +99,10 @@ Obiekt `track` opisuje utwór w odpowiedziach i zdarzeniach:
 | `channels` | liczba | liczba kanałów |
 | `bits_per_sample` | liczba | 0 dla kodeków stratnych |
 | `codec` | napis | `"flac"`, `"mp3"` |
+| `replaygain_db` | liczba albo `null` | zastosowane wzmocnienie w dB, już po ograniczeniu poziomem szczytowym; `null` = wyrównywanie wyłączone albo utwór jeszcze nieotwarty |
+| `replaygain_mode` | napis albo `null` | z którego tagu: `"track"` albo `"album"`; `null` przy liczbie w `replaygain_db` = plik bez tagów |
+
+Klient przyjmuje brak dwóch ostatnich pól (starszy demon) jak `null`.
 
 Tytuł, wykonawcę i album klient bierze z biblioteki po `uri` (`DATABASE.md`), a dla
 utworów kolejki — z `queue_list`.
@@ -360,7 +364,7 @@ połączeniu klient traktuje zapamiętaną kolejkę jako nieaktualną, bez wzgl�
 | `track` | obiekt albo `null` | bieżący utwór |
 
 ```
-{"id":13,"ok":true,"result":{"state":"playing","position_ms":61500,"volume":80,"queue_index":0,"queue_length":2,"track":{"uri":"local:C:/Muzyka/Łąka/żółw.flac","duration_ms":215000,"sample_rate":44100,"channels":2,"bits_per_sample":16,"codec":"flac"}}}
+{"id":13,"ok":true,"result":{"state":"playing","position_ms":61500,"volume":80,"queue_index":0,"queue_length":2,"track":{"uri":"local:C:/Muzyka/Łąka/żółw.flac","duration_ms":215000,"sample_rate":44100,"channels":2,"bits_per_sample":16,"codec":"flac","replaygain_db":-6.5,"replaygain_mode":"album"}}}
 {"id":13,"ok":true,"result":{"state":"stopped","position_ms":0,"volume":100,"queue_index":-1,"queue_length":0,"track":null}}
 ```
 
@@ -402,6 +406,15 @@ je wyłącznie poleceniem `settings_set`, po jednym kluczu.
 | `prev_restart_ms` | 0, 3000 albo 5000 | 3000 | po ilu ms utworu `prev` zaczyna go od początku; 0 = nigdy, `prev` zawsze przechodzi do poprzedniego |
 | `restore_queue` | bool | `true` | czy start demona odtwarza zapamiętaną kolejkę. `false`: po starcie kolejka jest pusta, ale zapisywanie trwa, więc włączenie działa od następnego startu |
 | `output_device` | `id` z `audio_devices` albo `null` | `null` | urządzenie wyjściowe; `null` = domyślne systemu, także gdy użytkownik zmieni je w trakcie grania |
+| `replaygain` | `"off"`, `"track"`, `"album"`, `"auto"` | `"auto"` | wyrównywanie głośności z tagów ReplayGain. `auto`: zysk albumu, gdy poprzedni albo następny utwór kolejki jest z tego samego albumu, inaczej zysk utworu |
+| `replaygain_preamp_db` | −6…+6 | 0 | dodawane do zysku z tagów |
+| `replaygain_untagged_db` | −15…+6 | 0 | wzmocnienie plików bez tagów (bez `replaygain_preamp_db`) |
+
+Gdy plik nie ma tagu wybranego rodzaju, demon bierze drugi. Wzmocnienie nigdy nie
+podnosi poziomu szczytowego ponad pełną skalę, a gdy szczyt jest nieznany, nie
+przekracza 0 dB — dodatnie `replaygain_untagged_db` niczego więc nie podgłasza. Zmiana
+działa od razu na grający utwór. Edycja kolejki nie zmienia trybu grającego utworu,
+tylko następnych.
 
 | `cmd` | Zachowanie | Błędy |
 | --- | --- | --- |
@@ -416,11 +429,14 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 
 ```
 {"id":50,"cmd":"settings_get"}
-{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null}}}
+{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0}}}
 {"id":51,"cmd":"settings_set","args":{"key":"prev_restart_ms","value":5000}}
 {"id":52,"cmd":"settings_set","args":{"key":"restore_queue","value":false}}
 {"id":53,"cmd":"settings_set","args":{"key":"output_device","value":"{0.0.0.00000000}.{a1}"}}
 {"id":54,"cmd":"settings_set","args":{"key":"output_device","value":null}}
+{"id":56,"cmd":"settings_set","args":{"key":"replaygain","value":"album"}}
+{"id":57,"cmd":"settings_set","args":{"key":"replaygain_preamp_db","value":1.5}}
+{"id":58,"cmd":"settings_set","args":{"key":"replaygain_untagged_db","value":-8.0}}
 {"id":55,"cmd":"audio_devices"}
 {"id":55,"ok":true,"result":{"devices":[{"id":"{0.0.0.00000000}.{a1}","name":"Słuchawki (USB)","default":false}]}}
 ```
@@ -520,6 +536,7 @@ Dostają je klienci z `events` równym `true`.
 | `track_changed` | `queue_index`, `track` (obiekt albo `null`) | zmiana bieżącego utworu albo jego danych; `null` i −1, gdy kolejka się skończyła albo została wyczyszczona |
 | `position` | `position_ms`, `duration_ms` | co 250 ms w stanie `playing` oraz od razu po skoku pozycji (`seek`, utwór od początku), także na pauzie |
 | `volume_changed` | `volume` | zmiana głośności |
+| `replaygain_changed` | `replaygain_db`, `replaygain_mode` (jak w `track`) | zmiana wzmocnienia bieżącego utworu bez zmiany utworu: po `settings_set` (za `settings_changed`, przed odpowiedzią) albo gdy demon przeczytał tagi pliku spoza biblioteki, chwilę po `track_changed` |
 | `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed` | co ok. 250 ms w trakcie skanu |
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
 | `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej); ruch bieżącej pozycji niesie `track_changed` |
@@ -528,7 +545,9 @@ Dostają je klienci z `events` równym `true`.
 
 ```
 {"event":"state_changed","state":"paused"}
-{"event":"track_changed","queue_index":1,"track":{"uri":"local:C:/Muzyka/b.mp3","duration_ms":-1,"sample_rate":48000,"channels":2,"bits_per_sample":0,"codec":"mp3"}}
+{"event":"track_changed","queue_index":1,"track":{"uri":"local:C:/Muzyka/b.mp3","duration_ms":-1,"sample_rate":48000,"channels":2,"bits_per_sample":0,"codec":"mp3","replaygain_db":0.0,"replaygain_mode":null}}
+{"event":"replaygain_changed","replaygain_db":-4.25,"replaygain_mode":"track"}
+{"event":"replaygain_changed","replaygain_db":null,"replaygain_mode":null}
 {"event":"track_changed","queue_index":-1,"track":null}
 {"event":"position","position_ms":61750,"duration_ms":215000}
 {"event":"volume_changed","volume":80}
@@ -537,7 +556,7 @@ Dostają je klienci z `events` równym `true`.
 {"event":"queue_changed","queue_version":4,"queue_length":12}
 {"event":"playlists_changed","playlist_id":null,"version":1}
 {"event":"playlists_changed","playlist_id":7,"version":2}
-{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null},"device_lost":false}
+{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0},"device_lost":false}
 ```
 
 **`playlists_changed`** nie niesie danych: klient czyta playlisty z bazy. `version` rośnie

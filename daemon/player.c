@@ -27,6 +27,7 @@
  */
 #include "player.h"
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -68,6 +69,21 @@ typedef enum {
     OP_SET_DEVICE,
 } player_op;
 
+/*
+ * Wzmocnienie jednego źródła (utworu). Próbki są mnożone przez `baked` przed
+ * zapisem do bufora, a callback mnoży je przez głośność × p->correction, więc
+ * słychać baked × correction. `baked` ustala się na początku źródła i już się nie
+ * zmienia: nowe wzmocnienie grającego utworu to nowa korekta, która działa też na
+ * dźwięk czekający w buforze.
+ */
+typedef struct {
+    float want;  /* wzmocnienie, które ma być słychać */
+    float baked; /* 0 = źródło jeszcze nic nie dało */
+    player_gain given;
+    char *path;      /* dla given.probe; NULL, gdy nie ma czego pytać */
+    bool overridden; /* player_set_gains() przed końcem probe: jego wynik nieaktualny */
+} source_gain;
+
 struct player {
     uint32_t channels; /* stałe przez cały czas życia (warunek dołączenia następnego) */
     ringbuf *ring;
@@ -84,6 +100,10 @@ struct player {
     decoder *
         next_dec; /* przygotowany następny; zmienia go tylko set_next (z NULL) i wątek dekodujący */
     decoder_format next_format;
+    source_gain gain;         /* wzmocnienie dec */
+    source_gain next_gain;    /* ...i next_dec */
+    float volume;             /* z player_set_volume() */
+    float correction;         /* patrz source_gain */
     bool feeding_next;        /* do bufora idzie już next_dec (granica zapisana) */
     bool next_consumed;       /* przygotowany następny już gra (do player_clear_next) */
     uint64_t promoted_serial; /* ostatnie przejście, po którym next_dec stał się dec */
@@ -115,7 +135,7 @@ struct player {
     atomic_bool ended;            /* bufor opróżniony po source_done: utwór dograł */
     _Atomic uint64_t underruns;   /* zabrakło próbek, choć utwór trwa */
     atomic_bool refilling;        /* bufor świeżo pusty (start, przewinięcie): to nie underrun */
-    _Atomic float gain_target;    /* wzmocnienie ustawione przez player_set_volume() */
+    _Atomic float gain_target;    /* głośność × korekta (player_update_gain) */
     atomic_bool boundary_pending; /* w buforze jest granica utworów */
     _Atomic int64_t boundary_at;  /* ...po tylu ramkach od wyczyszczenia */
     _Atomic int64_t read_total;   /* ramki wyjęte z bufora od wyczyszczenia */
@@ -366,6 +386,68 @@ static void player_flush(player *p, int64_t pos, bool advance)
     player_flush_here(p, pos, advance);
 }
 
+/* ---- wzmocnienie utworu ------------------------------------------------- */
+
+static void source_gain_release(source_gain *g)
+{
+    if (g->given.release != NULL)
+        g->given.release(g->given.user);
+    g_free(g->path);
+    memset(g, 0, sizeof(*g));
+}
+
+/* Przejmuje given->user. Zerowe albo złe wzmocnienie znaczy „bez zmiany”. */
+static void source_gain_set(source_gain *g, const player_gain *given, const char *path)
+{
+    memset(g, 0, sizeof(*g));
+    g->want = 1.0f;
+    if (given == NULL)
+        return;
+    g->given = *given;
+    if (given->gain > 0.0f)
+        g->want = given->gain;
+    if (given->probe != NULL)
+        g->path = g_strdup(path);
+}
+
+/* `lock` trzymany. */
+static void player_update_gain(player *p)
+{
+    atomic_store(&p->gain_target, p->volume * p->correction);
+}
+
+/*
+ * `lock` trzymany. Dobiera korektę tak, żeby źródło `g`, które słychać, miało
+ * swoje docelowe wzmocnienie. Różnice z zaokrągleń nie ruszają korekty.
+ */
+static void player_correct(player *p, const source_gain *g)
+{
+    if (g->baked <= 0.0f)
+        return; /* początek źródła sam dopasuje się do korekty */
+    const float correction = g->want / g->baked;
+    if (fabsf(correction - p->correction) <= 1e-6f * p->correction)
+        return;
+    p->correction = correction;
+    player_update_gain(p);
+}
+
+/*
+ * Wątek dekodujący, `lock` trzymany (zwalniany na czas odczytu pliku). Pyta
+ * o wzmocnienie źródła, jeśli jeszcze tego nie zrobiono. Źródła zmienia tylko
+ * ten wątek, więc `g` pozostaje ważne.
+ */
+static void player_probe_gain(player *p, source_gain *g)
+{
+    if (g->path == NULL)
+        return;
+    g_mutex_unlock(&p->lock);
+    const float gain = g->given.probe(g->given.user, g->path);
+    g_mutex_lock(&p->lock);
+    if (!g->overridden && gain > 0.0f)
+        g->want = gain;
+    g_clear_pointer(&g->path, g_free);
+}
+
 /* Wątek dekodujący, `lock` trzymany: po przejściu następny staje się bieżącym. */
 static void player_promote(player *p)
 {
@@ -377,6 +459,12 @@ static void player_promote(player *p)
     p->dec = p->next_dec;
     p->format = p->next_format;
     p->next_dec = NULL;
+    source_gain_release(&p->gain);
+    p->gain = p->next_gain;
+    memset(&p->next_gain, 0, sizeof(p->next_gain));
+    /* Zwykle bez zmian; inaczej tylko, gdy wzmocnienie zmieniono, mając już
+     * początek tego utworu w buforze. */
+    player_correct(p, &p->gain);
     p->feeding_next = false;
     p->next_consumed = true;
     p->promoted_serial = serial;
@@ -409,16 +497,23 @@ static void player_restart_source(player *p)
     atomic_store(&p->refilling, true);
 }
 
+/* Wątek dekodujący, `lock` trzymany. */
+static void player_drop_next(player *p)
+{
+    decoder_close(p->next_dec);
+    p->next_dec = NULL;
+    source_gain_release(&p->next_gain);
+}
+
 /* Wątek dekodujący, `lock` trzymany. Przewija `dec`, czyli utwór, który słychać. */
 static int player_seek_current(player *p, int64_t frame)
 {
     if (p->feeding_next && player_cancel_boundary(p)) {
         /* Początek następnego jest już w buforze: odtąd od nowa. */
         p->feeding_next = false;
-        if (decoder_seek(p->next_dec, 0) != DECODER_OK) {
-            decoder_close(p->next_dec);
-            p->next_dec = NULL;
-        }
+        p->next_gain.baked = 0.0f;
+        if (decoder_seek(p->next_dec, 0) != DECODER_OK)
+            player_drop_next(p);
     }
 
     const int rc = decoder_seek(p->dec, frame);
@@ -456,8 +551,7 @@ static int player_do_clear_next(player *p)
         player_seek_current(p, pos);
     }
 
-    decoder_close(p->next_dec);
-    p->next_dec = NULL;
+    player_drop_next(p);
     p->next_consumed = false;
     return PLAYER_OK;
 }
@@ -474,10 +568,10 @@ static int player_do_skip_to_next(player *p)
         const int rc = decoder_seek(p->next_dec, 0);
         if (rc != DECODER_OK) {
             p->feeding_next = false;
-            decoder_close(p->next_dec);
-            p->next_dec = NULL;
+            player_drop_next(p);
             return rc;
         }
+        p->next_gain.baked = 0.0f;
     }
 
     /* Od teraz dekodujemy następny; przejście liczy wyczyszczenie bufora. */
@@ -549,6 +643,9 @@ static gpointer player_thread(gpointer data)
 
         player_promote(p);
         player_watch_output(p);
+        player_probe_gain(p, &p->gain);
+        if (p->next_dec != NULL)
+            player_probe_gain(p, &p->next_gain);
 
         /*
          * Nie ma co dekodować albo bufor pełny: czekamy. Z limitem czasu, bo
@@ -568,9 +665,15 @@ static gpointer player_thread(gpointer data)
          * Źródło zmienia tylko ten wątek, więc wskaźnik pozostaje ważny.
          */
         decoder *source = p->feeding_next ? p->next_dec : p->dec;
+        source_gain *sg = p->feeding_next ? &p->next_gain : &p->gain;
+        if (sg->baked <= 0.0f)
+            sg->baked = sg->want / p->correction;
+        const float baked = sg->baked;
         g_mutex_unlock(&p->lock);
         size_t got = 0;
         const int rc = decoder_read(source, p->chunk, PLAYER_CHUNK_FRAMES, &got);
+        /* Kawałek jest zawsze z jednego utworu: zmiana wypada na granicy, bez rampy. */
+        gain_apply_ramp(p->chunk, got, channels, baked, baked);
         g_mutex_lock(&p->lock);
 
         /*
@@ -603,20 +706,29 @@ static gpointer player_thread(gpointer data)
 
 int player_open(const char *path, const char *output_backend, player **out)
 {
-    return player_open_on(path, output_backend, NULL, out);
+    return player_open_on(path, output_backend, NULL, NULL, out);
 }
 
-int player_open_on(const char *path, const char *output_backend, const char *device, player **out)
+int player_open_on(const char *path, const char *output_backend, const char *device,
+                   const player_gain *gain, player **out)
 {
-    if (out == NULL)
+    source_gain sg;
+    source_gain_set(&sg, gain, path);
+    if (out != NULL)
+        *out = NULL;
+    if (out == NULL || path == NULL) {
+        source_gain_release(&sg);
         return PLAYER_ERR_INVAL;
-    *out = NULL;
-    if (path == NULL)
-        return PLAYER_ERR_INVAL;
+    }
 
     player *p = calloc(1, sizeof(*p));
-    if (p == NULL)
+    if (p == NULL) {
+        source_gain_release(&sg);
         return PLAYER_ERR_NOMEM;
+    }
+    p->gain = sg;
+    p->volume = 1.0f;
+    p->correction = 1.0f;
     g_mutex_init(&p->lock);
     g_cond_init(&p->cond);
     atomic_init(&p->flush_req, false);
@@ -693,6 +805,8 @@ void player_close(player *p)
 
     decoder_close(p->dec);
     decoder_close(p->next_dec);
+    source_gain_release(&p->gain);
+    source_gain_release(&p->next_gain);
     ringbuf_free(p->ring);
     free(p->chunk);
     g_free(p->backend);
@@ -777,16 +891,22 @@ int player_seek(player *p, int64_t frame)
     return rc;
 }
 
-int player_set_next(player *p, const char *path)
+int player_set_next(player *p, const char *path, const player_gain *gain)
 {
-    if (p == NULL || path == NULL)
+    source_gain sg;
+    source_gain_set(&sg, gain, path);
+    if (p == NULL || path == NULL) {
+        source_gain_release(&sg);
         return PLAYER_ERR_INVAL;
+    }
 
     /* Otwarcie (I/O, czasem przegląd całego pliku) poza blokadą. */
     decoder *d = NULL;
     const int rc = decoder_open(path, &d);
-    if (rc < 0)
+    if (rc < 0) {
+        source_gain_release(&sg);
         return rc;
+    }
     const decoder_format *fmt = decoder_get_format(d);
 
     g_mutex_lock(&p->lock);
@@ -800,11 +920,13 @@ int player_set_next(player *p, const char *path)
     if (accepted) {
         p->next_dec = d;
         p->next_format = *fmt;
+        p->next_gain = sg;
         p->next_consumed = false;
     }
     g_mutex_unlock(&p->lock);
 
     if (!accepted) {
+        source_gain_release(&sg);
         decoder_close(d);
         return PLAYER_ERR_NEXT;
     }
@@ -867,7 +989,36 @@ int player_set_volume(player *p, float gain)
     /* Zapis w tej postaci odrzuca też NaN. */
     if (p == NULL || !(gain >= 0.0f && gain <= 1.0f))
         return PLAYER_ERR_INVAL;
-    atomic_store(&p->gain_target, gain);
+    g_mutex_lock(&p->lock);
+    p->volume = gain;
+    player_update_gain(p);
+    g_mutex_unlock(&p->lock);
+    return PLAYER_OK;
+}
+
+int player_set_gains(player *p, uint64_t serial, float current, float next)
+{
+    if (p == NULL)
+        return PLAYER_ERR_INVAL;
+
+    g_mutex_lock(&p->lock);
+    if (player_serial(p) != serial) {
+        g_mutex_unlock(&p->lock);
+        return PLAYER_ERR_NEXT;
+    }
+    /* Przejście jeszcze przed awansem: słychać już utwór z miejsca następnego. */
+    const bool promoted = serial == p->promoted_serial || p->next_dec == NULL;
+    source_gain *now = promoted ? &p->gain : &p->next_gain;
+    if (current > 0.0f) {
+        now->want = current;
+        now->overridden = true;
+        player_correct(p, now);
+    }
+    if (promoted && p->next_dec != NULL && next > 0.0f) {
+        p->next_gain.want = next;
+        p->next_gain.overridden = true;
+    }
+    g_mutex_unlock(&p->lock);
     return PLAYER_OK;
 }
 

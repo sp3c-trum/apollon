@@ -831,6 +831,13 @@ static int test_album_cover(const char *base)
     CHECK(db_migrate(d, db_migrations, db_migration_count, 9) == DB_OK);
     CHECK(q_int(d, "SELECT count(*) FROM playlists WHERE cover_id IS NULL") == 1);
     CHECK(q_int(d, "SELECT count(*) FROM settings") == 1);
+    /* Migracja 10 dokłada wersję odczytu tagów: istniejące utwory mają 0. */
+    CHECK(sqlite3_exec(db_handle(d), "UPDATE tracks SET rg_track_gain = -6.0", NULL, NULL, NULL) ==
+          SQLITE_OK);
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 10) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE tags_version = 0"
+                   " AND rg_track_gain = -6.0") == 2);
+    CHECK(q_int(d, "SELECT count(*) FROM playlists") == 1);
     db_close(d);
     d = NULL;
 
@@ -1070,8 +1077,9 @@ typedef struct {
 } folder_tracks_seen;
 
 static void count_folder_track(void *user, const char *uri, const char *path, int64_t mtime_us,
-                               int64_t size)
+                               int64_t size, int tags_version)
 {
+    (void)tags_version;
     folder_tracks_seen *seen = user;
     seen->count++;
     seen->mtime_sum += mtime_us + size;
@@ -1264,20 +1272,82 @@ out:
     return failed;
 }
 
+/* ReplayGain: odczyt po uri (kontroler), poprawka bez ruszania reszty, znacznik skanu. */
+static int test_replaygain(const char *base)
+{
+    static const char uri[] = "local:C:/RG/Żółw.flac";
+    int failed = 0;
+    char *path = g_build_filename(base, "replaygain.db", NULL);
+    char *before = NULL, *after = NULL;
+    db *d = NULL, *reader = NULL;
+    int64_t id = 0;
+    int version = -1;
+    bool found = false;
+    replaygain_track got;
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    db_track t = empty_track(uri);
+    t.title = "Żółw";
+    t.artist = "Pasmo";
+    t.album = "Łąka";
+    t.rg_track_gain = -6.0;
+    t.rg_track_peak = NAN;
+    CHECK(db_track_put(d, &t, &id) == DB_OK && id > 0);
+    CHECK(q_int(d, "SELECT tags_version FROM tracks") == 0);
+
+    CHECK(db_open(path, DB_READ_ONLY, &reader) == DB_OK);
+    db_set_busy_timeout(reader, 50);
+    CHECK(db_track_replaygain(reader, uri, &got, &found) == DB_OK && found);
+    CHECK(got.tags.track_gain == -6.0 && isnan(got.tags.track_peak));
+    CHECK(isnan(got.tags.album_gain) && isnan(got.tags.album_peak));
+    CHECK(got.album_id == q_int(d, "SELECT album_id FROM tracks") && got.album_id > 0);
+    CHECK(db_track_replaygain(reader, "local:C:/nie ma.flac", &got, &found) == DB_OK && !found);
+    CHECK(isnan(got.tags.track_gain) && got.album_id == 0);
+
+    const replaygain_tags rg = {
+        .track_gain = -6.5, .track_peak = 0.75, .album_gain = NAN, .album_peak = 1.0};
+    static const char rest[] =
+        "SELECT json_array(id, title, artist, album_id, cover_id, mtime_us, size, added_at,"
+        " updated_at, search_title) FROM tracks";
+    before = q_text(d, rest);
+    CHECK(db_track_retag(d, uri, &rg, 1) == DB_OK);
+    CHECK(db_track_retag(d, "local:C:/nie ma.flac", &rg, 1) == DB_OK);
+    CHECK(db_track_retag(reader, uri, &rg, 1) == DB_ERR_READONLY);
+    after = q_text(d, rest);
+    CHECK(before != NULL && g_strcmp0(before, after) == 0);
+    CHECK(q_int(d, "SELECT tags_version FROM tracks") == 1);
+    /* Drugie połączenie widzi poprawkę od razu. */
+    CHECK(db_track_replaygain(reader, uri, &got, &found) == DB_OK && found);
+    CHECK(got.tags.track_gain == -6.5 && got.tags.track_peak == 0.75);
+    CHECK(isnan(got.tags.album_gain) && got.tags.album_peak == 1.0);
+
+    CHECK(db_get_tags_scanned(d, &version) == DB_OK && version == 0);
+    CHECK(db_set_tags_scanned(d, 1) == DB_OK);
+    CHECK(db_get_tags_scanned(d, &version) == DB_OK && version == 1);
+
+out:
+    db_close(reader);
+    db_close(d);
+    g_free(before);
+    g_free(after);
+    g_free(path);
+    return failed;
+}
+
 int main(void)
 {
     char *base = g_dir_make_tmp("apollon-baza-XXXXXX", NULL);
     if (base == NULL)
         return 1;
 
-    int failed = test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
-                 test_each_version(base) != 0 || test_failed_migration(base) != 0 ||
-                 test_unsupported_version(base) != 0 || test_uri_unique(base) != 0 ||
-                 test_album_identity(base) != 0 || test_album_mbid(base) != 0 ||
-                 test_folders(base) != 0 || test_cascade(base) != 0 ||
-                 test_album_cover(base) != 0 || test_plays(base) != 0 ||
-                 test_read_only(base) != 0 || test_paths(base) != 0 ||
-                 test_folder_queries(base) != 0 || test_two_writers(base) != 0;
+    int failed =
+        test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
+        test_each_version(base) != 0 || test_failed_migration(base) != 0 ||
+        test_unsupported_version(base) != 0 || test_uri_unique(base) != 0 ||
+        test_album_identity(base) != 0 || test_album_mbid(base) != 0 || test_folders(base) != 0 ||
+        test_cascade(base) != 0 || test_album_cover(base) != 0 || test_plays(base) != 0 ||
+        test_read_only(base) != 0 || test_paths(base) != 0 || test_folder_queries(base) != 0 ||
+        test_two_writers(base) != 0 || test_replaygain(base) != 0;
 
     remove_tree(base);
     g_free(base);

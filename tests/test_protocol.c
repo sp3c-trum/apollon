@@ -64,6 +64,7 @@ static protocol_track sample_track(void)
         .channels = 2,
         .bits_per_sample = 16,
         .codec = "flac",
+        .replaygain = {.applied = true, .db = -6.5, .mode = PROTOCOL_REPLAYGAIN_USED_ALBUM},
     };
     return t;
 }
@@ -76,6 +77,9 @@ static int check_track(const protocol_track *got, const protocol_track *want)
     CHECK(got->channels == want->channels);
     CHECK(got->bits_per_sample == want->bits_per_sample);
     CHECK(strcmp(got->codec, want->codec) == 0);
+    CHECK(got->replaygain.applied == want->replaygain.applied);
+    CHECK(got->replaygain.db == want->replaygain.db);
+    CHECK(got->replaygain.mode == want->replaygain.mode);
     return 0;
 }
 
@@ -679,7 +683,7 @@ static const char *const doc_examples[] = {
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"playing\",\"position_ms\":61500,\"volume\":80,"
     "\"queue_index\":0,\"queue_length\":2,\"track\":{\"uri\":\"local:C:/Muzyka/Łąka/"
     "żółw.flac\",\"duration_ms\":215000,\"sample_rate\":44100,\"channels\":2,\"bits_per_sample\":"
-    "16,\"codec\":\"flac\"}}}",
+    "16,\"codec\":\"flac\",\"replaygain_db\":-6.5,\"replaygain_mode\":\"album\"}}}",
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":100,"
     "\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
     "{\"id\":20,\"cmd\":\"library_add_folder\",\"args\":{\"path\":\"C:/Muzyka/Łąka\"}}",
@@ -697,7 +701,9 @@ static const char *const doc_examples[] = {
     "{\"event\":\"state_changed\",\"state\":\"paused\"}",
     "{\"event\":\"track_changed\",\"queue_index\":1,\"track\":{\"uri\":\"local:C:/Muzyka/"
     "b.mp3\",\"duration_ms\":-1,\"sample_rate\":48000,\"channels\":2,\"bits_per_sample\":0,"
-    "\"codec\":\"mp3\"}}",
+    "\"codec\":\"mp3\",\"replaygain_db\":0.0,\"replaygain_mode\":null}}",
+    "{\"event\":\"replaygain_changed\",\"replaygain_db\":-4.25,\"replaygain_mode\":\"track\"}",
+    "{\"event\":\"replaygain_changed\",\"replaygain_db\":null,\"replaygain_mode\":null}",
     "{\"event\":\"track_changed\",\"queue_index\":-1,\"track\":null}",
     "{\"event\":\"position\",\"position_ms\":61750,\"duration_ms\":215000}",
     "{\"event\":\"volume_changed\",\"volume\":80}",
@@ -734,19 +740,27 @@ static const char *const doc_examples[] = {
     "{\"id\":5,\"cmd\":\"seek\",\"args\":{\"position_ms\":61500}}",
     "{\"id\":50,\"cmd\":\"settings_get\"}",
     "{\"id\":50,\"ok\":true,\"result\":{\"settings\":{\"prev_restart_ms\":3000,\"restore_queue\":"
-    "true,\"output_device\":null}}}",
+    "true,\"output_device\":null,\"replaygain\":\"auto\",\"replaygain_preamp_db\":0.0,"
+    "\"replaygain_untagged_db\":0.0}}}",
     "{\"id\":51,\"cmd\":\"settings_set\",\"args\":{\"key\":\"prev_restart_ms\",\"value\":5000}}",
     "{\"id\":52,\"cmd\":\"settings_set\",\"args\":{\"key\":\"restore_queue\",\"value\":false}}",
     "{\"id\":53,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\",\"value\":\"{0.0.0."
     "00000000}.{a1}\"}}",
     "{\"id\":54,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\",\"value\":null}}",
+    "{\"id\":56,\"cmd\":\"settings_set\",\"args\":{\"key\":\"replaygain\",\"value\":"
+    "\"album\"}}",
+    "{\"id\":57,\"cmd\":\"settings_set\",\"args\":{\"key\":\"replaygain_preamp_db\",\"value\":"
+    "1.5}}",
+    "{\"id\":58,\"cmd\":\"settings_set\",\"args\":{\"key\":\"replaygain_untagged_db\","
+    "\"value\":-8.0}}",
     "{\"id\":55,\"cmd\":\"audio_devices\"}",
     "{\"id\":55,\"ok\":true,\"result\":{\"devices\":[{\"id\":\"{0.0.0.00000000}.{a1}\",\"name\":"
     "\"Słuchawki (USB)\",\"default\":false}]}}",
     "{\"id\":5,\"ok\":false,\"error\":{\"code\":\"bad_args\",\"message\":\"position_ms musi być "
     "liczbą >= 0\"}}",
     "{\"event\":\"settings_changed\",\"settings\":{\"prev_restart_ms\":5000,\"restore_queue\":true,"
-    "\"output_device\":null},\"device_lost\":false}",
+    "\"output_device\":null,\"replaygain\":\"auto\",\"replaygain_preamp_db\":0.0,"
+    "\"replaygain_untagged_db\":0.0},\"device_lost\":false}",
     "{\"id\":40,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/b.mp3\"],"
     "\"position\":1}}",
     "{\"id\":40,\"ok\":true,\"result\":{\"added\":1}}",
@@ -894,6 +908,22 @@ static int test_playlist_messages(void)
         {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\"}}",
          PROTOCOL_ERR_ARGS},
         {"{\"event\":\"settings_changed\",\"device_lost\":false}", PROTOCOL_ERR_MESSAGE},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"replaygain\",\"value\":\"smart\"}"
+         "}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"replaygain_preamp_db\",\"value\":"
+         "6.5}}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"replaygain_preamp_db\",\"value\":"
+         "\"3\"}}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"replaygain_untagged_db\","
+         "\"value\":-15.5}}",
+         PROTOCOL_ERR_ARGS},
+        {"{\"event\":\"replaygain_changed\",\"replaygain_db\":-1,\"replaygain_mode\":\"x\"}",
+         PROTOCOL_ERR_MESSAGE},
+        {"{\"event\":\"replaygain_changed\",\"replaygain_db\":null,\"replaygain_mode\":\"album\"}",
+         PROTOCOL_ERR_MESSAGE},
     };
     for (size_t i = 0; i < G_N_ELEMENTS(bad_settings); i++)
         CHECK(parse_str(bad_settings[i].line, &got) == bad_settings[i].rc);
@@ -902,6 +932,22 @@ static int test_playlist_messages(void)
                     &got) == PROTOCOL_OK);
     CHECK(got->u.command.setting_key == PROTOCOL_SETTING_PREV_RESTART_MS &&
           got->u.command.setting.prev_restart_ms == 0);
+    protocol_message_free(got);
+    got = NULL;
+    /* Liczba całkowita też jest liczbą dB; brzeg zakresu dozwolony. */
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":"
+                    "\"replaygain_untagged_db\",\"value\":-15}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(got->u.command.setting.replaygain_untagged_db == -15.0);
+    protocol_message_free(got);
+    got = NULL;
+    /* Utwór od starszego demona: bez pól ReplayGain. */
+    CHECK(parse_str("{\"event\":\"track_changed\",\"queue_index\":0,\"track\":{\"uri\":"
+                    "\"local:C:/a.flac\",\"duration_ms\":1,\"sample_rate\":1,\"channels\":1,"
+                    "\"bits_per_sample\":1,\"codec\":\"flac\"}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(!got->u.event.track.replaygain.applied &&
+          got->u.event.track.replaygain.mode == PROTOCOL_REPLAYGAIN_USED_NONE);
     protocol_message_free(got);
     got = NULL;
     return 0;

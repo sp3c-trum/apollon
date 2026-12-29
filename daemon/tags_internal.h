@@ -24,8 +24,14 @@ bool tags_parse_pair(const char *text, int *number, int *total);
 /* Rok: pierwsza samodzielna liczba czterocyfrowa 1000–2999; 0 = brak. */
 int tags_parse_year(const char *text);
 
-/* ReplayGain: "-6.50 dB" -> -6.5, "0.988" -> 0.988; NAN, gdy to nie liczba. */
+/*
+ * Zysk ReplayGain w dB: "-6.50 dB", "-6,50 dB", "+1.25db", "3". NAN, gdy to nie
+ * liczba, coś poza "dB" stoi za nią albo |zysk| > 60 dB.
+ */
 double tags_parse_gain(const char *text);
+
+/* Szczyt ReplayGain (współczynnik amplitudy, "0.988" albo "0,988"): 0 < x <= 100; inaczej NAN. */
+double tags_parse_peak(const char *text);
 
 /*
  * Tytuł z nazwy pliku bez rozszerzenia: zdejmuje numer ścieżki z początku

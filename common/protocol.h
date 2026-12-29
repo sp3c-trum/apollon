@@ -94,6 +94,7 @@ typedef enum {
     PROTOCOL_EVENT_QUEUE_CHANGED,
     PROTOCOL_EVENT_PLAYLISTS_CHANGED,
     PROTOCOL_EVENT_SETTINGS_CHANGED,
+    PROTOCOL_EVENT_REPLAYGAIN_CHANGED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -157,6 +158,21 @@ typedef enum {
 /* lyrics_get: ile bajtów JSON-a mogą zająć linie tekstu; dalsze demon odcina. */
 #define PROTOCOL_LYRICS_BYTES ((size_t)768 * 1024)
 
+/* Z którego tagu ReplayGain wzięto wzmocnienie. */
+typedef enum {
+    PROTOCOL_REPLAYGAIN_USED_NONE, /* null: wyłączone albo utwór bez tagów */
+    PROTOCOL_REPLAYGAIN_USED_TRACK,
+    PROTOCOL_REPLAYGAIN_USED_ALBUM,
+    PROTOCOL_REPLAYGAIN_USED_COUNT,
+} protocol_replaygain_used;
+
+/* Wzmocnienie zastosowane do utworu (pola replaygain_db i replaygain_mode). */
+typedef struct {
+    bool applied; /* false: replaygain_db = null (wyłączone albo utwór jeszcze nieotwarty) */
+    double db;
+    protocol_replaygain_used mode;
+} protocol_replaygain;
+
 typedef struct {
     const char *uri;
     int64_t duration_ms; /* -1 = nieznany */
@@ -164,6 +180,7 @@ typedef struct {
     int channels;
     int bits_per_sample; /* 0 dla kodeków stratnych */
     const char *codec;
+    protocol_replaygain replaygain;
 } protocol_track;
 
 /* Folder biblioteki (wynik library_add_folder i library_folders). */
@@ -189,19 +206,43 @@ typedef enum {
     PROTOCOL_SETTING_PREV_RESTART_MS,
     PROTOCOL_SETTING_RESTORE_QUEUE,
     PROTOCOL_SETTING_OUTPUT_DEVICE,
+    PROTOCOL_SETTING_REPLAYGAIN,
+    PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB,
+    PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB,
     PROTOCOL_SETTING_COUNT,
 } protocol_setting;
+
+/* Tryb ReplayGain (ustawienie replaygain). */
+typedef enum {
+    PROTOCOL_REPLAYGAIN_OFF,
+    PROTOCOL_REPLAYGAIN_TRACK,
+    PROTOCOL_REPLAYGAIN_ALBUM,
+    PROTOCOL_REPLAYGAIN_AUTO, /* album, gdy sąsiad w kolejce jest z tego samego albumu */
+    PROTOCOL_REPLAYGAIN_COUNT,
+} protocol_replaygain_mode;
+
+/* Zakresy ustawień w dB. */
+#define PROTOCOL_PREAMP_MIN_DB (-6.0)
+#define PROTOCOL_PREAMP_MAX_DB 6.0
+#define PROTOCOL_UNTAGGED_MIN_DB (-15.0)
+#define PROTOCOL_UNTAGGED_MAX_DB 6.0
 
 typedef struct {
     /* 0 (prev zawsze przechodzi do poprzedniego), 3000 albo 5000 */
     int prev_restart_ms;
     bool restore_queue;
     const char *output_device; /* id z audio_devices; NULL = domyślne systemu (null) */
+    protocol_replaygain_mode replaygain;
+    double replaygain_preamp_db;   /* dodawane do zysku z tagów */
+    double replaygain_untagged_db; /* zamiast zysku dla plików bez tagów */
 } protocol_settings;
 
 /* Wartości, dopóki nikt ich nie zmienił. */
 #define PROTOCOL_SETTINGS_DEFAULT                                                                  \
-    ((protocol_settings){.prev_restart_ms = 3000, .restore_queue = true, .output_device = NULL})
+    ((protocol_settings){.prev_restart_ms = 3000,                                                  \
+                         .restore_queue = true,                                                    \
+                         .output_device = NULL,                                                    \
+                         .replaygain = PROTOCOL_REPLAYGAIN_AUTO})
 
 /* Urządzenie wyjściowe (wynik audio_devices). */
 typedef struct {
@@ -419,6 +460,9 @@ typedef struct {
      * zniknęło i demon sam wrócił na domyślne systemu */
     protocol_settings settings;
     bool device_lost;
+
+    /* replaygain_changed: nowe wzmocnienie bieżącego utworu */
+    protocol_replaygain replaygain;
 } protocol_event;
 
 typedef struct {
@@ -507,6 +551,9 @@ protocol_error_code protocol_error_from_result(int result);
 const char *protocol_cmd_name(protocol_cmd cmd);
 const char *protocol_event_name(protocol_event_type type);
 const char *protocol_setting_name(protocol_setting key);
+const char *protocol_replaygain_mode_name(protocol_replaygain_mode mode);
+/* false (i *out bez zmian), gdy nazwa nieznana. */
+bool protocol_replaygain_mode_from_name(const char *name, protocol_replaygain_mode *out);
 const char *protocol_role_name(protocol_role role);
 const char *protocol_state_name(protocol_state state);
 const char *protocol_error_name(protocol_error_code code);

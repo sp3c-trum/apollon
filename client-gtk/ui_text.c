@@ -634,12 +634,19 @@ char *ui_text_channels(int channels)
     return g_strdup_printf(ngettext("%d kanał", "%d kanałów", plural_of(channels)), channels);
 }
 
-char *ui_text_replaygain(double gain_db)
+char *ui_text_replaygain(const protocol_replaygain *g)
 {
-    char *value = decimal(gain_db < 0 ? -gain_db : gain_db, FALSE);
+    if (g == NULL || !g->applied || (g->mode == PROTOCOL_REPLAYGAIN_USED_NONE && g->db == 0.0))
+        return NULL;
+    char *value = decimal(g->db < 0 ? -g->db : g->db, FALSE);
     /* Translators: plakietka ReplayGain; %s to wartość ze znakiem, np. "−6,5". */
-    char *signed_value = g_strconcat(gain_db < 0 ? "−" : "+", value, NULL);
-    char *text = g_strdup_printf(_("ReplayGain %s dB"), signed_value);
+    const char *sign = strcmp(value, "0,0") == 0 ? "" : g->db < 0 ? "−" : "+";
+    char *signed_value = g_strconcat(sign, value, NULL);
+    const char *format = g->mode == PROTOCOL_REPLAYGAIN_USED_ALBUM ? _("ReplayGain %s dB · album")
+                         : g->mode == PROTOCOL_REPLAYGAIN_USED_TRACK
+                             ? _("ReplayGain %s dB · utwór")
+                             : _("ReplayGain %s dB · bez tagów");
+    char *text = g_strdup_printf(format, signed_value);
     g_free(signed_value);
     g_free(value);
     return text;

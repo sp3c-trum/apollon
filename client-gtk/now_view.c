@@ -258,11 +258,6 @@ static void on_detail(GObject *source, GAsyncResult *res, gpointer user)
     const gboolean found = j->rc == LIBRARY_QUERY_OK && j->detail.found;
     self->disc_tracks = found ? j->detail.disc_tracks : 0;
     update_position_label(self);
-    char *rg = found && !isnan(j->detail.rg_track_gain)
-                   ? ui_text_replaygain(j->detail.rg_track_gain)
-                   : NULL;
-    set_badge(self->rg_badge, rg);
-    g_free(rg);
 }
 
 static void cancel_detail(ApollonNowView *self)
@@ -425,6 +420,14 @@ static void set_text_visible(GtkLabel *label, const char *text)
     gtk_widget_set_visible(GTK_WIDGET(label), text != NULL && text[0] != '\0');
 }
 
+void apollon_now_view_set_replaygain(ApollonNowView *view, const protocol_replaygain *g)
+{
+    g_return_if_fail(APOLLON_IS_NOW_VIEW(view));
+    char *text = ui_text_replaygain(g);
+    set_badge(view->rg_badge, text);
+    g_free(text);
+}
+
 void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *track,
                                 ApollonTrackItem *item)
 {
@@ -437,7 +440,6 @@ void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *trac
                                               track != NULL ? track->duration_ms : -1);
         apollon_lyrics_view_set_track(view->lyrics_view, uri);
         view->detail_ready = FALSE;
-        set_badge(view->rg_badge, NULL);
     }
 
     const char *title = item != NULL ? apollon_track_item_get_title(item) : NULL;
@@ -480,7 +482,7 @@ void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *trac
     gtk_label_set_markup(view->header_label, header);
     g_free(header);
 
-    /* Plakietki: kodek, próbkowanie, kanały (ReplayGain z bazy w load_detail). */
+    /* Plakietki: kodek, próbkowanie, kanały (ReplayGain: to, co stosuje demon). */
     char *codec = track != NULL && track->codec != NULL ? g_ascii_strup(track->codec, -1) : NULL;
     set_badge(view->codec_badge, codec);
     g_free(codec);
@@ -494,6 +496,7 @@ void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *trac
     char *channels = track != NULL ? ui_text_channels(track->channels) : NULL;
     set_badge(view->channels_badge, channels);
     g_free(channels);
+    apollon_now_view_set_replaygain(view, track != NULL ? &track->replaygain : NULL);
 
     const char *hash = item != NULL ? apollon_track_item_get_cover(item) : NULL;
     if (g_strcmp0(hash, view->cover_hash) != 0) {

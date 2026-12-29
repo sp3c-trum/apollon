@@ -31,6 +31,26 @@ enum {
 
 typedef struct player player;
 
+/*
+ * Wzmocnienie utworu (ReplayGain), mnożnik > 0. Odtwarzacz stosuje je do próbek
+ * przed buforem, więc zmiana między utworami wypada dokładnie na ich granicy;
+ * głośność (player_set_volume) działa osobno.
+ *
+ * probe (może być NULL): wołane najwyżej raz z wątku dekodującego, zanim
+ * pierwsza próbka utworu trafi do bufora — wolno w nim czytać plik. Jego wynik
+ * zastępuje `gain`, chyba że w międzyczasie przyszło player_set_gains().
+ *
+ * release (może być NULL): odtwarzacz przejmuje `user` od chwili wywołania
+ * player_open_on() / player_set_next(), także nieudanego, i oddaje go dokładnie
+ * raz, z dowolnego wątku.
+ */
+typedef struct player_gain {
+    float gain;
+    float (*probe)(void *user, const char *path);
+    void (*release)(void *user);
+    void *user;
+} player_gain;
+
 typedef enum player_state {
     PLAYER_PAUSED,  /* stoi; po otwarciu pliku odtwarzacz jest w tym stanie */
     PLAYER_PLAYING, /* gra */
@@ -77,8 +97,10 @@ int player_open(const char *path, const char *output_backend, player **out);
  * Jak player_open(), na wybranym urządzeniu (id z output_devices(); NULL =
  * domyślne systemu). Gdy go nie ma — także później, w trakcie grania —
  * odtwarzacz przechodzi na domyślne i ustawia player_status.device_lost.
+ * `gain` jak w player_gain; NULL = bez zmiany (1.0).
  */
-int player_open_on(const char *path, const char *output_backend, const char *device, player **out);
+int player_open_on(const char *path, const char *output_backend, const char *device,
+                   const player_gain *gain, player **out);
 
 /*
  * Przenosi dźwięk na inne urządzenie (NULL = domyślne systemu), w trakcie
@@ -122,8 +144,19 @@ int player_set_volume(player *p, float gain);
  * PLAYER_ERR_NEXT: inna częstotliwość albo liczba kanałów, następny jest już
  * ustawiony albo bieżący utwór jest już cały zdekodowany (wtedy skończy się
  * zwyczajnie). Błędy pliku jak w player_open(). Po błędzie nic się nie zmienia.
+ * `gain` jak w player_gain; NULL = bez zmiany (1.0).
  */
-int player_set_next(player *p, const char *path);
+int player_set_next(player *p, const char *path, const player_gain *gain);
+
+/*
+ * Zmienia wzmocnienie utworu, który słychać, i przygotowanego następnego (<= 0
+ * albo NaN: to zostaje bez zmian). Bieżący brzmi inaczej od razu, bez czekania na
+ * opróżnienie bufora, z rampą na jeden bufor wyjścia jak przy głośności.
+ *
+ * `serial` to player_status.track_serial, dla którego policzono wartości:
+ * PLAYER_ERR_NEXT, gdy odtwarzacz przeszedł już dalej (nic się nie zmienia).
+ */
+int player_set_gains(player *p, uint64_t serial, float current, float next);
 
 /*
  * Odwołuje przygotowany następny utwór. Jeśli jego początek był już w buforze,

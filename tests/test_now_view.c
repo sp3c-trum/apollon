@@ -189,7 +189,12 @@ static void play(ctx *c, const char *name)
                               .sample_rate = 96000,
                               .bits_per_sample = 24,
                               .channels = 2,
-                              .codec = "flac"};
+                              .codec = "flac",
+                              .replaygain = {.applied = true,
+                                             .db = strcmp(name, "a1") == 0 ? -7.25 : 0.0,
+                                             .mode = strcmp(name, "a1") == 0
+                                                         ? PROTOCOL_REPLAYGAIN_USED_ALBUM
+                                                         : PROTOCOL_REPLAYGAIN_USED_NONE}};
     ApollonTrackItem *item = apollon_library_find_track(c->lib, uri);
     apollon_player_bar_set_state(bar, PROTOCOL_STATE_PLAYING);
     apollon_now_view_set_state(view, PROTOCOL_STATE_PLAYING);
@@ -472,7 +477,7 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     CHECK(is_open(win));
     CHECK(gtk_widget_get_sensitive(child(win, "lyrics_toggle")));
 
-    /* Etykiety: album dwupłytowy, liczba utworów płyty i ReplayGain z bazy. */
+    /* Etykiety: album dwupłytowy, liczba utworów płyty z bazy, ReplayGain od demona. */
     reads_req r1 = {view, 1};
     CHECK(spin_until(detail_read, &r1, 10000));
     CHECK(strcmp(text_of(win, "title_label"), "Sygnał") == 0);
@@ -482,7 +487,16 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     CHECK(strcmp(text_of(win, "codec_badge"), "FLAC") == 0);
     CHECK(strcmp(text_of(win, "format_badge"), "24 bit / 96 kHz") == 0);
     CHECK(strcmp(text_of(win, "channels_badge"), "Stereo") == 0);
-    CHECK(shown(win, "rg_badge") && strcmp(text_of(win, "rg_badge"), "ReplayGain −6,5 dB") == 0);
+    CHECK(shown(win, "rg_badge") &&
+          strcmp(text_of(win, "rg_badge"), "ReplayGain −7,2 dB · album") == 0);
+    /* Zmiana ustawień w trakcie: sama plakietka; wyłączenie ją chowa. */
+    apollon_now_view_set_replaygain(
+        view, &(protocol_replaygain){
+                  .applied = true, .db = -3.5, .mode = PROTOCOL_REPLAYGAIN_USED_TRACK});
+    CHECK(shown(win, "rg_badge") &&
+          strcmp(text_of(win, "rg_badge"), "ReplayGain −3,5 dB · utwór") == 0);
+    apollon_now_view_set_replaygain(view, &(protocol_replaygain){0});
+    CHECK(!shown(win, "rg_badge"));
     CHECK(strcmp(text_of(win, "artist_label"), "Pasmo") == 0);
     CHECK(strcmp(text_of(win, "year_label"), "· 2024") == 0);
     apollon_now_view_set_position(view, 134000, 278000);

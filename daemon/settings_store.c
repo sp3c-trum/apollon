@@ -18,6 +18,20 @@ typedef struct {
     char *value;
 } item;
 
+/* Liczba z kropką niezależnie od ustawień regionalnych. */
+static char *db_text(double value)
+{
+    char buf[G_ASCII_DTOSTR_BUF_SIZE];
+    return g_strdup(g_ascii_dtostr(buf, sizeof(buf), value));
+}
+
+static bool parse_db(const char *text, double *out)
+{
+    char *end = NULL;
+    *out = g_ascii_strtod(text, &end);
+    return end != text && *end == '\0';
+}
+
 /* Wartość ustawienia jako tekst do bazy; domyślne urządzenie to pusty napis. */
 static char *value_text(protocol_setting key, const protocol_settings *s)
 {
@@ -28,6 +42,12 @@ static char *value_text(protocol_setting key, const protocol_settings *s)
         return g_strdup(s->restore_queue ? "true" : "false");
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         return g_strdup(s->output_device != NULL ? s->output_device : "");
+    case PROTOCOL_SETTING_REPLAYGAIN:
+        return g_strdup(protocol_replaygain_mode_name(s->replaygain));
+    case PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB:
+        return db_text(s->replaygain_preamp_db);
+    case PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB:
+        return db_text(s->replaygain_untagged_db);
     default:
         return NULL;
     }
@@ -51,6 +71,18 @@ static bool apply_text(protocol_setting key, const char *text, protocol_settings
         break;
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         next.output_device = text[0] != '\0' ? text : NULL;
+        break;
+    case PROTOCOL_SETTING_REPLAYGAIN:
+        if (!protocol_replaygain_mode_from_name(text, &next.replaygain))
+            return false;
+        break;
+    case PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB:
+        if (!parse_db(text, &next.replaygain_preamp_db))
+            return false;
+        break;
+    case PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB:
+        if (!parse_db(text, &next.replaygain_untagged_db))
+            return false;
         break;
     default:
         return false;

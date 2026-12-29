@@ -56,6 +56,7 @@
 #include "player.h"
 #include "queue_store.h"
 #include "settings_store.h"
+#include "tags.h"
 #include "version.h"
 
 static void print_usage(void)
@@ -194,12 +195,16 @@ static int run_play(const char *path, const char *backend)
 
 #define EXIT_ALREADY_RUNNING 3
 
+/* Tyle najwyżej czeka kontroler na zajętą bazę; potem utwór gra jak bez tagów. */
+#define GAIN_DB_TIMEOUT_MS 50
+
 /* Serwer, kontroler i biblioteka znają się tylko przez te funkcje. */
 typedef struct {
     ipc_server *server;
     controller *ctl;
     lyrics *lyrics;
     library *lib;                   /* NULL: biblioteka niedostępna */
+    db *gain_db;                    /* odczyt ReplayGain przez kontroler; NULL: bez bazy */
     history *history;               /* NULL: bez biblioteki nie ma też historii */
     queue_store *queue_store;       /* NULL: kolejka nie jest zapamiętywana */
     settings_store *settings_store; /* NULL: ustawienia żyją tylko w tym procesie */
@@ -330,6 +335,25 @@ static void on_save(void *user, const controller_saved *saved)
     queue_store_save(ctx->queue_store, saved);
 }
 
+/*
+ * Wątek kontrolera: jeden wiersz po kluczu. Własne połączenie tylko do odczytu —
+ * w WAL nie czeka na pisarzy, a db_lock biblioteki bywa zajęte na długo.
+ */
+static bool on_track_gain(void *user, const char *uri, replaygain_track *out)
+{
+    daemon_ctx *ctx = user;
+    bool found = false;
+    return ctx->gain_db != NULL && db_track_replaygain(ctx->gain_db, uri, out, &found) == DB_OK &&
+           found;
+}
+
+/* Wątek dekodujący: plik spoza biblioteki, więc prosto z tagów. */
+static bool on_file_gain(void *user, const char *path, replaygain_tags *out)
+{
+    (void)user;
+    return tags_read_replaygain(path, out) == TAGS_OK;
+}
+
 /* Wątek kontrolera: zapis robi wątek settings_store. */
 static void on_setting(void *user, protocol_setting key, const protocol_settings *now)
 {
@@ -423,6 +447,10 @@ static void open_library(const daemon_options *o, daemon_ctx *ctx)
     if (rc == LIBRARY_OK) {
         logfile_write(LOGFILE_INFO, "biblioteka: %s (schemat %d)", path, DB_SCHEMA_VERSION);
         ctx->lib = lib;
+        if (db_open(path, DB_READ_ONLY, &ctx->gain_db) == DB_OK)
+            db_set_busy_timeout(ctx->gain_db, GAIN_DB_TIMEOUT_MS);
+        else
+            report(o, LOGFILE_WARNING, "ReplayGain bez danych z biblioteki (%s)", path);
         if (history_new(path, &ctx->history) != HISTORY_OK)
             report(o, LOGFILE_WARNING, "historia odsłuchań niedostępna (%s)", path);
         if (settings_store_new(path, &ctx->settings, &ctx->settings_store) != SETTINGS_STORE_OK)
@@ -497,6 +525,8 @@ static int run_daemon(const daemon_options *o)
         .played = on_played,
         .save = ctx.queue_store != NULL ? on_save : NULL,
         .setting = on_setting,
+        .track_gain = on_track_gain,
+        .file_gain = on_file_gain,
         .settings = &ctx.settings,
         .user = &ctx,
     };
@@ -537,6 +567,7 @@ static int run_daemon(const daemon_options *o)
                 report(o, LOGFILE_WARNING, "zapamiętanej kolejki nie da się odtworzyć");
         }
         db_queue_clear(&ctx.saved_queue);
+        library_rescan_tags(ctx.lib);
         if (ipc_server_run(ctx.server) != IPC_SERVER_OK) {
             report(o, LOGFILE_ERROR, "błąd serwera IPC");
             exit_code = 1;
@@ -552,6 +583,7 @@ static int run_daemon(const daemon_options *o)
      */
     media_link_stop(ctx.media); /* koniec poleceń z nakładki przed końcem kontrolera */
     controller_free(ctx.ctl);
+    db_close(ctx.gain_db);
     queue_store_free(ctx.queue_store);
     settings_store_free(ctx.settings_store);
     g_free((char *)ctx.settings.output_device);

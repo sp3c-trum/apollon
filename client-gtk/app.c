@@ -973,6 +973,11 @@ static void player_volume(ApollonWindow *win, ApollonApp *self)
     apollon_now_view_set_volume(apollon_window_get_now_view(win), self->volume);
 }
 
+static void player_replaygain(ApollonWindow *win, ApollonApp *self)
+{
+    apollon_now_view_set_replaygain(apollon_window_get_now_view(win), &self->track.replaygain);
+}
+
 /*
  * Odczyt biblioteki po połączeniu. Przy pierwszym połączeniu odczyt ze startu
  * (migawka sprzed ułamka sekundy) wystarcza, jeśli się udał: późniejsze zmiany
@@ -1100,6 +1105,13 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->state_events++;
         self->volume = ev->volume;
         each_player(self, player_volume);
+        break;
+    case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
+        self->state_events++;
+        if (self->has_track) {
+            self->track.replaygain = ev->replaygain;
+            each_player(self, player_replaygain);
+        }
         break;
     case PROTOCOL_EVENT_QUEUE_CHANGED:
         /* Przy zamkniętym widoku tylko „nieaktualne”; pobranie przy otwarciu. */

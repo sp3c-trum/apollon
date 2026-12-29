@@ -6,6 +6,8 @@
  * <gapless_a.flac> <gapless_b.flac> <history_long.flac>
  * (1 s, 0,25 s, 5 s, para bez przerwy, 15 s). Wyjście null trzyma tempo prawdziwego odtwarzania.
  */
+#include <math.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +43,19 @@ static char *uri_15s;    /* 15 s: progi prev ponad 5 s */
 
 #define GAP_A_MS 1247
 #define GAP_B_MS 752
+
+/* Udawane tagi: pliki w bibliotece i poza nią (test_replaygain). */
+typedef struct {
+    const char *uri;
+    bool in_library;
+    replaygain_track track;
+} fake_tags;
+
+static fake_tags gain_table[8];
+static size_t gain_count;
+static GThread *gain_db_thread;             /* kto pytał o utwór z biblioteki */
+static _Atomic(GThread *) gain_file_thread; /* ...i kto czytał plik */
+static _Atomic unsigned gain_file_delay_ms;
 
 /* Zapis jednego wywołania callbacku. */
 typedef struct {
@@ -167,6 +182,38 @@ static void on_setting(void *user, protocol_setting key, const protocol_settings
     g_async_queue_push(h->settings, g_strdup(protocol_setting_name(key)));
 }
 
+static bool on_track_gain(void *user, const char *uri, replaygain_track *out)
+{
+    (void)user;
+    gain_db_thread = g_thread_self();
+    for (size_t i = 0; i < gain_count; i++) {
+        if (gain_table[i].in_library && strcmp(gain_table[i].uri, uri) == 0) {
+            *out = gain_table[i].track;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool on_file_gain(void *user, const char *path, replaygain_tags *out)
+{
+    (void)user;
+    atomic_store(&gain_file_thread, g_thread_self());
+    g_usleep((gulong)atomic_load(&gain_file_delay_ms) * 1000);
+    char *uri = NULL;
+    bool found = false;
+    if (protocol_uri_from_path(path, &uri) != PROTOCOL_OK)
+        return false;
+    for (size_t i = 0; i < gain_count && !found; i++) {
+        if (!gain_table[i].in_library && strcmp(gain_table[i].uri, uri) == 0) {
+            *out = gain_table[i].track.tags;
+            found = true;
+        }
+    }
+    g_free(uri);
+    return found;
+}
+
 /* `save`: czy podpiąć callback zapisu kolejki (większość testów bez). */
 static bool harness_init_full(harness *h, bool save, const protocol_settings *settings)
 {
@@ -183,6 +230,8 @@ static bool harness_init_full(harness *h, bool save, const protocol_settings *se
         .played = on_played,
         .save = save ? on_save : NULL,
         .setting = on_setting,
+        .track_gain = gain_count > 0 ? on_track_gain : NULL,
+        .file_gain = gain_count > 0 ? on_file_gain : NULL,
         .settings = settings,
         .user = h,
     };
@@ -2282,6 +2331,181 @@ out:
     return failed;
 }
 
+/* ---- ReplayGain ---------------------------------------------------------- */
+
+static protocol_command cmd_set_gain(protocol_setting key, protocol_replaygain_mode mode, double db)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_SETTINGS_SET);
+    c.setting_key = key;
+    c.setting.replaygain = mode;
+    c.setting.replaygain_preamp_db = db;
+    return c;
+}
+
+#define SET_MODE(mode) cmd_set_gain(PROTOCOL_SETTING_REPLAYGAIN, mode, 0.0)
+#define SET_PREAMP(db)                                                                             \
+    cmd_set_gain(PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB, PROTOCOL_REPLAYGAIN_OFF, db)
+
+static bool gain_is(const protocol_replaygain *g, bool applied, double db,
+                    protocol_replaygain_used mode)
+{
+    const bool good = g->applied == applied && g->mode == mode && fabs(g->db - db) < 1e-6;
+    if (!good)
+        fprintf(stderr, "wzmocnienie: %d, %.2f dB, tryb %d; miało być %d, %.2f dB, tryb %d\n",
+                g->applied, g->db, (int)g->mode, applied, db, (int)mode);
+    return good;
+}
+
+/* Wzmocnienie bieżącego utworu według status. */
+static bool status_gain(controller *ctl, double db, protocol_replaygain_used mode)
+{
+    protocol_response resp;
+    const bool good = run_cmd(ctl, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK &&
+                      resp.has_track && gain_is(&resp.track.replaygain, true, db, mode);
+    resp_clear(&resp);
+    return good;
+}
+
+/* Następne zdarzenie (poza position) danego rodzaju z danym wzmocnieniem. */
+static bool expect_gain(harness *h, protocol_event_type type, bool applied, double db,
+                        protocol_replaygain_used mode)
+{
+    record *r = next_record(h, false);
+    const bool good =
+        r != NULL && !r->is_playback && r->ev.type == type &&
+        gain_is(type == PROTOCOL_EVENT_TRACK_CHANGED ? &r->ev.track.replaygain : &r->ev.replaygain,
+                applied, db, mode);
+    if (r != NULL && !good)
+        fprintf(stderr, "zdarzenie %d zamiast %d\n", (int)r->ev.type, (int)type);
+    record_free(r);
+    return good;
+}
+
+static fake_tags tagged(const char *uri, bool in_library, double track, double album, int64_t id)
+{
+    return (fake_tags){.uri = uri,
+                       .in_library = in_library,
+                       .track = {.tags = {.track_gain = track,
+                                          .track_peak = 0.5,
+                                          .album_gain = album,
+                                          .album_peak = 0.5},
+                                 .album_id = id}};
+}
+
+#define ALBUM PROTOCOL_REPLAYGAIN_USED_ALBUM
+#define TRACK PROTOCOL_REPLAYGAIN_USED_TRACK
+#define UNTAGGED PROTOCOL_REPLAYGAIN_USED_NONE
+
+static int test_replaygain(void)
+{
+    int failed = 0;
+    gain_table[0] = tagged(uri_long, true, -3.0, -6.0, 1);
+    gain_table[1] = tagged(uri_short, true, -4.0, -6.0, 1);
+    gain_table[2] = tagged(uri_15s, true, -5.0, -9.0, 2);
+    gain_table[3] = tagged(uri_polish, false, -7.0, -8.0, 0); /* spoza biblioteki */
+    gain_count = 4;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    char *uris[] = {uri_long, uri_short, uri_15s, uri_polish};
+    CHECK(add(c, uris, 4));
+
+    /* auto: następny z tego samego albumu. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_TRACK_CHANGED, true, -6.0, ALBUM));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+
+    /* Edycja kolejki nie zmienia trybu grającego utworu, przedwzmocnienie też nie. */
+    int64_t second[] = {1};
+    CHECK(ok(c, cmd_remove(second, 1)));
+    CHECK(status_gain(c, -6.0, ALBUM));
+    CHECK(ok(c, SET_PREAMP(1.0)));
+    CHECK(g_async_queue_length(h.records) >= 2); /* oba przed odpowiedzią */
+    CHECK(expect_setting(&h, "replaygain_preamp_db", NULL, false));
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_REPLAYGAIN_CHANGED, true, -5.0, ALBUM));
+
+    CHECK(ok(c, SET_MODE(PROTOCOL_REPLAYGAIN_TRACK)));
+    CHECK(expect_setting(&h, "replaygain", NULL, false));
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_REPLAYGAIN_CHANGED, true, -2.0, TRACK));
+    /* Powrót do auto sprawdza sąsiadów od nowa: albumu już nie ma, więc bez zmiany. */
+    CHECK(ok(c, SET_MODE(PROTOCOL_REPLAYGAIN_AUTO)));
+    CHECK(expect_setting(&h, "replaygain", NULL, false));
+    CHECK(status_gain(c, -2.0, TRACK));
+    /* Ta sama wartość: bez zdarzenia. */
+    CHECK(ok(c, SET_PREAMP(1.0)));
+
+    /* Przygotowany następny ma już nowe ustawienia. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_TRACK_CHANGED, true, -4.0, TRACK));
+    CHECK(ok(c, SET_MODE(PROTOCOL_REPLAYGAIN_OFF)));
+    CHECK(expect_setting(&h, "replaygain", NULL, false));
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_REPLAYGAIN_CHANGED, false, 0.0, UNTAGGED));
+    CHECK(ok(c, SET_MODE(PROTOCOL_REPLAYGAIN_ALBUM)));
+    CHECK(expect_setting(&h, "replaygain", NULL, false));
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_REPLAYGAIN_CHANGED, true, -8.0, ALBUM));
+
+    /*
+     * Plik spoza biblioteki przy wolnym dysku: polecenie nie czeka na odczyt, a tagi
+     * czyta inny wątek niż kontroler. Najpierw „bez tagów”, potem prawdziwa wartość.
+     */
+    CHECK(ok(c, SET_MODE(PROTOCOL_REPLAYGAIN_TRACK)));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    drain(&h);
+    atomic_store(&gain_file_delay_ms, 400);
+    const gint64 t0 = g_get_monotonic_time();
+    CHECK(ok(c, cmd_play_index(2)));
+    CHECK(g_get_monotonic_time() - t0 < 300 * 1000);
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_TRACK_CHANGED, true, 0.0, UNTAGGED));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_REPLAYGAIN_CHANGED, true, -6.0, TRACK));
+    CHECK(atomic_load(&gain_file_thread) != NULL &&
+          atomic_load(&gain_file_thread) != gain_db_thread);
+
+    /* Zmiana ustawienia w trakcie odczytu: wynik liczony już z nowym. */
+    CHECK(ok(c, cmd_play_index(2)));
+    CHECK(ok(c, SET_PREAMP(-2.0)));
+    drain(&h);
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_REPLAYGAIN_CHANGED, true, -9.0, TRACK));
+    CHECK(status_gain(c, -9.0, TRACK));
+
+out:
+    atomic_store(&gain_file_delay_ms, 0);
+    harness_free(&h);
+    gain_count = 0;
+    return failed;
+}
+
+/* Przygotowany następny liczony od nowa po edycji kolejki, przejście gapless. */
+static int test_replaygain_next(void)
+{
+    int failed = 0;
+    gain_table[0] = tagged(uri_gap_a, true, -3.0, -6.0, 1);
+    gain_table[1] = tagged(uri_gap_b, true, -4.0, -9.0, 2);
+    gain_table[2] = tagged(uri_15s, true, -5.0, -9.0, 2);
+    gain_count = 3;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    char *uris[] = {uri_gap_a, uri_gap_b, uri_15s};
+    CHECK(add(c, uris, 3));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PLAY)));
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_TRACK_CHANGED, true, -3.0, TRACK));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    /* gap_b był przygotowany jako album (za nim ten sam); po usunięciu już nie. */
+    int64_t last[] = {2};
+    CHECK(ok(c, cmd_remove(last, 1)));
+    CHECK(expect_gain(&h, PROTOCOL_EVENT_TRACK_CHANGED, true, -4.0, TRACK));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 2));
+
+out:
+    harness_free(&h);
+    gain_count = 0;
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -2358,6 +2582,8 @@ int main(int argc, char **argv)
         test_prev_setting,
         test_device_switch,
         test_device_lost,
+        test_replaygain,
+        test_replaygain_next,
     };
     failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

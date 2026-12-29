@@ -19,6 +19,10 @@
 
 #define AVIO_BUFFER_SIZE 32768
 
+/* Wartości ReplayGain spoza tych granic to śmieci, nie pomiar. */
+#define RG_MAX_GAIN_DB 60.0
+#define RG_MAX_PEAK 100.0
+
 /*
  * Nazwy kluczy w kolejności pierwszeństwa. av_dict_get nie rozróżnia
  * wielkości liter. FFmpeg sam sprowadza Vorbis comments i ID3v2 do swoich
@@ -169,16 +173,59 @@ int tags_parse_year(const char *text)
     return 0;
 }
 
+/*
+ * Liczba dziesiętna z kropką albo przecinkiem, z odstępami wokół. *rest: to, co
+ * stoi za nią w `text`. NAN, gdy tekst nie zaczyna się od liczby.
+ */
+static double parse_decimal(const char *text, const char **rest)
+{
+    char number[32];
+    size_t n = 0;
+    const char *p = text;
+    while (g_ascii_isspace(*p))
+        p++;
+    /* Tylko znaki zwykłej liczby: strtod przyjąłby też "nan", "inf" i zapis szesnastkowy. */
+    for (; n + 1 < sizeof(number) && (g_ascii_isdigit(*p) || strchr("+-.,eE", *p) != NULL) &&
+           *p != '\0';
+         p++)
+        number[n++] = *p == ',' ? '.' : *p;
+    number[n] = '\0';
+    /* g_ascii_strtod: kropka dziesiętna niezależnie od ustawień regionalnych. */
+    char *end = NULL;
+    const double value = g_ascii_strtod(number, &end);
+    if (end == number || *end != '\0' || !isfinite(value))
+        return NAN;
+    while (g_ascii_isspace(*p))
+        p++;
+    *rest = p;
+    return value;
+}
+
+static bool only_space(const char *p)
+{
+    while (g_ascii_isspace(*p))
+        p++;
+    return *p == '\0';
+}
+
 double tags_parse_gain(const char *text)
 {
     if (text == NULL)
         return NAN;
-    char *end = NULL;
-    /* g_ascii_strtod: kropka dziesiętna niezależnie od ustawień regionalnych. */
-    const double value = g_ascii_strtod(text, &end);
-    if (end == text || !isfinite(value))
+    const char *rest = "";
+    const double value = parse_decimal(text, &rest);
+    if (g_ascii_strncasecmp(rest, "dB", 2) == 0)
+        rest += 2;
+    return only_space(rest) && fabs(value) <= RG_MAX_GAIN_DB ? value : NAN;
+}
+
+double tags_parse_peak(const char *text)
+{
+    if (text == NULL)
         return NAN;
-    return value;
+    const char *rest = "";
+    const double value = parse_decimal(text, &rest);
+    return only_space(rest) && value > 0.0 && value <= RG_MAX_PEAK ? value : NAN;
 }
 
 /* ---- Zgadywanie ze ścieżki ---------------------------------------------- */
@@ -439,12 +486,23 @@ static void read_pair(const AVFormatContext *fmt, const AVStream *st, const char
     }
 }
 
-static double read_gain(const AVFormatContext *fmt, const AVStream *st, const char *const *keys)
+static double read_number(const AVFormatContext *fmt, const AVStream *st, const char *const *keys,
+                          double (*parse)(const char *text))
 {
     char *text = lookup(fmt, st, keys);
-    const double value = tags_parse_gain(text);
+    const double value = parse(text);
     g_free(text);
     return value;
+}
+
+static replaygain_tags read_replaygain(const AVFormatContext *fmt, const AVStream *st)
+{
+    return (replaygain_tags){
+        .track_gain = read_number(fmt, st, KEYS_RG_TRACK_GAIN, tags_parse_gain),
+        .track_peak = read_number(fmt, st, KEYS_RG_TRACK_PEAK, tags_parse_peak),
+        .album_gain = read_number(fmt, st, KEYS_RG_ALBUM_GAIN, tags_parse_gain),
+        .album_peak = read_number(fmt, st, KEYS_RG_ALBUM_PEAK, tags_parse_peak),
+    };
 }
 
 static void read_metadata(const AVFormatContext *fmt, const AVStream *st, tags_info *t)
@@ -463,10 +521,11 @@ static void read_metadata(const AVFormatContext *fmt, const AVStream *st, tags_i
     read_pair(fmt, st, KEYS_TRACK, KEYS_TRACK_TOTAL, &t->track_no, &t->track_total);
     read_pair(fmt, st, KEYS_DISC, KEYS_DISC_TOTAL, &t->disc_no, &t->disc_total);
 
-    t->rg_track_gain = read_gain(fmt, st, KEYS_RG_TRACK_GAIN);
-    t->rg_track_peak = read_gain(fmt, st, KEYS_RG_TRACK_PEAK);
-    t->rg_album_gain = read_gain(fmt, st, KEYS_RG_ALBUM_GAIN);
-    t->rg_album_peak = read_gain(fmt, st, KEYS_RG_ALBUM_PEAK);
+    const replaygain_tags rg = read_replaygain(fmt, st);
+    t->rg_track_gain = rg.track_gain;
+    t->rg_track_peak = rg.track_peak;
+    t->rg_album_gain = rg.album_gain;
+    t->rg_album_peak = rg.album_peak;
 }
 
 /*
@@ -654,6 +713,35 @@ int tags_read(const char *path, const char *root, tags_info **out)
     *out = t;
 
 out:
+    file_close(&m);
+    return rc;
+}
+
+int tags_read_replaygain(const char *path, replaygain_tags *out)
+{
+    if (out == NULL)
+        return TAGS_ERR_INVAL;
+    *out = REPLAYGAIN_TAGS_NONE;
+    if (path == NULL || path[0] == '\0')
+        return TAGS_ERR_INVAL;
+
+    media_file m;
+    int rc = file_open(path, &m);
+    if (rc == TAGS_OK) {
+        /*
+         * Nie av_find_best_stream: bez avformat_find_stream_info pomija strumień,
+         * którego parametrów nie ma jeszcze w całości, a tu liczą się same tagi.
+         */
+        const AVStream *audio = NULL;
+        for (unsigned i = 0; i < m.fmt->nb_streams && audio == NULL; i++) {
+            if (m.fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
+                audio = m.fmt->streams[i];
+        }
+        if (audio != NULL)
+            *out = read_replaygain(m.fmt, audio);
+        else
+            rc = TAGS_ERR_FORMAT;
+    }
     file_close(&m);
     return rc;
 }

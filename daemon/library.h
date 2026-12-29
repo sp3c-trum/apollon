@@ -47,6 +47,15 @@ typedef struct library library;
 /* Otwiera bazę (RW, z migracjami) i uruchamia skaner. Zwolnić przez library_free(). */
 int library_new(const library_config *config, library **out);
 
+/*
+ * Raz po zmianie reguł odczytu tagów (TAGS_VERSION): gdy biblioteka nie przeszła
+ * jeszcze pełnego skanu z bieżącą wersją, zleca zwykły skan przyrostowy — pliki
+ * bez zmian tracą wtedy tylko czas na odczyt ReplayGain. Nie czeka. Skan
+ * przerwany albo bez końca powtórzy się przy następnym starcie. Bez folderów
+ * niczego nie zleca. Wołać, gdy callbacki mogą już przychodzić.
+ */
+void library_rescan_tags(library *lib);
+
 /* Czy to polecenie biblioteki (library_*, playlist_*). */
 bool library_handles(protocol_cmd cmd);
 

@@ -87,7 +87,17 @@ static int test_clean_and_parse(void)
 
     CHECK(near(tags_parse_gain("-6.50 dB"), -6.5));
     CHECK(near(tags_parse_gain("+1.25 dB"), 1.25));
-    CHECK(near(tags_parse_gain("0.988123"), 0.988123));
+    CHECK(near(tags_parse_gain("-6,50 dB"), -6.5));
+    CHECK(near(tags_parse_gain("  -6.5db "), -6.5));
+    CHECK(near(tags_parse_gain("3"), 3.0));
+    CHECK(near(tags_parse_gain("-60 dB"), -60.0) && isnan(tags_parse_gain("-60.1 dB")));
+    CHECK(isnan(tags_parse_gain("-6.5 dBx")) && isnan(tags_parse_gain("-6.5.1")));
+    CHECK(isnan(tags_parse_gain("nan")) && isnan(tags_parse_gain("inf")));
+    CHECK(near(tags_parse_peak("0.988123"), 0.988123) && near(tags_parse_peak("0,5"), 0.5));
+    CHECK(near(tags_parse_peak("1.25"), 1.25)); /* szczyt MP3 bywa ponad pełną skalą */
+    CHECK(isnan(tags_parse_peak("0")) && isnan(tags_parse_peak("-0.5")));
+    CHECK(isnan(tags_parse_peak("32767")) && isnan(tags_parse_peak("0.5 dB")));
+    CHECK(isnan(tags_parse_peak("")) && isnan(tags_parse_peak(NULL)));
     CHECK(isnan(tags_parse_gain("dB")));
     CHECK(isnan(tags_parse_gain("")));
     CHECK(isnan(tags_parse_gain(NULL)));
@@ -213,6 +223,7 @@ static int test_flac(const char *pl, const char *split, const char *comp, const 
     int failed = 0;
     tags_info *t = NULL;
     char *dir = NULL;
+    replaygain_tags rg;
 
     CHECK(tags_read(pl, NULL, &t) == TAGS_OK && t != NULL);
     CHECK(same_text(t->title, "Zażółć gęślą jaźń"));
@@ -248,7 +259,20 @@ static int test_flac(const char *pl, const char *split, const char *comp, const 
     CHECK(same_text(t->album_artist, "Różni wykonawcy"));
     CHECK(same_text(t->album, "Składanka"));
     CHECK(t->track_no == 7 && t->track_total == 0);
+    CHECK(near(t->rg_track_gain, -6.5) && near(t->rg_track_peak, 0.75));
+    CHECK(isnan(t->rg_album_gain) && isnan(t->rg_album_peak));
     g_clear_pointer(&t, tags_free);
+
+    /* Sam ReplayGain: te same wartości co przy pełnym odczycie. */
+    CHECK(tags_read_replaygain(pl, &rg) == TAGS_OK);
+    CHECK(near(rg.track_gain, -6.5) && near(rg.track_peak, 0.988123));
+    CHECK(near(rg.album_gain, -7.25) && near(rg.album_peak, 1.0));
+    CHECK(tags_read_replaygain(comp, &rg) == TAGS_OK);
+    CHECK(near(rg.track_gain, -6.5) && isnan(rg.album_gain));
+    CHECK(tags_read_replaygain(none, &rg) == TAGS_OK);
+    CHECK(isnan(rg.track_gain) && isnan(rg.track_peak) && isnan(rg.album_gain));
+    CHECK(tags_read_replaygain("nie-ma-takiego-pliku.flac", &rg) != TAGS_OK);
+    CHECK(isnan(rg.track_gain) && isnan(rg.album_peak));
 
     /* Bez tagów, katalog pliku jako katalog biblioteki: zgadnięty tylko tytuł. */
     dir = g_path_get_dirname(none);
@@ -283,6 +307,9 @@ static int test_mp3(const char *path, const char *label)
     CHECK(t->disc_no == 1 && t->disc_total == 2);
     CHECK(near(t->rg_track_gain, 1.25) && near(t->rg_track_peak, 0.5));
     CHECK(near(t->rg_album_gain, -0.75) && near(t->rg_album_peak, 0.9));
+    replaygain_tags rg;
+    CHECK(tags_read_replaygain(path, &rg) == TAGS_OK);
+    CHECK(near(rg.track_gain, 1.25) && near(rg.track_peak, 0.5) && near(rg.album_gain, -0.75));
     CHECK(same_text(t->codec, "mp3") && t->bits_per_sample == 0);
     CHECK(t->sample_rate == 44100 && t->channels == 2 && t->bitrate_kbps > 0);
     /* MP3 ma opóźnienie enkodera i dopełnienie ramki: długość tylko z grubsza. */

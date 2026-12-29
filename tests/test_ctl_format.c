@@ -184,6 +184,12 @@ static int test_format_output(void)
                                          "pozycja:   1:23 / 3:45\n"
                                          "głośność:  80\n"
                                          "format:    flac, 44100 Hz, 2 kan., 16 bit\n"));
+    r.track.replaygain =
+        (protocol_replaygain){.applied = true, .db = -6.5, .mode = PROTOCOL_REPLAYGAIN_USED_ALBUM};
+    char *gain = ctl_format_status(&r);
+    CHECK(strstr(gain, "16 bit\nReplayGain: -6,50 dB (album)\n") != NULL);
+    g_free(gain);
+    r.track.replaygain = (protocol_replaygain){0};
 
     /* Bieżący utwór jeszcze nie otwarty: bez formatu, długość nieznana. */
     r.state = PROTOCOL_STATE_STOPPED;
@@ -263,6 +269,11 @@ static int test_format_output(void)
     CHECK(text_is(ctl_format_event(&e), "playlista 7 zmieniona"));
     e.playlist_id = 0;
     CHECK(text_is(ctl_format_event(&e), "lista playlist zmieniona"));
+
+    e.type = PROTOCOL_EVENT_REPLAYGAIN_CHANGED;
+    CHECK(text_is(ctl_format_event(&e), "ReplayGain: wyłączony"));
+    e.replaygain = (protocol_replaygain){.applied = true, .db = 0.0};
+    CHECK(text_is(ctl_format_event(&e), "ReplayGain: +0,00 dB (bez tagów)"));
 
     e.type = PROTOCOL_EVENT_COUNT;
     CHECK(ctl_format_event(&e) == NULL);

@@ -48,6 +48,7 @@ apollond_core = static_library(
   'library.c',
   'queue.c',
   'queue_store.c',
+  'replaygain.c',
   'ringbuf.c',
   'scanner.c',
   'settings_store.c',

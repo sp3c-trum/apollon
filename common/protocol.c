@@ -63,12 +63,30 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_QUEUE_CHANGED] = "queue_changed",
     [PROTOCOL_EVENT_PLAYLISTS_CHANGED] = "playlists_changed",
     [PROTOCOL_EVENT_SETTINGS_CHANGED] = "settings_changed",
+    [PROTOCOL_EVENT_REPLAYGAIN_CHANGED] = "replaygain_changed",
 };
 
 static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
     [PROTOCOL_SETTING_PREV_RESTART_MS] = "prev_restart_ms",
     [PROTOCOL_SETTING_RESTORE_QUEUE] = "restore_queue",
     [PROTOCOL_SETTING_OUTPUT_DEVICE] = "output_device",
+    [PROTOCOL_SETTING_REPLAYGAIN] = "replaygain",
+    [PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB] = "replaygain_preamp_db",
+    [PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB] = "replaygain_untagged_db",
+};
+
+static const char *const replaygain_names[PROTOCOL_REPLAYGAIN_COUNT] = {
+    [PROTOCOL_REPLAYGAIN_OFF] = "off",
+    [PROTOCOL_REPLAYGAIN_TRACK] = "track",
+    [PROTOCOL_REPLAYGAIN_ALBUM] = "album",
+    [PROTOCOL_REPLAYGAIN_AUTO] = "auto",
+};
+
+/* USED_NONE to null, nie nazwa. */
+static const char *const replaygain_used_names[PROTOCOL_REPLAYGAIN_USED_COUNT] = {
+    [PROTOCOL_REPLAYGAIN_USED_NONE] = "",
+    [PROTOCOL_REPLAYGAIN_USED_TRACK] = "track",
+    [PROTOCOL_REPLAYGAIN_USED_ALBUM] = "album",
 };
 
 static const char *const role_names[PROTOCOL_ROLE_COUNT] = {
@@ -120,6 +138,22 @@ const char *protocol_event_name(protocol_event_type type)
 const char *protocol_setting_name(protocol_setting key)
 {
     return name_of(setting_names, PROTOCOL_SETTING_COUNT, (unsigned)key);
+}
+
+const char *protocol_replaygain_mode_name(protocol_replaygain_mode mode)
+{
+    return name_of(replaygain_names, PROTOCOL_REPLAYGAIN_COUNT, (unsigned)mode);
+}
+
+bool protocol_replaygain_mode_from_name(const char *name, protocol_replaygain_mode *out)
+{
+    for (int i = 0; name != NULL && i < PROTOCOL_REPLAYGAIN_COUNT; i++) {
+        if (strcmp(name, replaygain_names[i]) == 0) {
+            *out = (protocol_replaygain_mode)i;
+            return true;
+        }
+    }
+    return false;
 }
 
 const char *protocol_role_name(protocol_role role)
@@ -242,10 +276,25 @@ static bool in_range(int64_t value, int64_t lo, int64_t hi)
     return value >= lo && value <= hi;
 }
 
+/* Zakres z NaN daje false. */
+static bool db_in_range(double value, double lo, double hi)
+{
+    return value >= lo && value <= hi;
+}
+
+/* Górna granica tylko odrzuca śmieci: najwięcej daje tag 60 dB z przedwzmocnieniem. */
+static bool replaygain_valid(const protocol_replaygain *g)
+{
+    if (!g->applied)
+        return g->mode == PROTOCOL_REPLAYGAIN_USED_NONE;
+    return (unsigned)g->mode < PROTOCOL_REPLAYGAIN_USED_COUNT && db_in_range(g->db, -200.0, 200.0);
+}
+
 static bool track_valid(const protocol_track *t)
 {
     return protocol_uri_is_valid(t->uri) && in_range(t->duration_ms, -1, PROTOCOL_MAX_ID) &&
-           t->sample_rate >= 0 && t->channels >= 0 && t->bits_per_sample >= 0 && t->codec != NULL;
+           t->sample_rate >= 0 && t->channels >= 0 && t->bits_per_sample >= 0 && t->codec != NULL &&
+           replaygain_valid(&t->replaygain);
 }
 
 static bool uris_valid(const protocol_command *c)
@@ -280,7 +329,11 @@ bool protocol_settings_valid(const protocol_settings *s)
 {
     return s != NULL &&
            (s->prev_restart_ms == 0 || s->prev_restart_ms == 3000 || s->prev_restart_ms == 5000) &&
-           (s->output_device == NULL || s->output_device[0] != '\0');
+           (s->output_device == NULL || s->output_device[0] != '\0') &&
+           (unsigned)s->replaygain < PROTOCOL_REPLAYGAIN_COUNT &&
+           db_in_range(s->replaygain_preamp_db, PROTOCOL_PREAMP_MIN_DB, PROTOCOL_PREAMP_MAX_DB) &&
+           db_in_range(s->replaygain_untagged_db, PROTOCOL_UNTAGGED_MIN_DB,
+                       PROTOCOL_UNTAGGED_MAX_DB);
 }
 
 /* Tylko pole wskazane przez setting_key; reszta `setting` nie ma znaczenia. */
@@ -295,6 +348,15 @@ static bool setting_valid(const protocol_command *c)
         break;
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         s.output_device = c->setting.output_device;
+        break;
+    case PROTOCOL_SETTING_REPLAYGAIN:
+        s.replaygain = c->setting.replaygain;
+        break;
+    case PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB:
+        s.replaygain_preamp_db = c->setting.replaygain_preamp_db;
+        break;
+    case PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB:
+        s.replaygain_untagged_db = c->setting.replaygain_untagged_db;
         break;
     default:
         return false;
@@ -501,6 +563,8 @@ static bool event_valid(const protocol_event *e)
                in_range(e->playlists_version, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_EVENT_SETTINGS_CHANGED:
         return protocol_settings_valid(&e->settings);
+    case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
+        return replaygain_valid(&e->replaygain);
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -690,6 +754,31 @@ static int json_lookup(yyjson_val *v, const char *const *names, int count)
     return -1;
 }
 
+static bool json_double(yyjson_val *v, double *out)
+{
+    if (!yyjson_is_num(v))
+        return false;
+    *out = yyjson_get_num(v);
+    return true;
+}
+
+/* replaygain_db i replaygain_mode; brak pola (starszy demon) jak null. */
+static int parse_replaygain(yyjson_val *obj, protocol_replaygain *g)
+{
+    yyjson_val *db = yyjson_obj_get(obj, "replaygain_db");
+    yyjson_val *mode = yyjson_obj_get(obj, "replaygain_mode");
+    g->applied = db != NULL && !yyjson_is_null(db);
+    if (g->applied && !json_double(db, &g->db))
+        return PROTOCOL_ERR_MESSAGE;
+    if (mode == NULL || yyjson_is_null(mode))
+        return PROTOCOL_OK;
+    const int used = json_lookup(mode, replaygain_used_names, PROTOCOL_REPLAYGAIN_USED_COUNT);
+    if (used <= PROTOCOL_REPLAYGAIN_USED_NONE)
+        return PROTOCOL_ERR_MESSAGE;
+    g->mode = (protocol_replaygain_used)used;
+    return PROTOCOL_OK;
+}
+
 static int parse_track(yyjson_val *obj, protocol_track *t)
 {
     int rc = json_const_str(yyjson_obj_get(obj, "uri"), &t->uri, PROTOCOL_ERR_MESSAGE);
@@ -704,7 +793,7 @@ static int parse_track(yyjson_val *obj, protocol_track *t)
         !json_int(yyjson_obj_get(obj, "channels"), &t->channels) ||
         !json_int(yyjson_obj_get(obj, "bits_per_sample"), &t->bits_per_sample))
         return PROTOCOL_ERR_MESSAGE;
-    return PROTOCOL_OK;
+    return parse_replaygain(obj, &t->replaygain);
 }
 
 /* Pole "track": obiekt albo null. */
@@ -828,6 +917,19 @@ static int parse_setting(yyjson_val *args, protocol_command *c)
             return PROTOCOL_ERR_ARGS;
         c->setting.restore_queue = yyjson_get_bool(value);
         return PROTOCOL_OK;
+    case PROTOCOL_SETTING_REPLAYGAIN: {
+        const int mode = json_lookup(value, replaygain_names, PROTOCOL_REPLAYGAIN_COUNT);
+        if (mode < 0)
+            return PROTOCOL_ERR_ARGS;
+        c->setting.replaygain = (protocol_replaygain_mode)mode;
+        return PROTOCOL_OK;
+    }
+    case PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB:
+        return json_double(value, &c->setting.replaygain_preamp_db) ? PROTOCOL_OK
+                                                                    : PROTOCOL_ERR_ARGS;
+    case PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB:
+        return json_double(value, &c->setting.replaygain_untagged_db) ? PROTOCOL_OK
+                                                                      : PROTOCOL_ERR_ARGS;
     default:
         return json_opt_str(value, &c->setting.output_device, PROTOCOL_ERR_ARGS);
     }
@@ -1035,7 +1137,7 @@ static int parse_folder(yyjson_val *obj, protocol_folder *f)
     return json_const_str(yyjson_obj_get(obj, "path"), &f->path, PROTOCOL_ERR_MESSAGE);
 }
 
-/* {"prev_restart_ms","restore_queue","output_device" (napis albo null)}. */
+/* {"prev_restart_ms","restore_queue","output_device" (napis albo null),"replaygain*"}. */
 static int parse_settings(yyjson_val *obj, protocol_settings *s)
 {
     yyjson_val *restore = yyjson_obj_get(obj, "restore_queue");
@@ -1043,6 +1145,13 @@ static int parse_settings(yyjson_val *obj, protocol_settings *s)
         !yyjson_is_bool(restore))
         return PROTOCOL_ERR_MESSAGE;
     s->restore_queue = yyjson_get_bool(restore);
+    const int mode =
+        json_lookup(yyjson_obj_get(obj, "replaygain"), replaygain_names, PROTOCOL_REPLAYGAIN_COUNT);
+    if (mode < 0 ||
+        !json_double(yyjson_obj_get(obj, "replaygain_preamp_db"), &s->replaygain_preamp_db) ||
+        !json_double(yyjson_obj_get(obj, "replaygain_untagged_db"), &s->replaygain_untagged_db))
+        return PROTOCOL_ERR_MESSAGE;
+    s->replaygain = (protocol_replaygain_mode)mode;
     return json_opt_str(yyjson_obj_get(obj, "output_device"), &s->output_device,
                         PROTOCOL_ERR_MESSAGE);
 }
@@ -1359,6 +1468,9 @@ static int parse_event(yyjson_val *root, protocol_event *e)
         rc = parse_settings(yyjson_obj_get(root, "settings"), &e->settings);
         break;
     }
+    case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
+        rc = parse_replaygain(root, &e->replaygain);
+        break;
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -1435,6 +1547,20 @@ static void chk(bool *ok, bool result)
         *ok = false;
 }
 
+static void add_replaygain(yyjson_mut_doc *doc, yyjson_mut_val *obj, const protocol_replaygain *g,
+                           bool *ok)
+{
+    if (g->applied)
+        chk(ok, yyjson_mut_obj_add_real(doc, obj, "replaygain_db", g->db));
+    else
+        chk(ok, yyjson_mut_obj_add_null(doc, obj, "replaygain_db"));
+    if (g->mode != PROTOCOL_REPLAYGAIN_USED_NONE)
+        chk(ok,
+            yyjson_mut_obj_add_str(doc, obj, "replaygain_mode", replaygain_used_names[g->mode]));
+    else
+        chk(ok, yyjson_mut_obj_add_null(doc, obj, "replaygain_mode"));
+}
+
 static void add_track(yyjson_mut_doc *doc, yyjson_mut_val *obj, bool has_track,
                       const protocol_track *t, bool *ok)
 {
@@ -1450,6 +1576,7 @@ static void add_track(yyjson_mut_doc *doc, yyjson_mut_val *obj, bool has_track,
     chk(ok, yyjson_mut_obj_add_int(doc, track, "channels", t->channels));
     chk(ok, yyjson_mut_obj_add_int(doc, track, "bits_per_sample", t->bits_per_sample));
     chk(ok, yyjson_mut_obj_add_str(doc, track, "codec", t->codec));
+    add_replaygain(doc, track, &t->replaygain, ok);
     chk(ok, yyjson_mut_obj_add_val(doc, obj, "track", track));
 }
 
@@ -1579,6 +1706,13 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             chk(ok, yyjson_mut_obj_add_int(doc, args, "value", c->setting.prev_restart_ms));
         else if (c->setting_key == PROTOCOL_SETTING_RESTORE_QUEUE)
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.restore_queue));
+        else if (c->setting_key == PROTOCOL_SETTING_REPLAYGAIN)
+            chk(ok, yyjson_mut_obj_add_str(doc, args, "value",
+                                           replaygain_names[c->setting.replaygain]));
+        else if (c->setting_key == PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB)
+            chk(ok, yyjson_mut_obj_add_real(doc, args, "value", c->setting.replaygain_preamp_db));
+        else if (c->setting_key == PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB)
+            chk(ok, yyjson_mut_obj_add_real(doc, args, "value", c->setting.replaygain_untagged_db));
         else
             add_opt_str(doc, args, "value", c->setting.output_device, ok);
         break;
@@ -1597,6 +1731,11 @@ static void add_settings(yyjson_mut_doc *doc, yyjson_mut_val *obj, const protoco
     chk(ok, yyjson_mut_obj_add_int(doc, settings, "prev_restart_ms", s->prev_restart_ms));
     chk(ok, yyjson_mut_obj_add_bool(doc, settings, "restore_queue", s->restore_queue));
     add_opt_str(doc, settings, "output_device", s->output_device, ok);
+    chk(ok, yyjson_mut_obj_add_str(doc, settings, "replaygain", replaygain_names[s->replaygain]));
+    chk(ok,
+        yyjson_mut_obj_add_real(doc, settings, "replaygain_preamp_db", s->replaygain_preamp_db));
+    chk(ok, yyjson_mut_obj_add_real(doc, settings, "replaygain_untagged_db",
+                                    s->replaygain_untagged_db));
     chk(ok, yyjson_mut_obj_add_val(doc, obj, "settings", settings));
 }
 
@@ -1773,6 +1912,9 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
     case PROTOCOL_EVENT_SETTINGS_CHANGED:
         add_settings(doc, root, &e->settings, ok);
         chk(ok, yyjson_mut_obj_add_bool(doc, root, "device_lost", e->device_lost));
+        break;
+    case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
+        add_replaygain(doc, root, &e->replaygain, ok);
         break;
     case PROTOCOL_EVENT_COUNT:
         break;

@@ -2,12 +2,16 @@
  * Test odtwarzania bez przerw (gapless) na wyjściu "null".
  *
  * Argumenty: <gapless_full.flac> <gapless_a.flac> <gapless_b.flac>
- *            <sine_mono_48.flac> [<gapless_a.mp3> <gapless_b.mp3>]
+ *            <sine_mono_48.flac> <gain_a.flac> <gain_b.flac> <gain_full.flac>
+ *            [<gapless_a.mp3> <gapless_b.mp3>]
  *
  * gapless_a i gapless_b to jeden ciągły sinus pocięty na ramce 55000;
  * gapless_full — ten sam sinus w całości. Wszystko, co odtwarzacz oddaje
  * wyjściu, zapisuje podgląd (player_set_tap), a test porównuje to ze wzorcem:
  * każda wstawiona cisza albo zgubiona ramka psuje zgodność.
+ *
+ * gain_a i gain_b mają stałą amplitudę 0,25 (dokładnie), więc wzmocnienie utworu
+ * (ReplayGain) widać wprost w próbkach; gain_full to sinus w pełnej skali.
  */
 #include <math.h>
 #include <stdatomic.h>
@@ -17,6 +21,8 @@
 #include <string.h>
 
 #include <glib.h>
+
+#include <miniaudio.h>
 
 #include "decoder.h"
 #include "platform/startup.h"
@@ -42,6 +48,9 @@ static const char *path_full;
 static const char *path_a;
 static const char *path_b;
 static const char *path_mono;
+static const char *path_gain_a;
+static const char *path_gain_b;
+static const char *path_gain_full;
 static const char *path_a_mp3;
 static const char *path_b_mp3;
 
@@ -181,8 +190,8 @@ static int test_flac_gapless(void)
     CHECK(player_open(path_a, "null", &p) == PLAYER_OK);
     player_set_tap(p, on_tap, &rec);
     CHECK(status_of(p).total_frames == SPLIT);
-    CHECK(player_set_next(p, path_b) == PLAYER_OK);
-    CHECK(player_set_next(p, path_b) == PLAYER_ERR_NEXT); /* już ustawiony */
+    CHECK(player_set_next(p, path_b, NULL) == PLAYER_OK);
+    CHECK(player_set_next(p, path_b, NULL) == PLAYER_ERR_NEXT); /* już ustawiony */
     CHECK(player_play(p) == PLAYER_OK);
     CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
 
@@ -212,7 +221,7 @@ static int test_mp3_gapless(void)
     CHECK(player_open(path_a_mp3, "null", &p) == PLAYER_OK);
     player_set_tap(p, on_tap, &rec);
     CHECK(status_of(p).total_frames == SPLIT);
-    CHECK(player_set_next(p, path_b_mp3) == PLAYER_OK);
+    CHECK(player_set_next(p, path_b_mp3, NULL) == PLAYER_OK);
     CHECK(player_play(p) == PLAYER_OK);
     CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
 
@@ -255,8 +264,8 @@ static int test_other_format(void)
 {
     player *p = NULL;
     CHECK(player_open(path_a, "null", &p) == PLAYER_OK);
-    CHECK(player_set_next(p, path_mono) == PLAYER_ERR_NEXT);
-    CHECK(player_set_next(p, "nie-ma-takiego-pliku.flac") == PLAYER_ERR_IO);
+    CHECK(player_set_next(p, path_mono, NULL) == PLAYER_ERR_NEXT);
+    CHECK(player_set_next(p, "nie-ma-takiego-pliku.flac", NULL) == PLAYER_ERR_IO);
     CHECK(player_seek(p, SPLIT - RATE / 5) == PLAYER_OK);
     CHECK(player_play(p) == PLAYER_OK);
     CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
@@ -272,7 +281,7 @@ static int test_too_late(void)
     player *p = NULL;
     CHECK(player_open(path_mono, "null", &p) == PLAYER_OK);
     sleep_ms(300); /* 0,25 s mieści się w buforze: wątek dekodujący już skończył */
-    CHECK(player_set_next(p, path_mono) == PLAYER_ERR_NEXT);
+    CHECK(player_set_next(p, path_mono, NULL) == PLAYER_ERR_NEXT);
     player_close(p);
     return 0;
 }
@@ -287,7 +296,7 @@ static int test_seek_while_feeding(void)
     player *p = NULL;
     CHECK(player_open(path_a, "null", &p) == PLAYER_OK);
     player_set_tap(p, on_tap, &rec);
-    CHECK(player_set_next(p, path_b) == PLAYER_OK);
+    CHECK(player_set_next(p, path_b, NULL) == PLAYER_OK);
     CHECK(player_play(p) == PLAYER_OK);
     CHECK(wait_for_position(p, NEAR_END, END_TIMEOUT_MS));
     CHECK(player_pause(p) == PLAYER_OK);
@@ -320,7 +329,7 @@ static int test_clear_before_feeding(void)
     player *p = NULL;
     CHECK(player_open(path_a, "null", &p) == PLAYER_OK);
     CHECK(player_clear_next(p) == PLAYER_OK); /* nic nie ma */
-    CHECK(player_set_next(p, path_b) == PLAYER_OK);
+    CHECK(player_set_next(p, path_b, NULL) == PLAYER_OK);
     CHECK(player_clear_next(p) == PLAYER_OK);
     CHECK(player_clear_next(p) == PLAYER_OK);
     CHECK(player_seek(p, SPLIT - RATE / 5) == PLAYER_OK);
@@ -339,7 +348,7 @@ static int test_clear_while_feeding(void)
     player *p = NULL;
     CHECK(player_open(path_a, "null", &p) == PLAYER_OK);
     player_set_tap(p, on_tap, &rec);
-    CHECK(player_set_next(p, path_b) == PLAYER_OK);
+    CHECK(player_set_next(p, path_b, NULL) == PLAYER_OK);
     CHECK(player_play(p) == PLAYER_OK);
     CHECK(wait_for_position(p, NEAR_END, END_TIMEOUT_MS));
     CHECK(player_pause(p) == PLAYER_OK);
@@ -367,7 +376,7 @@ static int test_skip(void)
     CHECK(player_open(path_a, "null", &p) == PLAYER_OK);
     CHECK(player_skip_to_next(p) == PLAYER_ERR_NEXT); /* nic nie przygotowano */
     player_set_tap(p, on_tap, &rec);
-    CHECK(player_set_next(p, path_b) == PLAYER_OK);
+    CHECK(player_set_next(p, path_b, NULL) == PLAYER_OK);
     CHECK(player_play(p) == PLAYER_OK);
     CHECK(wait_for_position(p, RATE / 2, END_TIMEOUT_MS));
     CHECK(player_skip_to_next(p) == PLAYER_OK);
@@ -407,7 +416,7 @@ static int test_skip_paused(void)
 {
     player *p = NULL;
     CHECK(player_open(path_a, "null", &p) == PLAYER_OK);
-    CHECK(player_set_next(p, path_b) == PLAYER_OK);
+    CHECK(player_set_next(p, path_b, NULL) == PLAYER_OK);
     CHECK(player_seek(p, RATE / 2) == PLAYER_OK);
     CHECK(player_skip_to_next(p) == PLAYER_OK);
     const player_status st = status_of(p);
@@ -417,6 +426,334 @@ static int test_skip_paused(void)
     CHECK(st.position_frames == 0);
     CHECK(st.total_frames == TOTAL - SPLIT);
     player_close(p);
+    return 0;
+}
+
+/* ---- wzmocnienie utworu (ReplayGain) ------------------------------------- */
+
+/* Długości gain_a i gain_b (ramki) i amplituda obu. */
+#define GAIN_A (RATE * 12 / 10)
+#define GAIN_B (RATE * 9 / 10)
+#define LEVEL 0.25f
+
+static player_gain fixed_gain(float gain)
+{
+    return (player_gain){.gain = gain};
+}
+
+/* Ile próbek od `at` ma dokładnie wartość `v`. */
+static size_t run_of(size_t at, float v)
+{
+    const size_t len = atomic_load(&rec.len);
+    size_t n = 0;
+    while (at + n < len && rec.buf[at + n] == v)
+        n++;
+    return n;
+}
+
+static size_t first_equal(size_t from, float v)
+{
+    const size_t len = atomic_load(&rec.len);
+    while (from < len && rec.buf[from] != v)
+        from++;
+    return from;
+}
+
+static size_t rec_start(void)
+{
+    return first_nonzero(rec.buf, atomic_load(&rec.len), 0);
+}
+
+/* Największa zmiana między kolejnymi próbkami lewego kanału w [from, to). */
+static float biggest_step(size_t from, size_t to)
+{
+    float step = 0.0f;
+    for (size_t i = from + CHANNELS; i < to; i += CHANNELS)
+        step = fmaxf(step, fabsf(rec.buf[i] - rec.buf[i - CHANNELS]));
+    return step;
+}
+
+/* Otwiera gain_a z gain_b w kolejce i podpiętym podglądem. */
+static int open_pair(float a, float b, player **out)
+{
+    player *p = NULL;
+    const player_gain ga = fixed_gain(a), gb = fixed_gain(b);
+    rec_reset();
+    CHECK(player_open_on(path_gain_a, "null", NULL, &ga, &p) == PLAYER_OK);
+    player_set_tap(p, on_tap, &rec);
+    CHECK(status_of(p).total_frames == GAIN_A);
+    CHECK(player_set_next(p, path_gain_b, &gb) == PLAYER_OK);
+    *out = p;
+    return 0;
+}
+
+/* Zmiana wzmocnienia dokładnie na granicy utworów, przy każdej głośności. */
+static int test_gain_boundary(float volume)
+{
+    player *p = NULL;
+    CHECK(open_pair(0.5f, 0.25f, &p) == 0);
+    CHECK(player_set_volume(p, volume) == PLAYER_OK);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    CHECK(status_of(p).track_serial == 1 && status_of(p).underruns == 0);
+    player_close(p);
+    p = NULL;
+
+    const size_t at = rec_start(), a = GAIN_A * CHANNELS, b = GAIN_B * CHANNELS;
+    CHECK(run_of(at, LEVEL * 0.5f * volume) == a);
+    CHECK(run_of(at + a, LEVEL * 0.25f * volume) == b);
+    CHECK(silent_from(at + a + b));
+    return 0;
+}
+
+/* Album: to samo wzmocnienie, więc styk jest ciągłym sinusem razy 0,5. */
+static int test_gain_album(void)
+{
+    player *p = NULL;
+    const player_gain g = fixed_gain(0.5f);
+    rec_reset();
+    CHECK(player_open_on(path_a, "null", NULL, &g, &p) == PLAYER_OK);
+    player_set_tap(p, on_tap, &rec);
+    CHECK(player_set_next(p, path_b, &g) == PLAYER_OK);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    CHECK(status_of(p).track_serial == 1);
+    player_close(p);
+    p = NULL;
+
+    const size_t at = rec_offset();
+    for (size_t i = 0; i < reference_len; i++)
+        CHECK(rec.buf[at + i] == reference[i] * 0.5f);
+    CHECK(silent_from(at + reference_len));
+    return 0;
+}
+
+/* Zmiana ustawienia w trakcie: od razu, z rampą; granica dalej dokładna. */
+static int test_gain_change(void)
+{
+    player *p = NULL;
+    CHECK(open_pair(0.5f, 0.5f, &p) == 0);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_position(p, RATE / 5, END_TIMEOUT_MS));
+    CHECK(player_set_gains(p, 1, 0.25f, 1.0f) == PLAYER_ERR_NEXT); /* inny utwór */
+    const size_t changed_at = atomic_load(&rec.len);
+    CHECK(player_set_gains(p, 0, 0.25f, 1.0f) == PLAYER_OK);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    player_close(p);
+    p = NULL;
+
+    const size_t at = rec_start(), a = GAIN_A * CHANNELS, b = GAIN_B * CHANNELS;
+    CHECK(run_of(at, LEVEL * 0.5f) >= changed_at - at);
+    /* Bufor ma 0,5 s dźwięku ze starym wzmocnieniem; słychać nowe dużo wcześniej. */
+    const size_t settled = first_equal(changed_at, LEVEL * 0.25f);
+    fprintf(stderr, "nowe wzmocnienie po %.0f ms, największy krok %.6f\n",
+            (double)(settled - changed_at) * 1000.0 / CHANNELS / RATE,
+            (double)biggest_step(at, settled + CHANNELS));
+    CHECK(settled - changed_at < (size_t)RATE / 5 * CHANNELS);
+    CHECK(biggest_step(at, settled + CHANNELS) < 0.002f);
+    CHECK(settled + run_of(settled, LEVEL * 0.25f) == at + a);
+    CHECK(run_of(at + a, LEVEL) == b);
+    return 0;
+}
+
+/* Zmiana, gdy w buforze jest już początek następnego: poprawka tuż za granicą. */
+static int test_gain_change_at_boundary(void)
+{
+    player *p = NULL;
+    CHECK(open_pair(0.5f, 0.25f, &p) == 0);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_position(p, GAIN_A - RATE / 4, END_TIMEOUT_MS));
+    CHECK(player_set_gains(p, 0, 0.25f, 0.5f) == PLAYER_OK);
+    CHECK(status_of(p).track_serial == 0);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    CHECK(status_of(p).underruns == 0);
+    player_close(p);
+    p = NULL;
+
+    const size_t at = rec_start(), a = GAIN_A * CHANNELS, b = GAIN_B * CHANNELS;
+    CHECK(rec.buf[at + a - 1] == LEVEL * 0.25f);
+    const size_t settled = first_equal(at + a, LEVEL * 0.5f);
+    CHECK(settled - (at + a) < (size_t)RATE / 5 * CHANNELS);
+    CHECK(biggest_step(at + a, settled + CHANNELS) < 0.002f);
+    CHECK(settled + run_of(settled, LEVEL * 0.5f) == at + a + b);
+    CHECK(silent_from(at + a + b));
+    return 0;
+}
+
+/* Przewinięcie z początkiem następnego w buforze: oba utwory ze swoim wzmocnieniem. */
+static int test_gain_seek(void)
+{
+    player *p = NULL;
+    CHECK(open_pair(0.5f, 0.25f, &p) == 0);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_position(p, GAIN_A - RATE / 4, END_TIMEOUT_MS));
+    CHECK(player_pause(p) == PLAYER_OK);
+    const int64_t paused_at = status_of(p).position_frames;
+    CHECK(status_of(p).track_serial == 0);
+    CHECK(player_seek(p, RATE / 2) == PLAYER_OK);
+    sleep_ms(100);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    player_close(p);
+    p = NULL;
+
+    const size_t at = rec_start(), b = GAIN_B * CHANNELS;
+    const size_t a = (size_t)(paused_at + GAIN_A - RATE / 2) * CHANNELS;
+    CHECK(run_of(at, LEVEL * 0.5f) == a);
+    CHECK(run_of(at + a, LEVEL * 0.25f) == b);
+    CHECK(silent_from(at + a + b));
+    return 0;
+}
+
+/* "next": od pierwszej próbki nowego utworu jego wzmocnienie. */
+static int test_gain_skip(void)
+{
+    player *p = NULL;
+    CHECK(open_pair(0.5f, 0.25f, &p) == 0);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_position(p, RATE / 4, END_TIMEOUT_MS));
+    CHECK(player_skip_to_next(p) == PLAYER_OK);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    player_close(p);
+    p = NULL;
+
+    const size_t at = first_equal(rec_start(), LEVEL * 0.25f), b = GAIN_B * CHANNELS;
+    CHECK(run_of(at, LEVEL * 0.25f) == b);
+    CHECK(silent_from(at + b));
+    return 0;
+}
+
+/* Wzmocnienie z pliku spoza biblioteki. */
+typedef struct {
+    float result;
+    unsigned delay_ms;
+    GThread *caller;
+    atomic_int asked, released;
+} fake_probe;
+
+static float on_probe(void *user, const char *path)
+{
+    fake_probe *f = user;
+    f->caller = g_thread_self();
+    atomic_fetch_add(&f->asked, path != NULL ? 1 : 100);
+    sleep_ms(f->delay_ms);
+    return f->result;
+}
+
+static void on_release(void *user)
+{
+    atomic_fetch_add(&((fake_probe *)user)->released, 1);
+}
+
+static player_gain probed_gain(fake_probe *f)
+{
+    return (player_gain){.gain = 1.0f, .probe = on_probe, .release = on_release, .user = f};
+}
+
+/* Żadna próbka nie wychodzi z wartością tymczasową, a czekanie nie blokuje wołającego. */
+static int test_gain_probe(void)
+{
+    player *p = NULL;
+    fake_probe a = {.result = 0.5f, .delay_ms = 200}, b = {.result = 0.25f, .delay_ms = 100};
+    const player_gain ga = probed_gain(&a), gb = probed_gain(&b);
+    rec_reset();
+    const gint64 t0 = g_get_monotonic_time();
+    CHECK(player_open_on(path_gain_a, "null", NULL, &ga, &p) == PLAYER_OK);
+    player_set_tap(p, on_tap, &rec);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(player_set_next(p, path_gain_b, &gb) == PLAYER_OK);
+    CHECK(g_get_monotonic_time() - t0 < 150 * 1000);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    CHECK(status_of(p).track_serial == 1 && status_of(p).underruns == 0);
+    player_close(p);
+    p = NULL;
+    CHECK(atomic_load(&a.asked) == 1 && atomic_load(&a.released) == 1);
+    CHECK(atomic_load(&b.asked) == 1 && atomic_load(&b.released) == 1);
+    CHECK(a.caller != g_thread_self());
+
+    const size_t at = rec_start(), la = GAIN_A * CHANNELS, lb = GAIN_B * CHANNELS;
+    CHECK(run_of(at, LEVEL * 0.5f) == la);
+    CHECK(run_of(at + la, LEVEL * 0.25f) == lb);
+
+    /* Nieudane otwarcie i dołączenie też oddają user dokładnie raz. */
+    fake_probe c = {.result = 1.0f};
+    const player_gain gc = probed_gain(&c);
+    CHECK(player_open_on("nie-ma-takiego-pliku.flac", "null", NULL, &gc, &p) == PLAYER_ERR_IO);
+    CHECK(atomic_load(&c.released) == 1);
+    CHECK(player_open(path_gain_a, "null", &p) == PLAYER_OK);
+    CHECK(player_set_next(p, path_mono, &gc) == PLAYER_ERR_NEXT);
+    CHECK(atomic_load(&c.released) == 2 && atomic_load(&c.asked) == 0);
+    player_close(p);
+    return 0;
+}
+
+/* Ustawienie zmienione w trakcie odczytu z pliku wygrywa z jego wynikiem. */
+static int test_gain_probe_overridden(void)
+{
+    player *p = NULL;
+    fake_probe a = {.result = 1.0f, .delay_ms = 200};
+    const player_gain ga = probed_gain(&a);
+    rec_reset();
+    CHECK(player_open_on(path_gain_b, "null", NULL, &ga, &p) == PLAYER_OK);
+    player_set_tap(p, on_tap, &rec);
+    CHECK(player_set_gains(p, 0, 0.5f, 0.0f) == PLAYER_OK);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    player_close(p);
+    p = NULL;
+    CHECK(run_of(rec_start(), LEVEL * 0.5f) == (size_t)GAIN_B * CHANNELS);
+    return 0;
+}
+
+/*
+ * +6 dB na sygnale 0 dBFS. W odtwarzaczu są same liczby float (dekoder, bufor,
+ * callback), więc próbki rosną do ±2,0 bez utraty znaku. Dalej miniaudio obcina
+ * je po callbacku (noClip = false) i zamienia na format karty: sprawdzamy te same
+ * jego funkcje dla s16 i s32 — nasycenie, nigdy przepełnienie.
+ */
+static int test_gain_clipping(void)
+{
+    player *p = NULL;
+    size_t n = 0;
+    float *source = decode_all(path_gain_full, &n);
+    CHECK(source != NULL && n > 0);
+    const player_gain g = fixed_gain(2.0f);
+    rec_reset();
+    CHECK(player_open_on(path_gain_full, "null", NULL, &g, &p) == PLAYER_OK);
+    player_set_tap(p, on_tap, &rec);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    player_close(p);
+    p = NULL;
+
+    const size_t skip = first_nonzero(source, n, 0), at = rec_start();
+    n -= skip;
+    CHECK(at + n <= atomic_load(&rec.len));
+    float *clipped = g_new(float, n);
+    ma_int16 *s16 = g_new(ma_int16, n);
+    ma_int32 *s32 = g_new(ma_int32, n);
+    ma_clip_samples_f32(clipped, rec.buf + at, n);
+    ma_convert_pcm_frames_format(s16, ma_format_s16, clipped, ma_format_f32, n / CHANNELS, CHANNELS,
+                                 ma_dither_mode_none);
+    ma_convert_pcm_frames_format(s32, ma_format_s32, clipped, ma_format_f32, n / CHANNELS, CHANNELS,
+                                 ma_dither_mode_none);
+    size_t bad = 0, saturated = 0;
+    for (size_t i = 0; i < n; i++) {
+        const float in = source[skip + i], want = fmaxf(-1.0f, fminf(1.0f, in * 2.0f));
+        const bool full = fabsf(in) >= 0.5f;
+        saturated += full;
+        if (rec.buf[at + i] != in * 2.0f || clipped[i] != want ||
+            fabsf((float)s16[i] / 32768.0f - want) > 2.0f / 32768.0f ||
+            fabs((double)s32[i] / 2147483648.0 - (double)want) > 1e-6 ||
+            (full && ((in > 0) != (s16[i] > 32000) || (in > 0) != (s32[i] > 2000000000))))
+            bad++;
+    }
+    fprintf(stderr, "+6 dB na 0 dBFS: %zu próbek, %zu nasyconych, %zu złych\n", n, saturated, bad);
+    g_free(s32);
+    g_free(s16);
+    g_free(clipped);
+    g_free(source);
+    CHECK(bad == 0 && saturated > n / 2);
     return 0;
 }
 
@@ -438,8 +775,9 @@ int main(int argc, char **argv)
         fprintf(stderr, "test_gapless: pominięty, brak plików testowych (ffmpeg)\n");
         return 77;
     }
-    if (argc != 5 && argc != 7) {
+    if (argc != 8 && argc != 10) {
         fprintf(stderr, "użycie: test_gapless <full.flac> <a.flac> <b.flac> <mono_48.flac> "
+                        "<gain_a.flac> <gain_b.flac> <gain_full.flac> "
                         "[<a.mp3> <b.mp3>]\n");
         return 2;
     }
@@ -447,9 +785,12 @@ int main(int argc, char **argv)
     path_a = argv[2];
     path_b = argv[3];
     path_mono = argv[4];
-    if (argc == 7) {
-        path_a_mp3 = argv[5];
-        path_b_mp3 = argv[6];
+    path_gain_a = argv[5];
+    path_gain_b = argv[6];
+    path_gain_full = argv[7];
+    if (argc == 10) {
+        path_a_mp3 = argv[8];
+        path_b_mp3 = argv[9];
     }
 
     reference = decode_all(path_full, &reference_len);
@@ -463,7 +804,12 @@ int main(int argc, char **argv)
 
     bool failed = test_flac_gapless() != 0 || test_other_format() != 0 || test_too_late() != 0 ||
                   test_seek_while_feeding() != 0 || test_clear_before_feeding() != 0 ||
-                  test_clear_while_feeding() != 0 || test_skip() != 0 || test_skip_paused() != 0;
+                  test_clear_while_feeding() != 0 || test_skip() != 0 || test_skip_paused() != 0 ||
+                  test_gain_boundary(1.0f) != 0 || test_gain_boundary(0.5f) != 0 ||
+                  test_gain_album() != 0 || test_gain_change() != 0 ||
+                  test_gain_change_at_boundary() != 0 || test_gain_seek() != 0 ||
+                  test_gain_skip() != 0 || test_gain_probe() != 0 ||
+                  test_gain_probe_overridden() != 0 || test_gain_clipping() != 0;
     if (!failed && path_a_mp3 != NULL)
         failed = test_mp3_gapless() != 0;
 

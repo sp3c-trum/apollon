@@ -139,6 +139,58 @@
           </object>
         </child>
         <child>
+          <object class="AdwPreferencesGroup" id="gain_group">
+            <property name="title" translatable="yes">Wyrównywanie głośności</property>
+            <property name="description" translatable="yes">Na podstawie tagów ReplayGain w plikach.</property>
+            <child>
+              <object class="AdwComboRow" id="gain_row">
+                <property name="title" translatable="yes">Tryb</property>
+                <property name="subtitle" translatable="yes">Automatyczny wyrównuje całe albumy, gdy grają w całości, a w mieszanej kolejce pojedyncze utwory.</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">Wyłączone</item>
+                      <item translatable="yes">Utwór</item>
+                      <item translatable="yes">Album</item>
+                      <item translatable="yes">Automatyczny</item>
+                    </items>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="preamp_row">
+                <property name="title" translatable="yes">Przedwzmocnienie (dB)</property>
+                <property name="subtitle" translatable="yes">Dodawane do wartości z tagów. Głośność nigdy nie rośnie ponad próg przesterowania.</property>
+                <property name="digits">1</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">-6</property>
+                    <property name="upper">6</property>
+                    <property name="step-increment">0.5</property>
+                    <property name="page-increment">1</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="untagged_row">
+                <property name="title" translatable="yes">Pliki bez tagów (dB)</property>
+                <property name="subtitle" translatable="yes">Bez znanego poziomu szczytowego utwór można tylko ściszyć.</property>
+                <property name="digits">1</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">-15</property>
+                    <property name="upper">6</property>
+                    <property name="step-increment">0.5</property>
+                    <property name="page-increment">1</property>
+                  </object>
+                </property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
           <object class="AdwPreferencesGroup" id="queue_group">
             <property name="title" translatable="yes">Kolejka</property>
             <child>

@@ -107,6 +107,7 @@ typedef struct {
     bool refuse; /* każde polecenie odrzucone */
     guint pending;
     GPtrArray *sent; /* nazwy poleceń zmieniających */
+    guint wait_len;  /* one_more_sent: tyle było przed zmianą */
     protocol_setting last_key;
     protocol_settings last_value;
     char *last_path;
@@ -172,6 +173,12 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
                 c->settings.prev_restart_ms = cmd->setting.prev_restart_ms;
             else if (cmd->setting_key == PROTOCOL_SETTING_RESTORE_QUEUE)
                 c->settings.restore_queue = cmd->setting.restore_queue;
+            else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN)
+                c->settings.replaygain = cmd->setting.replaygain;
+            else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB)
+                c->settings.replaygain_preamp_db = cmd->setting.replaygain_preamp_db;
+            else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB)
+                c->settings.replaygain_untagged_db = cmd->setting.replaygain_untagged_db;
             else {
                 g_free(c->device);
                 c->device = g_strdup(cmd->setting.output_device);
@@ -514,6 +521,65 @@ out:
 /* ---- 4.–6. -------------------------------------------------------------------------------------
  */
 
+static bool one_more_sent(void *data)
+{
+    ctx *c = data;
+    return c->sent->len > c->wait_len && c->pending == 0;
+}
+
+static void test_gain(ctx *c)
+{
+    fprintf(stderr, "Wyrównywanie głośności\n");
+    AdwComboRow *mode = child(c, "gain_row");
+    AdwSpinRow *preamp = child(c, "preamp_row"), *untagged = child(c, "untagged_row");
+    CHECK(spin_until(settled, c, 5000));
+    guint n = c->sent->len;
+    CHECK(adw_combo_row_get_selected(mode) == PROTOCOL_REPLAYGAIN_AUTO);
+    CHECK(adw_spin_row_get_value(preamp) == 0.0 && adw_spin_row_get_value(untagged) == 0.0);
+
+    /* Seria kliknięć: jedno polecenie z ostatnią wartością. */
+    adw_spin_row_set_value(preamp, 0.5);
+    adw_spin_row_set_value(preamp, 1.0);
+    adw_spin_row_set_value(preamp, 1.5);
+    CHECK(c->sent->len == n);
+    c->wait_len = n;
+    CHECK(spin_until(one_more_sent, c, 5000));
+    CHECK(c->sent->len == n + 1 && c->last_key == PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB &&
+          c->last_value.replaygain_preamp_db == 1.5);
+    adw_spin_row_set_value(untagged, -8.0);
+    c->wait_len = n + 1;
+    CHECK(spin_until(one_more_sent, c, 5000));
+    CHECK(c->sent->len == n + 2 && c->last_key == PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB &&
+          c->last_value.replaygain_untagged_db == -8.0);
+
+    /* Odmowa: wiersz wraca do wartości demona. */
+    c->refuse = true;
+    adw_spin_row_set_value(preamp, 3.0);
+    c->wait_len = n + 2;
+    CHECK(spin_until(one_more_sent, c, 5000));
+    CHECK(adw_spin_row_get_value(preamp) == 1.5 && toast_is(c, "Demon odmówił"));
+    c->refuse = false;
+
+    /* Wyłączone: wartości dB nieaktywne. */
+    adw_combo_row_set_selected(mode, PROTOCOL_REPLAYGAIN_OFF);
+    CHECK(spin_until(settled, c, 5000));
+    CHECK(c->sent->len == n + 4 && c->last_key == PROTOCOL_SETTING_REPLAYGAIN &&
+          c->last_value.replaygain == PROTOCOL_REPLAYGAIN_OFF);
+    CHECK(!gtk_widget_is_sensitive(GTK_WIDGET(preamp)) &&
+          !gtk_widget_is_sensitive(GTK_WIDGET(untagged)) &&
+          gtk_widget_is_sensitive(GTK_WIDGET(mode)));
+
+    /* Zmiana od innego klienta: okno pokazuje ją bez polecenia. */
+    c->settings.replaygain = PROTOCOL_REPLAYGAIN_ALBUM;
+    c->settings.replaygain_untagged_db = -2.5;
+    apollon_settings_dialog_settings_changed(c->dlg, &c->settings, FALSE);
+    CHECK(adw_combo_row_get_selected(mode) == PROTOCOL_REPLAYGAIN_ALBUM);
+    CHECK(gtk_widget_is_sensitive(GTK_WIDGET(preamp)));
+    CHECK(adw_spin_row_get_value(untagged) == -2.5 && c->sent->len == n + 4);
+out:
+    c->refuse = false;
+}
+
 static void test_notifications(ctx *c)
 {
     gui_settings s = {0};
@@ -742,6 +808,7 @@ static void run(GtkApplication *app, ctx *c, bool perf)
     test_appearance(c);
     test_library(c);
     test_playback(c);
+    test_gain(c);
     test_notifications(c);
     test_shortcuts(c);
     test_about(c);

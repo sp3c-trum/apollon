@@ -327,9 +327,16 @@ static const char migration_9[] =
     " WHEN OLD.cover_id IS NOT NULL"
     " BEGIN" DROP_OLD_PLAYLIST_COVER "END;";
 
+/*
+ * Wersja reguł, którymi czytano tagi utworu (TAGS_VERSION w tags.h). Niższa niż
+ * bieżąca: skaner czyta ReplayGain pliku jeszcze raz mimo tego samego mtime.
+ */
+static const char migration_10[] =
+    "ALTER TABLE tracks ADD COLUMN tags_version INTEGER NOT NULL DEFAULT 0;";
+
 const db_migration db_migrations[] = {
     {1, migration_1}, {2, migration_2}, {3, migration_3}, {4, migration_4}, {5, migration_5},
-    {6, migration_6}, {7, migration_7}, {8, migration_8}, {9, migration_9},
+    {6, migration_6}, {7, migration_7}, {8, migration_8}, {9, migration_9}, {10, migration_10},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 
@@ -345,6 +352,8 @@ typedef enum {
     STMT_ARTIST_PUT,
     STMT_ALBUM_PUT,
     STMT_TRACK_PUT,
+    STMT_TRACK_RETAG,
+    STMT_TRACK_REPLAYGAIN,
     STMT_TRACK_REMOVE,
     STMT_FOLDER_LIST_FULL,
     STMT_FOLDER_SCANNED,
@@ -397,9 +406,11 @@ static const char *const stmt_sql[STMT_COUNT] = {
         "  album, artist_id, album_id, track_no, track_total, disc_no, disc_total, year, genre,"
         "  duration_ms, codec, sample_rate, bits_per_sample, channels, bitrate_kbps,"
         "  rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, cover_id,"
-        "  added_at, updated_at, musicbrainz_album_id, search_title, search_artist, search_album)"
+        "  added_at, updated_at, musicbrainz_album_id, search_title, search_artist, search_album,"
+        "  tags_version)"
         " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,"
-        "  ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, ?30, ?31, ?32, ?33)"
+        "  ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, ?30, ?31, ?32, ?33,"
+        "  ?34)"
         " ON CONFLICT(uri) DO UPDATE SET"
         "  path = excluded.path, folder_id = excluded.folder_id,"
         "  mtime_us = excluded.mtime_us, size = excluded.size,"
@@ -417,14 +428,20 @@ static const char *const stmt_sql[STMT_COUNT] = {
         "  cover_id = excluded.cover_id, updated_at = excluded.updated_at,"
         "  musicbrainz_album_id = excluded.musicbrainz_album_id,"
         "  search_title = excluded.search_title, search_artist = excluded.search_artist,"
-        "  search_album = excluded.search_album"
+        "  search_album = excluded.search_album, tags_version = excluded.tags_version"
         " RETURNING id",
+    [STMT_TRACK_RETAG] = "UPDATE tracks SET rg_track_gain = ?2, rg_track_peak = ?3,"
+                         " rg_album_gain = ?4, rg_album_peak = ?5, tags_version = ?6"
+                         " WHERE uri = ?1",
+    [STMT_TRACK_REPLAYGAIN] = "SELECT rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak,"
+                              " album_id FROM tracks WHERE uri = ?1",
     [STMT_TRACK_REMOVE] = "DELETE FROM tracks WHERE uri = ?1",
     [STMT_FOLDER_LIST_FULL] = "SELECT f.id, f.path, f.scanned_at,"
                               " (SELECT count(*) FROM tracks t WHERE t.folder_id = f.id)"
                               " FROM folders f ORDER BY f.path",
     [STMT_FOLDER_SCANNED] = "UPDATE folders SET scanned_at = ?2 WHERE id = ?1",
-    [STMT_FOLDER_TRACKS] = "SELECT uri, path, mtime_us, size FROM tracks WHERE folder_id = ?1",
+    [STMT_FOLDER_TRACKS] = "SELECT uri, path, mtime_us, size, tags_version FROM tracks"
+                           " WHERE folder_id = ?1",
     [STMT_COVER_HASHES] = "SELECT hash FROM covers",
     [STMT_PLAY_ADD] =
         "INSERT INTO plays(uri, track_id, started_at, utc_offset_s, listened_ms,"
@@ -1137,7 +1154,7 @@ int db_folder_tracks(db *d, int64_t folder_id, db_folder_track_fn fn, void *user
     while ((rc = sqlite3_step(stmt)) == SQLITE_ROW)
         fn(user, (const char *)sqlite3_column_text(stmt, 0),
            (const char *)sqlite3_column_text(stmt, 1), sqlite3_column_int64(stmt, 2),
-           sqlite3_column_int64(stmt, 3));
+           sqlite3_column_int64(stmt, 3), sqlite3_column_int(stmt, 4));
     const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
     sqlite3_reset(stmt);
     sqlite3_clear_bindings(stmt);
@@ -1314,6 +1331,7 @@ static int track_put(db *d, const db_track *t, int64_t *id)
     sqlite3_bind_text(stmt, 31, search_title, -1, g_free);
     sqlite3_bind_text(stmt, 32, search_artist, -1, g_free);
     sqlite3_bind_text(stmt, 33, search_album, -1, g_free);
+    sqlite3_bind_int(stmt, 34, t->tags_version);
     int64_t track_id = 0;
     rc = stmt_run(d, stmt, &track_id);
     if (rc == DB_OK && id != NULL)
@@ -1335,6 +1353,69 @@ int db_track_put(db *d, const db_track *t, int64_t *id)
     if (rc != DB_OK)
         return rc;
     return write_end(d, own, track_put(d, t, id));
+}
+
+int db_track_retag(db *d, const char *uri, const replaygain_tags *rg, int tags_version)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (uri == NULL || uri[0] == '\0' || rg == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_TRACK_RETAG);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    bind_text(stmt, 1, uri);
+    bind_real(stmt, 2, rg->track_gain);
+    bind_real(stmt, 3, rg->track_peak);
+    bind_real(stmt, 4, rg->album_gain);
+    bind_real(stmt, 5, rg->album_peak);
+    sqlite3_bind_int(stmt, 6, tags_version);
+    return write_end(d, own, stmt_run(d, stmt, NULL));
+}
+
+static double column_real(sqlite3_stmt *stmt, int i)
+{
+    return sqlite3_column_type(stmt, i) == SQLITE_NULL ? NAN : sqlite3_column_double(stmt, i);
+}
+
+int db_track_replaygain(db *d, const char *uri, replaygain_track *out, bool *found)
+{
+    if (out == NULL || found == NULL)
+        return DB_ERR_INVAL;
+    *out = (replaygain_track){.tags = REPLAYGAIN_TAGS_NONE};
+    *found = false;
+    if (d == NULL || uri == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_TRACK_REPLAYGAIN);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bind_text(stmt, 1, uri);
+    const int step = sqlite3_step(stmt);
+    if (step == SQLITE_ROW) {
+        *found = true;
+        out->tags.track_gain = column_real(stmt, 0);
+        out->tags.track_peak = column_real(stmt, 1);
+        out->tags.album_gain = column_real(stmt, 2);
+        out->tags.album_peak = column_real(stmt, 3);
+        out->album_id = sqlite3_column_int64(stmt, 4);
+    }
+    const int rc = step == SQLITE_ROW || step == SQLITE_DONE
+                       ? DB_OK
+                       : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    sqlite3_clear_bindings(stmt);
+    return rc;
+}
+
+void db_set_busy_timeout(db *d, int ms)
+{
+    if (d != NULL)
+        sqlite3_busy_timeout(d->conn, ms);
 }
 
 int db_track_remove(db *d, const char *uri)
@@ -1938,6 +2019,33 @@ int db_setting_get(db *d, const char *key, char **out)
                        : map_rc(sqlite3_extended_errcode(d->conn));
     sqlite3_reset(s);
     sqlite3_clear_bindings(s);
+    return rc;
+}
+
+#define TAGS_SCANNED_KEY "tags_version"
+
+int db_set_tags_scanned(db *d, int version)
+{
+    int now = 0;
+    const int rc = db_get_tags_scanned(d, &now);
+    if (rc != DB_OK || now == version)
+        return rc;
+    char *text = g_strdup_printf("%d", version);
+    const int wr = db_setting_set(d, TAGS_SCANNED_KEY, text);
+    g_free(text);
+    return wr;
+}
+
+int db_get_tags_scanned(db *d, int *version)
+{
+    if (version == NULL)
+        return DB_ERR_INVAL;
+    *version = 0;
+    char *text = NULL;
+    const int rc = db_setting_get(d, TAGS_SCANNED_KEY, &text);
+    if (text != NULL)
+        *version = (int)g_ascii_strtoll(text, NULL, 10);
+    g_free(text);
     return rc;
 }
 

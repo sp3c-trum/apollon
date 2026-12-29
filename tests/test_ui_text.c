@@ -16,9 +16,9 @@ static int failed;
 
 static void expect(char *got, const char *want, const char *what)
 {
-    if (got == NULL || strcmp(got, want) != 0) {
+    if (g_strcmp0(got, want) != 0) {
         fprintf(stderr, "%s: jest \"%s\", powinno być \"%s\"\n", what, got != NULL ? got : "(null)",
-                want);
+                want != NULL ? want : "(null)");
         failed = 1;
     }
     g_free(got);
@@ -255,9 +255,20 @@ int main(int argc, char **argv)
     expect(ui_text_channels(2), "Stereo", "kanały");
     expect(ui_text_channels(4), "4 kanały", "kanały");
     expect(ui_text_channels(6), "6 kanałów", "kanały");
-    expect(ui_text_replaygain(-6.5), "ReplayGain −6,5 dB", "replaygain");
-    expect(ui_text_replaygain(1.0), "ReplayGain +1,0 dB", "replaygain");
-    expect(ui_text_replaygain(-0.04), "ReplayGain −0,0 dB", "replaygain");
+    protocol_replaygain g = {.applied = true, .db = -6.5, .mode = PROTOCOL_REPLAYGAIN_USED_ALBUM};
+    expect(ui_text_replaygain(&g), "ReplayGain −6,5 dB · album", "replaygain");
+    g = (protocol_replaygain){.applied = true, .db = 1.0, .mode = PROTOCOL_REPLAYGAIN_USED_TRACK};
+    expect(ui_text_replaygain(&g), "ReplayGain +1,0 dB · utwór", "replaygain");
+    g.db = -0.04;
+    expect(ui_text_replaygain(&g), "ReplayGain 0,0 dB · utwór", "replaygain");
+    g = (protocol_replaygain){.applied = true, .db = -8.0};
+    expect(ui_text_replaygain(&g), "ReplayGain −8,0 dB · bez tagów", "replaygain");
+    /* Nic nie zmienione: bez plakietki. */
+    g.db = 0.0;
+    expect(ui_text_replaygain(&g), NULL, "replaygain bez tagów, 0 dB");
+    g = (protocol_replaygain){0};
+    expect(ui_text_replaygain(&g), NULL, "replaygain wyłączony");
+    expect(ui_text_replaygain(NULL), NULL, "replaygain bez utworu");
     expect(ui_text_lyrics_shift(500), "+0,5 s", "przesunięcie tekstu");
     expect(ui_text_lyrics_shift(-1500), "−1,5 s", "przesunięcie tekstu");
     expect(ui_text_lyrics_shift(0), "0,0 s", "przesunięcie tekstu");

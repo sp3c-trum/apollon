@@ -11,7 +11,7 @@
  *   "collapse" — „Zwiń” albo zniknięcie utworu (track NULL);
  *   "open-album" (gint64), "show-artist" (gint64) — linki pod tytułem.
  *
- * Ciężkie rzeczy (okładka 1024 px, ReplayGain i liczba utworów płyty
+ * Ciężkie rzeczy (okładka 1024 px i liczba utworów płyty
  * z bazy) dopiero przy pokazaniu (apollon_now_view_set_active).
  *
  * Panel po prawej: kolejka albo tekst utworu, albo nic (przełączniki w nagłówku).
@@ -56,6 +56,8 @@ void apollon_now_view_set_state(ApollonNowView *view, protocol_state state);
 /* Jak apollon_player_bar_set_track; NULL przy aktywnym widoku = "collapse". */
 void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *track,
                                 ApollonTrackItem *item);
+/* Zastosowane wzmocnienie (plakietka); set_track ustawia je samo z danych utworu. */
+void apollon_now_view_set_replaygain(ApollonNowView *view, const protocol_replaygain *g);
 gboolean apollon_now_view_has_track(ApollonNowView *view);
 void apollon_now_view_set_position(ApollonNowView *view, int64_t position_ms, int64_t duration_ms);
 void apollon_now_view_set_volume(ApollonNowView *view, int volume);
@@ -89,7 +91,7 @@ ApollonQueuePanel *apollon_now_view_get_queue_panel(ApollonNowView *view);
 /* Do testów. */
 GtkWidget *apollon_now_view_get_cover(ApollonNowView *view);
 GtkWidget *apollon_now_view_get_child(ApollonNowView *view, const char *name);
-/* Liczba zakończonych odczytów szczegółów z bazy (ReplayGain, utwory płyty). */
+/* Liczba zakończonych odczytów szczegółów z bazy (utwory płyty). */
 guint apollon_now_view_get_detail_reads(ApollonNowView *view);
 
 G_END_DECLS

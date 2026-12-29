@@ -17,6 +17,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "replaygain.h"
+
 enum {
     DB_OK = 0,
     DB_ERR_INVAL = -1,      /* błędny argument */
@@ -32,7 +34,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 9
+#define DB_SCHEMA_VERSION 10
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -75,6 +77,7 @@ typedef struct {
 
     double rg_track_gain, rg_track_peak; /* dB, współczynnik; NAN = brak */
     double rg_album_gain, rg_album_peak;
+    int tags_version; /* wersja reguł odczytu tagów (TAGS_VERSION) */
 
     int64_t cover_id; /* z db_cover_put() */
 } db_track;
@@ -163,7 +166,7 @@ int db_folder_set_scanned(db *d, int64_t id, int64_t at);
 
 /* Wołana dla każdego utworu folderu; napisy ważne tylko na czas wywołania. */
 typedef void (*db_folder_track_fn)(void *user, const char *uri, const char *path, int64_t mtime_us,
-                                   int64_t size);
+                                   int64_t size, int tags_version);
 
 /* Przechodzi utwory folderu (kolejność dowolna). */
 int db_folder_tracks(db *d, int64_t folder_id, db_folder_track_fn fn, void *user);
@@ -184,6 +187,13 @@ int db_cover_hashes(db *d, void (*fn)(void *user, const char *hash), void *user)
  */
 int db_track_put(db *d, const db_track *t, int64_t *id);
 
+/*
+ * Poprawia w istniejącym utworze same wartości ReplayGain i wersję odczytu
+ * tagów; reszty wiersza, okładek i indeksu wyszukiwania nie rusza.
+ * Nieistniejące uri to nie błąd.
+ */
+int db_track_retag(db *d, const char *uri, const replaygain_tags *rg, int tags_version);
+
 /* Usuwa utwór; nieistniejące uri to nie błąd. */
 int db_track_remove(db *d, const char *uri);
 
@@ -198,6 +208,15 @@ typedef struct {
     int64_t duration_ms; /* -1 = nieznany (NULL w bazie) */
     char *cover_hash;    /* okładka utworu, a bez niej albumu (covers.hash); NULL = brak */
 } db_track_info;
+
+/*
+ * ReplayGain i album utworu po uri. Brak utworu to DB_OK z *found == false
+ * (w *out same NAN i album_id 0).
+ */
+int db_track_replaygain(db *d, const char *uri, replaygain_track *out, bool *found);
+
+/* Limit czekania na blokadę bazy dla tego połączenia (domyślnie DB_BUSY_TIMEOUT_MS). */
+void db_set_busy_timeout(db *d, int ms);
 
 /* Szuka utworu po uri. Brak utworu to DB_OK z out->id == 0. */
 int db_track_by_uri(db *d, const char *uri, db_track_info *out);
@@ -299,6 +318,13 @@ void db_queue_clear(db_queue *q);
 
 /* Zapisuje wartość ustawienia; istniejącą zastępuje. */
 int db_setting_set(db *d, const char *key, const char *value);
+
+/*
+ * Wersja reguł odczytu tagów (TAGS_VERSION), z którą biblioteka przeszła już
+ * pełny skan; 0 = jeszcze żadna. Wiersz tags_version w tabeli settings.
+ */
+int db_set_tags_scanned(db *d, int version);
+int db_get_tags_scanned(db *d, int *version);
 
 /* Wartość ustawienia (g_free) albo *out = NULL, gdy nie zapisano żadnej. */
 int db_setting_get(db *d, const char *key, char **out);

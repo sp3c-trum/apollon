@@ -206,7 +206,7 @@ static void on_save(void *user, const controller_saved *saved)
 static int test_perf(const char *flac)
 {
     int failed = 0;
-    db *d = NULL;
+    db *d = NULL, *reader = NULL;
     db_queue q = {0};
     queue_store *s = NULL;
     controller *ctl = NULL;
@@ -238,6 +238,51 @@ static int test_perf(const char *flac)
     printf("zapis %d pozycji: najgorszy z 5: %.1f ms (limit %d ms); sam stan: %.2f ms\n",
            PERF_COUNT, (double)worst / 1000.0, PERF_SAVE_MAX_MS, (double)state_us / 1000.0);
     CHECK(worst < (gint64)PERF_SAVE_MAX_MS * 1000);
+
+    /*
+     * ReplayGain: kontroler czyta z bazy po uri (do 6 razy przy zmianie utworu:
+     * bieżący, następny i ich sąsiedzi). Także w trakcie cudzej transakcji zapisu,
+     * bo w WAL odczyt na nią nie czeka.
+     */
+    CHECK(db_open_current(path, &d) == DB_OK && db_begin(d) == DB_OK);
+    for (int i = 0; i < PERF_COUNT; i++) {
+        db_track t = {.uri = uris[i],
+                      .path = uris[i] + strlen("local:"),
+                      .title = "Tytuł",
+                      .album = i % 2 == 0 ? "Pierwszy" : "Drugi",
+                      .rg_track_gain = -6.5,
+                      .rg_track_peak = 0.9,
+                      .rg_album_gain = -7.0,
+                      .rg_album_peak = 1.0};
+        CHECK(db_track_put(d, &t, NULL) == DB_OK);
+    }
+    CHECK(db_commit(d) == DB_OK);
+    CHECK(db_open(path, DB_READ_ONLY, &reader) == DB_OK);
+    for (int busy = 0; busy < 2; busy++) {
+        if (busy == 1)
+            CHECK(db_begin(d) == DB_OK && db_track_remove(d, uris[0]) == DB_OK);
+        gint64 slowest = 0, sum = 0;
+        for (int i = 0; i < PERF_COUNT; i++) {
+            replaygain_track got;
+            bool found = false;
+            const gint64 t = g_get_monotonic_time();
+            CHECK(db_track_replaygain(reader, uris[(i * 7919) % PERF_COUNT], &got, &found) ==
+                      DB_OK &&
+                  found);
+            const gint64 us = g_get_monotonic_time() - t;
+            slowest = MAX(slowest, us);
+            sum += us;
+        }
+        printf("ReplayGain z bazy (%d utworów%s): średnio %.1f µs, najgorzej %.2f ms\n", PERF_COUNT,
+               busy == 1 ? ", w trakcie zapisu" : "", (double)sum / PERF_COUNT,
+               (double)slowest / 1000.0);
+        CHECK(sum / PERF_COUNT < 1000);
+    }
+    db_rollback(d);
+    db_close(reader);
+    reader = NULL;
+    db_close(d);
+    d = NULL;
 
     /* Start demona: odczyt (queue_store_new) i odtworzenie do pierwszego statusu. */
     const gint64 t2 = g_get_monotonic_time();

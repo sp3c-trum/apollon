@@ -128,6 +128,15 @@ test_gain = executable(
 
 test('gain', test_gain)
 
+# Wybór wzmocnienia ReplayGain (daemon/replaygain.h), bez I/O.
+test_replaygain = executable(
+  'test_replaygain',
+  'test_replaygain.c',
+  dependencies: apollond_core_dep,
+)
+
+test('replaygain', test_replaygain)
+
 # Transport IPC (platform/ipc.h) bez demona. Testy IPC mają limity czasu,
 # więc nie biegną równolegle z innymi.
 test_ipc = executable(
@@ -372,11 +381,24 @@ endif
 test_gapless = executable(
   'test_gapless',
   'test_gapless.c',
-  dependencies: apollond_core_dep,
+  dependencies: [apollond_core_dep, miniaudio_dep], # ma_clip_samples_f32: co robi karta z >1
 )
 
 if have_flac_files
   gapless_files = [gapless_full_flac, gapless_a_flac, gapless_b_flac, sine_mono_48_flac]
+  # Stała amplituda 0,25 (8192 z 32768, dokładnie) i sinus w pełnej skali: ReplayGain
+  # widać wprost w wartościach próbek.
+  foreach g : [
+    ['gain_a.flac', 'aevalsrc=0.25|0.25:s=44100:d=1.2'],
+    ['gain_b.flac', 'aevalsrc=0.25|0.25:s=44100:d=0.9'],
+    ['gain_full.flac', 'aevalsrc=sin(2*PI*441*t)|sin(2*PI*441*t):s=44100:d=0.7'],
+  ]
+    gapless_files += custom_target(
+      g[0],
+      output: g[0],
+      command: ffmpeg_gen + ['-i', g[1], '-c:a', 'flac', '-sample_fmt', 's16', '@OUTPUT@'],
+    )
+  endforeach
   if have_mp3_files
     gapless_files += [gapless_a_mp3, gapless_b_mp3]
   endif

@@ -306,6 +306,9 @@ Album · rok” (linki), plakietki (FLAC, 24 bit / 96 kHz, Stereo, ReplayGain), 
 z gałką, czasy (pozostały czas ze znakiem minus), przyciski (play 68 px), głośność.
 Po prawej panel kolejki 300 px na półprzezroczystym tle: „TERAZ” (wiersz w `accent_tint`)
 i „DALEJ · N UTWORÓW”.
+Plakietka ReplayGain pokazuje wzmocnienie zastosowane przez demona, po ograniczeniu
+szczytem, i jego źródło: „ReplayGain −6,5 dB · album”, „· utwór” albo „· bez tagów”.
+Nie ma jej, gdy wyrównywanie jest wyłączone i gdy utwór bez tagów gra bez zmiany (0 dB).
 
 ### Panel tekstu (bez makiety, M8.2)
 W „Teraz odtwarzane” w miejscu panelu kolejki, na tym samym tle; przełącznik
@@ -423,8 +426,9 @@ nagłówki grup 16/700.
   i animacje: jak w systemie („Efekty animacji” Windowsa), ograniczone, pełne.
 - **Biblioteka:** foldery (ścieżka, liczba utworów, ostatni skan), Dodaj, Usuń
   z potwierdzeniem, „Skanuj teraz” i ta sama karta skanu co w pustej bibliotece.
-- **Odtwarzanie:** urządzenie wyjściowe, próg „Poprzedni”, pamięć kolejki. Wartości trzyma
-  demon, więc bez połączenia wiersze są nieaktywne, a odrzucona zmiana wraca z toastem.
+- **Odtwarzanie:** urządzenie wyjściowe, próg „Poprzedni”, grupa „Wyrównywanie
+  głośności” (tryb ReplayGain, przedwzmocnienie i pliki bez tagów w dB; oba wiersze dB
+  nieaktywne przy „Wyłączone”), pamięć kolejki. Wartości trzyma demon, więc bez połączenia wiersze są nieaktywne, a odrzucona zmiana wraca z toastem.
 - **Powiadomienia:** przełącznik i „Pokaż przykładowe”.
 - **Skróty:** z tabeli, która je rejestruje; klawisze w `.keycap`.
 - **O programie:** wersja i `AdwAboutDialog` z licencjami z docs/THIRD_PARTY.md.

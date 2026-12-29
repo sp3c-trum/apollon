@@ -4,4 +4,9 @@ title=Piosenka ze składanki
 artist=Wykonawca B
 ALBUMARTIST=Różni wykonawcy
 album=Składanka
+; ReplayGain zapisany inaczej: małe litery, przecinek; śmieci to brak.
+replaygain_track_gain=-6,50 dB
+replaygain_track_peak=0,75
+replaygain_album_gain=-7.5 decybeli
+replaygain_album_peak=0
 track=7

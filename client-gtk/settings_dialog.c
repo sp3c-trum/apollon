@@ -11,6 +11,9 @@
 #include "ui_text.h"
 #include "version.h"
 
+/* Wiersz z liczbą wysyła wartość tyle ms po ostatniej zmianie (przytrzymany przycisk). */
+#define SPIN_DELAY_MS 200
+
 /* Wartości prev_restart_ms w kolejności pozycji listy (settings_dialog.ui). */
 static const int prev_values[] = {0, 3000, 5000};
 
@@ -28,6 +31,9 @@ struct _ApollonSettingsDialog {
     AdwPreferencesGroup *device_group, *queue_group;
     AdwComboRow *device_row, *prev_row;
     AdwSwitchRow *restore_row;
+    AdwPreferencesGroup *gain_group;
+    AdwComboRow *gain_row; /* pozycje w kolejności protocol_replaygain_mode */
+    AdwSpinRow *preamp_row, *untagged_row;
     AdwSwitchRow *notifications_row;
     GtkButton *sample_button;
     AdwActionRow *version_row, *about_row;
@@ -52,7 +58,10 @@ struct _ApollonSettingsDialog {
     gboolean has_settings;
     int prev_restart_ms;
     gboolean restore_queue;
-    char *output_device;   /* NULL = domyślne systemu */
+    protocol_replaygain_mode replaygain;
+    double preamp_db, untagged_db;
+    guint preamp_timer, untagged_timer; /* wartość z wiersza czeka na wysłanie */
+    char *output_device;                /* NULL = domyślne systemu */
     GPtrArray *device_ids; /* id kolejnych pozycji listy; [0] = NULL (domyślne systemu) */
 
     char *last_toast;
@@ -475,6 +484,10 @@ static void update_playback(ApollonSettingsDialog *d)
     d->updating = TRUE;
     const gboolean ready = d->connected && d->has_settings;
     gtk_widget_set_sensitive(GTK_WIDGET(d->queue_group), ready);
+    gtk_widget_set_sensitive(GTK_WIDGET(d->gain_group), ready);
+    const gboolean gain_on = d->replaygain != PROTOCOL_REPLAYGAIN_OFF;
+    gtk_widget_set_sensitive(GTK_WIDGET(d->preamp_row), gain_on);
+    gtk_widget_set_sensitive(GTK_WIDGET(d->untagged_row), gain_on);
     gtk_widget_set_sensitive(GTK_WIDGET(d->device_group), ready && d->device_ids->len > 0);
     adw_preferences_group_set_description(d->device_group,
                                           d->connected ? NULL : _("Brak połączenia z apollond"));
@@ -484,6 +497,12 @@ static void update_playback(ApollonSettingsDialog *d)
                 adw_combo_row_set_selected(d->prev_row, i);
         }
         adw_switch_row_set_active(d->restore_row, d->restore_queue);
+        adw_combo_row_set_selected(d->gain_row, (guint)d->replaygain);
+        /* Wartość ustawiana właśnie ręką jest nowsza niż ta z demona. */
+        if (d->preamp_timer == 0)
+            adw_spin_row_set_value(d->preamp_row, d->preamp_db);
+        if (d->untagged_timer == 0)
+            adw_spin_row_set_value(d->untagged_row, d->untagged_db);
         for (guint i = 0; i < d->device_ids->len; i++) {
             if (g_strcmp0(g_ptr_array_index(d->device_ids, i), d->output_device) == 0)
                 adw_combo_row_set_selected(d->device_row, i);
@@ -497,6 +516,9 @@ static void take_settings(ApollonSettingsDialog *d, const protocol_settings *s)
     d->has_settings = TRUE;
     d->prev_restart_ms = s->prev_restart_ms;
     d->restore_queue = s->restore_queue;
+    d->replaygain = s->replaygain;
+    d->preamp_db = s->replaygain_preamp_db;
+    d->untagged_db = s->replaygain_untagged_db;
     if (g_strcmp0(d->output_device, s->output_device) != 0) {
         g_free(d->output_device);
         d->output_device = g_strdup(s->output_device);
@@ -592,6 +614,67 @@ static void on_restore_changed(ApollonSettingsDialog *d)
     protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
     s.restore_queue = adw_switch_row_get_active(d->restore_row);
     send_setting(d, PROTOCOL_SETTING_RESTORE_QUEUE, &s);
+}
+
+static void on_gain_changed(ApollonSettingsDialog *d)
+{
+    const guint i = adw_combo_row_get_selected(d->gain_row);
+    if (d->updating || i >= PROTOCOL_REPLAYGAIN_COUNT || i == (guint)d->replaygain)
+        return;
+    protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
+    s.replaygain = (protocol_replaygain_mode)i;
+    send_setting(d, PROTOCOL_SETTING_REPLAYGAIN, &s);
+}
+
+static gboolean send_preamp(gpointer user)
+{
+    ApollonSettingsDialog *d = user;
+    d->preamp_timer = 0;
+    protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
+    s.replaygain_preamp_db = adw_spin_row_get_value(d->preamp_row);
+    if (s.replaygain_preamp_db != d->preamp_db)
+        send_setting(d, PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB, &s);
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean send_untagged(gpointer user)
+{
+    ApollonSettingsDialog *d = user;
+    d->untagged_timer = 0;
+    protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
+    s.replaygain_untagged_db = adw_spin_row_get_value(d->untagged_row);
+    if (s.replaygain_untagged_db != d->untagged_db)
+        send_setting(d, PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB, &s);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_preamp_changed(ApollonSettingsDialog *d)
+{
+    if (d->updating)
+        return;
+    g_clear_handle_id(&d->preamp_timer, g_source_remove);
+    d->preamp_timer = g_timeout_add(SPIN_DELAY_MS, send_preamp, d);
+}
+
+static void on_untagged_changed(ApollonSettingsDialog *d)
+{
+    if (d->updating)
+        return;
+    g_clear_handle_id(&d->untagged_timer, g_source_remove);
+    d->untagged_timer = g_timeout_add(SPIN_DELAY_MS, send_untagged, d);
+}
+
+/* Zamknięcie okna zaraz po zmianie: wartość idzie od razu. */
+static void on_closed(ApollonSettingsDialog *d)
+{
+    if (d->preamp_timer != 0) {
+        g_clear_handle_id(&d->preamp_timer, g_source_remove);
+        send_preamp(d);
+    }
+    if (d->untagged_timer != 0) {
+        g_clear_handle_id(&d->untagged_timer, g_source_remove);
+        send_untagged(d);
+    }
 }
 
 static void on_device_changed(ApollonSettingsDialog *d)
@@ -699,6 +782,8 @@ static void settings_dialog_dispose(GObject *object)
         g_signal_handlers_disconnect_by_data(d->themes, d);
     if (d->library != NULL)
         g_signal_handlers_disconnect_by_data(d->library, d);
+    g_clear_handle_id(&d->preamp_timer, g_source_remove);
+    g_clear_handle_id(&d->untagged_timer, g_source_remove);
     d->updating = TRUE; /* sprzątanie widżetów niczego nie zapisuje */
     g_clear_weak_pointer(&d->remove_dialog);
     gtk_widget_dispose_template(GTK_WIDGET(d), APOLLON_TYPE_SETTINGS_DIALOG);
@@ -760,6 +845,10 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, device_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, prev_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, restore_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, gain_group);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, gain_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, preamp_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, untagged_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, notifications_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, sample_button);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, shortcuts_page);
@@ -790,6 +879,10 @@ static void apollon_settings_dialog_init(ApollonSettingsDialog *d)
         {d->device_row, "notify::selected", G_CALLBACK(on_device_changed)},
         {d->prev_row, "notify::selected", G_CALLBACK(on_prev_changed)},
         {d->restore_row, "notify::active", G_CALLBACK(on_restore_changed)},
+        {d->gain_row, "notify::selected", G_CALLBACK(on_gain_changed)},
+        {d->preamp_row, "notify::value", G_CALLBACK(on_preamp_changed)},
+        {d->untagged_row, "notify::value", G_CALLBACK(on_untagged_changed)},
+        {d, "closed", G_CALLBACK(on_closed)},
         {d->notifications_row, "notify::active", G_CALLBACK(on_notifications_changed)},
         {d->sample_button, "clicked", G_CALLBACK(on_sample)},
         {d->about_row, "activated", G_CALLBACK(on_about)},
