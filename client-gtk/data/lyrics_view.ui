@@ -7,6 +7,14 @@
 <interface domain="apollon">
   <requires lib="gtk" version="4.0"/>
   <requires lib="libadwaita" version="1.0"/>
+  <menu id="lyrics_menu">
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Zapisz jako .lrc obok utworu</attribute>
+        <attribute name="action">lyrics.save</attribute>
+      </item>
+    </section>
+  </menu>
   <template class="ApollonLyricsView" parent="GtkWidget">
     <child>
       <object class="GtkBox" id="box">
@@ -68,6 +76,22 @@
                 </child>
               </object>
             </child>
+            <child>
+              <!-- Tylko tekst z LRCLIB. -->
+              <object class="GtkMenuButton" id="menu_button">
+                <property name="visible">False</property>
+                <property name="icon-name">view-more-symbolic</property>
+                <property name="menu-model">lyrics_menu</property>
+                <property name="tooltip-text" translatable="yes">Więcej</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Więcej działań z tekstem</property>
+                </accessibility>
+                <style>
+                  <class name="flat"/>
+                  <class name="lyrics-menu"/>
+                </style>
+              </object>
+            </child>
           </object>
         </child>
         <child>
@@ -116,6 +140,40 @@
                     <style>
                       <class name="compact"/>
                     </style>
+                    <child>
+                      <!-- LRCLIB: tylko przy braku tekstu (show_none). -->
+                      <object class="GtkBox" id="online_box">
+                        <property name="visible">False</property>
+                        <property name="orientation">vertical</property>
+                        <style>
+                          <class name="lyrics-online"/>
+                        </style>
+                        <child>
+                          <object class="AdwSpinner" id="search_spinner">
+                            <property name="visible">False</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="search_button">
+                            <property name="halign">center</property>
+                            <style>
+                              <class name="pill"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="search_note">
+                            <property name="wrap">True</property>
+                            <property name="justify">center</property>
+                            <property name="max-width-chars">40</property>
+                            <style>
+                              <class name="caption"/>
+                              <class name="muted"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
                   </object>
                 </property>
               </object>
@@ -161,6 +219,18 @@
                 </property>
               </object>
             </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="source_label">
+            <property name="visible">False</property>
+            <property name="label" translatable="yes">Tekst: LRCLIB</property>
+            <property name="xalign">0</property>
+            <style>
+              <class name="caption"/>
+              <class name="muted"/>
+              <class name="lyrics-source"/>
+            </style>
           </object>
         </child>
       </object>

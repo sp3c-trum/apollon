@@ -412,6 +412,16 @@ static int test_format_lyrics(void)
     text = ctl_format_lyrics_source(&r);
     CHECK(strcmp(text, "tag, niesynchronizowany") == 0);
     g_free(text);
+    r.lyrics_source = PROTOCOL_LYRICS_LRCLIB;
+    text = ctl_format_lyrics_source(&r);
+    CHECK(strcmp(text, "LRCLIB, niesynchronizowany") == 0);
+    g_free(text);
+    const protocol_event ev = {.type = PROTOCOL_EVENT_LYRICS_CHANGED,
+                               .lyrics_uri = "local:C:/M/żółw.flac",
+                               .lyrics_status = PROTOCOL_LYRICS_SEARCH_NONE};
+    text = ctl_format_event(&ev);
+    CHECK(g_str_has_prefix(text, "tekst z LRCLIB: nie ma go: ") && strstr(text, "żółw") != NULL);
+    g_free(text);
     return 0;
 }
 

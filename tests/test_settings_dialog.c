@@ -173,6 +173,8 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
                 c->settings.prev_restart_ms = cmd->setting.prev_restart_ms;
             else if (cmd->setting_key == PROTOCOL_SETTING_RESTORE_QUEUE)
                 c->settings.restore_queue = cmd->setting.restore_queue;
+            else if (cmd->setting_key == PROTOCOL_SETTING_LYRICS_ONLINE)
+                c->settings.lyrics_online = cmd->setting.lyrics_online;
             else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN)
                 c->settings.replaygain = cmd->setting.replaygain;
             else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB)
@@ -473,6 +475,21 @@ static void test_playback(ctx *c)
     CHECK(adw_combo_row_get_selected(device) == 0);
     CHECK(g_strcmp0(gtk_string_list_get_string(GTK_STRING_LIST(adw_combo_row_get_model(device)), 0),
                     "Domyślne systemu") == 0);
+
+    /* LRCLIB: domyślnie wyłączone, opis mówi, co i dokąd idzie. */
+    AdwSwitchRow *lyrics = child(c, "lyrics_row");
+    const char *about = adw_action_row_get_subtitle(ADW_ACTION_ROW(lyrics));
+    CHECK(!adw_switch_row_get_active(lyrics) && strstr(about, "lrclib.net") != NULL &&
+          strstr(about, "wykonawca, tytuł, album i czas") != NULL);
+    adw_switch_row_set_active(lyrics, TRUE);
+    CHECK(c->sent->len == n + 1 && c->last_key == PROTOCOL_SETTING_LYRICS_ONLINE &&
+          c->last_value.lyrics_online);
+    CHECK(spin_until(settled, c, 5000) && adw_switch_row_get_active(lyrics));
+    c->refuse = true;
+    adw_switch_row_set_active(lyrics, FALSE);
+    CHECK(spin_until(settled, c, 5000) && adw_switch_row_get_active(lyrics)); /* odmowa cofa */
+    c->refuse = false;
+    n = c->sent->len;
 
     adw_combo_row_set_selected(prev, 0);
     CHECK(c->sent->len == n + 1 && c->last_key == PROTOCOL_SETTING_PREV_RESTART_MS &&

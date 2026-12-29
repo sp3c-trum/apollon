@@ -58,7 +58,9 @@ static const char usage_text[] =
     "  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"
     "  volume [0-100]    pokaż albo ustaw głośność\n"
     "  status            stan odtwarzania\n"
-    "  lyrics [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez argumentu: bieżący)\n"
+    "  lyrics [--online] [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez argumentu:\n"
+    "                    bieżący); --online: gdy go brak, zapytaj LRCLIB (wysyła wykonawcę,\n"
+    "                    tytuł, album i czas trwania)\n"
     "  watch             zdarzenia na żywo, do Ctrl+C\n"
     "  library add <katalog>     dodaj folder z muzyką do biblioteki\n"
     "  library remove <katalog>  usuń folder (i jego utwory) z biblioteki\n"
@@ -454,8 +456,61 @@ static int current_uri(ipc_client *c, char **out)
     return code;
 }
 
+static int get_lyrics(ipc_client *c, const char *uri, bool online, protocol_message **reply)
+{
+    protocol_command cmd = command_of(PROTOCOL_CMD_LYRICS_GET);
+    cmd.uri = uri;
+    cmd.online = online;
+    return request(c, "lyrics", cmd, reply);
+}
+
+/*
+ * Czeka na koniec szukania w LRCLIB i pyta o tekst jeszcze raz. Zmiana utworu
+ * mogła szukanie anulować (bez zdarzenia), więc po niej też pytamy.
+ */
+static int wait_lyrics(ipc_client *c, const char *uri, protocol_message **reply,
+                       protocol_lyrics_search *status)
+{
+    int code = EXIT_OK;
+    while (code == EXIT_OK && (*reply)->u.response.lyrics_pending) {
+        protocol_message *msg = NULL;
+        const int rc = ipc_client_next_event(c, &msg);
+        if (rc != IPC_CLIENT_OK)
+            return report_client_error(rc, NULL);
+        /* Uri w zdarzeniu ma pisownię demona, więc zamiast porównywać: pytanie. */
+        const protocol_event *ev = &msg->u.event;
+        if (ev->type == PROTOCOL_EVENT_LYRICS_CHANGED || ev->type == PROTOCOL_EVENT_TRACK_CHANGED) {
+            protocol_message_free(*reply);
+            code = get_lyrics(c, uri, false, reply);
+        }
+        if (ev->type == PROTOCOL_EVENT_LYRICS_CHANGED)
+            *status = ev->lyrics_status;
+        protocol_message_free(msg);
+    }
+    return code;
+}
+
+static const char *no_lyrics_text(bool online, const protocol_response *r,
+                                  protocol_lyrics_search status)
+{
+    if (!online)
+        return "utwór nie ma tekstu (ani pliku .lrc, ani tagu)";
+    if (!r->lyrics_searchable)
+        return "utwór nie ma tekstu, a bez tagów z wykonawcą i tytułem nie da się go szukać";
+    return status == PROTOCOL_LYRICS_SEARCH_NONE ? "LRCLIB nie ma tekstu tego utworu"
+                                                 : "nie udało się pobrać tekstu z LRCLIB";
+}
+
 static int cmd_lyrics(const globals *g, char **args, int n)
 {
+    const bool online = n > 0 && strcmp(args[0], "--online") == 0;
+    if (online) {
+        args++;
+        n--;
+    }
+    if (n > 1)
+        return usage_error();
+    protocol_lyrics_search status = PROTOCOL_LYRICS_SEARCH_FAILED;
     char *uri = NULL;
     int code = EXIT_OK;
     if (n == 1 && g_str_has_prefix(args[0], "local:")) {
@@ -472,16 +527,16 @@ static int cmd_lyrics(const globals *g, char **args, int n)
 
     ipc_client *c = NULL;
     protocol_message *reply = NULL;
-    code = connect_daemon(g, false, false, &c);
+    code = connect_daemon(g, false, online, &c);
     if (code == EXIT_OK && uri == NULL)
         code = current_uri(c, &uri);
-    if (code == EXIT_OK) {
-        protocol_command cmd = command_of(PROTOCOL_CMD_LYRICS_GET);
-        cmd.uri = uri;
-        code = request(c, "lyrics", cmd, &reply);
-    }
+    if (code == EXIT_OK)
+        code = get_lyrics(c, uri, online, &reply);
+    if (code == EXIT_OK && online)
+        code = wait_lyrics(c, uri, &reply, &status);
     if (code == EXIT_OK && reply->u.response.lyrics_source == PROTOCOL_LYRICS_NONE) {
-        fprintf(stderr, "apollonctl: lyrics: utwór nie ma tekstu (ani pliku .lrc, ani tagu)\n");
+        fprintf(stderr, "apollonctl: lyrics: %s\n",
+                no_lyrics_text(online, &reply->u.response, status));
         code = EXIT_REJECTED;
     } else if (code == EXIT_OK) {
         /* Opis na stderr, żeby samo stdout dało się zapisać jako tekst. */
@@ -1179,7 +1234,7 @@ static const command commands[] = {
     {"prev", 0, 0, cmd_prev},          {"seek", 1, 1, cmd_seek},    {"volume", 0, 1, cmd_volume},
     {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch},  {"quit", 0, 0, cmd_quit},
     {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},    {"search", 1, -1, cmd_search},
-    {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue}, {"lyrics", 0, 1, cmd_lyrics},
+    {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue}, {"lyrics", 0, 2, cmd_lyrics},
 };
 
 static int run(int argc, char **argv)

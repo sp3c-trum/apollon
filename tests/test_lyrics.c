@@ -76,7 +76,8 @@ static bool gives(lyrics *l, const char *name, protocol_lyrics_source source, bo
     char *uri = g_strconcat("local:", canon, NULL);
     protocol_response r = {0};
     const unsigned before = lyrics_reads(l);
-    bool ok = lyrics_get(l, uri, &r) == LYRICS_OK && r.ok && r.result == PROTOCOL_RESULT_LYRICS;
+    bool ok =
+        lyrics_get(l, uri, false, &r) == LYRICS_OK && r.ok && r.result == PROTOCOL_RESULT_LYRICS;
     GString *got = g_string_new(NULL);
     for (size_t i = 0; i < r.line_count; i++)
         g_string_append_printf(got, "%s%s", i > 0 ? "/" : "", r.lines[i].text);
@@ -98,7 +99,7 @@ static bool gives(lyrics *l, const char *name, protocol_lyrics_source source, bo
 static bool fails(lyrics *l, const char *uri, protocol_error_code code)
 {
     protocol_response r = {.ok = true};
-    const bool ok = lyrics_get(l, uri, &r) == LYRICS_OK && !r.ok && r.error == code;
+    const bool ok = lyrics_get(l, uri, false, &r) == LYRICS_OK && !r.ok && r.error == code;
     protocol_response_clear(&r);
     return ok;
 }
@@ -107,7 +108,7 @@ static bool fails(lyrics *l, const char *uri, protocol_error_code code)
 static int test_sources(const char *flac, const char *none)
 {
     int failed = 0;
-    lyrics *l = lyrics_new();
+    lyrics *l = lyrics_new(NULL);
     CHECK(put_copy("żółw.flac", flac) && put_copy("bez.flac", none));
 
     CHECK(gives(l, "żółw.flac", PROTOCOL_LYRICS_TAG, true, "Zażółć gęślą/jaźń", 1));
@@ -163,7 +164,7 @@ out:
 static int test_lru(void)
 {
     int failed = 0;
-    lyrics *l = lyrics_new();
+    lyrics *l = lyrics_new(NULL);
     char name[32];
     for (int i = 0; i <= LYRICS_CACHE_SIZE; i++) {
         g_snprintf(name, sizeof(name), "lru%d.mp3", i);
@@ -247,7 +248,7 @@ static bool put_mp3_with(const char *name, const char *mp3, const GByteArray *fr
 static int test_mp3(const char *mp3)
 {
     int failed = 0;
-    lyrics *l = lyrics_new();
+    lyrics *l = lyrics_new(NULL);
     GByteArray *frames = g_byte_array_new();
     char **texts = NULL;
     char *path = g_build_filename(dir, "ramki.mp3", NULL);

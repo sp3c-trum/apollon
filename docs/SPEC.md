@@ -53,7 +53,7 @@ Najpierw Windows, ale każda biblioteka działa też na Linuksie, więc wersja l
 | Baza biblioteki | SQLite w trybie WAL + FTS5 | Jeden plik, wyszukiwanie pełnotekstowe, odczyt równoległy z zapisem | — |
 | IPC | Windows: named pipe `\\.\pipe\apollon-<nazwa użytkownika>`; Linux: gniazdo Unix. JSON (jedna wiadomość na linię), yyjson | Ten sam protokół na obu systemach, inny tylko transport w warstwie platformowej | — |
 | Integracja z systemem | Windows: klawisze multimedialne i SMTC (nakładka multimediów z okładką); Linux: MPRIS | Sterowanie bez otwierania okna apollona | — |
-| Teksty | Plik .lrc obok utworu, tag LYRICS; później LRCLIB online | Synchronizowane teksty bez zależności od sieci | — |
+| Teksty | Plik .lrc obok utworu, tag LYRICS; opcjonalnie LRCLIB przez libcurl (tylko apollond, domyślnie wyłączone) | Synchronizowane teksty bez zależności od sieci | — |
 | Dystrybucja | Instalator (np. Inno Setup) z bibliotekami GTK z MSYS2 | apollon działa na komputerze bez MSYS2 | Wersja przenośna (ZIP) |
 
 Miniatury okładek są generowane raz i trzymane w `%LOCALAPPDATA%\apollon`. Dzięki temu siatka albumów nie dekoduje pełnych obrazów przy przewijaniu.
@@ -90,7 +90,7 @@ Każdy utwór ma URI z prefiksem źródła, np. `local:C:/Muzyka/…/plik.flac` 
 - **Kto czyta:** GUI liczy statystyki zapytaniami SQL bezpośrednio na bazie, więc protokół IPC się nie zmienia.
 - Dane zostają na komputerze. Eksport do JSON i CSV będzie dostępny w ustawieniach (M11).
 
-**Teksty** są szukane w kolejności: plik `.lrc` obok utworu, potem tag LYRICS, a później opcjonalnie LRCLIB online z zapisem w pamięci podręcznej.
+**Teksty** są szukane w kolejności: plik `.lrc` obok utworu, potem tag LYRICS, potem pamięć tekstów pobranych z LRCLIB (`%LOCALAPPDATA%\apollon\lyrics`), a na końcu LRCLIB online. Szukanie w sieci jest domyślnie wyłączone; po włączeniu pyta tylko o bieżący utwór, gdy użytkownik patrzy na panel tekstu, i tylko o dokładne dopasowanie. Do folderów z muzyką trafia plik tylko na wyraźne „Zapisz jako .lrc obok utworu”.
 
 ## Wydajność i jakość dźwięku
 

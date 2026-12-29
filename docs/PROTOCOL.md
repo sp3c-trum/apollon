@@ -194,7 +194,8 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `settings_set` | `key` (napis), `value` (typ zależy od klucza) | — |
 | `audio_devices` | — | `devices` (tablica) |
 | `quit` | — | — |
-| `lyrics_get` | `uri` (utwór) | tekst utworu, patrz „Teksty utworów” |
+| `lyrics_get` | `uri` (utwór), opcjonalnie `online` (bool) | tekst utworu, patrz „Teksty utworów” |
+| `lyrics_save` | `uri` (utwór) | zapisuje tekst z LRCLIB jako `.lrc` obok utworu, patrz „Teksty utworów” |
 | `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
 | `library_remove_folder` | `path` | — |
 | `library_folders` | — | `folders` |
@@ -409,6 +410,7 @@ je wyłącznie poleceniem `settings_set`, po jednym kluczu.
 | `replaygain` | `"off"`, `"track"`, `"album"`, `"auto"` | `"auto"` | wyrównywanie głośności z tagów ReplayGain. `auto`: zysk albumu, gdy poprzedni albo następny utwór kolejki jest z tego samego albumu, inaczej zysk utworu |
 | `replaygain_preamp_db` | −6…+6 | 0 | dodawane do zysku z tagów |
 | `replaygain_untagged_db` | −15…+6 | 0 | wzmocnienie plików bez tagów (bez `replaygain_preamp_db`) |
+| `lyrics_online` | bool | `false` | szukaj w LRCLIB tekstu bieżącego utworu, gdy klient o niego pyta, a w plikach go nie ma |
 
 Gdy plik nie ma tagu wybranego rodzaju, demon bierze drugi. Wzmocnienie nigdy nie
 podnosi poziomu szczytowego ponad pełną skalę, a gdy szczyt jest nieznany, nie
@@ -429,7 +431,7 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 
 ```
 {"id":50,"cmd":"settings_get"}
-{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0}}}
+{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":false}}}
 {"id":51,"cmd":"settings_set","args":{"key":"prev_restart_ms","value":5000}}
 {"id":52,"cmd":"settings_set","args":{"key":"restore_queue","value":false}}
 {"id":53,"cmd":"settings_set","args":{"key":"output_device","value":"{0.0.0.00000000}.{a1}"}}
@@ -437,6 +439,7 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 {"id":56,"cmd":"settings_set","args":{"key":"replaygain","value":"album"}}
 {"id":57,"cmd":"settings_set","args":{"key":"replaygain_preamp_db","value":1.5}}
 {"id":58,"cmd":"settings_set","args":{"key":"replaygain_untagged_db","value":-8.0}}
+{"id":59,"cmd":"settings_set","args":{"key":"lyrics_online","value":true}}
 {"id":55,"cmd":"audio_devices"}
 {"id":55,"ok":true,"result":{"devices":[{"id":"{0.0.0.00000000}.{a1}","name":"Słuchawki (USB)","default":false}]}}
 ```
@@ -451,18 +454,39 @@ niepusty. Plik `.lrc` pusty, bez żadnego tekstu albo nieczytelny liczy się jak
 
 | Pole | Typ | Znaczenie |
 | --- | --- | --- |
-| `source` | napis | `"lrc"` (plik), `"tag"`, `"none"` (tekstu nie ma — to nie błąd) |
+| `source` | napis | `"lrc"` (plik), `"tag"`, `"lrclib"` (pobrany z LRCLIB), `"none"` (tekstu nie ma — to nie błąd) |
 | `synced` | bool | czy linie mają czasy |
 | `offset_ms` | liczba | `[offset:]` z tekstu, **już doliczony** do `time_ms`; dodatni = tekst wcześniej |
+| `pending` | bool | trwa szukanie w LRCLIB; jego koniec zapowie `lyrics_changed` (§6) |
+| `searchable` | bool | tekstu nie ma w plikach, ale tagi wystarczą, żeby szukać go w LRCLIB |
 | `lines` | tablica | linie: `time_ms` (rosnąco; −1, gdy `synced` jest `false`) i `text` |
 
 Pusty `text` to przerwa instrumentalna (z czasem) albo odstęp między zwrotkami (bez czasu).
 Tekst, który nie mieści się w limicie linii (ok. 768 KiB JSON-a), jest obcinany od końca,
 z ostrzeżeniem w dzienniku demona. Demon pamięta ostatnie teksty, ale sprawdza przy każdym
-pytaniu, czy plik `.lrc` i plik audio się nie zmieniły; zdarzenia o zmianie nie ma.
+pytaniu, czy plik `.lrc` i plik audio się nie zmieniły; o zmianie pliku zdarzenia nie ma.
 
 Błędy: schemat inny niż `local:` albo ścieżka względna → `bad_args`; nie ma pliku audio →
 `not_found`.
+
+**LRCLIB.** Gdy w plikach nie ma tekstu, demon sięga do pamięci pobranych tekstów na dysku,
+a potem może zapytać `https://lrclib.net` o dokładne dopasowanie. Do serwera idą wykonawca
+(z kilku pierwszy), tytuł, album i czas trwania. `lyrics_get` nigdy nie czeka na sieć:
+odpowiada `source` równym `"none"` i `pending` równym `true`, a po zdarzeniu `lyrics_changed`
+ze `status` równym `"found"` klient pyta jeszcze raz.
+
+- Bez `online` demon pyta tylko przy włączonym `lyrics_online`, tylko o bieżący utwór,
+  najwyżej raz na odtworzenie i nie wcześniej niż sekundę po zmianie utworu. Brak tekstu
+  w LRCLIB pamięta 14 dni.
+- `online` równe `true` to wyraźne życzenie użytkownika: działa przy wyłączonym ustawieniu,
+  dla dowolnego pliku, od razu i mimo zapamiętanego braku. Tekst, który już jest (w plikach
+  albo pobrany), wraca bez zapytania. Za dużo takich szukań naraz → `bad_state`.
+- Odejście od utworu i wyłączenie ustawienia anulują szukanie bez zdarzenia. Po odpowiedzi
+  429 albo 503 demon nie pyta, dopóki nie minie czas z `Retry-After`.
+
+`lyrics_save` zapisuje pobrany tekst jako `<utwór>.lrc` w folderze z muzyką i nigdy niczego
+nie nadpisuje: jest już taki plik → `bad_state`, nie ma tekstu z LRCLIB albo pliku audio →
+`not_found`, błąd zapisu → `internal`. To jedyne polecenie, które tam pisze.
 
 **Osobne połączenie na wolne polecenia.** `lyrics_get` czeka na dysk (uśpiony HDD, dysk
 sieciowy: nawet kilka sekund). Nie wstrzymuje odtwarzania ani innych klientów, ale odpowiedzi
@@ -473,9 +497,13 @@ polecenia, które mogą czekać na dysk albo sieć — osobnym połączeniem z `
 
 ```
 {"id":60,"cmd":"lyrics_get","args":{"uri":"local:C:/Muzyka/Łąka/żółw.flac"}}
-{"id":60,"ok":true,"result":{"source":"lrc","synced":true,"offset_ms":500,"lines":[{"time_ms":11500,"text":"Idzie żółw"},{"time_ms":15250,"text":""}]}}
-{"id":61,"ok":true,"result":{"source":"tag","synced":false,"offset_ms":0,"lines":[{"time_ms":-1,"text":"Idzie żółw"}]}}
-{"id":62,"ok":true,"result":{"source":"none","synced":false,"offset_ms":0,"lines":[]}}
+{"id":60,"ok":true,"result":{"source":"lrc","synced":true,"offset_ms":500,"pending":false,"searchable":false,"lines":[{"time_ms":11500,"text":"Idzie żółw"},{"time_ms":15250,"text":""}]}}
+{"id":61,"ok":true,"result":{"source":"tag","synced":false,"offset_ms":0,"pending":false,"searchable":false,"lines":[{"time_ms":-1,"text":"Idzie żółw"}]}}
+{"id":62,"ok":true,"result":{"source":"none","synced":false,"offset_ms":0,"pending":false,"searchable":true,"lines":[]}}
+{"id":63,"cmd":"lyrics_get","args":{"uri":"local:C:/Muzyka/Łąka/żółw.flac","online":true}}
+{"id":63,"ok":true,"result":{"source":"none","synced":false,"offset_ms":0,"pending":true,"searchable":true,"lines":[]}}
+{"id":64,"ok":true,"result":{"source":"lrclib","synced":false,"offset_ms":0,"pending":false,"searchable":false,"lines":[{"time_ms":-1,"text":"Idzie żółw"}]}}
+{"id":65,"cmd":"lyrics_save","args":{"uri":"local:C:/Muzyka/Łąka/żółw.flac"}}
 ```
 
 ### Playlisty
@@ -542,6 +570,7 @@ Dostają je klienci z `events` równym `true`.
 | `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej); ruch bieżącej pozycji niesie `track_changed` |
 | `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename`, `playlist_set_description` i `playlist_set_cover` (lista playlist, ich nazwy, opisy i okładki); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
 | `settings_changed` | `settings` (jak w `settings_get`), `device_lost` (bool) | udane `settings_set`, które coś zmieniło; `device_lost` = `true`, gdy wybrane urządzenie zniknęło i demon sam wrócił na domyślne |
+| `lyrics_changed` | `uri`, `status`: `"found"`, `"none"` (LRCLIB nie ma tekstu) albo `"failed"` (brak sieci, błąd serwera, limit zapytań) | koniec szukania w LRCLIB, na które `lyrics_get` odpowiedziało `pending`; bywa, że wyprzedza tę odpowiedź, gdy idzie innym połączeniem |
 
 ```
 {"event":"state_changed","state":"paused"}
@@ -556,7 +585,8 @@ Dostają je klienci z `events` równym `true`.
 {"event":"queue_changed","queue_version":4,"queue_length":12}
 {"event":"playlists_changed","playlist_id":null,"version":1}
 {"event":"playlists_changed","playlist_id":7,"version":2}
-{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0},"device_lost":false}
+{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":false},"device_lost":false}
+{"event":"lyrics_changed","uri":"local:C:/Muzyka/Łąka/żółw.flac","status":"found"}
 ```
 
 **`playlists_changed`** nie niesie danych: klient czyta playlisty z bazy. `version` rośnie

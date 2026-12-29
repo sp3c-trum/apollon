@@ -25,12 +25,15 @@ struct _ApollonLyricsView {
     GtkLabel *shift_label;
     GtkStack *stack;
     ApollonEmptyState *empty_state;
+    GtkWidget *online_box, *search_button, *search_spinner, *source_label, *menu_button;
+    GtkLabel *search_note;
     GtkScrolledWindow *scroller;
     GtkListBox *list;
 
     gboolean connected;
     char *uri;
     lyrics_fetch_state state;
+    lyrics_online_state online;
     char *error;
     lyrics_text *text;
     GPtrArray *rows; /* GtkWidget* (własność listy), po jednym na linię */
@@ -54,7 +57,7 @@ struct _ApollonLyricsView {
     guint resume_timer, resume_ms;
 };
 
-enum { SIGNAL_SEEK, SIGNAL_MESSAGE, N_SIGNALS };
+enum { SIGNAL_SEEK, SIGNAL_MESSAGE, SIGNAL_SEARCH, SIGNAL_SAVE, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(ApollonLyricsView, apollon_lyrics_view, GTK_TYPE_WIDGET)
@@ -398,9 +401,57 @@ static void update_shift(ApollonLyricsView *v)
     gtk_widget_set_sensitive(GTK_WIDGET(v->later_button), v->shift_ms < LYRICS_SHIFT_MAX_MS);
 }
 
+/* Brak tekstu w plikach: co wiadomo o LRCLIB i przycisk szukania. */
+static void show_none(ApollonLyricsView *v)
+{
+    const char *title = _("Brak tekstu dla tego utworu");
+    const char *button = _("Szukaj tekstu w LRCLIB");
+    const char *note = _("Do lrclib.net trafią wykonawca, tytuł, album i czas trwania utworu. "
+                         "Serwer zobaczy też Twój adres IP.");
+    char *hint = ui_text_lyrics_hint(v->uri);
+    const char *description = hint;
+    switch (v->online) {
+    case LYRICS_ONLINE_UNAVAILABLE:
+        note = _("Żeby szukać w LRCLIB, plik musi mieć tagi z wykonawcą i tytułem.");
+        break;
+    case LYRICS_ONLINE_SEARCHING:
+        title = _("Szukam w LRCLIB…");
+        description = NULL;
+        break;
+    case LYRICS_ONLINE_NONE:
+        title = _("LRCLIB nie ma tego tekstu");
+        button = _("Szukaj jeszcze raz");
+        break;
+    case LYRICS_ONLINE_FAILED:
+        title = _("Nie udało się pobrać tekstu z LRCLIB");
+        description = _("Sprawdź połączenie z internetem albo spróbuj za chwilę.");
+        button = _("Spróbuj ponownie");
+        break;
+    case LYRICS_ONLINE_IDLE:
+    default:
+        break;
+    }
+    const gboolean searching = v->online == LYRICS_ONLINE_SEARCHING;
+    gtk_button_set_label(GTK_BUTTON(v->search_button), button);
+    gtk_label_set_text(v->search_note, note);
+    /* Nieaktywny, nie ukryty: układ nie skacze, gdy szukanie się kończy. */
+    gtk_widget_set_sensitive(v->search_button,
+                             !searching && v->online != LYRICS_ONLINE_UNAVAILABLE);
+    gtk_widget_set_visible(v->search_spinner, searching);
+    show_empty(v, title, description);
+    gtk_widget_set_visible(v->online_box, TRUE);
+    g_free(hint);
+}
+
 static void update_page(ApollonLyricsView *v)
 {
     g_clear_handle_id(&v->loading_timer, g_source_remove);
+    const gboolean downloaded =
+        v->connected && v->text != NULL && v->text->source == PROTOCOL_LYRICS_LRCLIB;
+    gtk_widget_set_visible(v->source_label, downloaded);
+    gtk_widget_set_visible(v->menu_button, downloaded);
+    gtk_widget_action_set_enabled(GTK_WIDGET(v), "lyrics.save", downloaded);
+    gtk_widget_set_visible(v->online_box, FALSE);
     gtk_widget_set_visible(v->shift_box, v->connected && is_synced(v));
     if (!v->connected) {
         show_empty(v, _("Brak połączenia z apollond"), _("Tekst pojawi się po połączeniu."));
@@ -411,12 +462,9 @@ static void update_page(ApollonLyricsView *v)
         gtk_stack_set_visible_child_name(v->stack, "text");
         place_later(v);
         break;
-    case LYRICS_FETCH_NONE: {
-        char *hint = ui_text_lyrics_hint(v->uri);
-        show_empty(v, _("Brak tekstu dla tego utworu"), hint);
-        g_free(hint);
+    case LYRICS_FETCH_NONE:
+        show_none(v);
         break;
-    }
     case LYRICS_FETCH_ERROR:
         show_empty(v, _("Nie da się wczytać tekstu"), v->error);
         break;
@@ -466,6 +514,7 @@ void apollon_lyrics_view_set_track(ApollonLyricsView *v, const char *uri)
     lyrics_clock_reset(&v->clock, now_ms());
     clear_lines(v);
     v->state = copy != NULL ? LYRICS_FETCH_LOADING : LYRICS_FETCH_IDLE;
+    v->online = LYRICS_ONLINE_IDLE;
     load_shift(v);
     update_page(v);
 }
@@ -489,6 +538,16 @@ void apollon_lyrics_view_set_content(ApollonLyricsView *v, lyrics_fetch_state st
     }
     update_page(v);
     update_line(v, TRUE);
+}
+
+void apollon_lyrics_view_set_online(ApollonLyricsView *v, lyrics_online_state online)
+{
+    g_return_if_fail(APOLLON_IS_LYRICS_VIEW(v));
+    if (v->online == online)
+        return;
+    v->online = online;
+    if (v->state == LYRICS_FETCH_NONE)
+        update_page(v);
 }
 
 void apollon_lyrics_view_set_playing(ApollonLyricsView *v, gboolean playing)
@@ -585,6 +644,19 @@ static void on_later_clicked(GtkButton *b, gpointer user)
     apollon_lyrics_view_shift(user, 1);
 }
 
+static void on_search_clicked(GtkButton *b, gpointer user)
+{
+    (void)b;
+    g_signal_emit(user, signals[SIGNAL_SEARCH], 0);
+}
+
+static void on_save_action(GtkWidget *widget, const char *name, GVariant *parameter)
+{
+    (void)name;
+    (void)parameter;
+    g_signal_emit(widget, signals[SIGNAL_SAVE], 0);
+}
+
 /* Ukryty panel nie pracuje (zegar chodzi dalej); pokazany staje od razu na bieżącej linii. */
 static void apollon_lyrics_view_map(GtkWidget *widget)
 {
@@ -648,12 +720,17 @@ static void apollon_lyrics_view_class_init(ApollonLyricsViewClass *klass)
                                         G_TYPE_NONE, 1, G_TYPE_INT64);
     signals[SIGNAL_MESSAGE] = g_signal_new("message", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                                            G_TYPE_NONE, 1, G_TYPE_STRING);
+    signals[SIGNAL_SEARCH] =
+        g_signal_new("search", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
+    signals[SIGNAL_SAVE] =
+        g_signal_new("save", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
 
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
     widget_class->map = apollon_lyrics_view_map;
     widget_class->unmap = apollon_lyrics_view_unmap;
     gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(widget_class, "lyricsview");
+    gtk_widget_class_install_action(widget_class, "lyrics.save", NULL, on_save_action);
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/lyrics_view.ui");
     BIND(box);
@@ -663,6 +740,12 @@ static void apollon_lyrics_view_class_init(ApollonLyricsViewClass *klass)
     BIND(later_button);
     BIND(stack);
     BIND(empty_state);
+    BIND(online_box);
+    BIND(search_button);
+    BIND(search_spinner);
+    BIND(search_note);
+    BIND(source_label);
+    BIND(menu_button);
     BIND(scroller);
     BIND(list);
     BIND(back_button);
@@ -674,6 +757,7 @@ static void apollon_lyrics_view_init(ApollonLyricsView *v)
     g_type_ensure(APOLLON_TYPE_EMPTY_STATE);
     v->rows = g_ptr_array_new();
     v->line = LYRICS_NO_LINE;
+    v->online = LYRICS_ONLINE_IDLE;
     v->resume_ms = RESUME_MS;
     lyrics_clock_init(&v->clock);
     gtk_widget_init_template(GTK_WIDGET(v));
@@ -691,6 +775,7 @@ static void apollon_lyrics_view_init(ApollonLyricsView *v)
     g_signal_connect(v->back_button, "clicked", G_CALLBACK(on_back_clicked), v);
     g_signal_connect(v->earlier_button, "clicked", G_CALLBACK(on_earlier_clicked), v);
     g_signal_connect(v->later_button, "clicked", G_CALLBACK(on_later_clicked), v);
+    g_signal_connect(v->search_button, "clicked", G_CALLBACK(on_search_clicked), v);
     update_shift(v);
     update_page(v);
 }

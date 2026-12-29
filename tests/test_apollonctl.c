@@ -341,6 +341,13 @@ static int test_control(const char *tmp_dir)
     g_clear_pointer(&out, g_free);
     CHECK(OK(name, "lyrics", "bieżący"));
     CHECK(FAILS(name, 1, "nie ma takiego pliku", "lyrics", "local:C:/nie/ma.flac"));
+    /* --online: zamiast LRCLIB zamknięty port (add_test_setup), więc koniec to błąd sieci. */
+    CHECK(OK(name, "lyrics", "--online", polish));
+    CHECK(FAILS(name, 2, "użycie", "lyrics", polish, polish));
+    if (g_getenv("APOLLON_TEST_TAGGED") != NULL) {
+        CHECK(FAILS(name, 1, "nie udało się pobrać", "lyrics", "--online",
+                    g_getenv("APOLLON_TEST_TAGGED")));
+    }
 
     /* Głośność. */
     CHECK(OK(name, "volume", "40"));

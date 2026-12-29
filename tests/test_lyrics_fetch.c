@@ -132,6 +132,83 @@ static void test_fetch(void)
     lyrics_fetch_free(f);
 }
 
+/* „Nie ma tekstu” z polami LRCLIB. */
+static bool answer_none(lyrics_fetch *f, uint64_t token, bool pending, bool searchable)
+{
+    const protocol_response r = {.ok = true,
+                                 .result = PROTOCOL_RESULT_LYRICS,
+                                 .lyrics_pending = pending,
+                                 .lyrics_searchable = searchable};
+    return lyrics_fetch_reply(f, token, &r);
+}
+
+static void test_online(void)
+{
+    lyrics_fetch *f = lyrics_fetch_new();
+    const char *uri = NULL;
+    uint64_t a = 0;
+    lyrics_fetch_set_wanted(f, true);
+    lyrics_fetch_set_uri(f, "A");
+    CHECK(!lyrics_fetch_search(f)); /* jeszcze nie wiadomo, czy tekstu nie ma */
+    CHECK(lyrics_fetch_next(f, &uri, &a) && !lyrics_fetch_sent_online(f));
+    CHECK(answer_none(f, a, false, false));
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_UNAVAILABLE && !lyrics_fetch_search(f));
+
+    /* Przycisk: jedno zlecenie z online, potem zdarzenie i pytanie o tekst. */
+    lyrics_fetch_set_uri(f, "B");
+    CHECK(lyrics_fetch_next(f, &uri, &a) && answer_none(f, a, false, true));
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_IDLE);
+    CHECK(lyrics_fetch_search(f) && lyrics_fetch_get_online(f) == LYRICS_ONLINE_SEARCHING);
+    CHECK(lyrics_fetch_next(f, &uri, &a) && lyrics_fetch_sent_online(f));
+    CHECK(!answer_none(f, a, true, true) && !lyrics_fetch_pending(f));
+    CHECK(!lyrics_fetch_changed(f, "A", PROTOCOL_LYRICS_SEARCH_NONE)); /* inny utwór */
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_SEARCHING);
+    lyrics_fetch_changed(f, "B", PROTOCOL_LYRICS_SEARCH_FOUND);
+    CHECK(lyrics_fetch_next(f, &uri, &a) && !lyrics_fetch_sent_online(f));
+    CHECK(answer(f, a, "z sieci") && lyrics_fetch_get_state(f) == LYRICS_FETCH_READY);
+
+    /* Zdarzenie przed odpowiedzią (dwa połączenia): nie kręci się bez końca. */
+    lyrics_fetch_set_uri(f, "C");
+    CHECK(lyrics_fetch_next(f, &uri, &a) && answer_none(f, a, false, true));
+    CHECK(lyrics_fetch_search(f) && lyrics_fetch_next(f, &uri, &a));
+    CHECK(lyrics_fetch_changed(f, "C", PROTOCOL_LYRICS_SEARCH_FAILED));
+    answer_none(f, a, true, true);
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_FAILED && !lyrics_fetch_pending(f));
+    CHECK(lyrics_fetch_search(f) && lyrics_fetch_next(f, &uri, &a));
+    lyrics_fetch_changed(f, "C", PROTOCOL_LYRICS_SEARCH_FOUND);
+    answer_none(f, a, true, true);
+    CHECK(lyrics_fetch_next(f, &uri, &a) && answer_none(f, a, false, true)); /* już nie ma */
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_IDLE);
+
+    /* Wynik szukania przeżywa zwykłe odświeżenie; anulowane w demonie wraca do przycisku. */
+    CHECK(lyrics_fetch_search(f) && lyrics_fetch_next(f, &uri, &a));
+    answer_none(f, a, true, true);
+    CHECK(lyrics_fetch_changed(f, "C", PROTOCOL_LYRICS_SEARCH_NONE));
+    lyrics_fetch_refresh(f);
+    CHECK(lyrics_fetch_next(f, &uri, &a) && !answer_none(f, a, false, true));
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_NONE);
+    CHECK(lyrics_fetch_search(f) && lyrics_fetch_next(f, &uri, &a));
+    answer_none(f, a, true, true);
+    lyrics_fetch_refresh(f);
+    CHECK(lyrics_fetch_next(f, &uri, &a) && answer_none(f, a, false, true));
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_IDLE);
+
+    /* Odmowa ręcznego szukania: ponowienie, nie strona błędu. Kliknięcie w drodze idzie potem. */
+    CHECK(lyrics_fetch_search(f) && lyrics_fetch_next(f, &uri, &a));
+    CHECK(lyrics_fetch_failed(f, a, "za dużo") && lyrics_fetch_get_state(f) == LYRICS_FETCH_NONE);
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_FAILED);
+    lyrics_fetch_refresh(f);
+    CHECK(lyrics_fetch_next(f, &uri, &a) && lyrics_fetch_search(f));
+    CHECK(!answer_none(f, a, false, true));
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_SEARCHING);
+    CHECK(lyrics_fetch_next(f, &uri, &a) && lyrics_fetch_sent_online(f));
+
+    /* Nowy utwór zaczyna od zera. */
+    lyrics_fetch_set_uri(f, "D");
+    CHECK(lyrics_fetch_get_online(f) == LYRICS_ONLINE_IDLE);
+    lyrics_fetch_free(f);
+}
+
 static void test_offsets(const char *dir)
 {
     char *path = g_build_filename(dir, "Zażółć", "lyrics-offsets.tsv", NULL);
@@ -177,6 +254,7 @@ static void test_offsets(const char *dir)
 int main(void)
 {
     test_fetch();
+    test_online();
     char *dir = g_dir_make_tmp("apollon-teksty-XXXXXX", NULL);
     if (dir == NULL)
         return 1;

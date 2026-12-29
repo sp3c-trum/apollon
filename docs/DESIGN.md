@@ -334,6 +334,13 @@ z tekstem; bez utworu jest nieaktywny.
 - Stany: „Brak tekstu dla tego utworu” z nazwą pliku .lrc, który wystarczy położyć obok;
   „Wczytuję tekst…” dopiero po 300 ms (zwykle trwa to kilka ms); „Nie da się wczytać
   tekstu” z powodem; „Brak połączenia z apollond”.
+- LRCLIB (M8.4) w stanie „Brak tekstu”, pod opisem: przycisk `.pill` „Szukaj tekstu
+  w LRCLIB” i `.caption .muted` z tym, co trafi do serwera. W trakcie: „Szukam w LRCLIB…”,
+  spinner, przycisk nieaktywny. Potem tekst albo „LRCLIB nie ma tego tekstu” („Szukaj
+  jeszcze raz”) albo „Nie udało się pobrać tekstu z LRCLIB” („Spróbuj ponownie”). Plik bez
+  tagów: przycisk nieaktywny z wyjaśnieniem.
+- Pobrany tekst ma pod listą podpis „Tekst: LRCLIB” (`.caption .muted`), a w nagłówku menu
+  `view-more-symbolic` z „Zapisz jako .lrc obok utworu”. Dla .lrc i tagu nie ma obu.
 - Nowa bieżąca linia jest ogłaszana czytnikowi ekranu raz, przy zmianie, tylko w czasie
   grania i przy widocznym panelu.
 

@@ -81,6 +81,7 @@ typedef enum {
     PROTOCOL_CMD_SETTINGS_SET,
     PROTOCOL_CMD_AUDIO_DEVICES,
     PROTOCOL_CMD_LYRICS_GET,
+    PROTOCOL_CMD_LYRICS_SAVE,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -95,6 +96,7 @@ typedef enum {
     PROTOCOL_EVENT_PLAYLISTS_CHANGED,
     PROTOCOL_EVENT_SETTINGS_CHANGED,
     PROTOCOL_EVENT_REPLAYGAIN_CHANGED,
+    PROTOCOL_EVENT_LYRICS_CHANGED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -209,6 +211,7 @@ typedef enum {
     PROTOCOL_SETTING_REPLAYGAIN,
     PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB,
     PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB,
+    PROTOCOL_SETTING_LYRICS_ONLINE,
     PROTOCOL_SETTING_COUNT,
 } protocol_setting;
 
@@ -235,6 +238,7 @@ typedef struct {
     protocol_replaygain_mode replaygain;
     double replaygain_preamp_db;   /* dodawane do zysku z tagów */
     double replaygain_untagged_db; /* zamiast zysku dla plików bez tagów */
+    bool lyrics_online;            /* szukaj brakujących tekstów w LRCLIB; domyślnie nie */
 } protocol_settings;
 
 /* Wartości, dopóki nikt ich nie zmienił. */
@@ -253,11 +257,20 @@ typedef struct {
 
 /* Skąd jest tekst utworu (wynik lyrics_get). */
 typedef enum {
-    PROTOCOL_LYRICS_NONE, /* tekstu nie ma */
-    PROTOCOL_LYRICS_LRC,  /* plik .lrc obok utworu */
-    PROTOCOL_LYRICS_TAG,  /* tag w pliku audio */
+    PROTOCOL_LYRICS_NONE,   /* tekstu nie ma */
+    PROTOCOL_LYRICS_LRC,    /* plik .lrc obok utworu */
+    PROTOCOL_LYRICS_TAG,    /* tag w pliku audio */
+    PROTOCOL_LYRICS_LRCLIB, /* pobrany z LRCLIB (pamięć na dysku) */
     PROTOCOL_LYRICS_SOURCE_COUNT,
 } protocol_lyrics_source;
+
+/* Jak skończyło się szukanie w LRCLIB (zdarzenie lyrics_changed). */
+typedef enum {
+    PROTOCOL_LYRICS_SEARCH_FOUND,  /* tekst jest: zapytaj lyrics_get jeszcze raz */
+    PROTOCOL_LYRICS_SEARCH_NONE,   /* LRCLIB go nie ma */
+    PROTOCOL_LYRICS_SEARCH_FAILED, /* brak sieci, błąd serwera, limit zapytań */
+    PROTOCOL_LYRICS_SEARCH_COUNT,
+} protocol_lyrics_search;
 
 typedef struct {
     int64_t time_ms;  /* -1 w tekście niesynchronizowanym */
@@ -310,8 +323,10 @@ typedef struct {
      * wymagane, NULL = null: usuń własną okładkę) */
     const char *path;
 
-    /* lyrics_get */
+    /* lyrics_get, lyrics_save */
     const char *uri;
+    /* lyrics_get: szukaj w LRCLIB na wyraźne życzenie, także przy lyrics_online = false */
+    bool online;
 
     /* queue_list: od którego elementu i najwyżej ile (1 … PROTOCOL_QUEUE_LIST_MAX);
      * protocol_parse() wstawia 0 i PROTOCOL_QUEUE_LIST_DEFAULT, gdy ich nie podano */
@@ -424,6 +439,8 @@ typedef struct {
     int64_t lyrics_offset_ms;
     protocol_lyrics_line *lines;
     size_t line_count;
+    bool lyrics_pending;    /* trwa szukanie w LRCLIB: wynik zapowie lyrics_changed */
+    bool lyrics_searchable; /* source "none": tagi wystarczą, żeby szukać w LRCLIB */
 } protocol_response;
 
 typedef struct {
@@ -463,6 +480,10 @@ typedef struct {
 
     /* replaygain_changed: nowe wzmocnienie bieżącego utworu */
     protocol_replaygain replaygain;
+
+    /* lyrics_changed */
+    const char *lyrics_uri;
+    protocol_lyrics_search lyrics_status;
 } protocol_event;
 
 typedef struct {
@@ -558,6 +579,7 @@ const char *protocol_role_name(protocol_role role);
 const char *protocol_state_name(protocol_state state);
 const char *protocol_error_name(protocol_error_code code);
 const char *protocol_lyrics_source_name(protocol_lyrics_source source);
+const char *protocol_lyrics_search_name(protocol_lyrics_search status);
 
 /*
  * Czy klient po tym hello ma dostawać zdarzenia: jawne pole "events", a gdy go

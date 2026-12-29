@@ -11,7 +11,9 @@
  *
  * Sygnały:
  *   "seek" (gint64 ms) — kliknięcie albo Enter na linii;
- *   "message" (napis) — tekst do pokazania w toaście.
+ *   "message" (napis) — tekst do pokazania w toaście;
+ *   "search" — „Szukaj tekstu w LRCLIB” (pusty stan, set_online);
+ *   "save" — „Zapisz jako .lrc obok utworu” (tylko tekst z LRCLIB).
  */
 #ifndef APOLLON_GUI_LYRICS_VIEW_H
 #define APOLLON_GUI_LYRICS_VIEW_H
@@ -38,6 +40,9 @@ void apollon_lyrics_view_set_track(ApollonLyricsView *v, const char *uri);
 /* Stan pobierania (lyrics_fetch); text tylko w READY i tylko dla bieżącego utworu. */
 void apollon_lyrics_view_set_content(ApollonLyricsView *v, lyrics_fetch_state state,
                                      lyrics_text *text, const char *error);
+
+/* LRCLIB przy braku tekstu (lyrics_fetch_get_online). */
+void apollon_lyrics_view_set_online(ApollonLyricsView *v, lyrics_online_state online);
 
 void apollon_lyrics_view_set_playing(ApollonLyricsView *v, gboolean playing);
 /* Pozycja z demona odebrana w chwili at_ms (g_get_monotonic_time() / 1000). */

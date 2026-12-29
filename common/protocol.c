@@ -51,6 +51,7 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_SETTINGS_SET] = "settings_set",
     [PROTOCOL_CMD_AUDIO_DEVICES] = "audio_devices",
     [PROTOCOL_CMD_LYRICS_GET] = "lyrics_get",
+    [PROTOCOL_CMD_LYRICS_SAVE] = "lyrics_save",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -64,6 +65,7 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_PLAYLISTS_CHANGED] = "playlists_changed",
     [PROTOCOL_EVENT_SETTINGS_CHANGED] = "settings_changed",
     [PROTOCOL_EVENT_REPLAYGAIN_CHANGED] = "replaygain_changed",
+    [PROTOCOL_EVENT_LYRICS_CHANGED] = "lyrics_changed",
 };
 
 static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
@@ -73,6 +75,7 @@ static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
     [PROTOCOL_SETTING_REPLAYGAIN] = "replaygain",
     [PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB] = "replaygain_preamp_db",
     [PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB] = "replaygain_untagged_db",
+    [PROTOCOL_SETTING_LYRICS_ONLINE] = "lyrics_online",
 };
 
 static const char *const replaygain_names[PROTOCOL_REPLAYGAIN_COUNT] = {
@@ -118,6 +121,13 @@ static const char *const lyrics_source_names[PROTOCOL_LYRICS_SOURCE_COUNT] = {
     [PROTOCOL_LYRICS_NONE] = "none",
     [PROTOCOL_LYRICS_LRC] = "lrc",
     [PROTOCOL_LYRICS_TAG] = "tag",
+    [PROTOCOL_LYRICS_LRCLIB] = "lrclib",
+};
+
+static const char *const lyrics_search_names[PROTOCOL_LYRICS_SEARCH_COUNT] = {
+    [PROTOCOL_LYRICS_SEARCH_FOUND] = "found",
+    [PROTOCOL_LYRICS_SEARCH_NONE] = "none",
+    [PROTOCOL_LYRICS_SEARCH_FAILED] = "failed",
 };
 
 static const char *name_of(const char *const *names, unsigned count, unsigned value)
@@ -174,6 +184,11 @@ const char *protocol_error_name(protocol_error_code code)
 const char *protocol_lyrics_source_name(protocol_lyrics_source source)
 {
     return name_of(lyrics_source_names, PROTOCOL_LYRICS_SOURCE_COUNT, (unsigned)source);
+}
+
+const char *protocol_lyrics_search_name(protocol_lyrics_search status)
+{
+    return name_of(lyrics_search_names, PROTOCOL_LYRICS_SEARCH_COUNT, (unsigned)status);
 }
 
 protocol_error_code protocol_error_from_result(int result)
@@ -345,6 +360,7 @@ static bool setting_valid(const protocol_command *c)
         s.prev_restart_ms = c->setting.prev_restart_ms;
         break;
     case PROTOCOL_SETTING_RESTORE_QUEUE:
+    case PROTOCOL_SETTING_LYRICS_ONLINE:
         break;
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         s.output_device = c->setting.output_device;
@@ -428,6 +444,7 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_SETTINGS_SET:
         return setting_valid(c);
     case PROTOCOL_CMD_LYRICS_GET:
+    case PROTOCOL_CMD_LYRICS_SAVE:
         return protocol_uri_is_valid(c->uri);
     case PROTOCOL_CMD_SETTINGS_GET:
     case PROTOCOL_CMD_AUDIO_DEVICES:
@@ -565,6 +582,9 @@ static bool event_valid(const protocol_event *e)
         return protocol_settings_valid(&e->settings);
     case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
         return replaygain_valid(&e->replaygain);
+    case PROTOCOL_EVENT_LYRICS_CHANGED:
+        return protocol_uri_is_valid(e->lyrics_uri) &&
+               (unsigned)e->lyrics_status < PROTOCOL_LYRICS_SEARCH_COUNT;
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -659,6 +679,7 @@ void protocol_message_free(protocol_message *msg)
     case PROTOCOL_MSG_EVENT:
         track_clear(&msg->u.event.track);
         free_str(msg->u.event.settings.output_device);
+        free_str(msg->u.event.lyrics_uri);
         break;
     }
     g_free(msg);
@@ -917,6 +938,11 @@ static int parse_setting(yyjson_val *args, protocol_command *c)
             return PROTOCOL_ERR_ARGS;
         c->setting.restore_queue = yyjson_get_bool(value);
         return PROTOCOL_OK;
+    case PROTOCOL_SETTING_LYRICS_ONLINE:
+        if (!yyjson_is_bool(value))
+            return PROTOCOL_ERR_ARGS;
+        c->setting.lyrics_online = yyjson_get_bool(value);
+        return PROTOCOL_OK;
     case PROTOCOL_SETTING_REPLAYGAIN: {
         const int mode = json_lookup(value, replaygain_names, PROTOCOL_REPLAYGAIN_COUNT);
         if (mode < 0)
@@ -1056,7 +1082,15 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
     case PROTOCOL_CMD_SETTINGS_SET:
         rc = parse_setting(args, c);
         break;
-    case PROTOCOL_CMD_LYRICS_GET:
+    case PROTOCOL_CMD_LYRICS_GET: {
+        yyjson_val *online = yyjson_obj_get(args, "online");
+        if (online != NULL && !yyjson_is_bool(online))
+            return PROTOCOL_ERR_ARGS;
+        c->online = yyjson_get_bool(online);
+        rc = json_const_str(yyjson_obj_get(args, "uri"), &c->uri, PROTOCOL_ERR_ARGS);
+        break;
+    }
+    case PROTOCOL_CMD_LYRICS_SAVE:
         rc = json_const_str(yyjson_obj_get(args, "uri"), &c->uri, PROTOCOL_ERR_ARGS);
         break;
     case PROTOCOL_CMD_PLAYLIST_CREATE:
@@ -1141,9 +1175,11 @@ static int parse_folder(yyjson_val *obj, protocol_folder *f)
 static int parse_settings(yyjson_val *obj, protocol_settings *s)
 {
     yyjson_val *restore = yyjson_obj_get(obj, "restore_queue");
+    yyjson_val *online = yyjson_obj_get(obj, "lyrics_online");
     if (!json_int(yyjson_obj_get(obj, "prev_restart_ms"), &s->prev_restart_ms) ||
-        !yyjson_is_bool(restore))
+        !yyjson_is_bool(restore) || !yyjson_is_bool(online))
         return PROTOCOL_ERR_MESSAGE;
+    s->lyrics_online = yyjson_get_bool(online);
     s->restore_queue = yyjson_get_bool(restore);
     const int mode =
         json_lookup(yyjson_obj_get(obj, "replaygain"), replaygain_names, PROTOCOL_REPLAYGAIN_COUNT);
@@ -1186,18 +1222,23 @@ static int parse_devices(yyjson_val *arr, protocol_response *r)
     return PROTOCOL_OK;
 }
 
-/* {"source","synced","offset_ms","lines":[{"time_ms","text"}]}. */
+/* {"source","synced","offset_ms","pending","searchable","lines":[{"time_ms","text"}]}. */
 static int parse_lyrics(yyjson_val *result, protocol_response *r)
 {
     yyjson_val *arr = yyjson_obj_get(result, "lines");
     yyjson_val *synced = yyjson_obj_get(result, "synced");
     yyjson_val *source = yyjson_obj_get(result, "source");
+    yyjson_val *pending = yyjson_obj_get(result, "pending");
+    yyjson_val *searchable = yyjson_obj_get(result, "searchable");
     const int known = json_lookup(source, lyrics_source_names, PROTOCOL_LYRICS_SOURCE_COUNT);
-    if (known < 0 || !yyjson_is_bool(synced) || !yyjson_is_arr(arr) ||
+    if (known < 0 || !yyjson_is_bool(synced) || !yyjson_is_arr(arr) || !yyjson_is_bool(pending) ||
+        !yyjson_is_bool(searchable) ||
         !json_i64(yyjson_obj_get(result, "offset_ms"), &r->lyrics_offset_ms))
         return PROTOCOL_ERR_MESSAGE;
     r->lyrics_source = (protocol_lyrics_source)known;
     r->synced = yyjson_get_bool(synced);
+    r->lyrics_pending = yyjson_get_bool(pending);
+    r->lyrics_searchable = yyjson_get_bool(searchable);
     const size_t count = yyjson_arr_size(arr);
     if (count == 0)
         return PROTOCOL_OK;
@@ -1471,6 +1512,15 @@ static int parse_event(yyjson_val *root, protocol_event *e)
     case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
         rc = parse_replaygain(root, &e->replaygain);
         break;
+    case PROTOCOL_EVENT_LYRICS_CHANGED: {
+        const int status = json_lookup(yyjson_obj_get(root, "status"), lyrics_search_names,
+                                       PROTOCOL_LYRICS_SEARCH_COUNT);
+        if (status < 0)
+            return PROTOCOL_ERR_MESSAGE;
+        e->lyrics_status = (protocol_lyrics_search)status;
+        rc = json_const_str(yyjson_obj_get(root, "uri"), &e->lyrics_uri, PROTOCOL_ERR_MESSAGE);
+        break;
+    }
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -1698,7 +1748,10 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             chk(ok, yyjson_mut_obj_add_int(doc, args, "position", c->position));
         break;
     case PROTOCOL_CMD_LYRICS_GET:
+    case PROTOCOL_CMD_LYRICS_SAVE:
         chk(ok, yyjson_mut_obj_add_str(doc, args, "uri", c->uri));
+        if (c->cmd == PROTOCOL_CMD_LYRICS_GET && c->online)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "online", true));
         break;
     case PROTOCOL_CMD_SETTINGS_SET:
         chk(ok, yyjson_mut_obj_add_str(doc, args, "key", setting_names[c->setting_key]));
@@ -1706,6 +1759,8 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             chk(ok, yyjson_mut_obj_add_int(doc, args, "value", c->setting.prev_restart_ms));
         else if (c->setting_key == PROTOCOL_SETTING_RESTORE_QUEUE)
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.restore_queue));
+        else if (c->setting_key == PROTOCOL_SETTING_LYRICS_ONLINE)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.lyrics_online));
         else if (c->setting_key == PROTOCOL_SETTING_REPLAYGAIN)
             chk(ok, yyjson_mut_obj_add_str(doc, args, "value",
                                            replaygain_names[c->setting.replaygain]));
@@ -1736,6 +1791,7 @@ static void add_settings(yyjson_mut_doc *doc, yyjson_mut_val *obj, const protoco
         yyjson_mut_obj_add_real(doc, settings, "replaygain_preamp_db", s->replaygain_preamp_db));
     chk(ok, yyjson_mut_obj_add_real(doc, settings, "replaygain_untagged_db",
                                     s->replaygain_untagged_db));
+    chk(ok, yyjson_mut_obj_add_bool(doc, settings, "lyrics_online", s->lyrics_online));
     chk(ok, yyjson_mut_obj_add_val(doc, obj, "settings", settings));
 }
 
@@ -1850,6 +1906,8 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
             yyjson_mut_obj_add_str(doc, result, "source", lyrics_source_names[r->lyrics_source]));
         chk(ok, yyjson_mut_obj_add_bool(doc, result, "synced", r->synced));
         chk(ok, yyjson_mut_obj_add_int(doc, result, "offset_ms", r->lyrics_offset_ms));
+        chk(ok, yyjson_mut_obj_add_bool(doc, result, "pending", r->lyrics_pending));
+        chk(ok, yyjson_mut_obj_add_bool(doc, result, "searchable", r->lyrics_searchable));
         yyjson_mut_val *arr = yyjson_mut_arr(doc);
         for (size_t i = 0; i < r->line_count; i++) {
             yyjson_mut_val *obj = yyjson_mut_obj(doc);
@@ -1915,6 +1973,10 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
         break;
     case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
         add_replaygain(doc, root, &e->replaygain, ok);
+        break;
+    case PROTOCOL_EVENT_LYRICS_CHANGED:
+        chk(ok, yyjson_mut_obj_add_str(doc, root, "uri", e->lyrics_uri));
+        chk(ok, yyjson_mut_obj_add_str(doc, root, "status", lyrics_search_names[e->lyrics_status]));
         break;
     case PROTOCOL_EVENT_COUNT:
         break;

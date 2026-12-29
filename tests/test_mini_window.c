@@ -14,6 +14,8 @@
  *  - tekst utworu (M8.2) z demona, który udaje wolny dysk: pauza i wznowienie
  *    nie czekają na lyrics_get (drugie połączenie); potem stan „brak tekstu”,
  *    a po dorzuceniu pliku .lrc i pokazaniu panelu — tekst i bieżąca linia;
+ *  - LRCLIB (M8.4) z udawanym serwerem: przycisk, „szukam”, tekst z podpisem,
+ *    zapis do .lrc obok utworu;
  *  - zamknięcie głównego okna przy otwartym mini: połączenie z demonem
  *    zostaje (te same połączenia, demon odpowiada);
  *  - tooltipy i etykiety dostępności przycisków mini, „Zamknij apollon” /
@@ -36,6 +38,7 @@
 #include <glib/gstdio.h>
 
 #include "app.h"
+#include "fake_lrclib.h"
 #include "gui_settings.h"
 #include "ipc_test_client.h"
 #include "mini_window.h"
@@ -58,6 +61,8 @@ static int failed;
     } while (0)
 
 static const char *daemon_exe, *audio_path;
+static char *tagged_path; /* utwór z tagami, bez tekstu; kopia we własnym katalogu */
+static fake_lrclib *server;
 static char *ipc_name, *ini_path;
 static GSubprocess *daemon_proc;
 static bool daemon_done;
@@ -368,6 +373,70 @@ static bool bar_paused(gpointer data)
     return !bar_plays(data);
 }
 
+static bool search_ready(gpointer data)
+{
+    GtkWidget *button = apollon_lyrics_view_get_child(lyrics_of(data), "search_button");
+    return lyrics_empty(data) && gtk_widget_get_mapped(button) && gtk_widget_is_sensitive(button);
+}
+
+static bool searching(gpointer data)
+{
+    return gtk_widget_get_visible(apollon_lyrics_view_get_child(lyrics_of(data), "search_spinner"));
+}
+
+static bool source_shown(gpointer data)
+{
+    return lyrics_ready(data) &&
+           gtk_widget_get_visible(apollon_lyrics_view_get_child(lyrics_of(data), "source_label"));
+}
+
+static bool source_gone(gpointer data)
+{
+    return lyrics_ready(data) && !source_shown(data);
+}
+
+/* Następny utwór ma tagi i nie ma tekstu; na końcu wraca poprzedni. */
+static bool test_online(ApollonWindow *win)
+{
+    bool ok = false;
+    char *uri = NULL, *add = NULL, *lrc = NULL;
+    CHECK(protocol_uri_from_path(tagged_path, &uri) == 0);
+    add = g_strdup_printf("{\"uris\":[\"%s\"]}", uri);
+    lrc = g_strndup(tagged_path, strlen(tagged_path) - strlen("flac"));
+    {
+        char *with_ext = g_strconcat(lrc, "lrc", NULL);
+        g_free(lrc);
+        lrc = with_ext;
+    }
+    CHECK(command("queue_add", add) && command("next", NULL));
+    apollon_window_open_lyrics(win);
+    CHECK(spin_until(search_ready, win, 10000));
+    CHECK(fake_lrclib_count(server) == 0); /* ustawienie jest wyłączone */
+
+    fake_lrclib_reply(server, 200, NULL, "{\"duration\":2,\"syncedLyrics\":\"[00:00.00]Z sieci\"}",
+                      500);
+    g_signal_emit_by_name(apollon_lyrics_view_get_child(lyrics_of(win), "search_button"),
+                          "clicked");
+    CHECK(searching(win));
+    CHECK(spin_until(source_shown, win, 15000));
+    CHECK(fake_lrclib_count(server) == 1);
+
+    CHECK(!g_file_test(lrc, G_FILE_TEST_EXISTS));
+    CHECK(gtk_widget_activate_action(GTK_WIDGET(lyrics_of(win)), "lyrics.save", NULL));
+    CHECK(spin_until(source_gone, win, 15000)); /* teraz to już plik .lrc */
+    CHECK(g_file_test(lrc, G_FILE_TEST_EXISTS));
+    apollon_window_close_now_playing(win);
+    CHECK(command("prev", NULL) && command("seek", "{\"position_ms\":1500}"));
+    CHECK(spin_until(main_shown, NULL, 5000));
+    ok = true;
+
+out:
+    g_free(lrc);
+    g_free(add);
+    g_free(uri);
+    return ok;
+}
+
 /* Utwór na pauzie w 1,5 s — i tak samo ma być po powrocie. */
 static bool test_lyrics(ApollonWindow *win)
 {
@@ -515,6 +584,7 @@ static gboolean scenario(gpointer data)
     CHECK(spin_until(settings_gone, NULL, 5000));
 
     CHECK(test_lyrics(win));
+    CHECK(test_online(win));
 
     g_action_group_activate_action(G_ACTION_GROUP(the_app), "toggle-mini", NULL);
     CHECK(spin_until(main_hidden_mini_shown, NULL, 10000));
@@ -621,6 +691,23 @@ int main(int argc, char **argv)
         g_object_unref(to);
     }
     audio_path = own_audio;
+    tagged_path = g_build_filename(base, "żółw.flac", NULL);
+    {
+        const char *tagged = g_getenv("APOLLON_TEST_TAGGED");
+        GFile *from = g_file_new_for_path(tagged != NULL ? tagged : "");
+        GFile *to = g_file_new_for_path(tagged_path);
+        if (!g_file_copy(from, to, G_FILE_COPY_NONE, NULL, NULL, NULL, NULL))
+            failed = 1;
+        g_object_unref(from);
+        g_object_unref(to);
+    }
+    server = fake_lrclib_new();
+    if (server == NULL)
+        return 1;
+    char *texts = g_build_filename(base, "teksty", NULL);
+    g_setenv("APOLLON_LRCLIB_URL", fake_lrclib_url(server), TRUE);
+    g_setenv("APOLLON_LYRICS_DIR", texts, TRUE);
+    g_free(texts);
     char *delay = g_strdup_printf("%d", LYRICS_DELAY_MS);
     g_setenv("APOLLON_TEST_LYRICS_DELAY_MS", delay, TRUE); /* dziedziczy ją demon */
     g_free(delay);
@@ -665,7 +752,9 @@ out:
         g_object_unref(daemon_proc);
     }
     g_clear_object(&app);
+    fake_lrclib_free(server);
     remove_tree(base);
+    g_free(tagged_path);
     g_free(base);
     g_free(db_path);
     g_free(cfg);

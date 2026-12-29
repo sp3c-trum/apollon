@@ -1368,6 +1368,12 @@ static void cmd_settings_set(controller *c, const protocol_command *cmd, protoco
         c->settings.restore_queue = value->restore_queue;
         setting_changed(c, cmd->setting_key, false);
         break;
+    case PROTOCOL_SETTING_LYRICS_ONLINE: /* używa go lrclib (main.c: on_event) */
+        if (value->lyrics_online == c->settings.lyrics_online)
+            return;
+        c->settings.lyrics_online = value->lyrics_online;
+        setting_changed(c, cmd->setting_key, false);
+        break;
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         if (g_strcmp0(value->output_device, c->settings.output_device) != 0)
             cmd_set_device(c, value->output_device, resp);

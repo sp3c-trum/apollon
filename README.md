@@ -53,7 +53,22 @@ własny motyw.
 - **Płynność**: przewijanie siatki 2000 albumów i tabeli 20 000 utworów
   z klatką p95 ok. 21–31 ms (cel: ≥ 45 fps), start okna z biblioteką
   w ok. 2,5 s.
+- **Teksty** przewijane w rytm utworu: z pliku `.lrc` obok utworu albo z tagu,
+  a gdy ich nie ma — z [LRCLIB](https://lrclib.net) (domyślnie wyłączone, patrz
+  „Prywatność”). **ReplayGain** w trybie utworu i albumu.
 - **apollonctl** — pełne sterowanie z terminala.
+
+## Prywatność
+
+apollon łączy się z siecią tylko w jednym celu: po brakujący tekst utworu z LRCLIB.
+Robi to wyłącznie po kliknięciu „Szukaj tekstu w LRCLIB” albo po włączeniu
+„Szukaj brakujących tekstów w LRCLIB” w Ustawieniach (wtedy tylko o bieżący utwór
+i tylko przy otwartym panelu tekstu).
+
+Do `https://lrclib.net` trafiają: wykonawca (pierwszy z kilku), tytuł, album i czas
+trwania utworu oraz nazwa i wersja programu. Serwer widzi też Twój adres IP. Nazwy
+plików, foldery i historia odsłuchań nigdzie nie są wysyłane. Pobrane teksty leżą
+w `%LOCALAPPDATA%\apollon\lyrics`; można je skasować w każdej chwili.
 
 ## Jak to działa
 
@@ -160,12 +175,12 @@ Pełna lista: `apollonctl` bez argumentów.
 
 ## Stan i plan
 
-Gotowe: **M0–M7** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
+Gotowe: **M0–M8** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
 z albumami, wykonawcami, utworami, „Teraz odtwarzane”, płynnością i szybkim
 startem, nakładka multimediów Windows, klawisze multimedialne, miniodtwarzacz,
 powiadomienia, playlisty z własnymi okładkami oraz importem i eksportem M3U,
 przestawialna kolejka z pamięcią po restarcie, globalne wyszukiwanie, motywy
-z kolorami z okładki i okno ustawień. Dalej: teksty i ReplayGain (M8), serwer
+z kolorami z okładki okno ustawień, teksty utworów i ReplayGain. Dalej: serwer
 Subsonic (M9), instalator (M10), statystyki i podsumowanie roku (M11).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),

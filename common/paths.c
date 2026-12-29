@@ -25,3 +25,13 @@ char *paths_config_dir(void)
     g_free(roaming);
     return dir;
 }
+
+char *paths_lyrics_dir(void)
+{
+    const char *forced = g_getenv("APOLLON_LYRICS_DIR");
+    if (forced != NULL && forced[0] != '\0')
+        return g_strdup(forced);
+    /* Nie g_get_user_cache_dir(): na Windowsie to pamięć podręczna Internetu, którą system czyści.
+     */
+    return g_build_filename(g_get_user_data_dir(), "apollon", "lyrics", NULL);
+}

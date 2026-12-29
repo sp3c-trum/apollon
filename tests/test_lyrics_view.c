@@ -166,16 +166,21 @@ static void on_seek(ApollonLyricsView *v, gint64 ms, gpointer user)
     seeks++;
 }
 
+static int searches, saves;
+
+static void on_count(ApollonLyricsView *v, gpointer user)
+{
+    (void)v;
+    ++*(int *)user;
+}
+
 static void click(const char *name)
 {
     g_signal_emit_by_name(child(name), "clicked");
 }
 
-static void dump_png(GtkWidget *w)
+static void dump_png_to(GtkWidget *w, const char *path)
 {
-    const char *path = g_getenv("APOLLON_TEST_LYRICS_PNG");
-    if (path == NULL)
-        return;
     const int width = gtk_widget_get_width(w), height = gtk_widget_get_height(w);
     GdkPaintable *paintable = gtk_widget_paintable_new(w);
     GtkSnapshot *snap = gtk_snapshot_new();
@@ -191,6 +196,25 @@ static void dump_png(GtkWidget *w)
         gsk_render_node_unref(node);
     }
     g_object_unref(paintable);
+}
+
+static void dump_png(GtkWidget *w)
+{
+    const char *path = g_getenv("APOLLON_TEST_LYRICS_PNG");
+    if (path != NULL)
+        dump_png_to(w, path);
+}
+
+/* APOLLON_TEST_LYRICS_ONLINE_PNG=<początek nazwy>: stany LRCLIB, po jednym pliku. */
+static void dump_online(const char *state)
+{
+    const char *prefix = g_getenv("APOLLON_TEST_LYRICS_ONLINE_PNG");
+    if (prefix == NULL)
+        return;
+    spin_until(never, NULL, 400);
+    char *path = g_strdup_printf("%s-%s.png", prefix, state);
+    dump_png_to(GTK_WIDGET(gtk_widget_get_root(GTK_WIDGET(view))), path);
+    g_free(path);
 }
 
 /* Klasy zmienione przy przejściu do następnej linii. */
@@ -378,6 +402,55 @@ static void test_states(lyrics_text *a)
     CHECK(strcmp(apollon_empty_state_get_description(empty), "nie ma pliku") == 0);
 }
 
+/* LRCLIB: przycisk w pustym stanie, podpis i zapis pod pobranym tekstem. */
+static void test_online(void)
+{
+    ApollonEmptyState *empty = APOLLON_EMPTY_STATE(child("empty_state"));
+    GtkWidget *button = child("search_button");
+    apollon_lyrics_view_set_track(view, "local:C:/M/Las.flac");
+    apollon_lyrics_view_set_online(view, LYRICS_ONLINE_UNAVAILABLE);
+    CHECK(!gtk_widget_get_visible(child("online_box"))); /* jeszcze wczytuje */
+    apollon_lyrics_view_set_content(view, LYRICS_FETCH_NONE, NULL, NULL);
+    CHECK(gtk_widget_get_visible(child("online_box")) && !gtk_widget_get_sensitive(button));
+
+    apollon_lyrics_view_set_online(view, LYRICS_ONLINE_IDLE);
+    CHECK(gtk_widget_get_sensitive(button) && !gtk_widget_get_visible(child("search_spinner")));
+    CHECK(strcmp(gtk_button_get_label(GTK_BUTTON(button)), "Szukaj tekstu w LRCLIB") == 0);
+    CHECK(strstr(gtk_label_get_text(GTK_LABEL(child("search_note"))), "lrclib.net") != NULL);
+    dump_online("przycisk");
+    click("search_button");
+    CHECK(searches == 1);
+    apollon_lyrics_view_set_online(view, LYRICS_ONLINE_SEARCHING);
+    CHECK(!gtk_widget_get_sensitive(button) && gtk_widget_get_visible(child("search_spinner")));
+    dump_online("szukam");
+    apollon_lyrics_view_set_online(view, LYRICS_ONLINE_NONE);
+    CHECK(strcmp(apollon_empty_state_get_title(empty), "LRCLIB nie ma tego tekstu") == 0);
+    apollon_lyrics_view_set_online(view, LYRICS_ONLINE_FAILED);
+    CHECK(gtk_widget_get_sensitive(button));
+    CHECK(strcmp(gtk_button_get_label(GTK_BUTTON(button)), "Spróbuj ponownie") == 0);
+    apollon_lyrics_view_set_content(view, LYRICS_FETCH_ERROR, NULL, "nie ma pliku");
+    CHECK(!gtk_widget_get_visible(child("online_box")));
+
+    lyrics_text *t = make_text("local:C:/M/Las.flac", true);
+    apollon_lyrics_view_set_content(view, LYRICS_FETCH_READY, t, NULL);
+    CHECK(!gtk_widget_get_visible(child("source_label")));
+    CHECK(!gtk_widget_get_visible(child("menu_button")));
+    gtk_widget_activate_action(GTK_WIDGET(view), "lyrics.save", NULL);
+    CHECK(saves == 0); /* akcja wyłączona */
+    lyrics_text *net = make_text("local:C:/M/Las.flac", true);
+    net->source = PROTOCOL_LYRICS_LRCLIB;
+    apollon_lyrics_view_set_content(view, LYRICS_FETCH_READY, net, NULL);
+    CHECK(gtk_widget_get_visible(child("source_label")));
+    CHECK(gtk_widget_get_visible(child("menu_button")));
+    dump_online("tekst");
+    CHECK(gtk_widget_activate_action(GTK_WIDGET(view), "lyrics.save", NULL) && saves == 1);
+    apollon_lyrics_view_set_connected(view, FALSE);
+    CHECK(!gtk_widget_get_visible(child("source_label")));
+    apollon_lyrics_view_set_connected(view, TRUE);
+    lyrics_text_unref(t);
+    lyrics_text_unref(net);
+}
+
 /* Nowy tekst ma cały układ (wiersze dochodzą porcjami) i jest widoczny. */
 static bool laid_out(void *data)
 {
@@ -434,6 +507,8 @@ int main(int argc, char **argv)
     gtk_widget_add_css_class(GTK_WIDGET(view), "lyrics-panel");
     gtk_window_set_child(GTK_WINDOW(win), GTK_WIDGET(view));
     g_signal_connect(view, "seek", G_CALLBACK(on_seek), NULL);
+    g_signal_connect(view, "search", G_CALLBACK(on_count), &searches);
+    g_signal_connect(view, "save", G_CALLBACK(on_count), &saves);
     apollon_lyrics_view_set_offsets(view, offsets);
     apollon_lyrics_view_set_connected(view, TRUE);
     gtk_window_present(GTK_WINDOW(win));
@@ -447,6 +522,7 @@ int main(int argc, char **argv)
         test_manual_scroll();
         test_unsynced(u);
         test_states(a);
+        test_online();
         test_reduced(b);
     } else {
         CHECK(!"okno się nie pokazało");

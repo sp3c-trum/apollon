@@ -298,6 +298,17 @@ char *ctl_format_event(const protocol_event *e)
         g_free(gain);
         return line;
     }
+    case PROTOCOL_EVENT_LYRICS_CHANGED: {
+        static const char *const texts[PROTOCOL_LYRICS_SEARCH_COUNT] = {
+            [PROTOCOL_LYRICS_SEARCH_FOUND] = "pobrany",
+            [PROTOCOL_LYRICS_SEARCH_NONE] = "nie ma go",
+            [PROTOCOL_LYRICS_SEARCH_FAILED] = "nie udało się pobrać",
+        };
+        char *path = ctl_display_uri(e->lyrics_uri);
+        char *line = g_strdup_printf("tekst z LRCLIB: %s: %s", texts[e->lyrics_status], path);
+        g_free(path);
+        return line;
+    }
     default:
         return NULL;
     }
@@ -367,7 +378,13 @@ char *ctl_format_lyrics(const protocol_response *lyrics)
 
 char *ctl_format_lyrics_source(const protocol_response *lyrics)
 {
-    GString *out = g_string_new(lyrics->lyrics_source == PROTOCOL_LYRICS_LRC ? "plik .lrc" : "tag");
+    static const char *const names[PROTOCOL_LYRICS_SOURCE_COUNT] = {
+        [PROTOCOL_LYRICS_NONE] = "brak",
+        [PROTOCOL_LYRICS_LRC] = "plik .lrc",
+        [PROTOCOL_LYRICS_TAG] = "tag",
+        [PROTOCOL_LYRICS_LRCLIB] = "LRCLIB",
+    };
+    GString *out = g_string_new(names[lyrics->lyrics_source]);
     g_string_append(out, lyrics->synced ? ", synchronizowany" : ", niesynchronizowany");
     if (lyrics->lyrics_offset_ms != 0)
         g_string_append_printf(out, ", offset %+" G_GINT64_FORMAT " ms",

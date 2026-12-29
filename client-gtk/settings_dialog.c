@@ -31,6 +31,8 @@ struct _ApollonSettingsDialog {
     AdwPreferencesGroup *device_group, *queue_group;
     AdwComboRow *device_row, *prev_row;
     AdwSwitchRow *restore_row;
+    AdwPreferencesGroup *lyrics_group;
+    AdwSwitchRow *lyrics_row;
     AdwPreferencesGroup *gain_group;
     AdwComboRow *gain_row; /* pozycje w kolejności protocol_replaygain_mode */
     AdwSpinRow *preamp_row, *untagged_row;
@@ -58,6 +60,7 @@ struct _ApollonSettingsDialog {
     gboolean has_settings;
     int prev_restart_ms;
     gboolean restore_queue;
+    gboolean lyrics_online;
     protocol_replaygain_mode replaygain;
     double preamp_db, untagged_db;
     guint preamp_timer, untagged_timer; /* wartość z wiersza czeka na wysłanie */
@@ -484,6 +487,7 @@ static void update_playback(ApollonSettingsDialog *d)
     d->updating = TRUE;
     const gboolean ready = d->connected && d->has_settings;
     gtk_widget_set_sensitive(GTK_WIDGET(d->queue_group), ready);
+    gtk_widget_set_sensitive(GTK_WIDGET(d->lyrics_group), ready);
     gtk_widget_set_sensitive(GTK_WIDGET(d->gain_group), ready);
     const gboolean gain_on = d->replaygain != PROTOCOL_REPLAYGAIN_OFF;
     gtk_widget_set_sensitive(GTK_WIDGET(d->preamp_row), gain_on);
@@ -497,6 +501,7 @@ static void update_playback(ApollonSettingsDialog *d)
                 adw_combo_row_set_selected(d->prev_row, i);
         }
         adw_switch_row_set_active(d->restore_row, d->restore_queue);
+        adw_switch_row_set_active(d->lyrics_row, d->lyrics_online);
         adw_combo_row_set_selected(d->gain_row, (guint)d->replaygain);
         /* Wartość ustawiana właśnie ręką jest nowsza niż ta z demona. */
         if (d->preamp_timer == 0)
@@ -516,6 +521,7 @@ static void take_settings(ApollonSettingsDialog *d, const protocol_settings *s)
     d->has_settings = TRUE;
     d->prev_restart_ms = s->prev_restart_ms;
     d->restore_queue = s->restore_queue;
+    d->lyrics_online = s->lyrics_online;
     d->replaygain = s->replaygain;
     d->preamp_db = s->replaygain_preamp_db;
     d->untagged_db = s->replaygain_untagged_db;
@@ -614,6 +620,15 @@ static void on_restore_changed(ApollonSettingsDialog *d)
     protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
     s.restore_queue = adw_switch_row_get_active(d->restore_row);
     send_setting(d, PROTOCOL_SETTING_RESTORE_QUEUE, &s);
+}
+
+static void on_lyrics_changed(ApollonSettingsDialog *d)
+{
+    if (d->updating)
+        return;
+    protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
+    s.lyrics_online = adw_switch_row_get_active(d->lyrics_row);
+    send_setting(d, PROTOCOL_SETTING_LYRICS_ONLINE, &s);
 }
 
 static void on_gain_changed(ApollonSettingsDialog *d)
@@ -845,6 +860,8 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, device_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, prev_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, restore_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, lyrics_group);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, lyrics_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, gain_group);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, gain_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, preamp_row);
@@ -879,6 +896,7 @@ static void apollon_settings_dialog_init(ApollonSettingsDialog *d)
         {d->device_row, "notify::selected", G_CALLBACK(on_device_changed)},
         {d->prev_row, "notify::selected", G_CALLBACK(on_prev_changed)},
         {d->restore_row, "notify::active", G_CALLBACK(on_restore_changed)},
+        {d->lyrics_row, "notify::active", G_CALLBACK(on_lyrics_changed)},
         {d->gain_row, "notify::selected", G_CALLBACK(on_gain_changed)},
         {d->preamp_row, "notify::value", G_CALLBACK(on_preamp_changed)},
         {d->untagged_row, "notify::value", G_CALLBACK(on_untagged_changed)},

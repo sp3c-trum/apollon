@@ -718,6 +718,18 @@ bieżącym krokiem i odhacz go po skończeniu.
   raz skan, który w niezmienionych plikach czyta tylko to (tracks.tags_version, znacznik
   tags_version w settings). Zmiana innych pól wymaga rozszerzenia db_track_retag.
   av_find_best_stream bez avformat_find_stream_info nie widzi audio we FLAC z okładką.
+- Sieć (M8.4): daemon/http.c to jedyne miejsce z libcurl. curl_global_init idzie tam przez
+  g_once przy pierwszym zapytaniu, z wątku lrclib (jedyny użytkownik libcurl w demonie).
+  W M9 (Subsonic) inicjalizacja zostaje w tym jednym miejscu. Certyfikaty z magazynu Windows
+  (CURLSSLOPT_NATIVE_CA); ścieżka CA wkompilowana w libcurl z MSYS2 u użytkownika nie istnieje.
+- LRCLIB (daemon/lrclib.c): własny wątek; kontroler i sesje nigdy nie czekają na sieć.
+  lyrics_get odpowiada `pending`, koniec przychodzi w lyrics_changed — w GUI głównym
+  połączeniem, więc bywa PRZED odpowiedzią z wolnego (lyrics_fetch.c to pamięta). Anulowanie
+  (zmiana utworu, wyłączenie) nie wysyła zdarzenia. Adres repo w User-Agent: stała
+  USER_AGENT_HOMEPAGE, pusta, dopóki repozytorium jest prywatne.
+- Testy nie mogą dotknąć lrclib.net: add_test_setup daje APOLLON_LRCLIB_URL na zamknięty port
+  (tylko z tą zmienną wolno http) i APOLLON_LYRICS_DIR. Odpowiedzi udaje tests/fake_lrclib.c.
+  Program testu uruchomiony ręcznie, bez meson, tych zmiennych nie ma — ustaw je.
 - ninja -C build bez celu nie generuje plików audio testów: dodaj meson-test-prereq albo
   użyj meson test bez --no-rebuild.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".

@@ -216,6 +216,17 @@
             </child>
           </object>
         </child>
+        <child>
+          <object class="AdwPreferencesGroup" id="lyrics_group">
+            <property name="title" translatable="yes">Teksty</property>
+            <child>
+              <object class="AdwSwitchRow" id="lyrics_row">
+                <property name="title" translatable="yes">Szukaj brakujących tekstów w LRCLIB</property>
+                <property name="subtitle" translatable="yes">Do lrclib.net trafiają wykonawca, tytuł, album i czas trwania utworu, gdy otworzysz panel tekstu. Serwer widzi też Twój adres IP.</property>
+              </object>
+            </child>
+          </object>
+        </child>
       </object>
     </child>
     <child>

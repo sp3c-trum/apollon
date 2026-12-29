@@ -19,4 +19,11 @@ char *paths_log_dir(void);
  */
 char *paths_config_dir(void);
 
+/*
+ * Katalog pobranych tekstów utworów: na Windowsie %LOCALAPPDATA%\apollon\lyrics,
+ * gdzie indziej $XDG_DATA_HOME/apollon/lyrics. Zmienna APOLLON_LYRICS_DIR ma
+ * pierwszeństwo (testy). Katalogu nie tworzy. g_free().
+ */
+char *paths_lyrics_dir(void);
+
 #endif

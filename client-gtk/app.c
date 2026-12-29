@@ -210,6 +210,7 @@ static void sync_players(ApollonApp *self, ApollonWindow *win)
     apollon_lyrics_view_set_content(lyrics, lyrics_fetch_get_state(self->lyrics),
                                     lyrics_fetch_text(self->lyrics),
                                     lyrics_fetch_error(self->lyrics));
+    apollon_lyrics_view_set_online(lyrics, lyrics_fetch_get_online(self->lyrics));
 }
 
 static void sync_window(ApollonApp *self, ApollonWindow *win)
@@ -766,10 +767,12 @@ static void show_lyrics(ApollonApp *self)
 {
     if (self->main_win == NULL)
         return;
-    ApollonNowView *now = apollon_window_get_now_view(self->main_win);
-    apollon_lyrics_view_set_content(
-        apollon_now_view_get_lyrics(now), lyrics_fetch_get_state(self->lyrics),
-        lyrics_fetch_text(self->lyrics), lyrics_fetch_error(self->lyrics));
+    ApollonLyricsView *view =
+        apollon_now_view_get_lyrics(apollon_window_get_now_view(self->main_win));
+    apollon_lyrics_view_set_online(view, lyrics_fetch_get_online(self->lyrics));
+    apollon_lyrics_view_set_content(view, lyrics_fetch_get_state(self->lyrics),
+                                    lyrics_fetch_text(self->lyrics),
+                                    lyrics_fetch_error(self->lyrics));
 }
 
 static void on_lyrics_reply(int rc, const protocol_message *reply, void *user)
@@ -827,9 +830,44 @@ static void pump_lyrics(ApollonApp *self)
     const char *uri = NULL;
     if (!self->slow_connected || !lyrics_fetch_next(self->lyrics, &uri, &self->lyrics_token))
         return;
-    protocol_command cmd = {.cmd = PROTOCOL_CMD_LYRICS_GET, .uri = (char *)uri};
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_LYRICS_GET,
+                            .uri = uri,
+                            .online = lyrics_fetch_sent_online(self->lyrics)};
     if (ipc_async_request(self->slow, &cmd, on_lyrics_reply, self) != IPC_CLIENT_OK)
         lyrics_fetch_disconnected(self->lyrics);
+}
+
+static void on_lyrics_search(ApollonApp *self)
+{
+    if (lyrics_fetch_search(self->lyrics))
+        show_lyrics(self);
+    pump_lyrics(self);
+}
+
+static void on_lyrics_saved(int rc, const protocol_message *reply, void *user)
+{
+    ApollonApp *self = user;
+    if (reply_ok(rc, reply)) {
+        toast(self, _("Zapisano plik .lrc obok utworu."));
+        lyrics_fetch_refresh(self->lyrics);
+        pump_lyrics(self);
+        return;
+    }
+    char *msg = reply_error(rc, reply);
+    toast(self, msg);
+    g_free(msg);
+}
+
+/* Zapis może czekać na dysk z muzyką, więc idzie „wolnym” połączeniem. */
+static void on_lyrics_save(ApollonApp *self)
+{
+    const lyrics_text *text = lyrics_fetch_text(self->lyrics);
+    if (text == NULL)
+        return;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_LYRICS_SAVE, .uri = text->uri};
+    if (!self->slow_connected ||
+        ipc_async_request(self->slow, &cmd, on_lyrics_saved, self) != IPC_CLIENT_OK)
+        toast(self, _("Brak połączenia z apollond"));
 }
 
 /* Tekst pobieramy tylko, gdy go widać: „Teraz odtwarzane” z panelem tekstu. */
@@ -1128,7 +1166,15 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->changed = ev->scan.changed;
         set_scanning(self, TRUE);
         break;
+    case PROTOCOL_EVENT_LYRICS_CHANGED:
+        if (lyrics_fetch_changed(self->lyrics, ev->lyrics_uri, ev->lyrics_status))
+            show_lyrics(self);
+        pump_lyrics(self);
+        break;
     case PROTOCOL_EVENT_SETTINGS_CHANGED:
+        /* Mogło się włączyć albo wyłączyć szukanie w LRCLIB. */
+        lyrics_fetch_refresh(self->lyrics);
+        pump_lyrics(self);
         if (self->settings != NULL)
             apollon_settings_dialog_settings_changed(self->settings, &ev->settings,
                                                      ev->device_lost);
@@ -1759,6 +1805,10 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_signal_connect(now, "play-index", G_CALLBACK(on_play_index), self);
     g_signal_connect(now, "notify::panel", G_CALLBACK(on_now_panel), self);
     apollon_lyrics_view_set_offsets(apollon_now_view_get_lyrics(now), self->lyrics_offsets);
+    g_signal_connect_swapped(apollon_now_view_get_lyrics(now), "search",
+                             G_CALLBACK(on_lyrics_search), self);
+    g_signal_connect_swapped(apollon_now_view_get_lyrics(now), "save", G_CALLBACK(on_lyrics_save),
+                             self);
     apollon_window_set_queue(APOLLON_WINDOW(win), self->queue_model);
     g_signal_connect(apollon_window_get_queue_panel(APOLLON_WINDOW(win)), "play-index",
                      G_CALLBACK(on_play_index), self);

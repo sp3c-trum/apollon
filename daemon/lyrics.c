@@ -1,9 +1,12 @@
 #include "lyrics.h"
 
+#include <errno.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <glib.h>
+#include <glib/gstdio.h>
 
 #include "logfile.h"
 #include "lrc.h"
@@ -23,9 +26,11 @@ typedef struct {
     file_stamp audio;
     file_stamp lrc;
     protocol_response result; /* tylko pola PROTOCOL_RESULT_LYRICS */
+    lrclib_query query;       /* bez tekstu, a lyrics_searchable: o co pytać LRCLIB */
 } entry;
 
 struct lyrics {
+    lrclib *online;
     int delay_ms;
     GMutex lock;
     GQueue entries; /* entry*, od ostatnio używanego; przy 32 wpisach lista wystarcza */
@@ -37,12 +42,14 @@ static void entry_free(gpointer data)
     entry *e = data;
     g_free(e->uri);
     protocol_response_clear(&e->result);
+    lrclib_query_clear(&e->query);
     g_free(e);
 }
 
-lyrics *lyrics_new(void)
+lyrics *lyrics_new(lrclib *online)
 {
     lyrics *l = g_new0(lyrics, 1);
+    l->online = online;
     g_mutex_init(&l->lock);
     g_queue_init(&l->entries);
     const char *delay = g_getenv(LYRICS_DELAY_ENV);
@@ -197,6 +204,7 @@ static void copy_result(const protocol_response *from, protocol_response *to)
     to->lyrics_source = from->lyrics_source;
     to->synced = from->synced;
     to->lyrics_offset_ms = from->lyrics_offset_ms;
+    to->lyrics_searchable = from->lyrics_searchable;
     to->line_count = from->line_count;
     to->lines = from->line_count > 0 ? g_new0(protocol_lyrics_line, from->line_count) : NULL;
     for (size_t i = 0; i < from->line_count; i++) {
@@ -216,7 +224,7 @@ static GList *find_entry(lyrics *l, const char *uri)
 }
 
 static bool from_cache(lyrics *l, const char *uri, const file_stamp *audio, const file_stamp *lrc,
-                       protocol_response *resp)
+                       protocol_response *resp, lrclib_query *query)
 {
     bool hit = false;
     g_mutex_lock(&l->lock);
@@ -226,6 +234,7 @@ static bool from_cache(lyrics *l, const char *uri, const file_stamp *audio, cons
         hit = same_stamp(&e->audio, audio) && same_stamp(&e->lrc, lrc);
         if (hit) {
             copy_result(&e->result, resp);
+            lrclib_query_copy(&e->query, query);
             g_queue_unlink(&l->entries, it);
             g_queue_push_head_link(&l->entries, it);
         }
@@ -258,44 +267,152 @@ static void fail(protocol_response *resp, protocol_error_code code, char *messag
     resp->error_message = message;
 }
 
-int lyrics_get(lyrics *l, const char *uri, protocol_response *resp)
+/* Ścieżka utworu i jego odcisk; NULL = błąd już w odpowiedzi. g_free(). */
+static char *audio_path(const char *uri, file_stamp *st, protocol_response *resp)
+{
+    char *path = NULL;
+    if (protocol_uri_to_path(uri, &path) != PROTOCOL_OK) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS, g_strdup_printf("nieobsługiwane źródło: %s", uri));
+        return NULL;
+    }
+    *st = stamp_of(path);
+    if (!st->exists) {
+        fail(resp, PROTOCOL_ERROR_NOT_FOUND, g_strdup_printf("nie ma takiego pliku: %s", path));
+        g_clear_pointer(&path, g_free);
+    }
+    return path;
+}
+
+static bool read_query(const char *path, lrclib_query *query)
+{
+    tags_info *tags = NULL;
+    const bool ok = tags_read(path, NULL, &tags) == TAGS_OK && lrclib_query_from_tags(tags, query);
+    tags_free(tags);
+    return ok;
+}
+
+/* Plik .lrc i tagi: źródła, które zna pamięć LRU. */
+static entry *read_local(lyrics *l, const char *uri, const char *path, const char *lrc_path,
+                         const file_stamp *lrc)
+{
+    if (l->delay_ms > 0)
+        g_usleep((gulong)l->delay_ms * 1000);
+    protocol_lyrics_source source = PROTOCOL_LYRICS_LRC;
+    lrc_lyrics *found = lrc_path != NULL ? read_lrc(lrc_path, lrc) : NULL;
+    if (found == NULL) {
+        source = PROTOCOL_LYRICS_TAG;
+        found = read_tags(path);
+    }
+    entry *e = g_new0(entry, 1);
+    e->uri = g_strdup(uri);
+    fill_result(&e->result, source, found, uri);
+    if (found == NULL && l->online != NULL)
+        e->result.lyrics_searchable = read_query(path, &e->query);
+    lrc_free(found);
+    return e;
+}
+
+/* Nie ma tekstu w plikach: pamięć LRCLIB, a potem ewentualnie sieć. */
+static void ask_online(lyrics *l, const char *uri, const lrclib_query *query, bool manual,
+                       protocol_response *resp)
+{
+    char *data = NULL;
+    size_t len = 0;
+    lrc_lyrics *found = NULL;
+    if (lrclib_cached(l->online, query, &data, &len) &&
+        (lrc_parse(data, len, &found) != LRC_OK || lrc_is_empty(found)))
+        g_clear_pointer(&found, lrc_free);
+    g_free(data);
+    if (found != NULL) {
+        fill_result(resp, PROTOCOL_LYRICS_LRCLIB, found, uri);
+        resp->lyrics_searchable = false;
+        lrc_free(found);
+        return;
+    }
+    const lrclib_answer answer = lrclib_request(l->online, uri, query, manual);
+    resp->lyrics_pending = answer == LRCLIB_PENDING;
+    if (answer == LRCLIB_BUSY)
+        fail(resp, PROTOCOL_ERROR_BAD_STATE, g_strdup("za dużo szukań w LRCLIB naraz"));
+}
+
+int lyrics_get(lyrics *l, const char *uri, bool online, protocol_response *resp)
 {
     if (l == NULL || uri == NULL || resp == NULL)
         return LYRICS_ERR_INVAL;
 
-    char *path = NULL;
-    if (protocol_uri_to_path(uri, &path) != PROTOCOL_OK) {
-        fail(resp, PROTOCOL_ERROR_BAD_ARGS, g_strdup_printf("nieobsługiwane źródło: %s", uri));
-        return LYRICS_OK;
-    }
     /* Odciski przed odczytem: zmiana w trakcie da przy następnym pytaniu inny odcisk. */
-    const file_stamp audio = stamp_of(path);
-    if (!audio.exists) {
-        fail(resp, PROTOCOL_ERROR_NOT_FOUND, g_strdup_printf("nie ma takiego pliku: %s", path));
-        g_free(path);
+    file_stamp audio = {0};
+    char *path = audio_path(uri, &audio, resp);
+    if (path == NULL)
         return LYRICS_OK;
-    }
     file_stamp lrc = {0};
     char *lrc_path = find_lrc(path, &lrc);
 
-    if (!from_cache(l, uri, &audio, &lrc, resp)) {
-        if (l->delay_ms > 0)
-            g_usleep((gulong)l->delay_ms * 1000);
-        protocol_lyrics_source source = PROTOCOL_LYRICS_LRC;
-        lrc_lyrics *found = lrc_path != NULL ? read_lrc(lrc_path, &lrc) : NULL;
-        if (found == NULL) {
-            source = PROTOCOL_LYRICS_TAG;
-            found = read_tags(path);
-        }
-        entry *e = g_new0(entry, 1);
-        e->uri = g_strdup(uri);
+    lrclib_query query = {0};
+    if (!from_cache(l, uri, &audio, &lrc, resp, &query)) {
+        entry *e = read_local(l, uri, path, lrc_path, &lrc);
         e->audio = audio;
         e->lrc = lrc;
-        fill_result(&e->result, source, found, uri);
-        lrc_free(found);
         copy_result(&e->result, resp);
+        lrclib_query_copy(&e->query, &query);
         to_cache(l, e);
     }
+    if (resp->lyrics_searchable)
+        ask_online(l, uri, &query, online, resp);
+    lrclib_query_clear(&query);
+    g_free(lrc_path);
+    g_free(path);
+    return LYRICS_OK;
+}
+
+/* Tryb "x": plik, który powstał w międzyczasie, zostaje nietknięty. */
+static void write_lrc(const char *audio, const char *data, size_t len, protocol_response *resp)
+{
+    const char *slash = strrchr(audio, '/');
+    const char *dot = strrchr(slash != NULL ? slash : audio, '.');
+    char *base = dot != NULL ? g_strndup(audio, (gsize)(dot - audio)) : g_strdup(audio);
+    char *path = g_strconcat(base, ".lrc", NULL);
+    g_free(base);
+
+    FILE *f = g_fopen(path, "wbx");
+    if (f == NULL && errno == EEXIST) {
+        fail(resp, PROTOCOL_ERROR_BAD_STATE, g_strdup("obok utworu jest już plik .lrc"));
+    } else if (f == NULL) {
+        fail(resp, PROTOCOL_ERROR_INTERNAL, g_strdup_printf("nie da się zapisać %s", path));
+    } else {
+        const bool written = fwrite(data, 1, len, f) == len;
+        if (fclose(f) == 0 && written) {
+            resp->ok = true;
+            logfile_write(LOGFILE_INFO, "teksty: zapisany %s", path);
+        } else {
+            g_remove(path); /* ucięty plik utworzony przed chwilą przez nas */
+            fail(resp, PROTOCOL_ERROR_INTERNAL, g_strdup_printf("nie da się zapisać %s", path));
+        }
+    }
+    g_free(path);
+}
+
+int lyrics_save(lyrics *l, const char *uri, protocol_response *resp)
+{
+    if (l == NULL || uri == NULL || resp == NULL)
+        return LYRICS_ERR_INVAL;
+    file_stamp audio = {0}, lrc = {0};
+    char *path = audio_path(uri, &audio, resp);
+    if (path == NULL)
+        return LYRICS_OK;
+    char *lrc_path = find_lrc(path, &lrc);
+    lrclib_query query = {0};
+    char *data = NULL;
+    size_t len = 0;
+    if (lrc_path != NULL)
+        fail(resp, PROTOCOL_ERROR_BAD_STATE, g_strdup("obok utworu jest już plik .lrc"));
+    else if (l->online == NULL || !read_query(path, &query) ||
+             !lrclib_cached(l->online, &query, &data, &len))
+        fail(resp, PROTOCOL_ERROR_NOT_FOUND, g_strdup("ten utwór nie ma tekstu z LRCLIB"));
+    else
+        write_lrc(path, data, len, resp);
+    g_free(data);
+    lrclib_query_clear(&query);
     g_free(lrc_path);
     g_free(path);
     return LYRICS_OK;

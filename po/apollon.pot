@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 19:07+0100\n"
+"POT-Creation-Date: 2026-12-29 20:12+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -91,29 +91,33 @@ msgstr ""
 msgid "ID"
 msgstr ""
 
-#: client-gtk/app.c:305 client-gtk/app.c:355 client-gtk/lyrics_view.c:406
-#: client-gtk/mini_window.c:148 client-gtk/settings_dialog.c:493
-#: client-gtk/track_actions.c:111
+#: client-gtk/app.c:306 client-gtk/app.c:356 client-gtk/app.c:870
+#: client-gtk/lyrics_view.c:457 client-gtk/mini_window.c:148
+#: client-gtk/settings_dialog.c:497 client-gtk/track_actions.c:111
 msgid "Brak połączenia z apollond"
 msgstr ""
 
-#: client-gtk/app.c:307
+#: client-gtk/app.c:308
 msgid "apollond odrzucił polecenie"
 msgstr ""
 
-#: client-gtk/app.c:395
+#: client-gtk/app.c:396
 msgid "Nie da się odczytać biblioteki"
 msgstr ""
 
-#: client-gtk/app.c:1136
+#: client-gtk/app.c:851
+msgid "Zapisano plik .lrc obok utworu."
+msgstr ""
+
+#: client-gtk/app.c:1182
 msgid "Urządzenie wyjściowe zniknęło. Gram na domyślnym systemu."
 msgstr ""
 
-#: client-gtk/app.c:1426
+#: client-gtk/app.c:1472
 msgid "Tytuł utworu"
 msgstr ""
 
-#: client-gtk/app.c:1426
+#: client-gtk/app.c:1472
 msgid "Wykonawca · Album"
 msgstr ""
 
@@ -129,28 +133,66 @@ msgid "Wróć: Wykonawcy"
 msgstr ""
 
 #: client-gtk/context_menu.c:130 client-gtk/data/album_view.ui:209
-#: client-gtk/data/album_view.ui:211 client-gtk/data/playlist_view.ui:246
-#: client-gtk/data/playlist_view.ui:248
+#: client-gtk/data/album_view.ui:211 client-gtk/data/lyrics_view.ui:85
+#: client-gtk/data/playlist_view.ui:246 client-gtk/data/playlist_view.ui:248
 msgid "Więcej"
 msgstr ""
 
-#: client-gtk/lyrics_view.c:355
+#: client-gtk/lyrics_view.c:358
 msgid "Przerwa instrumentalna"
 msgstr ""
 
-#: client-gtk/lyrics_view.c:406
-msgid "Tekst pojawi się po połączeniu."
-msgstr ""
-
-#: client-gtk/lyrics_view.c:416
+#: client-gtk/lyrics_view.c:407
 msgid "Brak tekstu dla tego utworu"
 msgstr ""
 
-#: client-gtk/lyrics_view.c:421
+#: client-gtk/lyrics_view.c:408
+msgid "Szukaj tekstu w LRCLIB"
+msgstr ""
+
+#: client-gtk/lyrics_view.c:409
+msgid ""
+"Do lrclib.net trafią wykonawca, tytuł, album i czas trwania utworu. Serwer "
+"zobaczy też Twój adres IP."
+msgstr ""
+
+#: client-gtk/lyrics_view.c:415
+msgid "Żeby szukać w LRCLIB, plik musi mieć tagi z wykonawcą i tytułem."
+msgstr ""
+
+#: client-gtk/lyrics_view.c:418
+msgid "Szukam w LRCLIB…"
+msgstr ""
+
+#: client-gtk/lyrics_view.c:422
+msgid "LRCLIB nie ma tego tekstu"
+msgstr ""
+
+#: client-gtk/lyrics_view.c:423
+msgid "Szukaj jeszcze raz"
+msgstr ""
+
+#: client-gtk/lyrics_view.c:426
+msgid "Nie udało się pobrać tekstu z LRCLIB"
+msgstr ""
+
+#: client-gtk/lyrics_view.c:427
+msgid "Sprawdź połączenie z internetem albo spróbuj za chwilę."
+msgstr ""
+
+#: client-gtk/lyrics_view.c:428 client-gtk/data/window.ui:612
+msgid "Spróbuj ponownie"
+msgstr ""
+
+#: client-gtk/lyrics_view.c:457
+msgid "Tekst pojawi się po połączeniu."
+msgstr ""
+
+#: client-gtk/lyrics_view.c:469
 msgid "Nie da się wczytać tekstu"
 msgstr ""
 
-#: client-gtk/lyrics_view.c:532
+#: client-gtk/lyrics_view.c:591
 msgid "Nie da się zapisać przesunięcia tekstu"
 msgstr ""
 
@@ -237,11 +279,11 @@ msgid "Playlista zniknie razem z kolejnością utworów. Pliki muzyki zostają."
 msgstr ""
 
 #: client-gtk/playlist_view.c:647 client-gtk/playlist_view.c:871
-#: client-gtk/settings_dialog.c:345
+#: client-gtk/settings_dialog.c:348
 msgid "Anuluj"
 msgstr ""
 
-#: client-gtk/playlist_view.c:648 client-gtk/settings_dialog.c:346
+#: client-gtk/playlist_view.c:648 client-gtk/settings_dialog.c:349
 msgid "Usuń"
 msgstr ""
 
@@ -331,54 +373,54 @@ msgid ""
 "Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne."
 msgstr ""
 
-#: client-gtk/settings_dialog.c:150 client-gtk/settings_dialog.c:734
+#: client-gtk/settings_dialog.c:153 client-gtk/settings_dialog.c:749
 msgid "Nie udało się zapisać ustawień"
 msgstr ""
 
-#: client-gtk/settings_dialog.c:173
+#: client-gtk/settings_dialog.c:176
 #, c-format
 msgid "Błąd w linii %d"
 msgstr ""
 
-#: client-gtk/settings_dialog.c:175
+#: client-gtk/settings_dialog.c:178
 msgid "Nie można odczytać pliku"
 msgstr ""
 
-#: client-gtk/settings_dialog.c:177
+#: client-gtk/settings_dialog.c:180
 msgid "Słabo czytelny tekst"
 msgstr ""
 
 #. Translators: %s to ścieżka folderu.
-#: client-gtk/settings_dialog.c:340
+#: client-gtk/settings_dialog.c:343
 #, c-format
 msgid "Usunąć „%s” z biblioteki?"
 msgstr ""
 
-#: client-gtk/settings_dialog.c:342
+#: client-gtk/settings_dialog.c:345
 msgid ""
 "Utwory znikną z biblioteki, ale zostaną na playlistach jako niedostępne. "
 "Pliki na dysku zostają."
 msgstr ""
 
-#: client-gtk/settings_dialog.c:367
+#: client-gtk/settings_dialog.c:370
 msgid "Usuń folder z biblioteki"
 msgstr ""
 
 #. Translators: %s to ścieżka folderu.
-#: client-gtk/settings_dialog.c:369
+#: client-gtk/settings_dialog.c:372
 #, c-format
 msgid "Usuń folder %s z biblioteki"
 msgstr ""
 
-#: client-gtk/settings_dialog.c:417
+#: client-gtk/settings_dialog.c:420
 msgid "Biblioteka nie ma jeszcze żadnego folderu."
 msgstr ""
 
-#: client-gtk/settings_dialog.c:548
+#: client-gtk/settings_dialog.c:554
 msgid "Domyślne systemu"
 msgstr ""
 
-#: client-gtk/settings_dialog.c:557
+#: client-gtk/settings_dialog.c:563
 msgid "Urządzenie odłączone"
 msgstr ""
 
@@ -1123,49 +1165,61 @@ msgstr ""
 msgid "Wykonawcy pojawią się tu po dodaniu folderu z muzyką."
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:21 client-gtk/data/now_view.ui:75
+#: client-gtk/data/lyrics_view.ui:13
+msgid "Zapisz jako .lrc obok utworu"
+msgstr ""
+
+#: client-gtk/data/lyrics_view.ui:29 client-gtk/data/now_view.ui:75
 msgid "Tekst"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:39
+#: client-gtk/data/lyrics_view.ui:47
 msgid "−0,5 s"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:40
+#: client-gtk/data/lyrics_view.ui:48
 msgid "Tekst wcześniej o 0,5 s ([)"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:42
+#: client-gtk/data/lyrics_view.ui:50
 msgid "Tekst wcześniej o 0,5 s"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:51
+#: client-gtk/data/lyrics_view.ui:59
 msgid "Przesunięcie tekstu w tym utworze"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:59
+#: client-gtk/data/lyrics_view.ui:67
 msgid "+0,5 s"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:60
+#: client-gtk/data/lyrics_view.ui:68
 msgid "Tekst później o 0,5 s (])"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:62
+#: client-gtk/data/lyrics_view.ui:70
 msgid "Tekst później o 0,5 s"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:100
+#: client-gtk/data/lyrics_view.ui:87
+msgid "Więcej działań z tekstem"
+msgstr ""
+
+#: client-gtk/data/lyrics_view.ui:124
 msgid "Wczytuję tekst…"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:136 client-gtk/data/player_bar.ui:323
+#: client-gtk/data/lyrics_view.ui:194 client-gtk/data/player_bar.ui:323
 #: client-gtk/data/player_bar.ui:326
 msgid "Tekst utworu"
 msgstr ""
 
-#: client-gtk/data/lyrics_view.ui:150
+#: client-gtk/data/lyrics_view.ui:208
 msgid "Wróć do bieżącej linii"
+msgstr ""
+
+#: client-gtk/data/lyrics_view.ui:227
+msgid "Tekst: LRCLIB"
 msgstr ""
 
 #: client-gtk/data/mini_window.ui:12
@@ -1539,43 +1593,57 @@ msgstr ""
 msgid "Po ponownym uruchomieniu wraca ta sama kolejka i miejsce w utworze."
 msgstr ""
 
+#: client-gtk/data/settings_dialog.ui:221
+msgid "Teksty"
+msgstr ""
+
 #: client-gtk/data/settings_dialog.ui:224
+msgid "Szukaj brakujących tekstów w LRCLIB"
+msgstr ""
+
+#: client-gtk/data/settings_dialog.ui:225
+msgid ""
+"Do lrclib.net trafiają wykonawca, tytuł, album i czas trwania utworu, gdy "
+"otworzysz panel tekstu. Serwer widzi też Twój adres IP."
+msgstr ""
+
+#: client-gtk/data/settings_dialog.ui:235
 msgid "Powiadomienia"
 msgstr ""
 
-#: client-gtk/data/settings_dialog.ui:230
+#: client-gtk/data/settings_dialog.ui:241
 msgid "Pokazuj, co gra"
 msgstr ""
 
-#: client-gtk/data/settings_dialog.ui:231
+#: client-gtk/data/settings_dialog.ui:242
 msgid "Gdy utwór zmieni się sam, a okno apollona nie jest aktywne."
 msgstr ""
 
-#: client-gtk/data/settings_dialog.ui:236
+#: client-gtk/data/settings_dialog.ui:247
 msgid "Wygląd powiadomienia"
 msgstr ""
 
-#: client-gtk/data/settings_dialog.ui:237
+#: client-gtk/data/settings_dialog.ui:248
 msgid "Jeśli się nie pojawi, sprawdź powiadomienia w ustawieniach systemu."
 msgstr ""
 
-#: client-gtk/data/settings_dialog.ui:240
+#: client-gtk/data/settings_dialog.ui:251
 msgid "Pokaż przykładowe"
 msgstr ""
 
-#: client-gtk/data/settings_dialog.ui:253
+#: client-gtk/data/settings_dialog.ui:264
 msgid "Skróty"
 msgstr ""
 
-#: client-gtk/data/settings_dialog.ui:260
+#: client-gtk/data/settings_dialog.ui:271
 msgid "O programie"
 msgstr ""
 
-#: client-gtk/data/settings_dialog.ui:266
+#: client-gtk/data/settings_dialog.ui:277
 msgid "Wersja"
 msgstr ""
 
-#: client-gtk/data/settings_dialog.ui:271
+#: client-gtk/data/settings_dialog.ui:282
 msgid "Autor, kod źródłowy i licencje"
 msgstr ""
 
@@ -1630,8 +1698,4 @@ msgstr ""
 
 #: client-gtk/data/window.ui:592
 msgid "Szczegóły są w dzienniku demona:"
-msgstr ""
-
-#: client-gtk/data/window.ui:612
-msgid "Spróbuj ponownie"
 msgstr ""

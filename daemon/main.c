@@ -49,6 +49,7 @@
 #include "ipc_server.h"
 #include "library.h"
 #include "logfile.h"
+#include "lrclib.h"
 #include "lyrics.h"
 #include "media_link.h"
 #include "platform/ipc.h"
@@ -202,6 +203,7 @@ static int run_play(const char *path, const char *backend)
 typedef struct {
     ipc_server *server;
     controller *ctl;
+    lrclib *lrclib; /* teksty z sieci; NULL tylko przed startem */
     lyrics *lyrics;
     library *lib;                   /* NULL: biblioteka niedostępna */
     db *gain_db;                    /* odczyt ReplayGain przez kontroler; NULL: bez bazy */
@@ -214,8 +216,8 @@ typedef struct {
 } daemon_ctx;
 
 /*
- * lyrics_get: czyta dysk, więc w wątku klienta, nie kontrolera. Działa bez bazy
- * i dla plików spoza biblioteki.
+ * lyrics_get i lyrics_save: dysk, więc w wątku klienta, nie kontrolera. Działają
+ * bez bazy i dla plików spoza biblioteki.
  */
 static int on_lyrics(daemon_ctx *ctx, const protocol_command *cmd, protocol_response *resp)
 {
@@ -227,14 +229,16 @@ static int on_lyrics(daemon_ctx *ctx, const protocol_command *cmd, protocol_resp
         resp->error_message = g_strdup("ścieżka w adresie local: musi być bezwzględna");
         return 0;
     }
-    const int rc = lyrics_get(ctx->lyrics, canonical[0], resp);
+    const int rc = cmd->cmd == PROTOCOL_CMD_LYRICS_SAVE
+                       ? lyrics_save(ctx->lyrics, canonical[0], resp)
+                       : lyrics_get(ctx->lyrics, canonical[0], cmd->online, resp);
     g_strfreev(canonical);
     return rc;
 }
 
 /*
  * Wołane równolegle z wątków klientów. Polecenia library_* idą do biblioteki
- * (sama pilnuje blokad), lyrics_get do lyrics.h, reszta do kolejki kontrolera.
+ * (sama pilnuje blokad), lyrics_* do lyrics.h, reszta do kolejki kontrolera.
  */
 static int on_command(void *user, const protocol_command *cmd, protocol_response *resp)
 {
@@ -248,7 +252,7 @@ static int on_command(void *user, const protocol_command *cmd, protocol_response
         }
         return library_command(ctx->lib, cmd, resp);
     }
-    if (cmd->cmd == PROTOCOL_CMD_LYRICS_GET)
+    if (cmd->cmd == PROTOCOL_CMD_LYRICS_GET || cmd->cmd == PROTOCOL_CMD_LYRICS_SAVE)
         return on_lyrics(ctx, cmd, resp);
     if (cmd->cmd == PROTOCOL_CMD_QUEUE_ADD || cmd->cmd == PROTOCOL_CMD_QUEUE_REPLACE ||
         cmd->cmd == PROTOCOL_CMD_QUEUE_INSERT || cmd->cmd == PROTOCOL_CMD_QUEUE_PLAY_NEXT) {
@@ -297,8 +301,24 @@ static void on_library_event(void *user, const protocol_message *event)
 static void on_event(void *user, const protocol_message *event)
 {
     daemon_ctx *ctx = user;
+    /* Przed rozgłoszeniem: klient po zdarzeniu od razu pyta o tekst. */
+    if (event->u.event.type == PROTOCOL_EVENT_TRACK_CHANGED)
+        lrclib_set_track(ctx->lrclib, event->u.event.has_track ? event->u.event.track.uri : NULL);
+    else if (event->u.event.type == PROTOCOL_EVENT_SETTINGS_CHANGED)
+        lrclib_set_enabled(ctx->lrclib, event->u.event.settings.lyrics_online);
     ipc_server_broadcast(ctx->server, event);
     media_link_event(ctx->media, event);
+}
+
+/* Wątek lrclib: koniec szukania tekstu. */
+static void on_lyrics_done(void *user, const char *uri, protocol_lyrics_search status)
+{
+    daemon_ctx *ctx = user;
+    protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
+    msg.u.event.type = PROTOCOL_EVENT_LYRICS_CHANGED;
+    msg.u.event.lyrics_uri = uri;
+    msg.u.event.lyrics_status = status;
+    ipc_server_broadcast(ctx->server, &msg);
 }
 
 /* Przycisk nakładki albo klawisz multimedialny; z wątku media_link. */
@@ -502,7 +522,9 @@ static int run_daemon(const daemon_options *o)
     daemon_ctx ctx = {0};
     ctx.saved_queue.queue_index = -1;
     ctx.settings = PROTOCOL_SETTINGS_DEFAULT;
-    ctx.lyrics = lyrics_new();
+    const lrclib_config lrclib_config = {.done = on_lyrics_done, .user = &ctx};
+    ctx.lrclib = lrclib_new(&lrclib_config);
+    ctx.lyrics = lyrics_new(ctx.lrclib);
     const ipc_server_config config = {
         .name = name,
         .idle_timeout_ms = o->idle_timeout_ms,
@@ -513,6 +535,7 @@ static int run_daemon(const daemon_options *o)
     const int rc = ipc_server_new(&config, &ctx.server);
     if (rc == IPC_SERVER_OK)
         open_library(o, &ctx);
+    lrclib_set_enabled(ctx.lrclib, ctx.settings.lyrics_online);
 
     /*
      * Klienci mogą się już łączyć, ale obsłuży ich dopiero ipc_server_run(),
@@ -592,6 +615,7 @@ static int run_daemon(const daemon_options *o)
     history_free(ctx.history);
     library_free(ctx.lib);
     lyrics_free(ctx.lyrics);
+    lrclib_free(ctx.lrclib); /* rozgłasza przez serwer: przed ipc_server_free */
     ipc_server_free(ctx.server);
     if (reason != LIFECYCLE_RUNNING)
         logfile_write(LOGFILE_INFO, "koniec pracy: %s", exit_reason_text(reason));

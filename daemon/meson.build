@@ -7,6 +7,10 @@ avutil_dep = dependency('libavutil', version: '>=59', include_type: 'system')
 # Miniatury okładek (covers.c): skalowanie. Ten sam pakiet FFmpeg co libavcodec.
 swscale_dep = dependency('libswscale', version: '>=8', include_type: 'system')
 
+# Teksty z LRCLIB (http.c), w M9 także Subsonic. 7.85: CURLOPT_PROTOCOLS_STR
+# i CURLOPT_QUICK_EXIT (7.87). Linkuje ją tylko apollond.
+curl_dep = dependency('libcurl', version: '>=7.87', include_type: 'system')
+
 # miniaudio zawsze z subprojektu (subprojects/miniaudio.wrap), okrojone do samego
 # odtwarzania: bez dekoderów, enkoderów, silnika i generatorów.
 miniaudio_proj = subproject(
@@ -37,9 +41,11 @@ apollond_core = static_library(
   'decoder_mp3.c',
   'gain.c',
   'history.c',
+  'http.c',
   'ipc_server.c',
   'lifecycle.c',
   'logfile.c',
+  'lrclib.c',
   'lyrics.c',
   'media_link.c',
   'media_logic.c',
@@ -66,6 +72,8 @@ apollond_core = static_library(
     avcodec_dep,
     avutil_dep,
     swscale_dep,
+    curl_dep,
+    yyjson_dep,
   ],
 )
 

@@ -8,6 +8,11 @@ add_test_setup(
     # Testy dzielą tę bazę: demon jednego testu nie może odtworzyć kolejki
     # innego. Testy pamięci kolejki włączają ją sobie na własnej bazie.
     'APOLLON_QUEUE_MEMORY': 'off',
+    # Pobrane teksty: osobny katalog, a serwerem jest port, na którym nikt nie
+    # słucha — żaden test nie może trafić do prawdziwego lrclib.net.
+    'APOLLON_LYRICS_DIR': meson.current_build_dir() / 'lyrics-cache',
+    'APOLLON_LRCLIB_URL': 'http://127.0.0.1:9',
+    'NO_PROXY': '127.0.0.1',
   },
   # Pomiary czasu tylko na żądanie (meson test --suite perf): domyślny przebieg
   # ma być deterministyczny, a równolegle ze skanerem czasy skaczą.
@@ -162,6 +167,7 @@ test('ipc-server', test_ipc_server, is_parallel: false, timeout: 60)
 test_daemon_ipc = executable(
   'test_daemon_ipc',
   'test_daemon_ipc.c',
+  'fake_lrclib.c',
   dependencies: [apollond_core_dep, gio_dep],
 )
 
@@ -197,6 +203,7 @@ test_decoder = executable(
 ffmpeg = find_program('ffmpeg', required: false)
 
 have_flac_files = ffmpeg.found()
+lrclib_test_args = [] # utwór z tagami bez tekstu i plik bez tagów; pusto bez ffmpeg
 have_mp3_files = false
 if ffmpeg.found()
   encoders = run_command(ffmpeg, '-hide_banner', '-encoders', check: false)
@@ -485,13 +492,25 @@ test('queue-store-perf', test_queue_store,
   args: have_flac_files ? ['--perf', sine_long_flac] : ['--perf'],
   suite: 'perf', timeout: 120, is_parallel: false)
 
+if have_flac_files
+  lrclib_flac = custom_target(
+    'lrclib.flac',
+    input: 'tags/lrclib.ffmeta',
+    output: 'lrclib.flac',
+    command: ffmpeg_gen + ['-i', 'sine=frequency=440:sample_rate=44100:duration=2', '-i', '@INPUT@',
+      '-map', '0:a', '-map_metadata', '1', '-c:a', 'flac', '-sample_fmt', 's16',
+      '-fflags', '+bitexact', '@OUTPUT@'],
+  )
+  lrclib_test_args = [lrclib_flac, sine_mono_48_flac]
+endif
+
 # Bez plików audio test demona pomija tylko przypadek z odtwarzaniem.
 daemon_ipc_args = [apollond]
 if have_flac_files
-  daemon_ipc_args += [sine_mono_48_flac, sine_16_44_flac]
+  daemon_ipc_args += [sine_mono_48_flac, sine_16_44_flac, lrclib_flac]
 endif
 
-test('apollond-ipc', test_daemon_ipc, args: daemon_ipc_args, is_parallel: false, timeout: 60)
+test('apollond-ipc', test_daemon_ipc, args: daemon_ipc_args, is_parallel: false, timeout: 90)
 
 # Czyste funkcje apollonctl: czas, głośność, tekst, paczki queue_add.
 test_ctl_format = executable(
@@ -514,7 +533,12 @@ if have_flac_files
   apollonctl_test_args += [sine_mono_48_flac, sine_16_44_flac, sine_long_flac]
 endif
 
-test('apollonctl', test_apollonctl, args: apollonctl_test_args, is_parallel: false, timeout: 90)
+apollonctl_env = environment()
+if have_flac_files
+  apollonctl_env.set('APOLLON_TEST_TAGGED', lrclib_flac.full_path())
+endif
+test('apollonctl', test_apollonctl, args: apollonctl_test_args, env: apollonctl_env,
+  is_parallel: false, timeout: 90, depends: have_flac_files ? [lrclib_flac] : [])
 
 # Klient IPC (common/ipc_client*.h): wersja blokująca i dla pętli GLib,
 # autostart, ponowne połączenie, demon, który nie może wystartować.
@@ -826,14 +850,16 @@ test('player-bar', test_player_bar, env: gui_test_env, timeout: 120, is_parallel
 test_mini_window = executable(
   'test_mini_window',
   'test_mini_window.c',
+  'fake_lrclib.c',
   dependencies: [apollon_gui_core_dep, platform_dep],
 )
 if have_flac_files
   mini_env = environment(gui_test_env)
   mini_env.set('APOLLON_TEST_APOLLOND', apollond.full_path())
   mini_env.set('APOLLON_TEST_AUDIO', sine_long_flac.full_path())
+  mini_env.set('APOLLON_TEST_TAGGED', lrclib_flac.full_path())
   test('mini-window', test_mini_window, env: mini_env, timeout: 120, is_parallel: false,
-    depends: [po_targets[0], apollond, sine_long_flac])
+    depends: [po_targets[0], apollond, sine_long_flac, lrclib_flac])
 else
   test('mini-window', test_mini_window, args: ['--skip'])
 endif
@@ -1084,6 +1110,15 @@ if have_flac_files
 else
   test('lyrics', test_lyrics, args: ['--skip'])
 endif
+
+# Teksty z LRCLIB (daemon/lrclib.h) na udawanym serwerze; mierzy czas zapytań.
+test_lrclib = executable(
+  'test_lrclib',
+  'test_lrclib.c',
+  'fake_lrclib.c',
+  dependencies: [apollond_core_dep, gio_dep],
+)
+test('lrclib', test_lrclib, args: lrclib_test_args, is_parallel: false, timeout: 60)
 
 # Skaner biblioteki (daemon/scanner.h) i blokady daemon/library.h. Kopiuje
 # pliki z tagami (także 2000 kopii do pomiaru czasu), więc nie równolegle.

@@ -16,6 +16,7 @@
 #include "controller.h"
 #include "db.h"
 #include "db_read.h"
+#include "fake_lrclib.h"
 #include "ipc_test_client.h"
 #include "lyrics.h"
 #include "platform/startup.h"
@@ -38,8 +39,9 @@
 #define EXIT_ALREADY_RUNNING 3
 
 static const char *apollond_exe;
-static const char *audio_tiny;  /* 0,25 s; NULL, gdy plików nie ma */
-static const char *audio_short; /* 1 s */
+static const char *audio_tiny;   /* 0,25 s; NULL, gdy plików nie ma */
+static const char *audio_short;  /* 1 s */
+static const char *audio_tagged; /* 2 s, tagi bez tekstu */
 
 /*
  * Uruchamia demona; `idle_seconds` NULL = domyślny limit bezczynności,
@@ -2101,13 +2103,182 @@ out:
     return failed;
 }
 
+/* Pomija inne zdarzenia i odpowiedzi do lyrics_changed dla `uri`. */
+static bool lyrics_event_is(test_client *tc, const char *uri, protocol_lyrics_search status)
+{
+    protocol_message *msg = NULL;
+    bool ok = false, done = false;
+    while (!done && client_recv(tc, &msg) == PROTOCOL_OK) {
+        if (msg->kind == PROTOCOL_MSG_EVENT && msg->u.event.type == PROTOCOL_EVENT_LYRICS_CHANGED) {
+            done = true;
+            ok = strcmp(msg->u.event.lyrics_uri, uri) == 0 && msg->u.event.lyrics_status == status;
+        }
+        protocol_message_free(msg);
+        msg = NULL;
+    }
+    return ok;
+}
+
+/* lyrics_get bez tekstu: czy trwa szukanie. */
+static bool lyrics_pending(test_client *tc, int64_t id, const char *uri, bool online, bool pending)
+{
+    const protocol_message m = {
+        .kind = PROTOCOL_MSG_COMMAND,
+        .u.command = {.id = id, .cmd = PROTOCOL_CMD_LYRICS_GET, .uri = uri, .online = online},
+    };
+    char *line = NULL;
+    const bool sent = protocol_serialize(&m, &line, NULL) == PROTOCOL_OK &&
+                      client_send_raw(tc, line, strlen(line));
+    g_free(line);
+    protocol_message *msg = sent ? client_recv_response(tc, id) : NULL;
+    const protocol_response *r = msg != NULL ? &msg->u.response : NULL;
+    const bool ok = r != NULL && r->ok && r->lyrics_source == PROTOCOL_LYRICS_NONE &&
+                    r->lyrics_pending == pending && r->lyrics_searchable;
+    protocol_message_free(msg);
+    return ok;
+}
+
+static protocol_command lyrics_online_cmd(int64_t id, bool on)
+{
+    return (protocol_command){.id = id,
+                              .cmd = PROTOCOL_CMD_SETTINGS_SET,
+                              .setting_key = PROTOCOL_SETTING_LYRICS_ONLINE,
+                              .setting = {.lyrics_online = on}};
+}
+
+/*
+ * Teksty z LRCLIB przez prawdziwego demona i udawany serwer: wyłączone nie pyta,
+ * ręczne szukanie pyta raz, włączone pyta o bieżący utwór; wolny serwer nie
+ * wstrzymuje poleceń ani zamknięcia demona; .lrc wygrywa, lyrics_save nie nadpisuje.
+ */
+static int test_lrclib(void)
+{
+    if (audio_tagged == NULL) {
+        fprintf(stderr, "test_daemon_ipc: LRCLIB pominięte, brak plików testowych\n");
+        return 0;
+    }
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("lrclib");
+    char *base = g_dir_make_tmp("apollond-lrclib-XXXXXX", NULL);
+    char *path = base != NULL ? g_build_filename(base, "żółw.flac", NULL) : NULL;
+    char *lrc = base != NULL ? g_build_filename(base, "żółw.lrc", NULL) : NULL;
+    char *cache = base != NULL ? g_build_filename(base, "pamięć", NULL) : NULL;
+    char *db_path = base != NULL ? g_build_filename(base, "library.db", NULL) : NULL;
+    char *uri = path != NULL ? uri_of(path) : NULL;
+    char *data = NULL;
+    gsize len = 0;
+    fake_lrclib *server = fake_lrclib_new();
+    GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE);
+    GSubprocess *proc = NULL;
+    test_client *events = NULL, *fast = NULL, *slow = NULL;
+    CHECK(uri != NULL && server != NULL);
+    CHECK(g_file_get_contents(audio_tagged, &data, &len, NULL) && write_bytes(path, data, len));
+
+    g_subprocess_launcher_setenv(launcher, "APOLLON_LRCLIB_URL", fake_lrclib_url(server), TRUE);
+    g_subprocess_launcher_setenv(launcher, "APOLLON_LYRICS_DIR", cache, TRUE);
+    const char *argv[] = {apollond_exe, "--output", "null",  "--ipc-name",
+                          name,         "--db",     db_path, NULL};
+    proc = g_subprocess_launcher_spawnv(launcher, argv, NULL);
+    CHECK(proc != NULL);
+    fast = client_open_hello(name, "persistent", ",\"events\":false");
+    slow = client_open_hello(name, "transient", ",\"events\":false");
+    events = client_open_hello(name, "transient", ",\"events\":true");
+    CHECK(fast != NULL && slow != NULL && events != NULL);
+    char *uris[] = {uri, NULL};
+    const protocol_command replace = {
+        .id = 2, .cmd = PROTOCOL_CMD_QUEUE_REPLACE, .uris = uris, .uri_count = 1};
+    CHECK(command_ok(fast, replace));
+    CHECK(client_command_ok(fast, 3, "{\"id\":3,\"cmd\":\"pause\"}"));
+
+    /* Wyłączone (domyślnie): zero zapytań. */
+    CHECK(lyrics_pending(slow, 2, uri, false, false));
+    g_usleep(1500 * 1000);
+    CHECK(fake_lrclib_count(server) == 0);
+
+    /* Przycisk: dokładnie jedno zapytanie, zdarzenie, a tekst przy następnym pytaniu. */
+    fake_lrclib_reply(server, 404, NULL, "{\"name\":\"TrackNotFound\"}", 0);
+    CHECK(lyrics_pending(slow, 3, uri, true, true));
+    CHECK(lyrics_event_is(events, uri, PROTOCOL_LYRICS_SEARCH_NONE));
+    CHECK(fake_lrclib_count(server) == 1);
+
+    /* Włączone: „nie ma” z pamięci, więc cisza; po wyczyszczeniu pyta sam. */
+    CHECK(command_ok(fast, lyrics_online_cmd(4, true)));
+    CHECK(lyrics_pending(slow, 4, uri, false, false));
+    remove_tree(cache);
+    fake_lrclib_reply(server, 200, NULL, "{\"duration\":2,\"syncedLyrics\":\"[00:01.00]Z sieci\"}",
+                      1000);
+    CHECK(lyrics_pending(slow, 5, uri, false, true));
+
+    /* Serwer milczy sekundę: polecenia na obu połączeniach idą od razu. */
+    for (int i = 0; i < 500 && fake_lrclib_count(server) < 2; i++)
+        g_usleep(10 * 1000);
+    const gint64 start = g_get_monotonic_time();
+    CHECK(client_command_ok(fast, 5, "{\"id\":5,\"cmd\":\"resume\"}"));
+    CHECK(client_command_ok(fast, 6, "{\"id\":6,\"cmd\":\"pause\"}"));
+    CHECK(client_command_ok(slow, 6, "{\"id\":6,\"cmd\":\"status\"}"));
+    CHECK(g_get_monotonic_time() - start < 700 * 1000);
+    CHECK(lyrics_event_is(events, uri, PROTOCOL_LYRICS_SEARCH_FOUND));
+    CHECK(lyrics_are(slow, 7, uri, PROTOCOL_LYRICS_LRCLIB, true, 1000, "Z sieci"));
+    CHECK(fake_lrclib_count(server) == 2);
+    CHECK(!g_file_test(lrc, G_FILE_TEST_EXISTS));
+
+    /* .lrc dorzucony obok wygrywa z pamięcią i nie jest nadpisywany. */
+    CHECK(write_bytes(lrc, "Mój", strlen("Mój")));
+    CHECK(lyrics_are(slow, 8, uri, PROTOCOL_LYRICS_LRC, false, -1, "Mój"));
+    CHECK(!command_ok(slow,
+                      (protocol_command){.id = 9, .cmd = PROTOCOL_CMD_LYRICS_SAVE, .uri = uri}));
+    CHECK(lyrics_are(slow, 10, uri, PROTOCOL_LYRICS_LRC, false, -1, "Mój"));
+    CHECK(g_remove(lrc) == 0);
+    CHECK(command_ok(slow,
+                     (protocol_command){.id = 11, .cmd = PROTOCOL_CMD_LYRICS_SAVE, .uri = uri}));
+    CHECK(lyrics_are(slow, 12, uri, PROTOCOL_LYRICS_LRC, true, 1000, "Z sieci"));
+    CHECK(g_remove(lrc) == 0);
+
+    /* Koniec demona w trakcie zapytania nie czeka na serwer. */
+    remove_tree(cache);
+    fake_lrclib_reply(server, 200, NULL, "{}", 8000);
+    CHECK(lyrics_pending(slow, 13, uri, true, true));
+    for (int i = 0; i < 500 && fake_lrclib_count(server) < 3; i++)
+        g_usleep(10 * 1000);
+    CHECK(fake_lrclib_count(server) == 3);
+    client_close(slow);
+    slow = NULL;
+    client_close(events);
+    events = NULL;
+    client_close(fast);
+    fast = NULL;
+    CHECK(wait_exit(proc, 3000, &code) && code == 0);
+    g_clear_object(&proc);
+
+out:
+    client_close(slow);
+    client_close(events);
+    client_close(fast);
+    kill_daemon(proc);
+    g_object_unref(launcher);
+    fake_lrclib_free(server);
+    if (base != NULL)
+        remove_tree(base);
+    g_free(data);
+    g_free(uri);
+    g_free(db_path);
+    g_free(cache);
+    g_free(lrc);
+    g_free(path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
     if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
         return 1;
-    if (argc != 2 && argc != 4) {
-        fprintf(stderr, "użycie: test_daemon_ipc <apollond> [<0,25s.flac> <1s.flac>]\n");
+    if (argc != 2 && argc != 5) {
+        fprintf(stderr,
+                "użycie: test_daemon_ipc <apollond> [<0,25s.flac> <1s.flac> <tagi.flac>]\n");
         g_strfreev(args);
         return 2;
     }
@@ -2121,9 +2292,10 @@ int main(int argc, char **argv)
     g_free(probe);
 
     apollond_exe = args[1];
-    if (argc == 4) {
+    if (argc == 5) {
         audio_tiny = args[2];
         audio_short = args[3];
+        audio_tagged = args[4];
     }
 
     static int (*const tests[])(void) = {
@@ -2142,6 +2314,7 @@ int main(int argc, char **argv)
         test_queue_memory,
         test_settings,
         test_lyrics,
+        test_lrclib,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

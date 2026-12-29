@@ -741,7 +741,7 @@ static const char *const doc_examples[] = {
     "{\"id\":50,\"cmd\":\"settings_get\"}",
     "{\"id\":50,\"ok\":true,\"result\":{\"settings\":{\"prev_restart_ms\":3000,\"restore_queue\":"
     "true,\"output_device\":null,\"replaygain\":\"auto\",\"replaygain_preamp_db\":0.0,"
-    "\"replaygain_untagged_db\":0.0}}}",
+    "\"replaygain_untagged_db\":0.0,\"lyrics_online\":false}}}",
     "{\"id\":51,\"cmd\":\"settings_set\",\"args\":{\"key\":\"prev_restart_ms\",\"value\":5000}}",
     "{\"id\":52,\"cmd\":\"settings_set\",\"args\":{\"key\":\"restore_queue\",\"value\":false}}",
     "{\"id\":53,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\",\"value\":\"{0.0.0."
@@ -753,6 +753,7 @@ static const char *const doc_examples[] = {
     "1.5}}",
     "{\"id\":58,\"cmd\":\"settings_set\",\"args\":{\"key\":\"replaygain_untagged_db\","
     "\"value\":-8.0}}",
+    "{\"id\":59,\"cmd\":\"settings_set\",\"args\":{\"key\":\"lyrics_online\",\"value\":true}}",
     "{\"id\":55,\"cmd\":\"audio_devices\"}",
     "{\"id\":55,\"ok\":true,\"result\":{\"devices\":[{\"id\":\"{0.0.0.00000000}.{a1}\",\"name\":"
     "\"Słuchawki (USB)\",\"default\":false}]}}",
@@ -760,7 +761,9 @@ static const char *const doc_examples[] = {
     "liczbą >= 0\"}}",
     "{\"event\":\"settings_changed\",\"settings\":{\"prev_restart_ms\":5000,\"restore_queue\":true,"
     "\"output_device\":null,\"replaygain\":\"auto\",\"replaygain_preamp_db\":0.0,"
-    "\"replaygain_untagged_db\":0.0},\"device_lost\":false}",
+    "\"replaygain_untagged_db\":0.0,\"lyrics_online\":false},\"device_lost\":false}",
+    "{\"event\":\"lyrics_changed\",\"uri\":\"local:C:/Muzyka/Łąka/żółw.flac\",\"status\":"
+    "\"found\"}",
     "{\"id\":40,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/b.mp3\"],"
     "\"position\":1}}",
     "{\"id\":40,\"ok\":true,\"result\":{\"added\":1}}",
@@ -772,11 +775,20 @@ static const char *const doc_examples[] = {
     "poza kolejką\"}}",
     "{\"id\":60,\"cmd\":\"lyrics_get\",\"args\":{\"uri\":\"local:C:/Muzyka/Łąka/żółw.flac\"}}",
     "{\"id\":60,\"ok\":true,\"result\":{\"source\":\"lrc\",\"synced\":true,\"offset_ms\":500,"
-    "\"lines\":[{\"time_ms\":11500,\"text\":\"Idzie żółw\"},{\"time_ms\":15250,\"text\":\"\"}]}}",
+    "\"pending\":false,\"searchable\":false,\"lines\":[{\"time_ms\":11500,\"text\":\"Idzie "
+    "żółw\"},{\"time_ms\":15250,\"text\":\"\"}]}}",
     "{\"id\":61,\"ok\":true,\"result\":{\"source\":\"tag\",\"synced\":false,\"offset_ms\":0,"
-    "\"lines\":[{\"time_ms\":-1,\"text\":\"Idzie żółw\"}]}}",
+    "\"pending\":false,\"searchable\":false,\"lines\":[{\"time_ms\":-1,\"text\":\"Idzie żółw\"}]}}",
     "{\"id\":62,\"ok\":true,\"result\":{\"source\":\"none\",\"synced\":false,\"offset_ms\":0,"
-    "\"lines\":[]}}",
+    "\"pending\":false,\"searchable\":true,\"lines\":[]}}",
+    "{\"id\":63,\"cmd\":\"lyrics_get\",\"args\":{\"uri\":\"local:C:/Muzyka/Łąka/żółw.flac\","
+    "\"online\":true}}",
+    "{\"id\":63,\"ok\":true,\"result\":{\"source\":\"none\",\"synced\":false,\"offset_ms\":0,"
+    "\"pending\":true,\"searchable\":true,\"lines\":[]}}",
+    "{\"id\":64,\"ok\":true,\"result\":{\"source\":\"lrclib\",\"synced\":false,\"offset_ms\":0,"
+    "\"pending\":false,\"searchable\":false,\"lines\":[{\"time_ms\":-1,\"text\":\"Idzie "
+    "żółw\"}]}}",
+    "{\"id\":65,\"cmd\":\"lyrics_save\",\"args\":{\"uri\":\"local:C:/Muzyka/Łąka/żółw.flac\"}}",
     "{\"id\":46,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/b.mp3\"],"
     "\"position\":1,\"next\":true}}",
     "{\"id\":44,\"cmd\":\"queue_remove\",\"args\":{\"from\":1,\"count\":5,\"queue_version\":7}}",
@@ -1910,14 +1922,26 @@ static int test_lyrics_messages(void)
     CHECK(parse_str("{\"id\":1,\"cmd\":\"lyrics_get\"}", &got) == PROTOCOL_ERR_ARGS);
     CHECK(parse_str("{\"id\":1,\"cmd\":\"lyrics_get\",\"args\":{\"uri\":\"zly\"}}", &got) ==
           PROTOCOL_ERR_ARGS);
+    CHECK(parse_str(
+              "{\"id\":1,\"cmd\":\"lyrics_get\",\"args\":{\"uri\":\"local:C:/a\",\"online\":1}}",
+              &got) == PROTOCOL_ERR_ARGS);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"lyrics_save\"}", &got) == PROTOCOL_ERR_ARGS);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"settings_set\",\"args\":{\"key\":\"lyrics_online\","
+                    "\"value\":\"true\"}}",
+                    &got) == PROTOCOL_ERR_ARGS);
     static const char *const bad[] = {
         "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"x\",\"synced\":true,\"offset_ms\":0,"
-        "\"lines\":[]}}",
-        "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"lrc\",\"offset_ms\":0,\"lines\":[]}}",
+        "\"pending\":false,\"searchable\":false,\"lines\":[]}}",
+        "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"lrc\",\"offset_ms\":0,"
+        "\"pending\":false,\"searchable\":false,\"lines\":[]}}",
         "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"lrc\",\"synced\":true,\"offset_ms\":0,"
-        "\"lines\":[{\"time_ms\":-2,\"text\":\"a\"}]}}",
+        "\"pending\":false,\"searchable\":false,\"lines\":[{\"time_ms\":-2,\"text\":\"a\"}]}}",
         "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"lrc\",\"synced\":true,\"offset_ms\":0,"
-        "\"lines\":[{\"time_ms\":1,\"text\":\"a\"},7]}}",
+        "\"pending\":false,\"searchable\":false,\"lines\":[{\"time_ms\":1,\"text\":\"a\"},7]}}",
+        "{\"id\":1,\"ok\":true,\"result\":{\"source\":\"none\",\"synced\":false,\"offset_ms\":0,"
+        "\"pending\":1,\"searchable\":true,\"lines\":[]}}",
+        "{\"event\":\"lyrics_changed\",\"uri\":\"local:C:/a\",\"status\":\"x\"}",
+        "{\"event\":\"lyrics_changed\",\"uri\":\"zly\",\"status\":\"none\"}",
     };
     for (size_t i = 0; i < G_N_ELEMENTS(bad); i++)
         CHECK(parse_str(bad[i], &got) == PROTOCOL_ERR_MESSAGE && got == NULL);

@@ -2571,6 +2571,23 @@ nowview.compact .queue-panel.lyrics-panel {
   margin-top: 12px;
 }
 
+/* Szukanie w LRCLIB w pustym stanie i podpis pod pobranym tekstem. */
+.lyrics-online {
+  margin-top: 16px;
+}
+
+.lyrics-online > * + * {
+  margin-top: 12px;
+}
+
+.lyrics-menu {
+  margin-left: 4px;
+}
+
+.lyrics-source {
+  padding: 8px 20px 12px 20px;
+}
+
 list.lyrics-list {
   background: none;
   padding: 4px 8px 24px 8px;

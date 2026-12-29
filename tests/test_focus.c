@@ -337,6 +337,7 @@ static void show_lyrics(ApollonWindow *win)
     int64_t times[] = {0, 5000, 10000};
     char *lines[] = {"Pierwsza linia", "Druga linia", "Trzecia linia"};
     lyrics_text *t = lyrics_text_new(uri, true, G_N_ELEMENTS(lines), times, lines);
+    t->source = PROTOCOL_LYRICS_LRCLIB; /* z menu „Zapisz…” */
     apollon_lyrics_view_set_track(lyrics, uri);
     apollon_lyrics_view_set_connected(lyrics, TRUE);
     apollon_lyrics_view_set_content(lyrics, LYRICS_FETCH_READY, t, NULL);
@@ -402,6 +403,10 @@ static void test_theme(scene *sc, run *r)
     show_lyrics(win);
     spin_for(300);
     walk(r, w, "Tekst utworu");
+    apollon_lyrics_view_set_content(apollon_now_view_get_lyrics(apollon_window_get_now_view(win)),
+                                    LYRICS_FETCH_NONE, NULL, NULL);
+    spin_for(200);
+    walk(r, w, "Brak tekstu");
     apollon_now_view_set_panel(apollon_window_get_now_view(win), APOLLON_NOW_PANEL_QUEUE, TRUE);
     apollon_window_close_now_playing(win);
     spin_for(100);
