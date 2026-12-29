@@ -568,6 +568,14 @@ test_ui_text = executable(
 
 test('ui-text', test_ui_text, depends: po_targets[0])
 
+# Statystyki bez GTK: słupki, podziałka osi, okresy i napisy z pl.mo.
+test_stats_logic = executable(
+  'test_stats_logic',
+  'test_stats_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('stats-logic', test_stats_logic, depends: po_targets[0])
+
 # GUI: krzywa wygładzonego przewijania kółkiem (bez okna).
 test_scroll_logic = executable(
   'test_scroll_logic',
@@ -835,6 +843,21 @@ test_search_view = executable(
 test('search-view', test_search_view, env: gui_test_env, timeout: 300, is_parallel: false,
   depends: po_targets[0])
 
+# Statystyki (M11.2): okresy i strzałki, liczniki = wyniki stats, liczba słupków,
+# szybkie przełączanie, pozycje spoza biblioteki, stan pusty, odświeżanie.
+# stats-view-perf (release): zmiana okresu do namalowanej klatki < 150 ms.
+test_stats_view = executable(
+  'test_stats_view',
+  'test_stats_view.c',
+  'library_gen.c',
+  'plays_gen.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('stats-view', test_stats_view, env: gui_test_env, timeout: 300, is_parallel: false,
+  depends: po_targets[0])
+test('stats-view-perf', test_stats_view, args: ['--perf'], env: gui_test_env, suite: 'perf',
+  timeout: 300, is_parallel: false, depends: po_targets[0])
+
 # Pasek odtwarzania, skróty okna i przenikanie poświaty w prawdziwym oknie.
 test_player_bar = executable(
   'test_player_bar',
@@ -881,6 +904,7 @@ test_focus = executable(
   'test_focus',
   'test_focus.c',
   'library_gen.c',
+  'plays_gen.c',
   dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
 )
 test('focus', test_focus, env: gui_test_env, timeout: 300, is_parallel: false,
@@ -904,6 +928,7 @@ test_gui_frames = executable(
   'test_gui_frames',
   'test_gui_frames.c',
   'library_gen.c',
+  'plays_gen.c',
   dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
 )
 test('gui-frames-perf', test_gui_frames, env: gui_test_env, suite: 'perf', timeout: 600,
@@ -915,6 +940,7 @@ theme_shots = executable(
   'theme_shots',
   'theme_shots.c',
   'library_gen.c',
+  'plays_gen.c',
   dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
 )
 

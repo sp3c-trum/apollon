@@ -27,6 +27,12 @@ GtkWidget *apollon_album_card_new(void);
 /* Podpina album (śledzi jego notify) i zleca okładkę o rozmiarze cover_size. */
 void apollon_album_card_bind(ApollonAlbumCard *card, ApollonAlbumItem *album, cover_cache *covers,
                              int cover_size);
+/*
+ * Karta bez albumu w bibliotece (statystyki: plik usunięty): same napisy
+ * i okładka (hash, NULL = nuta), bez przycisku Odtwórz. Odpina ją _unbind.
+ */
+void apollon_album_card_bind_text(ApollonAlbumCard *card, const char *title, const char *subtitle,
+                                  const char *cover, cover_cache *covers, int cover_size);
 /* Odpina album i odwołuje żądanie okładki. */
 void apollon_album_card_unbind(ApollonAlbumCard *card);
 

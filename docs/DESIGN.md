@@ -207,6 +207,16 @@ Tab zatrzymuje się na każdej liście i siatce raz (na elemencie), a w jej śro
 strzałki; samo wejście Tabem do panelu bocznego nie zmienia widoku. Test `focus`
 przechodzi Tabem główne ekrany w trzech motywach i szuka pierścienia w pikselach.
 
+### Wykres słupkowy (M11.2)
+`ApollonBarChart` (węzeł `barchart`): jedna seria w akcencie motywu, bez legendy i animacji.
+Słupek najwyżej 24 px, góra zaokrąglona 4 px, odstęp ≥ 2 px (przy 365 słupkach ustępuje do
+⅓ kolumny). Najwyżej cztery linie podziałki 1 px `border` z okrągłym krokiem, podpisy 12 px
+`text-muted` cyframi stałej szerokości; podpisy, które by się nakładały, znikają. Najechanie
+podświetla całą kolumnę (`raised`) i pokazuje dymek „wt. 23 grudnia · 2 godz. 14 min”.
+Klawiatura: Tab na wykres, ←/→, Home/End; opis słupka zastępuje opis pod tytułem i jest
+opisem dostępności. Wygląd w węzłach-wzorcach `.chart-bar`, `.chart-column`, `.chart-line`,
+`.chart-axis`, `.chart-tick`.
+
 ### Menu kontekstowe (M6.4)
 Jedno menu utworu we wszystkich listach (widok albumu, Utwory, strona playlisty, kolejka
 w „Teraz odtwarzane”) i jedno menu albumu (karta siatki, „…” w nagłówku albumu).
@@ -381,6 +391,38 @@ i playlisty na stosach zostają. Klik widoku w panelu zamyka wyniki, tekst zosta
   fokus na karcie pokazuje przycisk Odtwórz. Menu kontekstowe i przeciąganie jak
   w siatkach i listach.
 
+### Statystyki (bez makiety, M11.2)
+```
+ Statystyki                         ( Tydzień | Miesiąc | Rok | Cały czas )
+ Porównanie z poprzednimi 28 dniami            ‹   grudzień 2026   ›
+ ───────────────────────────── przewijane ─────────────────────────────────
+ [ CZAS SŁUCHANIA ]  [ ODSŁUCHANIA ]  [ DNI ZE SŁUCHANIEM ]
+ [ UTWORY         ]  [ WYKONAWCY   ]  [ ALBUMY            ]
+ Dzień po dniu       wykres słupkowy, pod tytułem średnia i najlepszy dzień
+ Najczęściej słuchane utwory      10 wierszy
+ Najczęściej słuchane albumy      rząd kart
+ Najczęściej słuchani wykonawcy   rząd okrągłych kart
+```
+- Nagłówek stoi, przewija się reszta. Okres: `.segmented`; strzałki ‹ › zmieniają go na
+  poprzedni i następny, wstecz do pierwszego wpisu historii, naprzód do dzisiaj; przy „Cały
+  czas” obie gasną. Etykieta: „tydzień 21–27 grudnia” (rok tylko, gdy inny niż bieżący),
+  „grudzień 2026”, „2026”, „od 3 stycznia 2024”. Zmiana rodzaju okresu zostaje przy
+  oglądanym czasie. Rodzaj okresu jest w gui.ini, przesunięcie strzałkami nie.
+- Liczniki: karty `surface`, promień 16, etykieta 11 px wersalikami, liczba 24 px / 700,
+  pod nią zmiana słowami i znakiem, bez koloru: „+12 % · było 190 godz.”, „−5 % · było
+  3 267”, „bez zmian”, „poprzednio 0”. Trwający okres porównuje się z tyloma samymi dniami
+  poprzedniego (podtytuł mówi z iloma). „Cały czas” nie ma porównania.
+- Wykres (`ApollonBarChart`, §6): słupek na dzień; „Cały czas” — na tydzień, a po dwóch
+  latach historii na miesiąc. Średnia liczy dni od początku historii do dzisiaj.
+- Utwory: miejsce, miniatura, tytuł i wykonawca, odsłuchania, czas, „…”. Karty jak
+  w siatkach, tyle, ile się mieści, z podpisem „1 · 24 odsłuchania”. Klik albumu i wykonawcy
+  otwiera stronę na stosie Statystyk; utwór gra po dwukliku, Enterze albo z miniatury.
+- Poza biblioteką (plik usunięty): wyszarzone, tooltip „Poza biblioteką”, bez akcji i menu.
+- W trakcie oglądania liczby odświeżają się najwyżej co 30 s, a kolejność rankingów stoi;
+  nowa przychodzi przy wejściu do widoku, zmianie okresu i po skanie.
+- Pusto: „Za mało słuchania w tym okresie”. Poniżej 760 px szerokości treści okres jest pod
+  tytułem, a liczniki w dwóch kolumnach.
+
 ### Pusta biblioteka i skan (`start.png`)
 Na środku: koło 88 px z ikoną folderu w akcencie, „Twoja biblioteka jest pusta”, opis,
 przycisk „Dodaj folder z muzyką”, podpowiedź o przeciąganiu folderu. Po dodaniu folderu
@@ -393,7 +435,7 @@ Jeden widżet (`ApollonEmptyState`) w stylu pustej biblioteki: ikona w kole, tyt
 zdanie co zrobić, ewentualnie przycisk. W panelu kolejki wersja `.compact`, bez koła.
 Mają go: Albumy, Wykonawcy, Utwory (także filtr bez trafień), Playlisty, pusta playlista,
 wyniki wyszukiwania, kolejka („Kolejka jest pusta”; gdy coś gra, a dalej nic nie ma:
-„Nic więcej w kolejce”), Statystyki (do M11) i brak połączenia z demonem. Widok nie pokazuje
+„Nic więcej w kolejce”), Statystyki (okres bez słuchania) i brak połączenia z demonem. Widok nie pokazuje
 stanu pustego, zanim biblioteka zostanie odczytana.
 
 ### Miniodtwarzacz (`mini.png`, M5)

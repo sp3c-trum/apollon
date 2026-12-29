@@ -13,6 +13,7 @@
 #define GROUP_ALBUMS "albums"
 #define GROUP_ARTISTS "artists"
 #define GROUP_TRACKS "tracks"
+#define GROUP_STATS "stats"
 #define GROUP_PLAYER "player"
 #define GROUP_MINI "mini"
 #define GROUP_NOW "now"
@@ -84,6 +85,7 @@ void gui_settings_load(const char *path, gui_settings *out)
         out->artists_sort = get_name(kf, GROUP_ARTISTS, "sort");
         out->tracks_sort = get_name(kf, GROUP_TRACKS, "sort");
         out->tracks_descending = g_key_file_get_boolean(kf, GROUP_TRACKS, "descending", NULL);
+        out->stats_period = get_name(kf, GROUP_STATS, "period");
         int v = 0;
         if (get_int(kf, GROUP_PLAYER, "volume_before_mute", &v) && v > 0 && v <= 100)
             out->volume_before_mute = v;
@@ -153,6 +155,8 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_string(kf, GROUP_TRACKS, "sort", s->tracks_sort);
         g_key_file_set_boolean(kf, GROUP_TRACKS, "descending", s->tracks_descending);
     }
+    if (s->stats_period != NULL)
+        g_key_file_set_string(kf, GROUP_STATS, "period", s->stats_period);
     if (s->volume_before_mute > 0)
         g_key_file_set_integer(kf, GROUP_PLAYER, "volume_before_mute", s->volume_before_mute);
     if (s->now_panel != NULL)
@@ -268,6 +272,7 @@ void gui_settings_clear(gui_settings *s)
     g_free(s->albums_sort);
     g_free(s->artists_sort);
     g_free(s->tracks_sort);
+    g_free(s->stats_period);
     g_free(s->now_panel);
     g_free(s->theme);
     memset(s, 0, sizeof(*s));

@@ -1,0 +1,330 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Statystyki (M11.2) — docs/DESIGN.md §7 „Statystyki”: okres ze strzałkami,
+  liczniki, wykres czasu słuchania, rankingi. Liczniki, wykres, wiersze i karty
+  z C (stats_view.c), wygląd wyłącznie w style.css.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <template class="ApollonStatsView" parent="GtkWidget">
+    <property name="layout-manager">
+      <object class="GtkBinLayout"/>
+    </property>
+    <child>
+      <!-- Szerokość samego widoku, nie okna (zadokowana kolejka zabiera miejsce). -->
+      <object class="AdwBreakpointBin">
+        <property name="width-request">280</property>
+        <property name="height-request">200</property>
+        <child>
+          <object class="AdwBreakpoint" id="narrow">
+            <condition>max-width: 760px</condition>
+            <setter object="header" property="orientation">vertical</setter>
+            <setter object="controls" property="halign">start</setter>
+          </object>
+        </child>
+        <property name="child">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <child>
+              <object class="GtkBox" id="header">
+                <style>
+                  <class name="albums-header"/>
+                  <class name="stats-header"/>
+                </style>
+                <child>
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="hexpand">True</property>
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Statystyki</property>
+                        <property name="xalign">0</property>
+                        <property name="accessible-role">heading</property>
+                        <style>
+                          <class name="title-view"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="compared_label">
+                        <property name="xalign">0</property>
+                        <property name="wrap">True</property>
+                        <style>
+                          <class name="secondary"/>
+                          <class name="albums-summary"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox" id="controls">
+                    <property name="orientation">vertical</property>
+                    <property name="halign">end</property>
+                    <child>
+                      <object class="GtkBox">
+                        <accessibility>
+                          <property name="label" translatable="yes">Okres statystyk</property>
+                        </accessibility>
+                        <style>
+                          <class name="segmented"/>
+                        </style>
+                        <child>
+                          <object class="GtkToggleButton" id="period_week">
+                            <property name="label" translatable="yes">Tydzień</property>
+                            <property name="group">period_month</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkToggleButton" id="period_month">
+                            <property name="label" translatable="yes">Miesiąc</property>
+                            <property name="active">True</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkToggleButton" id="period_year">
+                            <property name="label" translatable="yes">Rok</property>
+                            <property name="group">period_month</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkToggleButton" id="period_all">
+                            <property name="label" translatable="yes">Cały czas</property>
+                            <property name="group">period_month</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <style>
+                          <class name="stats-move"/>
+                        </style>
+                        <child>
+                          <object class="GtkButton" id="prev_button">
+                            <property name="icon-name">go-previous-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Poprzedni okres</property>
+                            <property name="valign">center</property>
+                            <property name="sensitive">False</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Poprzedni okres</property>
+                            </accessibility>
+                            <style>
+                              <class name="icon-button"/>
+                              <class name="stats-arrow"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="period_label">
+                            <property name="hexpand">True</property>
+                            <style>
+                              <class name="item-title"/>
+                              <class name="stats-period"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="next_button">
+                            <property name="icon-name">go-next-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Następny okres</property>
+                            <property name="valign">center</property>
+                            <property name="sensitive">False</property>
+                            <accessibility>
+                              <property name="label" translatable="yes">Następny okres</property>
+                            </accessibility>
+                            <style>
+                              <class name="icon-button"/>
+                              <class name="stats-arrow"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStack" id="state_stack">
+                <property name="vexpand">True</property>
+                <property name="transition-type">none</property>
+              <!-- Do pierwszego odczytu: ani puste ramki, ani stan pusty. -->
+              <child>
+                <object class="GtkStackPage">
+                  <property name="name">loading</property>
+                  <property name="child">
+                    <object class="GtkBox"/>
+                  </property>
+                </object>
+              </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">content</property>
+                    <property name="child">
+                      <object class="GtkScrolledWindow" id="scroll">
+                        <property name="hscrollbar-policy">never</property>
+                        <property name="child">
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <style>
+                              <class name="view-page"/>
+                              <class name="stats-page"/>
+                            </style>
+                            <child>
+                              <object class="GtkGrid" id="tiles">
+                                <property name="column-homogeneous">True</property>
+                                <style>
+                                  <class name="stats-tiles"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox" id="chart_box">
+                                <property name="orientation">vertical</property>
+                                <style>
+                                  <class name="stats-chart"/>
+                                </style>
+                                <child>
+                                  <object class="GtkLabel" id="chart_title">
+                                    <property name="xalign">0</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="chart_label">
+                                    <property name="xalign">0</property>
+                                    <property name="wrap">True</property>
+                                    <style>
+                                      <class name="secondary"/>
+                                      <class name="stats-chart-text"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <!-- Rankingi ukryte do wyniku: pusty cardrow (margines −12 px) ma ujemną szerokość. -->
+                              <object class="GtkBox" id="tracks_section">
+                                <property name="visible">False</property>
+                                <property name="orientation">vertical</property>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Najczęściej słuchane utwory</property>
+                                    <property name="xalign">0</property>
+                                    <property name="wrap">True</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                      <class name="search-section-title"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkListView" id="tracks_list">
+                                    <property name="tab-behavior">item</property>
+                                    <accessibility>
+                                      <property name="label" translatable="yes">Najczęściej słuchane utwory</property>
+                                    </accessibility>
+                                    <style>
+                                      <class name="track-list"/>
+                                      <class name="search-tracks"/>
+                                      <class name="stats-tracks"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox" id="albums_section">
+                                <property name="visible">False</property>
+                                <property name="orientation">vertical</property>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Najczęściej słuchane albumy</property>
+                                    <property name="xalign">0</property>
+                                    <property name="wrap">True</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                      <class name="search-section-title"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="ApollonCardRow" id="albums_row"/>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox" id="artists_section">
+                                <property name="visible">False</property>
+                                <property name="orientation">vertical</property>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Najczęściej słuchani wykonawcy</property>
+                                    <property name="xalign">0</property>
+                                    <property name="wrap">True</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                      <class name="search-section-title"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="ApollonCardRow" id="artists_row"/>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">empty</property>
+                    <property name="child">
+                      <object class="GtkScrolledWindow">
+                        <property name="can-focus">False</property>
+                        <property name="hscrollbar-policy">never</property>
+                        <property name="child">
+                          <object class="ApollonEmptyState" id="empty_page">
+                            <property name="icon-name">apollon-stats-symbolic</property>
+                            <property name="title" translatable="yes">Za mało słuchania w tym okresie</property>
+                          </object>
+                        </property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">error</property>
+                    <property name="child">
+                      <object class="GtkScrolledWindow">
+                        <property name="can-focus">False</property>
+                        <property name="hscrollbar-policy">never</property>
+                        <property name="child">
+                          <object class="ApollonEmptyState" id="error_page">
+                            <property name="icon-name">dialog-warning-symbolic</property>
+                            <property name="title" translatable="yes">Nie udało się odczytać statystyk</property>
+                          </object>
+                        </property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </child>
+  </template>
+</interface>

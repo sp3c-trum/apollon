@@ -1132,6 +1132,8 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_STATE_CHANGED:
         self->state_events++;
         set_playing(self, ev->state);
+        if (ev->state == PROTOCOL_STATE_STOPPED && self->main_win != NULL)
+            apollon_window_play_ended(self->main_win);
         {
             const gboolean focused = any_window_active(self);
             const gboolean show = notify_logic_state(&self->notify, ev->state, focused);
@@ -1144,6 +1146,8 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_TRACK_CHANGED:
         self->state_events++;
         set_track(self, ev->has_track, &ev->track);
+        if (self->main_win != NULL)
+            apollon_window_play_ended(self->main_win); /* poprzedni trafił do historii */
         self->queue_index = ev->queue_index;
         self->position_ms = 0;
         self->position_at = monotonic_ms();
@@ -1233,8 +1237,10 @@ static void on_ipc_event(const protocol_message *event, void *user)
             /* Dostępność pozycji i mozaiki zależą od biblioteki. */
             apollon_playlists_refresh(self->playlists);
         }
-        if (self->main_win != NULL)
+        if (self->main_win != NULL) {
             apollon_window_playlists_changed(self->main_win, 0);
+            apollon_window_scan_finished(self->main_win);
+        }
         /* „Najczęściej słuchani”: nowa kolejność po skanie, nie w trakcie oglądania. */
         for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL;
              l = l->next) {

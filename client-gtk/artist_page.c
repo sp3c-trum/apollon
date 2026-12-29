@@ -6,6 +6,8 @@
 
 struct _ApollonArtistPage {
     GtkWidget parent;
+    GtkWidget *back;
+    GtkLabel *back_label;
     GtkWidget *box;
     GtkLabel *title, *summary;
     ApollonAlbumGrid *grid;
@@ -256,6 +258,16 @@ static void apollon_artist_page_class_init(ApollonArtistPageClass *klass)
                      G_TYPE_NONE, 1, G_TYPE_INT64);
 }
 
+void apollon_artist_page_set_back_label(ApollonArtistPage *page, const char *text)
+{
+    g_return_if_fail(APOLLON_IS_ARTIST_PAGE(page));
+    gtk_label_set_text(page->back_label, text);
+    char *label = g_strdup_printf(_("Wróć: %s"), text);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(page->back), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
+                                   -1);
+    g_free(label);
+}
+
 static void apollon_artist_page_init(ApollonArtistPage *page)
 {
     page->ids = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, NULL);
@@ -275,10 +287,11 @@ static void apollon_artist_page_init(ApollonArtistPage *page)
     GtkWidget *icon = g_object_new(GTK_TYPE_IMAGE, "icon-name", "go-previous-symbolic",
                                    "accessible-role", GTK_ACCESSIBLE_ROLE_PRESENTATION, NULL);
     gtk_box_append(GTK_BOX(content), icon);
-    gtk_box_append(GTK_BOX(content), gtk_label_new(_("Wykonawcy")));
+    page->back_label = GTK_LABEL(gtk_label_new(NULL));
+    gtk_box_append(GTK_BOX(content), GTK_WIDGET(page->back_label));
     gtk_button_set_child(GTK_BUTTON(back), content);
-    gtk_accessible_update_property(GTK_ACCESSIBLE(back), GTK_ACCESSIBLE_PROPERTY_LABEL,
-                                   _("Wróć: Wykonawcy"), -1);
+    page->back = back;
+    apollon_artist_page_set_back_label(page, _("Wykonawcy"));
     gtk_box_append(GTK_BOX(page->box), back);
 
     GtkWidget *header = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);

@@ -35,9 +35,8 @@ static void on_cover(GdkTexture *texture, gpointer user)
     show_texture(card, texture);
 }
 
-static void load_cover(ApollonArtistCard *card)
+static void show_cover(ApollonArtistCard *card, const char *hash)
 {
-    const char *hash = apollon_artist_item_get_cover(card->artist);
     if (g_strcmp0(hash, card->cover_hash) == 0 &&
         (card->request != 0 || apollon_cover_image_get_texture(card->cover) != NULL))
         return;
@@ -56,6 +55,11 @@ static void load_cover(ApollonArtistCard *card)
         return;
     }
     card->request = cover_cache_request(card->covers, hash, card->cover_size, on_cover, card);
+}
+
+static void load_cover(ApollonArtistCard *card)
+{
+    show_cover(card, apollon_artist_item_get_cover(card->artist));
 }
 
 static void update_texts(ApollonArtistCard *card)
@@ -91,6 +95,20 @@ void apollon_artist_card_bind(ApollonArtistCard *card, ApollonArtistItem *artist
     card->notify_id = g_signal_connect(artist, "notify", G_CALLBACK(on_artist_notify), card);
     update_texts(card);
     load_cover(card);
+}
+
+void apollon_artist_card_bind_text(ApollonArtistCard *card, const char *name, const char *subtitle,
+                                   const char *cover, cover_cache *covers, int cover_size)
+{
+    g_return_if_fail(APOLLON_IS_ARTIST_CARD(card));
+    apollon_artist_card_unbind(card);
+    card->covers = covers;
+    card->cover_size = cover_size;
+    if (covers != NULL)
+        cover_cache_hold(covers, cover_size);
+    gtk_inscription_set_text(card->name, name != NULL ? name : _("Nieznany wykonawca"));
+    gtk_inscription_set_text(card->counts, subtitle != NULL ? subtitle : "");
+    show_cover(card, cover);
 }
 
 void apollon_artist_card_unbind(ApollonArtistCard *card)
@@ -138,7 +156,7 @@ gboolean apollon_artist_card_get_playing(ApollonArtistCard *card)
 static void card_dispose(GObject *object)
 {
     ApollonArtistCard *card = APOLLON_ARTIST_CARD(object);
-    if (card->artist != NULL || card->request != 0)
+    if (card->artist != NULL || card->covers != NULL || card->request != 0)
         apollon_artist_card_unbind(card);
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(GTK_WIDGET(card))) != NULL)

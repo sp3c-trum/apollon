@@ -33,6 +33,7 @@
 #include "platform/startup.h"
 #include "player_bar.h"
 #include "playlist_model.h"
+#include "plays_gen.h"
 #include "queue_model.h"
 #include "settings_dialog.h"
 #include "theme.h"
@@ -107,7 +108,7 @@ typedef struct {
     double scale;
 } image;
 
-static image render(GtkWidget *win)
+static image render_once(GtkWidget *win)
 {
     image im = {.scale = 1.0};
     GdkPaintable *p = gtk_widget_paintable_new(win);
@@ -126,6 +127,17 @@ static image render(GtkWidget *win)
     im.data = g_malloc((gsize)im.w * (gsize)im.h * 4);
     gdk_texture_download(t, im.data, (gsize)im.w * 4);
     g_object_unref(t);
+    return im;
+}
+
+/* Fokus w liście przewija stronę: dopóki układ czeka na klatkę, okno nie ma obrazu. */
+static image render(GtkWidget *win)
+{
+    image im = render_once(win);
+    for (int i = 0; im.data == NULL && i < 50; i++) {
+        spin_for(20);
+        im = render_once(win);
+    }
     return im;
 }
 
@@ -182,6 +194,23 @@ typedef struct {
     int rings;
 } run;
 
+/* Miejsce elementu w oknie, gdy strona skończy się przewijać do fokusu. */
+static bool settled_bounds(GtkWidget *w, GtkWidget *win, graphene_rect_t *box)
+{
+    graphene_rect_t now;
+    if (!gtk_widget_compute_bounds(w, win, box))
+        return false;
+    for (int i = 0; i < 50; i++) {
+        spin_for(40);
+        if (!gtk_widget_compute_bounds(w, win, &now))
+            return false;
+        if (graphene_rect_equal(&now, box))
+            break;
+        *box = now;
+    }
+    return true;
+}
+
 static void check_ring(run *r, GtkWindow *win, GtkWidget *focus, const char *screen,
                        const char *sig)
 {
@@ -189,7 +218,7 @@ static void check_ring(run *r, GtkWindow *win, GtkWidget *focus, const char *scr
     const bool text = GTK_IS_TEXT(focus);
     GtkWidget *w = text ? gtk_widget_get_parent(focus) : focus;
     graphene_rect_t box;
-    if (!gtk_widget_compute_bounds(w, GTK_WIDGET(win), &box)) {
+    if (!settled_bounds(w, GTK_WIDGET(win), &box)) {
         CHECK(!"element z fokusem poza oknem");
         return;
     }
@@ -208,6 +237,8 @@ static void check_ring(run *r, GtkWindow *win, GtkWidget *focus, const char *scr
                 sig, n, box.size.width, box.size.height);
         failed = 1;
     }
+    if (n < 0)
+        fprintf(stderr, "  obrazy: %d×%d i %d×%d\n", on.w, on.h, off.w, off.h);
     r->rings++;
     g_free(on.data);
     g_free(off.data);
@@ -490,6 +521,10 @@ int main(int argc, char **argv)
         CHECK(db_playlist_add(d, playlist_id, uris, 2, -1) == DB_OK);
         g_free(uris[0]);
         g_free(uris[1]);
+        /* Historia do wczoraj: Statystyki (miesiąc) mają treść. */
+        const plays_gen_options history = {
+            .end = g_get_real_time() / G_USEC_PER_SEC, .days = 90, .plays = 2000, .seed = 1};
+        CHECK(plays_gen_run(d, &history) == 0);
         db_close(d);
     }
 

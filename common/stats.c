@@ -389,6 +389,28 @@ static int find_extent(sqlite3 *conn, stats_range *range)
     return rc;
 }
 
+/* Dzień najstarszego wpisu: sam indeks po started_at, bez przeglądu tabeli. */
+static int find_first(sqlite3 *conn, int64_t *day)
+{
+    sqlite3_stmt *st = NULL;
+    int rc = prepare(conn,
+                     "SELECT started_at + utc_offset_s FROM plays WHERE started_at >= 0"
+                     " ORDER BY started_at LIMIT 1",
+                     &st);
+    *day = STATS_NO_DAY;
+    if (rc == STATS_OK) {
+        const int step = sqlite3_step(st);
+        if (step == SQLITE_ROW) {
+            const int64_t at = sqlite3_column_int64(st, 0);
+            *day = at > 0 ? at / DAY_S : 0;
+        } else if (step != SQLITE_DONE) {
+            rc = STATS_ERR_SQL;
+        }
+    }
+    sqlite3_finalize(st);
+    return rc;
+}
+
 /* ---- tożsamość ----------------------------------------------------------- */
 
 /* Klucz napisu z puli (pamiętany); "" dla NULL. */
@@ -798,8 +820,11 @@ static int build(collector *c, const stats_options *o, stats_report *r)
 {
     stats_range ranges[BUCKETS] = {0};
     r->range = o->range;
+    int rc = find_first(c->conn, &r->first_day);
+    if (rc != STATS_OK)
+        return rc;
     if (o->range.all) {
-        const int rc = find_extent(c->conn, &r->range);
+        rc = find_extent(c->conn, &r->range);
         if (rc != STATS_OK)
             return rc;
     }

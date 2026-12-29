@@ -20,6 +20,9 @@ G_DECLARE_FINAL_TYPE(ApollonArtistCard, apollon_artist_card, APOLLON, ARTIST_CAR
 GtkWidget *apollon_artist_card_new(void);
 void apollon_artist_card_bind(ApollonArtistCard *card, ApollonArtistItem *artist,
                               cover_cache *covers, int cover_size);
+/* Wykonawca spoza biblioteki (statystyki): nazwa i podpis bez obiektu; odpina _unbind. */
+void apollon_artist_card_bind_text(ApollonArtistCard *card, const char *name, const char *subtitle,
+                                   const char *cover, cover_cache *covers, int cover_size);
 void apollon_artist_card_unbind(ApollonArtistCard *card);
 ApollonArtistItem *apollon_artist_card_get_artist(ApollonArtistCard *card); /* NULL po unbind */
 void apollon_artist_card_set_playing(ApollonArtistCard *card, gboolean playing);

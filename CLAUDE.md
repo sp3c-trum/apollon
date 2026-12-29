@@ -14,7 +14,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   meson setup build-rel --buildtype=release -Db_ndebug=if-release, potem
   ./build-rel/client-gtk/apollon.exe
 - Płynność: meson test -C build-rel --suite perf gui-frames-perf albo
-  ./build-rel/tests/test_gui_frames.exe [--only albums|artists|tracks|wheel|play|trans|now|lyrics];
+  ./build-rel/tests/test_gui_frames.exe [--only albums|artists|tracks|wheel|play|trans|now|lyrics|stats];
   w działającym GUI APOLLON_FRAME_STATS=1 (statystyki klatek co 5 s w dzienniku)
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
@@ -758,6 +758,23 @@ bieżącym krokiem i odhacz go po skończeniu.
   dokładną granicę daje dzień lokalny wpisu. Klucz tożsamości: common/identity.c, wspólny
   z demonem. stats-perf (release): rok 35 000 + 35 000 wpisów poprzedniego ok. 90 ms, cały
   czas 150 000 ok. 170 ms.
+- Widok statystyk (M11.2): stats_logic.c (słupki, napisy dat, bez GTK; test stats-logic),
+  stats_model.c (GTask, numer zlecenia, szturchnięcie z app.c po track_changed i STOPPED najwyżej
+  co 30 s, tylko przy widocznym widoku), bar_chart.c, stats_view.c (test stats-view).
+  Zmiana okresu wpisuje nową treść w TE SAME obiekty na pozycjach: wymiana obiektów
+  przebudowuje wiersze GtkListView (+20 ms stylów, rok 160 zamiast 118 ms przy progu 150).
+  Rankingi trzymają kolejność przy odświeżeniu, nowa przy map, zmianie okresu i skanie.
+  bar_chart rysuje słupki przestarzałym gtk_snapshot_render_background z węzłów-wzorców
+  (child-visible FALSE), bo tylko tak kolor, promień i odstęp zostają w CSS.
+- gtk_accessible_announce na Windowsie PADA (GTK 4.18: GtkTestATContext nie ma tej funkcji,
+  skok pod NULL) na widżecie z ustawioną rolą. W lyrics_view działa tylko dlatego, że
+  widok ma rolę domyślną, więc wywołanie nic nie robi — nie dawaj mu roli. Zamiast tego
+  aktualizuj opis dostępności.
+- Test focus: Tab do wiersza przewija stronę; miejsce i obraz elementu bierz dopiero, gdy
+  stanie (settled_bounds, render). Zwężanie całego okna < 900 px w teście daje fatalne
+  ostrzeżenie libadwaita „measure GtkRevealer” (każdy widok) — wąski układ sprawdzaj na
+  samym widoku w osobnym oknie, jak test_narrow.
+- meson … apollon-update-po zapisuje po/pl.po z CRLF: przed commitem zamień na LF.
 - MIN/MAX/CLAMP z GLib liczą argument dwa razy: losowania i wywołania ze skutkami poza makrem.
 - ninja -C build bez celu nie generuje plików audio testów: dodaj meson-test-prereq albo
   użyj meson test bez --no-rebuild.

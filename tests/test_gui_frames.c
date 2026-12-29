@@ -37,6 +37,7 @@
 
 #include "cover_cache.h"
 #include "cover_theme.h"
+#include "db.h"
 #include "frame_monitor.h"
 #include "library_gen.h"
 #include "library_model.h"
@@ -46,6 +47,7 @@
 #include "platform/startup.h"
 #include "platform/window.h"
 #include "player_bar.h"
+#include "plays_gen.h"
 #include "theme.h"
 #include "theme_manager.h"
 #include "ui_text.h"
@@ -72,7 +74,7 @@ enum { GEN_ALBUMS = 2000, GEN_PER_ALBUM = 10 };
 
 static int failed;
 static int over_budget;
-/* --only <grupa>: albums, artists, tracks, wheel, play, trans, now, lyrics, accent, theme;
+/* --only <grupa>: albums, artists, tracks, wheel, play, trans, now, lyrics, accent, theme, stats;
  * NULL = wszystko. */
 static const char *only;
 
@@ -262,6 +264,26 @@ static void scenario_scroll(frame_monitor *fm, GtkScrolledWindow *sw, const char
         failed = 1;
     g_snprintf(label, sizeof(label), "%s: w dół (ciepłe)", name);
     report(fm, label, true);
+}
+
+/* Krótka strona (Statystyki): tam i z powrotem przez całą, łącznie tyle co wyżej. */
+static void scenario_bounce(frame_monitor *fm, GtkScrolledWindow *sw, const char *name)
+{
+    GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(sw);
+    const double span = gtk_adjustment_get_upper(adj) - gtk_adjustment_get_page_size(adj);
+    if (span < 300) {
+        fprintf(stderr, "  %s: za mało treści do przewinięcia (%.0f px)\n", name, span);
+        failed = 1;
+        return;
+    }
+    frame_monitor_reset(fm);
+    bool down = true;
+    for (double left = SCROLL_SPEED * SCROLL_SECONDS; left > 0 && !failed; left -= span) {
+        if (!scroll_run(sw, down ? 0 : span, down ? span : 0))
+            failed = 1;
+        down = !down;
+    }
+    report(fm, name, true);
 }
 
 /* ---- kółko myszy --------------------------------------------------------------- */
@@ -628,6 +650,19 @@ static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying 
             failed = 1;
     }
 
+    if (want("stats")) {
+        ApollonStatsView *stats_view = apollon_window_get_stats_view(win);
+        apollon_window_set_view(win, "stats");
+        apollon_stats_view_set_period(stats_view, STATS_YEAR);
+        run_for(1500);
+        sw = GTK_SCROLLED_WINDOW(gtk_widget_get_ancestor(
+            GTK_WIDGET(apollon_stats_view_get_chart(stats_view)), GTK_TYPE_SCROLLED_WINDOW));
+        if (sw != NULL && g_strcmp0(apollon_stats_view_get_state(stats_view), "content") == 0)
+            scenario_bounce(fm, sw, "Statystyki (rok): tam i z powrotem");
+        else
+            failed = 1;
+    }
+
     if (want("wheel")) {
         fprintf(stderr, "Kółko myszy (20 kroków co 50 ms):\n");
         apollon_window_set_view(win, "tracks");
@@ -860,6 +895,15 @@ int main(int argc, char **argv)
     if (library_gen_create(db_path, GEN_ALBUMS, GEN_PER_ALBUM) != 0) {
         failed = 1;
         goto out;
+    }
+    if (want("stats")) {
+        db *d = NULL;
+        const plays_gen_options history = {
+            .end = g_get_real_time() / G_USEC_PER_SEC, .days = 700, .plays = 60000, .seed = 1};
+        failed = db_open(db_path, DB_READ_WRITE, &d) != DB_OK || plays_gen_run(d, &history) != 0;
+        db_close(d);
+        if (failed)
+            goto out;
     }
     lib = apollon_library_new(db_path);
     apollon_library_refresh(lib);

@@ -26,9 +26,10 @@ static bool is_empty(const gui_settings *s)
 {
     return s->width == 0 && s->height == 0 && !s->maximized && !s->queue_panel &&
            !s->has_position && s->view == NULL && s->albums_sort == NULL &&
-           s->artists_sort == NULL && s->tracks_sort == NULL && !s->tracks_descending &&
-           s->volume_before_mute == 0 && !s->mini_has_position && !s->mini_on_top &&
-           !s->notifications_off && !s->dynamic_accent_off && s->now_panel == NULL;
+           s->artists_sort == NULL && s->tracks_sort == NULL && s->stats_period == NULL &&
+           !s->tracks_descending && s->volume_before_mute == 0 && !s->mini_has_position &&
+           !s->mini_on_top && !s->notifications_off && !s->dynamic_accent_off &&
+           s->now_panel == NULL;
 }
 
 static void write_file(const char *path, const char *text)
@@ -74,6 +75,7 @@ int main(int argc, char **argv)
                                .artists_sort = "plays",
                                .tracks_sort = "duration",
                                .tracks_descending = true,
+                               .stats_period = "year",
                                .now_panel = "lyrics",
                                .volume_before_mute = 45};
     CHECK(gui_settings_save(path, &want) == 0);
@@ -83,6 +85,7 @@ int main(int argc, char **argv)
     CHECK(s.albums_sort != NULL && strcmp(s.albums_sort, "year") == 0);
     CHECK(s.artists_sort != NULL && strcmp(s.artists_sort, "plays") == 0);
     CHECK(s.tracks_sort != NULL && strcmp(s.tracks_sort, "duration") == 0 && s.tracks_descending);
+    CHECK(g_strcmp0(s.stats_period, "year") == 0);
     CHECK(s.volume_before_mute == 45);
     CHECK(s.queue_panel);
     CHECK(s.now_panel != NULL && strcmp(s.now_panel, "lyrics") == 0);

@@ -2638,3 +2638,141 @@ button.lyrics-back {
   margin-bottom: 20px;
   box-shadow: 0 4px 16px var(--shadow);
 }
+
+/* ======================================================================
+ * Statystyki (M11.2; DESIGN.md §7 „Statystyki”)
+ * ====================================================================== */
+
+.stats-header.vertical > * + * {
+  margin-top: 16px;
+}
+
+.stats-move {
+  margin-top: 8px;
+}
+
+button.stats-arrow {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+button.stats-arrow image {
+  -gtk-icon-size: 16px;
+}
+
+/* Stałe miejsce na najdłuższy tydzień: strzałki nie uciekają spod kursora. */
+.stats-period {
+  min-width: 240px;
+}
+
+.stats-page {
+  padding-top: 0;
+}
+
+.stats-page > * + * {
+  margin-top: 32px;
+}
+
+.stats-tiles {
+  border-spacing: 16px;
+}
+
+.stats-tile {
+  padding: 16px 20px;
+  border-radius: 16px;
+  background-color: var(--surface);
+}
+
+.stats-value {
+  margin-top: 8px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-feature-settings: "tnum";
+  color: var(--text-strong);
+}
+
+.stats-tile .secondary {
+  margin-top: 4px;
+}
+
+.stats-chart-text {
+  margin-top: 6px;
+}
+
+/* Wykres: wzorce rysowania (bar_chart.h). */
+barchart {
+  min-height: 220px;
+  margin-top: 16px;
+  border-radius: 8px;
+}
+
+barchart:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+barchart > .chart-bar {
+  min-width: 24px;
+  min-height: 2px;
+  margin: 0 1px;
+  border-radius: 4px 4px 0 0;
+  background-color: var(--accent);
+}
+
+barchart > .chart-column {
+  background-color: var(--raised);
+}
+
+barchart > .chart-line {
+  min-height: 1px;
+  background-color: var(--border);
+}
+
+barchart > .chart-axis,
+barchart > .chart-tick {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-feature-settings: "tnum";
+}
+
+barchart > .chart-axis {
+  margin-right: 12px;
+}
+
+barchart > .chart-tick {
+  margin-top: 8px;
+}
+
+.stats-rank {
+  min-width: 20px;
+}
+
+.stats-plays {
+  min-width: 104px;
+}
+
+.stats-time {
+  min-width: 112px;
+}
+
+/* Wąski widok (stats_view.ui, 760 px): kolumny tylko tak szerokie, jak liczby. */
+.narrow .stats-plays,
+.narrow .stats-time,
+.narrow .stats-period {
+  min-width: 0;
+}
+
+listview.stats-tracks > row.unavailable .item-title,
+listview.stats-tracks > row.unavailable .secondary {
+  color: var(--text-muted);
+}
+
+/* „…” trzyma szerokość kolumny, ale poza biblioteką nie ma czego otworzyć. */
+listview.stats-tracks > row.unavailable button {
+  opacity: 0;
+}
+
+.stats-card-caption {
+  margin-top: 2px;
+}

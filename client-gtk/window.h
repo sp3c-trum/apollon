@@ -40,6 +40,7 @@
 #include "playlists_view.h"
 #include "queue_panel.h"
 #include "search_view.h"
+#include "stats_view.h"
 #include "track_actions.h"
 #include "tracks_view.h"
 
@@ -129,6 +130,11 @@ ApollonAlbumsView *apollon_window_get_albums_view(ApollonWindow *win);
 ApollonArtistsView *apollon_window_get_artists_view(ApollonWindow *win);
 ApollonTracksView *apollon_window_get_tracks_view(ApollonWindow *win);
 /* Stos nawigacji widoku "albums" albo "artists". */
+/* Statystyki (M11.2): skończył się utwór; skończył się skan. */
+void apollon_window_play_ended(ApollonWindow *win);
+void apollon_window_scan_finished(ApollonWindow *win);
+ApollonStatsView *apollon_window_get_stats_view(ApollonWindow *win);
+
 AdwNavigationView *apollon_window_get_nav(ApollonWindow *win, const char *view);
 
 /*

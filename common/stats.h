@@ -91,6 +91,8 @@ typedef struct {
 typedef struct {
     stats_range range; /* rzeczywisty zakres (dla STATS_ALL: znaleziony; pusty = brak wpisów) */
     stats_summary total;
+    /* Dzień najstarszego wpisu całej historii; STATS_NO_DAY, gdy jest pusta. */
+    int64_t first_day;
 
     /*
      * Porównanie: `current` i `previous` obejmują tyle samo dni (compared_days).

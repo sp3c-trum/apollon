@@ -9,6 +9,7 @@
  *   [albums]  sort — sortowanie siatki albumów ("artist", "title", "year", "added")
  *   [artists] sort — sortowanie wykonawców ("name", "plays", "albums")
  *   [tracks]  sort — kolumna tabeli Utwory ("title", "artist", ...), descending
+ *   [stats]   period — okres Statystyk ("week", "month", "year", "all"; M11.2)
  *   [player]  volume_before_mute — głośność sprzed wyciszenia (1–100)
  *   [now]     panel — panel w „Teraz odtwarzane”: "queue", "lyrics", "none" (M8.2)
  *   [mini]    x, y (piksele ekranu; tylko gdy mini_has_position), on_top —
@@ -48,6 +49,7 @@ typedef struct {
     char *artists_sort; /* NULL = brak */
     char *tracks_sort;  /* NULL = brak */
     bool tracks_descending;
+    char *stats_period;     /* NULL = brak */
     int volume_before_mute; /* 0 = brak */
     char *now_panel;        /* NULL = brak */
 

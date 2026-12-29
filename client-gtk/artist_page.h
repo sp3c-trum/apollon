@@ -23,6 +23,8 @@ G_DECLARE_FINAL_TYPE(ApollonArtistPage, apollon_artist_page, APOLLON, ARTIST_PAG
 
 GtkWidget *apollon_artist_page_new(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying *np,
                                    int64_t artist_id);
+/* Nazwa strony, do której wraca przycisk (domyślnie „Wykonawcy”). */
+void apollon_artist_page_set_back_label(ApollonArtistPage *page, const char *text);
 int64_t apollon_artist_page_get_artist(ApollonArtistPage *page);
 
 /* ---- do testów ---- */

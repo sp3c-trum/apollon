@@ -538,34 +538,16 @@
                                 <property name="name">stats</property>
                                 <property name="title" translatable="yes">Statystyki</property>
                                 <property name="child">
-                                  <object class="GtkScrolledWindow">
-                                    <property name="can-focus">False</property>
-                                    <property name="hscrollbar-policy">never</property>
-                                    <property name="child">
-                                      <object class="GtkBox">
-                                        <property name="orientation">vertical</property>
-                                        <style>
-                                          <class name="view-page"/>
-                                        </style>
-                                        <child>
-                                          <object class="GtkLabel">
-                                            <property name="label" translatable="yes">Statystyki</property>
-                                            <property name="xalign">0</property>
-                                            <property name="accessible-role">heading</property>
-                                            <style>
-                                              <class name="title-view"/>
-                                            </style>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="ApollonEmptyState">
-                                            <property name="icon-name">apollon-stats-symbolic</property>
-                                            <property name="title" translatable="yes">Ten widok jeszcze powstaje</property>
-                                            <property name="vexpand">True</property>
-                                          </object>
-                                        </child>
+                                  <object class="AdwNavigationView" id="stats_nav">
+                                    <child>
+                                      <object class="AdwNavigationPage">
+                                        <property name="title" translatable="yes">Statystyki</property>
+                                        <property name="tag">root</property>
+                                        <property name="child">
+                                          <object class="ApollonStatsView" id="stats_view"/>
+                                        </property>
                                       </object>
-                                    </property>
+                                    </child>
                                   </object>
                                 </property>
                               </object>

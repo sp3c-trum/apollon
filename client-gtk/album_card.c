@@ -140,9 +140,8 @@ static void cancel_cover(ApollonAlbumCard *card)
     }
 }
 
-static void load_cover(ApollonAlbumCard *card, gboolean force)
+static void show_cover(ApollonAlbumCard *card, const char *hash, gboolean force)
 {
-    const char *hash = card->album != NULL ? apollon_album_item_get_cover(card->album) : NULL;
     const gboolean shown = apollon_cover_image_get_texture(card->cover) != NULL;
     if (!force && g_strcmp0(hash, card->cover_hash) == 0 && (shown || card->request != 0))
         return;
@@ -161,6 +160,11 @@ static void load_cover(ApollonAlbumCard *card, gboolean force)
     }
     set_texture(card, NULL);
     card->request = cover_cache_request(card->covers, hash, card->cover_size, on_cover, card);
+}
+
+static void load_cover(ApollonAlbumCard *card, gboolean force)
+{
+    show_cover(card, card->album != NULL ? apollon_album_item_get_cover(card->album) : NULL, force);
 }
 
 static void update_texts(ApollonAlbumCard *card)
@@ -204,6 +208,21 @@ void apollon_album_card_bind(ApollonAlbumCard *card, ApollonAlbumItem *album, co
     load_cover(card, TRUE);
 }
 
+void apollon_album_card_bind_text(ApollonAlbumCard *card, const char *title, const char *subtitle,
+                                  const char *cover, cover_cache *covers, int cover_size)
+{
+    g_return_if_fail(APOLLON_IS_ALBUM_CARD(card));
+    apollon_album_card_unbind(card);
+    card->covers = covers;
+    card->cover_size = cover_size;
+    if (covers != NULL)
+        cover_cache_hold(covers, cover_size);
+    gtk_inscription_set_text(card->title, title != NULL ? title : "");
+    gtk_inscription_set_text(card->subtitle, subtitle != NULL ? subtitle : "");
+    gtk_widget_set_visible(card->play, FALSE);
+    show_cover(card, cover, TRUE);
+}
+
 void apollon_album_card_unbind(ApollonAlbumCard *card)
 {
     g_return_if_fail(APOLLON_IS_ALBUM_CARD(card));
@@ -218,6 +237,7 @@ void apollon_album_card_unbind(ApollonAlbumCard *card)
     if (card->covers != NULL)
         cover_cache_release(card->covers, card->cover_size);
     card->covers = NULL;
+    gtk_widget_set_visible(card->play, TRUE);
     apollon_album_card_set_playing(card, FALSE);
 }
 
@@ -298,7 +318,7 @@ static void on_play_clicked(GtkButton *button, gpointer user)
 static void card_dispose(GObject *object)
 {
     ApollonAlbumCard *card = APOLLON_ALBUM_CARD(object);
-    if (card->album != NULL || card->request != 0)
+    if (card->album != NULL || card->covers != NULL || card->request != 0)
         apollon_album_card_unbind(card);
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(GTK_WIDGET(card))) != NULL)

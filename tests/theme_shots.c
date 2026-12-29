@@ -42,6 +42,7 @@
 #include "platform/window.h"
 #include "player_bar.h"
 #include "playlist_model.h"
+#include "plays_gen.h"
 #include "queue_model.h"
 #include "theme.h"
 #include "theme_manager.h"
@@ -504,6 +505,28 @@ static void shoot_theme(scene *sc)
     take(w, NULL, "Utwory");
     apollon_window_set_view(win, "artists");
     take(w, NULL, "Wykonawcy");
+    static const struct {
+        stats_period period;
+        const char *label;
+    } periods[] = {{STATS_WEEK, "Statystyki - tydzień"},
+                   {STATS_YEAR, "Statystyki - rok"},
+                   {STATS_ALL, "Statystyki - cały czas"},
+                   {STATS_MONTH, "Statystyki - miesiąc"}};
+    ApollonStatsView *stats_view = apollon_window_get_stats_view(win);
+    apollon_window_set_view(win, "stats");
+    for (size_t i = 0; i < G_N_ELEMENTS(periods); i++) {
+        apollon_stats_view_set_period(stats_view, periods[i].period);
+        run_for(400);
+        take(w, NULL, periods[i].label);
+    }
+    GtkWidget *page_sw = gtk_widget_get_ancestor(
+        GTK_WIDGET(apollon_stats_view_get_chart(stats_view)), GTK_TYPE_SCROLLED_WINDOW);
+    GtkAdjustment *down = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(page_sw));
+    gtk_adjustment_set_value(down, 560);
+    take(w, NULL, "Statystyki - utwory");
+    gtk_adjustment_set_value(down, gtk_adjustment_get_upper(down));
+    take(w, NULL, "Statystyki - karty");
+    gtk_adjustment_set_value(down, 0);
     apollon_window_open_playlist(win, sc->playlist_id, FALSE);
     take(w, NULL, "Playlista");
     /* „Zmień okładkę” pokazuje się na najechanie albo fokus klawiatury. */
@@ -646,6 +669,11 @@ int main(int argc, char **argv)
             for (int i = 0; i < 12; i++)
                 g_free(uris[i]);
         }
+        /* Historia do wczoraj: Statystyki mają treść. */
+        const plays_gen_options history = {
+            .end = g_get_real_time() / G_USEC_PER_SEC, .days = 800, .plays = 26000, .seed = 1};
+        if (plays_gen_run(d, &history) != 0)
+            return 1;
         db_close(d);
     }
 
