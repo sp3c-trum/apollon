@@ -483,6 +483,53 @@ out:
     return failed;
 }
 
+/*
+ * Utwór otwarty w pauzie (kolejka zapamiętana, next w pauzie) zaczyna się, gdy
+ * naprawdę zagra, a nie przy otwarciu. Zwykła pauza w środku początku nie rusza.
+ */
+static int test_paused_start(void)
+{
+    int failed = 0;
+    harness h = {0};
+    row rows[3];
+    size_t n = 0;
+    CHECK(clear_plays());
+    CHECK(harness_init(&h));
+
+    char *uris[] = {uri_history, uri_history};
+    const controller_saved saved = {
+        .has_items = true, .uris = uris, .count = 2, .queue_index = 0, .position_ms = 3000};
+    CHECK(controller_restore(h.ctl, &saved) == CONTROLLER_OK);
+    sleep_ms(3000);
+    const int64_t first = g_get_real_time() / G_USEC_PER_SEC;
+    CHECK(cmd(h.ctl, PROTOCOL_CMD_RESUME));
+    sleep_ms(1500);
+    CHECK(cmd(h.ctl, PROTOCOL_CMD_PAUSE));
+    sleep_ms(2500);
+    CHECK(cmd(h.ctl, PROTOCOL_CMD_RESUME)); /* wznowienie w środku: początek zostaje */
+    sleep_ms(200);
+    CHECK(cmd(h.ctl, PROTOCOL_CMD_PAUSE));
+    CHECK(cmd(h.ctl, PROTOCOL_CMD_NEXT)); /* drugi utwór otwarty w pauzie */
+    sleep_ms(2500);
+    const int64_t second = g_get_real_time() / G_USEC_PER_SEC;
+    CHECK(cmd(h.ctl, PROTOCOL_CMD_PLAY)); /* play wznawia tak samo jak resume */
+    sleep_ms(1500);
+    CHECK(cmd(h.ctl, PROTOCOL_CMD_STOP));
+    CHECK(wait_rows(&h, 2));
+
+    n = fetch(rows, 3);
+    CHECK(n == 2);
+    CHECK(near(rows[0].started_at, first, first + 1));
+    CHECK(near(rows[0].listened_ms, 1500, 2100));
+    CHECK(near(rows[1].started_at, second, second + 1));
+    CHECK(near(rows[1].listened_ms, 1350, 1800));
+
+out:
+    rows_free(rows, n);
+    harness_free(&h);
+    return failed;
+}
+
 /* Krócej niż 1 s: nic. Zakończenie kontrolera w trakcie (quit): wpis. */
 static int test_short_and_quit(void)
 {
@@ -611,6 +658,7 @@ int main(int argc, char **argv)
         {"przewinięcie", test_seek},
         {"gapless przez trzy utwory", test_gapless},
         {"gapless przerwany next", test_gapless_next},
+        {"początek po pauzie", test_paused_start},
         {"krótkie i quit", test_short_and_quit},
         {"baza zajęta", test_db_busy},
     };

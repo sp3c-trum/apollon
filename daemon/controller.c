@@ -374,9 +374,15 @@ static void publish(controller *c, const snapshot *before)
         c->config.playback(c->config.user, active);
 }
 
-/* Dolicza do przesłuchanego czasu to, co odtwarzacz oddał wyjściu od ostatniego razu. */
+/*
+ * Dolicza do przesłuchanego czasu to, co odtwarzacz oddał wyjściu od ostatniego razu.
+ * Gdy gra już następny utwór, a sync_transition() jeszcze tego nie widziało, pozycja
+ * dotyczy nowego: last_pos musi zostać, bo z niego liczona jest końcówka starego.
+ */
 static void account(controller *c, const player_status *st)
 {
+    if (st->track_serial != c->track_serial)
+        return;
     const int64_t delta = st->position_frames - c->last_pos;
     if (delta > 0)
         c->listened_frames += delta;
@@ -399,6 +405,17 @@ static void mark_start(controller *c)
         local != NULL ? (int32_t)(g_date_time_get_utc_offset(local) / G_USEC_PER_SEC) : 0;
     if (local != NULL)
         g_date_time_unref(local);
+}
+
+/*
+ * Pauza się kończy. Utwór otwarty w pauzie (kolejka odtworzona na starcie, next
+ * w pauzie) zaczyna się dopiero teraz; słuchany już wcześniej ma swój początek.
+ */
+static void mark_resumed(controller *c)
+{
+    if (c->listened_frames == 0)
+        mark_start(c);
+    c->state = PROTOCOL_STATE_PLAYING;
 }
 
 /*
@@ -910,7 +927,7 @@ static void cmd_play(controller *c, const protocol_command *cmd, protocol_respon
             fail(resp, PROTOCOL_ERROR_INTERNAL, "nie da się wznowić odtwarzania");
             return;
         }
-        c->state = PROTOCOL_STATE_PLAYING;
+        mark_resumed(c);
         return;
     }
 
@@ -947,7 +964,7 @@ static void cmd_resume(controller *c, protocol_response *resp)
         fail(resp, PROTOCOL_ERROR_INTERNAL, "nie da się wznowić odtwarzania");
         return;
     }
-    c->state = PROTOCOL_STATE_PLAYING;
+    mark_resumed(c);
 }
 
 static void cmd_stop(controller *c)

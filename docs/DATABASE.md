@@ -351,7 +351,7 @@ statystyki (M11).
 | `id` | INTEGER PK | kolejność zapisu |
 | `uri` | TEXT NOT NULL | utwór; **trwały klucz** (jak `tracks.uri`) |
 | `track_id` | INTEGER → `tracks(id)` ON DELETE SET NULL | utwór biblioteki w chwili zapisu; NULL dla plików spoza biblioteki i po usunięciu utworu |
-| `started_at` | INTEGER NOT NULL | początek odtwarzania, sekundy Unix UTC |
+| `started_at` | INTEGER NOT NULL | początek odtwarzania, sekundy Unix UTC; dla utworu otwartego w pauzie (kolejka odtworzona na starcie demona, `next` w pauzie) chwila wznowienia. Wpisy sprzed M11.1 mają w tych przypadkach chwilę otwarcia |
 | `utc_offset_s` | INTEGER NOT NULL | przesunięcie strefy lokalnej względem UTC **w chwili początku**, w sekundach (Polska: 3600 zimą, 7200 latem) |
 | `listened_ms` | INTEGER NOT NULL | faktycznie przesłuchany czas: bez pauz i fragmentów pominiętych przewijaniem; fragment odsłuchany dwa razy (np. `prev` po 3 s przewija na początek) liczy się dwa razy |
 | `duration_ms` | INTEGER | długość utworu; NULL = nieznana |
