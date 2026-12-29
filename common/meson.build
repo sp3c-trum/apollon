@@ -16,6 +16,7 @@ yyjson_dep = dependency('yyjson')
 apollon_common = static_library(
   'apollon-common',
   'db_read.c',
+  'identity.c',
   'library_query.c',
   'lrc.c',
   'm3u.c',
@@ -23,6 +24,7 @@ apollon_common = static_library(
   'protocol.c',
   'playlist_read.c',
   'search.c',
+  'stats.c',
   'text_encoding.c',
   'uri.c',
   dependencies: [glib_dep, yyjson_dep, sqlite_dep, platform_dep],

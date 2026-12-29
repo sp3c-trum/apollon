@@ -8,6 +8,7 @@
 #include <sqlite3.h>
 
 #include "db_internal.h"
+#include "identity.h"
 #include "platform/file.h"
 #include "search.h"
 #include "uri.h"
@@ -853,33 +854,7 @@ int db_rollback(db *d)
 
 char *db_key(const char *text)
 {
-    if (text == NULL)
-        return NULL;
-
-    char *valid = g_utf8_make_valid(text, -1);
-    char *compat = g_utf8_normalize(valid, -1, G_NORMALIZE_NFKC);
-    char *folded = g_utf8_casefold(compat, -1);
-    /* Casefold może zostawić napis nieznormalizowany (np. „İ”), więc jeszcze raz NFKC. */
-    char *norm = g_utf8_normalize(folded, -1, G_NORMALIZE_NFKC);
-    g_free(valid);
-    g_free(compat);
-    g_free(folded);
-
-    GString *key = g_string_sized_new(strlen(norm));
-    bool space = false;
-    for (const char *p = norm; *p != '\0'; p = g_utf8_next_char(p)) {
-        const gunichar c = g_utf8_get_char(p);
-        if (g_unichar_isspace(c)) {
-            space = key->len > 0;
-            continue;
-        }
-        if (space)
-            g_string_append_c(key, ' ');
-        space = false;
-        g_string_append_unichar(key, c);
-    }
-    g_free(norm);
-    return g_string_free(key, FALSE);
+    return identity_key(text);
 }
 
 /* Przygotowana instrukcja połączenia, gotowa do wiązania; NULL przy błędzie. */
@@ -1270,8 +1245,7 @@ static int album_put(db *d, const db_track *t, int64_t now, int64_t *id)
         key = g_strconcat("mb:", mbid_key, NULL);
         g_free(mbid_key);
     } else {
-        /* U+001F (separator jednostek) nie występuje w tagach, więc klucze się nie zlewają. */
-        key = g_strconcat(artist_key, "\x1f", title_key, NULL);
+        key = identity_album_key(artist_key, title_key);
     }
     sqlite3_stmt *stmt = rc == DB_OK ? stmt_get(d, STMT_ALBUM_PUT) : NULL;
     if (rc == DB_OK && stmt == NULL)

@@ -105,7 +105,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
 ## M11 — Statystyki i podsumowanie roku
 
-- [ ] 1. Moduł zapytań statystycznych z testami na wygenerowanej historii: łączny czas słuchania, top utwory, albumy i wykonawcy, w dowolnym okresie (tydzień, miesiąc, rok, cały czas).
+- [x] 1. Moduł zapytań statystycznych z testami na wygenerowanej historii: łączny czas słuchania, top utwory, albumy i wykonawcy, w dowolnym okresie (tydzień, miesiąc, rok, cały czas). (common/stats, `apollonctl stats`, tests/gen_plays; definicje: DATABASE.md „Statystyki”.)
 - [ ] 2. Widok „Statystyki” w GUI: wybór okresu, liczniki, rankingi z okładkami, wykres czasu słuchania w kolejnych dniach.
 - [ ] 3. Mapa nawyków: w które dni tygodnia i o których godzinach słuchasz najwięcej.
 - [ ] 4. Odkrycia: utwory i wykonawcy słuchani po raz pierwszy w danym okresie, najdłuższa seria dni ze słuchaniem.

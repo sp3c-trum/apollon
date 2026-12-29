@@ -32,6 +32,10 @@ bieżącym krokiem i odhacz go po skończeniu.
   [okładka.jpg] [--seconds N] — dwa toasty z tym samym tagiem (zostaje jeden
   wpis), kliknięcie wypisuje „kliknięto”. Historia toastów apollona w
   PowerShellu: ToastNotificationManager.History.GetHistory('io.github.sp3c_trum.Apollon')
+- Statystyki w terminalu: apollonctl [--db <baza>] stats [week|month|year|all].
+  Wymyślona historia do podglądu: build-rel/tests/gen_library.exe <baza> 300, potem
+  build-rel/tests/gen_plays.exe <baza> [--years N] [--plays N] [--seed N] [--replace]
+  (odmawia bazie, która nie jest z gen_library)
 - Sprzątanie rejestracji powiadomień (ręcznie; w M10 zrobi to deinstalator):
   reg delete "HKCU\Software\Classes\AppUserModelId\io.github.sp3c_trum.Apollon" /f
   reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.sp3c_trum.Apollon" /f
@@ -747,6 +751,14 @@ bieżącym krokiem i odhacz go po skończeniu.
   controller_config.shuffle_seed.
 - Losowo/Powtarzaj w GUI: GtkToggleButton przełącza się sam, więc on_shuffle/on_repeat
   (playback_controls.c) od razu cofają go do stanu demona; zmienia go modes_changed.
+- Statystyki (M11.1): common/stats.c, definicje w DATABASE.md „Statystyki” (zmieniasz
+  jedno, zmień drugie i test stats). Jeden przebieg po plays: wiersze składają się w warianty
+  (utwór + tagi), a klucze tożsamości, drogie dla Unicode, liczone są raz na wariant — nie
+  przenoś ich do pętli po wierszach. Zakres SQL ma dzień zapasu z obu stron na strefy;
+  dokładną granicę daje dzień lokalny wpisu. Klucz tożsamości: common/identity.c, wspólny
+  z demonem. stats-perf (release): rok 35 000 + 35 000 wpisów poprzedniego ok. 90 ms, cały
+  czas 150 000 ok. 170 ms.
+- MIN/MAX/CLAMP z GLib liczą argument dwa razy: losowania i wywołania ze skutkami poza makrem.
 - ninja -C build bez celu nie generuje plików audio testów: dodaj meson-test-prereq albo
   użyj meson test bez --no-rebuild.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".

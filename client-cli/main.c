@@ -19,6 +19,7 @@
 #include "platform/startup.h"
 #include "playlist_read.h"
 #include "search.h"
+#include "stats.h"
 #include "version.h"
 
 enum {
@@ -35,6 +36,9 @@ enum {
 /* Ile wyników wypisuje search i ile utworów najwyżej kolejkuje play --search. */
 #define SEARCH_SHOW_LIMIT 50
 #define SEARCH_PLAY_LIMIT 1000
+
+/* Długość rankingów w stats. */
+#define STATS_TOP 10
 
 typedef struct {
     const char *ipc_name;
@@ -76,6 +80,8 @@ static const char usage_text[] =
     "  playlist create <nazwa>   nowa playlista; wypisuje jej id\n"
     "  playlist add <id> [--at <poz>] <plik>...  dopisz pliki (poz od 1; bez --at: koniec)\n"
     "  playlist rm <id> [<id pozycji>...]  usuń playlistę albo tylko podane pozycje\n"
+    "  stats [week|month|year|all]  statystyki słuchania: bieżący tydzień (domyślnie),\n"
+    "                    miesiąc, rok albo cały czas; czyta bazę sam, jak search\n"
     "  quit              zakończ apollond\n"
     "  --version\n";
 
@@ -754,6 +760,49 @@ static int cmd_library(const globals *g, char **args, int n)
     return code;
 }
 
+/* ---- stats --------------------------------------------------------------- */
+
+static int cmd_stats(const globals *g, char **args, int n)
+{
+    static const struct {
+        const char *name, *label;
+        stats_period period;
+    } periods[] = {
+        {"week", "Ten tydzień", STATS_WEEK},
+        {"month", "Ten miesiąc", STATS_MONTH},
+        {"year", "Ten rok", STATS_YEAR},
+        {"all", "Cały czas", STATS_ALL},
+    };
+    size_t p = 0;
+    while (n > 0 && p < G_N_ELEMENTS(periods) && strcmp(args[0], periods[p].name) != 0)
+        p++;
+    if (p == G_N_ELEMENTS(periods)) {
+        fprintf(stderr, "apollonctl: stats: nieznany okres: %s\n", args[0]);
+        return usage_error();
+    }
+
+    stats_options options = {.today = stats_today(), .limit = STATS_TOP};
+    char *db_path = g->db != NULL ? g_strdup(g->db) : search_default_db_path();
+    stats *s = NULL;
+    stats_report *report = NULL;
+    int rc = stats_range_make(periods[p].period, options.today, &options.range);
+    if (rc == STATS_OK)
+        rc = stats_open(db_path, &s);
+    if (rc == STATS_OK)
+        rc = stats_query(s, &options, &report);
+    if (rc == STATS_OK) {
+        char *text = ctl_format_stats(report, periods[p].label);
+        fputs(text, stdout);
+        g_free(text);
+    } else {
+        fprintf(stderr, "apollonctl: %s: %s\n", db_path, search_error_text(rc));
+    }
+    stats_report_free(report);
+    stats_close(s);
+    g_free(db_path);
+    return rc == STATS_OK ? EXIT_OK : EXIT_REJECTED;
+}
+
 /* ---- playlist ----------------------------------------------------------- */
 
 static bool parse_id(const char *text, int64_t *out)
@@ -1285,7 +1334,7 @@ static const command commands[] = {
     {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch},   {"quit", 0, 0, cmd_quit},
     {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},     {"search", 1, -1, cmd_search},
     {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue},  {"lyrics", 0, 2, cmd_lyrics},
-    {"shuffle", 0, 1, cmd_shuffle},    {"repeat", 0, 1, cmd_repeat},
+    {"shuffle", 0, 1, cmd_shuffle},    {"repeat", 0, 1, cmd_repeat}, {"stats", 0, 1, cmd_stats},
 };
 
 static int run(int argc, char **argv)

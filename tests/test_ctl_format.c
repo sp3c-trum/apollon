@@ -431,11 +431,69 @@ static int test_format_lyrics(void)
     return 0;
 }
 
+static int test_stats_text(void)
+{
+    static const struct {
+        int64_t ms;
+        const char *text;
+    } times[] = {{0, "0 s"},          {59999, "59 s"},         {60000, "1 min"},
+                 {3599999, "59 min"}, {3900000, "1 h 05 min"}, {360000000, "100 h 00 min"}};
+    for (size_t i = 0; i < G_N_ELEMENTS(times); i++) {
+        char *text = ctl_format_duration(times[i].ms);
+        const bool ok = strcmp(text, times[i].text) == 0;
+        g_free(text);
+        CHECK(ok);
+    }
+
+    stats_item track = {.title = "Noc", .artist = "Łona", .plays = 3, .listened_ms = 500000};
+    stats_item artist = {.artist = "Łona", .plays = 6, .listened_ms = 985000};
+    const int64_t monday = stats_day_from_date(2026, 6, 8);
+    stats_report r = {
+        .range = {monday, monday + 7, false},
+        .total = {1528000, 9, 11, 5, 3, 2, 4},
+        .has_previous = true,
+        .compared_days = 7,
+        .current = {.listened_ms = 1120, .plays = 9},
+        .previous = {.listened_ms = 1000, .plays = 0},
+        .tracks = &track,
+        .track_count = 1,
+        .artists = &artist,
+        .artist_count = 1,
+        .day_count = 7,
+    };
+    char *text = ctl_format_stats(&r, "Ten tydzień");
+    const bool ok = strcmp(text, "Ten tydzień (2026-06-08 – 2026-06-14)\n"
+                                 "czas słuchania: 25 min\n"
+                                 "odsłuchania:    9 (wpisów w historii: 11)\n"
+                                 "różne:          utwory 5, albumy 3, wykonawcy 2\n"
+                                 "dni z muzyką:   4\n"
+                                 "wobec poprzedniego okresu: czas +12 %, odsłuchania –"
+                                 " (porównane dni: 7)\n"
+                                 "\nUtwory\n"
+                                 "  1. Noc — Łona  (3×, 8 min)\n"
+                                 "\nWykonawcy\n"
+                                 "  1. Łona  (6×, 16 min)\n") == 0;
+    if (!ok)
+        fputs(text, stderr);
+    g_free(text);
+    CHECK(ok);
+
+    /* Pusta historia: bez dat, porównania i rankingów. */
+    memset(&r, 0, sizeof(r));
+    text = ctl_format_stats(&r, "Cały czas");
+    const bool empty = g_str_has_prefix(text, "Cały czas\nczas słuchania: 0 s\n") &&
+                       strstr(text, "wobec") == NULL && strstr(text, "Utwory") == NULL;
+    g_free(text);
+    CHECK(empty);
+    return 0;
+}
+
 int main(void)
 {
     if (test_parse_time() != 0 || test_seek_target() != 0 || test_parse_volume() != 0 ||
         test_format_library() != 0 || test_format_search_hit() != 0 || test_format_time() != 0 ||
-        test_format_output() != 0 || test_batches() != 0 || test_format_lyrics() != 0)
+        test_format_output() != 0 || test_batches() != 0 || test_format_lyrics() != 0 ||
+        test_stats_text() != 0)
         return 1;
     printf("test_ctl_format: OK\n");
     return 0;

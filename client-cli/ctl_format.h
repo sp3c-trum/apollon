@@ -12,6 +12,7 @@
 
 #include "protocol.h"
 #include "search.h"
+#include "stats.h"
 
 enum {
     CTL_FORMAT_OK = 0,
@@ -95,5 +96,14 @@ char *ctl_format_scan_summary(const protocol_scan *scan);
  * czas lokalny; bez skanu: "ostatni skan: nigdy". g_free().
  */
 char *ctl_format_folder(const protocol_folder *folder);
+
+/* Czas słuchania: "3 h 05 min", "12 min", "45 s". g_free(). */
+char *ctl_format_duration(int64_t ms);
+
+/*
+ * Wynik stats: okres z datami, liczby, zmiana wobec poprzedniego okresu
+ * i rankingi z raportu; linie zakończone '\n'. `label` to nazwa okresu. g_free().
+ */
+char *ctl_format_stats(const stats_report *report, const char *label);
 
 #endif

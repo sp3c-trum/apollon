@@ -94,7 +94,10 @@ Dlatego demon zapisuje w kolumnie `key` napis po:
 3. usunięciu białych znaków z brzegów i zamianie każdego ciągu białych znaków na
    jedną spację.
 
-Klucz liczy wyłącznie demon (`db_key()`). Czytelnicy łączą tabele po `id`, nie po kluczu.
+Regułę ma jedno miejsce: `identity_key()` w `common/identity.c` (`db_key()` ją woła).
+W tabelach biblioteki klucz zapisuje wyłącznie demon, a czytelnicy łączą je po `id`.
+Statystyki liczą ten sam klucz z kopii tagów w `plays` (niżej, „Statystyki”).
+Zmiana reguły to nowa migracja przeliczająca `artists.key` i `albums.key`.
 
 ### Tożsamość albumu
 
@@ -343,8 +346,8 @@ fts5(search_title, search_artist, search_album, content='tracks', content_rowid=
 
 Jeden wiersz to jedno odtworzenie utworu. Pisze wyłącznie demon. Kontroler zgłasza
 koniec odtworzenia, a do bazy zapisuje je wątek historii (`daemon/history.c`) poza
-wątkiem kontrolera i audio. Dane zostają na komputerze. Z tej tabeli liczone będą
-statystyki (M11).
+wątkiem kontrolera i audio. Dane zostają na komputerze. Z tej tabeli liczone są
+statystyki („Statystyki” niżej).
 
 | Kolumna | Typ | Znaczenie |
 | --- | --- | --- |
@@ -372,9 +375,7 @@ statystyki (M11).
   (M11) używaj tego, a nie bieżącej strefy komputera: przesunięcie jest zapisane
   w każdym wierszu osobno, więc czas letni i podróże się zgadzają. Przykład w SQLite:
   `strftime('%H', started_at + utc_offset_s, 'unixepoch')`.
-- **Grupowanie w statystykach:** po `uri` (ten sam plik), a po wykonawcy i albumie
-  według kopii tagów. `track_id` służy tylko do łączenia z bieżącą biblioteką (okładka,
-  ocena) i bywa NULL.
+- **Grupowanie w statystykach:** „Statystyki” niżej. `track_id` bywa NULL.
 - **`source`.** Wiersze z importu (`'spotify'`, M11) mogą nie mieć części pól albo mieć
   je w innym znaczeniu (np. `uri` z innym prefiksem). Opis przyjdzie razem z importem.
   Zapytania o odtwarzanie w apollonie filtrują `source = 'apollon'`.
@@ -387,6 +388,53 @@ NULL` przeglądałby całą tabelę przy każdym usunięciu utworu) i `plays(cou
 (migracja 5): liczba odsłuchań na utwór (`WHERE counted = 1 GROUP BY track_id`) idzie
 po samym indeksie — GUI liczy z niej kolejność „Najczęściej słuchani” przy każdym
 odczycie biblioteki.
+
+### Statystyki (`common/stats.h`, M11.1)
+
+Czytane z `plays` jednym przebiegiem w jednej migawce, bez własnych tabel i indeksów
+(wystarcza `plays(started_at)`). Definicje:
+
+- **Odsłuchanie** (`plays` w wynikach): wpis z `counted = 1`.
+- **Czas słuchania**: suma `listened_ms` **wszystkich** wpisów, także pominiętych i za
+  krótkich na odsłuchanie — to dźwięk, który naprawdę zagrał. Tak samo w podsumowaniu,
+  dniach i rankingach.
+- **Rankingi** i liczby różnych utworów, albumów i wykonawców: tylko pozycje z co najmniej
+  jednym odsłuchaniem. Kolejność: odsłuchania, czas, nazwa (po `search_fold()`).
+- **Dzień ze słuchaniem**: dzień z jakimkolwiek wpisem, także pominiętym (niezerowy słupek
+  na wykresie dni).
+- **Dzień** wpisu to `(started_at + utc_offset_s) / 86400`, czyli data na zegarze w chwili
+  początku. Odtworzenie przez północ należy w całości do dnia, w którym się zaczęło.
+- **Okresy** są kalendarzowe: tydzień od poniedziałku do niedzieli, miesiąc, rok; „cały
+  czas” od pierwszego do ostatniego dnia z wpisem. Zakres to dni `[od, do)`.
+- **Poprzedni okres** ma tyle samo dni i kończy się tuż przed bieżącym (dla marca to 31 dni
+  przed 1 marca, nie luty). Gdy okres trwa, po obu stronach liczą się tylko dni do
+  dzisiejszego włącznie: w środę porównywane są poniedziałek–środa z obu tygodni. „Cały
+  czas” nie ma porównania.
+- Wszystkie wartości `source` liczą się razem.
+
+Tożsamość:
+
+- **Utwór**: utwór biblioteki z `track_id`, a gdy to NULL — o tym samym `uri`; potem jedyny
+  utwór o tych samych kluczach wykonawcy i tytułu (plik przeniesiony), a gdy jest ich kilka,
+  jedyny z tego samego albumu. Bez dopasowania: klucz (wykonawca, tytuł). Wpis bez
+  wykonawcy albo tytułu łączy tylko `uri`. Zmiana tagów nie rozdziela więc utworu.
+- **Album**: klucz (wykonawca albumu, a bez niego wykonawca; tytuł albumu) z kopii tagów.
+  MBID nie ma w `plays`, więc dwa wydania o tych samych tagach to w statystykach jeden
+  album, a zmiana tytułu albumu w tagach rozdziela historię.
+- **Wykonawca**: klucz **pierwszego** wykonawcy utworu, czyli tekstu sprzed `;`, `feat`,
+  `feat.`, `ft.` albo `featuring` (`identity_primary_artist()`). „A feat. B” liczy się tylko
+  A. `&`, `,` i `/` nie dzielą („AC/DC”). Biblioteka (`artists`) dalej traktuje pole jako
+  całość.
+- **Nazwa** to pisownia najczęstsza w okresie, a przy remisie najnowsza.
+- **Okładka i id** pochodzą z bieżącej biblioteki; brak, gdy pozycji już w niej nie ma.
+
+Kontrola ręczna (ten sam wynik co `apollonctl stats year`):
+
+```sql
+SELECT SUM(listened_ms), SUM(counted), COUNT(*),
+       COUNT(DISTINCT (started_at + utc_offset_s) / 86400)
+FROM plays WHERE strftime('%Y', started_at + utc_offset_s, 'unixepoch') = '2026';
+```
 
 ### `playlists` — playlisty
 

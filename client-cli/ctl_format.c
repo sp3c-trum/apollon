@@ -408,3 +408,77 @@ char *ctl_format_lyrics_source(const protocol_response *lyrics)
                                (gint64)lyrics->lyrics_offset_ms);
     return g_string_free(out, FALSE);
 }
+
+char *ctl_format_duration(int64_t ms)
+{
+    const int64_t s = ms > 0 ? ms / 1000 : 0;
+    if (s < 60)
+        return g_strdup_printf("%d s", (int)s);
+    if (s < 3600)
+        return g_strdup_printf("%d min", (int)(s / 60));
+    return g_strdup_printf("%" G_GINT64_FORMAT " h %02d min", s / 3600, (int)(s % 3600 / 60));
+}
+
+/* " (+12 %)" albo nic, gdy nie ma do czego porównać. */
+static void append_change(GString *out, const char *name, int64_t now, int64_t before)
+{
+    double percent = 0;
+    if (stats_change(now, before, &percent))
+        g_string_append_printf(out, " %s %+.0f %%", name, percent);
+    else
+        g_string_append_printf(out, " %s –", name);
+}
+
+static void append_ranking(GString *out, const char *title, const stats_item *items, size_t count)
+{
+    if (count == 0)
+        return;
+    g_string_append_printf(out, "\n%s\n", title);
+    for (size_t i = 0; i < count; i++) {
+        const stats_item *it = &items[i];
+        char *time = ctl_format_duration(it->listened_ms);
+        g_string_append_printf(out, "%3d. ", (int)i + 1);
+        if (it->title != NULL)
+            g_string_append(out, it->title);
+        if (it->title != NULL && it->artist != NULL)
+            g_string_append(out, " — ");
+        if (it->artist != NULL)
+            g_string_append(out, it->artist);
+        g_string_append_printf(out, "  (%" G_GINT64_FORMAT "×, %s)\n", it->plays, time);
+        g_free(time);
+    }
+}
+
+char *ctl_format_stats(const stats_report *r, const char *label)
+{
+    GString *out = g_string_new(label);
+    if (r->day_count > 0) {
+        int y1, m1, d1, y2, m2, d2;
+        stats_date_from_day(r->range.from_day, &y1, &m1, &d1);
+        stats_date_from_day(r->range.to_day - 1, &y2, &m2, &d2);
+        g_string_append_printf(out, " (%04d-%02d-%02d – %04d-%02d-%02d)", y1, m1, d1, y2, m2, d2);
+    }
+    g_string_append_c(out, '\n');
+    char *time = ctl_format_duration(r->total.listened_ms);
+    g_string_append_printf(out,
+                           "czas słuchania: %s\n"
+                           "odsłuchania:    %" G_GINT64_FORMAT
+                           " (wpisów w historii: %" G_GINT64_FORMAT ")\n"
+                           "różne:          utwory %" G_GINT64_FORMAT ", albumy %" G_GINT64_FORMAT
+                           ", wykonawcy %" G_GINT64_FORMAT "\n"
+                           "dni z muzyką:   %" G_GINT64_FORMAT "\n",
+                           time, r->total.plays, r->total.entries, r->total.tracks, r->total.albums,
+                           r->total.artists, r->total.days);
+    g_free(time);
+    if (r->has_previous) {
+        g_string_append(out, "wobec poprzedniego okresu:");
+        append_change(out, "czas", r->current.listened_ms, r->previous.listened_ms);
+        g_string_append_c(out, ',');
+        append_change(out, "odsłuchania", r->current.plays, r->previous.plays);
+        g_string_append_printf(out, " (porównane dni: %" G_GINT64_FORMAT ")\n", r->compared_days);
+    }
+    append_ranking(out, "Utwory", r->tracks, r->track_count);
+    append_ranking(out, "Albumy", r->albums, r->album_count);
+    append_ranking(out, "Wykonawcy", r->artists, r->artist_count);
+    return g_string_free(out, FALSE);
+}

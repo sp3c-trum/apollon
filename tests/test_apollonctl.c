@@ -617,6 +617,16 @@ static int test_library(const char *tmp_dir)
     CHECK(FAILS(name, 1, "biblioteka jest pusta", "--db", missing, "search", "laka"));
     CHECK(!g_file_test(missing, G_FILE_TEST_EXISTS));
     CHECK(FAILS(name, 2, "zła liczba argumentów", "search"));
+
+    /* stats też czyta bazę samo; okres domyślny to tydzień. */
+    CHECK(CTL(name, &out, NULL, "--db", db, "stats") == 0);
+    CHECK(has_text("stats", out, "Ten tydzień (2"));
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "--db", db, "stats", "all") == 0);
+    CHECK(has_text("stats all", out, "Cały czas") && has_text("stats all", out, "odsłuchania:"));
+    g_clear_pointer(&out, g_free);
+    CHECK(FAILS(name, 2, "nieznany okres: dekada", "--db", db, "stats", "dekada"));
+    CHECK(FAILS(name, 1, "biblioteka jest pusta", "--db", missing, "stats"));
     CHECK(FAILS(name, 2, "brak frazy", "play", "--search"));
     CHECK(FAILS(name, 1, "nic nie znaleziono", "--db", db, "play", "--search", "xyzzy"));
 

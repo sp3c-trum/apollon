@@ -935,6 +935,15 @@ gen_library = executable(
   dependencies: [apollond_core_dep, gtk_dep, platform_dep],
 )
 
+# Narzędzie (nie test): wymyślona historia odsłuchań na bazie z gen_library —
+# build/tests/gen_plays.exe <plik bazy> [--years N] [--plays N] [--seed N] [--replace].
+gen_plays = executable(
+  'gen_plays',
+  'gen_plays.c',
+  'plays_gen.c',
+  dependencies: [apollond_core_dep, sqlite_dep, platform_dep],
+)
+
 # Test integracyjny M2: apollond z wyjściem "null" sterowany przez apollonctl,
 # zdarzenia zbiera osobny klient "persistent". Gra w czasie rzeczywistym.
 test_integration = executable(
@@ -1161,6 +1170,18 @@ test_library_query = executable(
 )
 test('library-query', test_library_query, timeout: 180)
 test('library-query-perf', test_library_query, args: ['--perf'], suite: 'perf', timeout: 180,
+  is_parallel: false)
+
+# Statystyki (common/stats.h): ręczna historia i zgodność z SQL. stats-perf
+# (suite „perf”, sam): 150 000 wpisów, release: rok < 100 ms, cały czas < 300 ms.
+test_stats = executable(
+  'test_stats',
+  'test_stats.c',
+  'plays_gen.c',
+  dependencies: [apollond_core_dep, sqlite_dep],
+)
+test('stats', test_stats, timeout: 120)
+test('stats-perf', test_stats, args: ['--perf'], suite: 'perf', timeout: 300,
   is_parallel: false)
 
 # Moduł okładek (daemon/covers.h). Test sam dekoduje miniatury (libavcodec).
