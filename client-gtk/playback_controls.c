@@ -15,6 +15,9 @@ struct _ApollonPlaybackControls {
 
     gboolean connected;
     protocol_state state;
+    gboolean shuffle;
+    protocol_repeat repeat;
+    gboolean showing_modes; /* przyciski ustawia demon, nie ręka */
 
     bar_seek seek;
     bar_throttle seek_throttle;
@@ -33,7 +36,16 @@ struct _ApollonPlaybackControls {
 enum { PROP_0, PROP_VOLUME_BEFORE_MUTE, N_PROPS };
 static GParamSpec *props[N_PROPS];
 
-enum { SIGNAL_PLAY_PAUSE, SIGNAL_NEXT, SIGNAL_PREV, SIGNAL_SEEK, SIGNAL_SET_VOLUME, N_SIGNALS };
+enum {
+    SIGNAL_PLAY_PAUSE,
+    SIGNAL_NEXT,
+    SIGNAL_PREV,
+    SIGNAL_SEEK,
+    SIGNAL_SET_VOLUME,
+    SIGNAL_SET_SHUFFLE,
+    SIGNAL_SET_REPEAT,
+    N_SIGNALS
+};
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(ApollonPlaybackControls, apollon_playback_controls, G_TYPE_OBJECT)
@@ -50,6 +62,8 @@ static void update_sensitive(ApollonPlaybackControls *self)
     gtk_widget_set_sensitive(self->w.prev_button, self->connected);
     gtk_widget_set_sensitive(self->w.play_button, self->connected);
     gtk_widget_set_sensitive(self->w.next_button, self->connected);
+    gtk_widget_set_sensitive(GTK_WIDGET(self->w.shuffle_button), self->connected);
+    gtk_widget_set_sensitive(GTK_WIDGET(self->w.repeat_button), self->connected);
     if (self->w.mute_button != NULL)
         gtk_widget_set_sensitive(self->w.mute_button, self->connected);
     if (self->w.volume_scale != NULL)
@@ -69,6 +83,33 @@ static void update_play_button(ApollonPlaybackControls *self)
     gtk_accessible_update_property(GTK_ACCESSIBLE(self->w.play_button),
                                    GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    playing ? _("Wstrzymaj") : _("Odtwórz"), -1);
+}
+
+/* Tooltip: stan i skrót; nazwa dla czytnika ekranu: sam stan. */
+static void show_mode(GtkToggleButton *button, gboolean on, const char *text, const char *key)
+{
+    gtk_toggle_button_set_active(button, on);
+    char *tooltip = g_strdup_printf("%s (%s)", text, key);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(button), tooltip);
+    g_free(tooltip);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL, text, -1);
+}
+
+static void update_modes(ApollonPlaybackControls *self)
+{
+    self->showing_modes = TRUE;
+    show_mode(self->w.shuffle_button, self->shuffle,
+              self->shuffle ? _("Losowo: włączone") : _("Losowo: wyłączone"), "Ctrl+S");
+    const gboolean one = self->repeat == PROTOCOL_REPEAT_ONE;
+    gtk_button_set_icon_name(GTK_BUTTON(self->w.repeat_button),
+                             one ? "media-playlist-repeat-song-symbolic"
+                                 : "media-playlist-repeat-symbolic");
+    show_mode(self->w.repeat_button, self->repeat != PROTOCOL_REPEAT_OFF,
+              one                                   ? _("Powtarzaj: jeden utwór")
+              : self->repeat == PROTOCOL_REPEAT_ALL ? _("Powtarzaj: wszystko")
+                                                    : _("Powtarzaj: wyłączone"),
+              "Ctrl+R");
+    self->showing_modes = FALSE;
 }
 
 static void update_mute_button(ApollonPlaybackControls *self, int volume)
@@ -330,6 +371,27 @@ static void on_prev(GtkButton *button, gpointer user)
     apollon_playback_controls_prev(user);
 }
 
+/* GtkToggleButton przełącza się sam: wraca do stanu demona, a zmienia go modes_changed. */
+static void on_shuffle(GtkToggleButton *button, gpointer user)
+{
+    (void)button;
+    ApollonPlaybackControls *self = user;
+    if (self->showing_modes)
+        return;
+    update_modes(self);
+    apollon_playback_controls_toggle_shuffle(self);
+}
+
+static void on_repeat(GtkToggleButton *button, gpointer user)
+{
+    (void)button;
+    ApollonPlaybackControls *self = user;
+    if (self->showing_modes)
+        return;
+    update_modes(self);
+    apollon_playback_controls_cycle_repeat(self);
+}
+
 /* ---- API ---------------------------------------------------------------------- */
 
 static void add_press_watch(ApollonPlaybackControls *self, GtkRange *scale, GCallback cb)
@@ -349,6 +411,8 @@ ApollonPlaybackControls *apollon_playback_controls_new(const ApollonPlaybackWidg
     g_object_ref(self->w.prev_button);
     g_object_ref(self->w.play_button);
     g_object_ref(self->w.next_button);
+    g_object_ref(self->w.shuffle_button);
+    g_object_ref(self->w.repeat_button);
     if (self->w.mute_button != NULL)
         g_object_ref(self->w.mute_button);
     g_object_ref(self->w.progress_scale);
@@ -366,6 +430,8 @@ ApollonPlaybackControls *apollon_playback_controls_new(const ApollonPlaybackWidg
     g_signal_connect_object(self->w.play_button, "clicked", G_CALLBACK(on_play), self, 0);
     g_signal_connect_object(self->w.next_button, "clicked", G_CALLBACK(on_next), self, 0);
     g_signal_connect_object(self->w.prev_button, "clicked", G_CALLBACK(on_prev), self, 0);
+    g_signal_connect_object(self->w.shuffle_button, "toggled", G_CALLBACK(on_shuffle), self, 0);
+    g_signal_connect_object(self->w.repeat_button, "toggled", G_CALLBACK(on_repeat), self, 0);
     if (self->w.mute_button != NULL)
         g_signal_connect_object(self->w.mute_button, "clicked", G_CALLBACK(on_mute), self, 0);
     g_signal_connect_object(self->w.progress_scale, "change-value", G_CALLBACK(on_progress_change),
@@ -378,6 +444,7 @@ ApollonPlaybackControls *apollon_playback_controls_new(const ApollonPlaybackWidg
     }
 
     update_play_button(self);
+    update_modes(self);
     update_mute_button(self, self->volume);
     gtk_adjustment_set_value(self->volume_adjustment, self->volume);
     update_times(self);
@@ -433,6 +500,17 @@ void apollon_playback_controls_set_volume(ApollonPlaybackControls *c, int volume
     update_mute_button(c, volume);
 }
 
+void apollon_playback_controls_set_modes(ApollonPlaybackControls *c, gboolean shuffle,
+                                         protocol_repeat repeat)
+{
+    g_return_if_fail(APOLLON_IS_PLAYBACK_CONTROLS(c));
+    if (c->shuffle == !!shuffle && c->repeat == repeat)
+        return;
+    c->shuffle = !!shuffle;
+    c->repeat = repeat;
+    update_modes(c);
+}
+
 int apollon_playback_controls_get_volume_before_mute(ApollonPlaybackControls *c)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYBACK_CONTROLS(c), 0);
@@ -468,6 +546,23 @@ void apollon_playback_controls_prev(ApollonPlaybackControls *c)
     g_return_if_fail(APOLLON_IS_PLAYBACK_CONTROLS(c));
     if (c->connected)
         g_signal_emit(c, signals[SIGNAL_PREV], 0);
+}
+
+void apollon_playback_controls_toggle_shuffle(ApollonPlaybackControls *c)
+{
+    g_return_if_fail(APOLLON_IS_PLAYBACK_CONTROLS(c));
+    if (c->connected)
+        g_signal_emit(c, signals[SIGNAL_SET_SHUFFLE], 0, !c->shuffle);
+}
+
+void apollon_playback_controls_cycle_repeat(ApollonPlaybackControls *c)
+{
+    g_return_if_fail(APOLLON_IS_PLAYBACK_CONTROLS(c));
+    const protocol_repeat next = c->repeat == PROTOCOL_REPEAT_OFF   ? PROTOCOL_REPEAT_ALL
+                                 : c->repeat == PROTOCOL_REPEAT_ALL ? PROTOCOL_REPEAT_ONE
+                                                                    : PROTOCOL_REPEAT_OFF;
+    if (c->connected)
+        g_signal_emit(c, signals[SIGNAL_SET_REPEAT], 0, (int)next);
 }
 
 void apollon_playback_controls_test_progress_press(ApollonPlaybackControls *c, gboolean pressed)
@@ -518,6 +613,8 @@ static void apollon_playback_controls_dispose(GObject *object)
     g_clear_object(&self->w.prev_button);
     g_clear_object(&self->w.play_button);
     g_clear_object(&self->w.next_button);
+    g_clear_object(&self->w.shuffle_button);
+    g_clear_object(&self->w.repeat_button);
     g_clear_object(&self->w.mute_button);
     g_clear_object(&self->w.progress_scale);
     g_clear_object(&self->w.volume_scale);
@@ -550,6 +647,10 @@ static void apollon_playback_controls_class_init(ApollonPlaybackControlsClass *k
     signals[SIGNAL_SEEK] = g_signal_new("seek", type, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                                         G_TYPE_NONE, 1, G_TYPE_INT64);
     signals[SIGNAL_SET_VOLUME] = g_signal_new("set-volume", type, G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                                              NULL, G_TYPE_NONE, 1, G_TYPE_INT);
+    signals[SIGNAL_SET_SHUFFLE] = g_signal_new("set-shuffle", type, G_SIGNAL_RUN_LAST, 0, NULL,
+                                               NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
+    signals[SIGNAL_SET_REPEAT] = g_signal_new("set-repeat", type, G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                                               NULL, G_TYPE_NONE, 1, G_TYPE_INT);
 }
 

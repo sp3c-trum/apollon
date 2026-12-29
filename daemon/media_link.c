@@ -19,7 +19,7 @@ typedef struct {
     protocol_event event;
     char *uri; /* event.track.uri wskazuje tutaj */
     platform_media_button button;
-    int64_t position_ms;
+    int64_t value; /* przycisku */
 } item;
 
 struct media_link {
@@ -67,9 +67,14 @@ static void session_timeline(void *user, int64_t position_ms, int64_t duration_m
     platform_media_session_set_timeline(user, position_ms, duration_ms);
 }
 
-static void on_session_command(void *user, platform_media_button button, int64_t position_ms)
+static void session_modes(void *user, bool shuffle, platform_media_repeat repeat)
 {
-    media_link_button(user, button, position_ms);
+    platform_media_session_set_modes(user, shuffle, repeat);
+}
+
+static void on_session_command(void *user, platform_media_button button, int64_t value)
+{
+    media_link_button(user, button, value);
 }
 
 /* ---- wątek linku ------------------------------------------------------- */
@@ -108,6 +113,8 @@ static void handle_event(media_link *ml, media_logic *logic, const item *it)
         describe_track(ml, act.uri);
     if (act.timeline)
         ml->sink.set_timeline(ml->sink.user, act.position_ms, act.duration_ms);
+    if (act.modes)
+        ml->sink.set_modes(ml->sink.user, act.shuffle, act.repeat);
     if (act.state)
         ml->sink.set_state(ml->sink.user, act.state_value);
 }
@@ -115,7 +122,7 @@ static void handle_event(media_link *ml, media_logic *logic, const item *it)
 static void handle_button(media_link *ml, const item *it)
 {
     protocol_command cmd;
-    if (media_logic_command(it->button, it->position_ms, &cmd) != MEDIA_LOGIC_OK)
+    if (media_logic_command(it->button, it->value, &cmd) != MEDIA_LOGIC_OK)
         return;
     if (ml->config.command != NULL)
         ml->config.command(ml->config.user, &cmd);
@@ -166,6 +173,7 @@ int media_link_new(const media_link_config *config, media_link **out)
             .set_state = session_state,
             .set_track = session_track,
             .set_timeline = session_timeline,
+            .set_modes = session_modes,
             .user = ml->session,
         };
     } else {
@@ -194,7 +202,7 @@ void media_link_event(media_link *ml, const protocol_message *event)
         return;
     const protocol_event *ev = &event->u.event;
     if (ev->type != PROTOCOL_EVENT_TRACK_CHANGED && ev->type != PROTOCOL_EVENT_STATE_CHANGED &&
-        ev->type != PROTOCOL_EVENT_POSITION)
+        ev->type != PROTOCOL_EVENT_POSITION && ev->type != PROTOCOL_EVENT_MODES_CHANGED)
         return;
     item *it = g_new0(item, 1);
     it->kind = ITEM_EVENT;
@@ -210,10 +218,12 @@ void media_link_event(media_link *ml, const protocol_message *event)
     }
     it->event.position_ms = ev->position_ms;
     it->event.duration_ms = ev->duration_ms;
+    it->event.shuffle = ev->shuffle;
+    it->event.repeat = ev->repeat;
     g_async_queue_push(ml->queue, it);
 }
 
-void media_link_button(media_link *ml, platform_media_button button, int64_t position_ms)
+void media_link_button(media_link *ml, platform_media_button button, int64_t value)
 {
     if (ml == NULL || g_atomic_int_get(&ml->stopped))
         return;
@@ -221,7 +231,7 @@ void media_link_button(media_link *ml, platform_media_button button, int64_t pos
     it->kind = ITEM_BUTTON;
     it->at_ms = now_ms();
     it->button = button;
-    it->position_ms = position_ms;
+    it->value = value;
     g_async_queue_push(ml->queue, it);
 }
 

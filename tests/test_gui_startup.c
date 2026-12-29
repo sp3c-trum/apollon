@@ -179,7 +179,8 @@ static int make_queue_variant(const char *qdb, const char *qcfg)
     uint8_t *next = g_new0(uint8_t, QUEUE);
     for (int i = 0; i < QUEUE; i++)
         uris[i] = library_gen_uri(i / 10, i % 10);
-    const int rc = db_queue_save(d, true, uris, next, QUEUE, 0, 0);
+    const db_queue saved = {.uris = uris, .next = next, .count = QUEUE};
+    const int rc = db_queue_save(d, DB_QUEUE_ITEMS, &saved);
     db_close(d);
     g_strfreev(uris);
     g_free(next);

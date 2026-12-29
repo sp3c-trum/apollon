@@ -9,6 +9,12 @@
  * pozycji przez jump/next/prev kasuje znaczniki od początku kolejki do
  * bieżącej włącznie). Kolejne queue_play_next() wstawia za bieżącym i za
  * ciągiem oznaczonych tuż za nim, więc kilka kliknięć zachowuje kolejność.
+ *
+ * Tryb losowy: tasowanie zmienia samą listę, a każda pozycja pamięta swój
+ * numer w pierwotnej kolejności (0 … długość − 1, bez powtórzeń). Edycje:
+ * dopisane na koniec są ostatnie także pierwotnie, wstawione w środek stoją
+ * pierwotnie tuż za tym, za którym je wstawiono, queue_move nie rusza
+ * pierwotnej kolejności. queue_clear() zostawia tryb.
  */
 #ifndef APOLLON_QUEUE_H
 #define APOLLON_QUEUE_H
@@ -16,6 +22,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include <glib.h>
 
 enum {
     QUEUE_OK = 0,
@@ -75,9 +83,42 @@ int queue_move(queue *q, size_t from, size_t count, size_t to);
 /*
  * Zastępuje całą zawartość (odtworzenie po restarcie demona): `next` (może być
  * NULL) to znaczniki „odtwórz następne”, `index` bieżąca pozycja albo -1
- * (poza kolejką też -1). Przy błędzie nic się nie zmienia.
+ * (poza kolejką też -1). `shuffled`: tryb losowy, `original` to numery w pierwotnej
+ * kolejności (NULL albo nie permutacja 0 … count−1: lista jest też pierwotną).
+ * Przy błędzie nic się nie zmienia.
  */
-int queue_load(queue *q, char *const *uris, const uint8_t *next, size_t count, int64_t index);
+int queue_load(queue *q, char *const *uris, const uint8_t *next, const uint32_t *original,
+               bool shuffled, size_t count, int64_t index);
+
+/* ---- tryb losowy ------------------------------------------------------------ */
+
+bool queue_shuffled(const queue *q);
+/* Numery w pierwotnej kolejności (jak queue_uris()); NULL poza trybem losowym. */
+const uint32_t *queue_original(const queue *q);
+
+/*
+ * Włącza: bieżący i to, co przed nim, zostaje; za nim oznaczone „odtwórz następne”
+ * w swojej kolejności, potem reszta losowo. Włączonego nie tasuje od nowa.
+ */
+int queue_shuffle_on(queue *q, GRand *rand);
+/*
+ * Wyłącza: wraca pierwotna kolejność, bieżący zostaje bieżącym (na swoim miejscu),
+ * a niezagrane „odtwórz następne” stoją tuż za nim.
+ */
+int queue_shuffle_off(queue *q);
+/*
+ * Pozycja `first` na początek i bieżąca, reszta za nią losowo: nowa kolejka albo
+ * nowy obieg w trybie losowym (bez niego: QUEUE_ERR_INVAL).
+ */
+int queue_shuffle_from(queue *q, int64_t first, GRand *rand);
+/* Losuje, co otworzy nowy obieg: inny uri niż bieżący, gdy taki jest. -1 = pusta. */
+int64_t queue_pick_first(const queue *q, GRand *rand);
+/*
+ * Wstawia tak, że w pierwotnej kolejności pierwszy stoi na `position`, a w liście
+ * trafiają w losowe miejsca za bieżącym i oznaczonymi. Bez trybu losowego:
+ * zwykłe queue_insert().
+ */
+int queue_insert_mixed(queue *q, size_t position, char *const *uris, size_t count, GRand *rand);
 
 /* Usuwa wszystko; bieżącej pozycji nie ma. */
 void queue_clear(queue *q);

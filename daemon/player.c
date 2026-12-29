@@ -53,6 +53,8 @@ _Static_assert(PLAYER_ERR_SEEK == DECODER_ERR_SEEK, "kody player i decoder musz�
 #define PLAYER_CHUNK_FRAMES 4096
 /* Ring buffer mieści pół sekundy dźwięku: zapas na zacięcia dysku i dekodera. */
 #define PLAYER_BUFFER_DIVISOR 2
+/* Najdłuższe czekanie player_set_next() na awans grającego utworu. */
+#define PROMOTE_WAIT_US (200 * 1000)
 /* Jak często wątek dekodujący sprawdza, czy zwolniło się miejsce w buforze. */
 #define PLAYER_POLL_US 5000
 /* Ile czekamy, aż wątek audio wyrzuci stary dźwięk po przewinięciu. */
@@ -195,7 +197,10 @@ static void player_render(void *user, float *out, size_t frames)
     /*
      * source_done czytamy PRZED buforem: jeśli było ustawione, nic nowego już
      * nie dojdzie, więc niepełny odczyt naprawdę oznacza koniec utworu.
+     * refilling też przed buforem: wątek dekodujący zdejmuje je zaraz po zapisie,
+     * więc odczytane po pustym buforze dawało przy starcie fałszywy underrun.
      */
+    const bool refilling = atomic_load(&p->refilling);
     const bool done = atomic_load(&p->source_done);
     const size_t got = ringbuf_read(p->ring, out, want);
 
@@ -207,7 +212,7 @@ static void player_render(void *user, float *out, size_t frames)
          */
         if (done)
             atomic_store(&p->ended, true);
-        else if (!atomic_load(&p->source_done) && !atomic_load(&p->refilling))
+        else if (!atomic_load(&p->source_done) && !refilling)
             atomic_fetch_add(&p->underruns, 1);
     }
 
@@ -468,6 +473,7 @@ static void player_promote(player *p)
     p->feeding_next = false;
     p->next_consumed = true;
     p->promoted_serial = serial;
+    g_cond_broadcast(&p->cond); /* player_set_next() może na to czekać */
 }
 
 /*
@@ -910,6 +916,17 @@ int player_set_next(player *p, const char *path, const player_gain *gain)
     const decoder_format *fmt = decoder_get_format(d);
 
     g_mutex_lock(&p->lock);
+    /*
+     * Tuż po przejściu miejsce na następny zajmuje jeszcze ten, który już słychać,
+     * dopóki wątek dekodujący go nie awansuje (najdłużej jeden kawałek): bez
+     * czekania powtórzenie i krótkie utwory traciłyby gapless przypadkiem.
+     */
+    g_cond_broadcast(&p->cond);
+    const gint64 deadline = g_get_monotonic_time() + PROMOTE_WAIT_US;
+    while (p->next_dec != NULL && player_serial(p) != p->promoted_serial && !p->quit)
+        if (!g_cond_wait_until(&p->cond, &p->lock, deadline))
+            break;
+
     /*
      * Gdy źródło już się skończyło bez następnego, wątek audio mógł zgłosić
      * koniec utworu: tego nie da się odwołać, więc następny przejdzie zwyczajnie.

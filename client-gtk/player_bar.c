@@ -16,7 +16,8 @@ struct _ApollonPlayerBar {
     GtkWidget *now_box, *cover_button;
     GtkImage *cover_image, *cover_placeholder;
     GtkLabel *title_label, *subtitle_label, *time_label, *duration_label, *format_badge;
-    GtkWidget *shuffle_button, *repeat_button, *queue_button, *mini_button, *lyrics_button;
+    GtkToggleButton *shuffle_button, *repeat_button;
+    GtkWidget *queue_button, *mini_button, *lyrics_button;
     GtkWidget *prev_button, *play_button, *next_button, *mute_button;
     GtkRange *progress_scale, *volume_scale;
 
@@ -43,6 +44,8 @@ enum {
     SIGNAL_PREV,
     SIGNAL_SEEK,
     SIGNAL_SET_VOLUME,
+    SIGNAL_SET_SHUFFLE,
+    SIGNAL_SET_REPEAT,
     SIGNAL_OPEN_ALBUM,
     SIGNAL_OPEN_NOW_PLAYING,
     SIGNAL_OPEN_LYRICS,
@@ -72,8 +75,8 @@ static void update_page(ApollonPlayerBar *self)
 
 static void update_compact(ApollonPlayerBar *self)
 {
-    gtk_widget_set_visible(self->shuffle_button, !self->compact);
-    gtk_widget_set_visible(self->repeat_button, !self->compact);
+    gtk_widget_set_visible(GTK_WIDGET(self->shuffle_button), !self->compact);
+    gtk_widget_set_visible(GTK_WIDGET(self->repeat_button), !self->compact);
     gtk_widget_set_visible(self->lyrics_button, !self->compact);
     gtk_widget_set_visible(GTK_WIDGET(self->volume_scale), !self->compact);
     gtk_widget_set_visible(GTK_WIDGET(self->format_badge), self->has_badge && !self->compact);
@@ -167,6 +170,18 @@ static void forward_seek(ApollonPlaybackControls *c, gint64 ms, gpointer user)
 {
     (void)c;
     g_signal_emit(user, signals[SIGNAL_SEEK], 0, ms);
+}
+
+static void forward_shuffle(ApollonPlaybackControls *c, gboolean on, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_SET_SHUFFLE], 0, on);
+}
+
+static void forward_repeat(ApollonPlaybackControls *c, int mode, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_SET_REPEAT], 0, mode);
 }
 
 static void forward_volume(ApollonPlaybackControls *c, int volume, gpointer user)
@@ -268,6 +283,12 @@ void apollon_player_bar_set_volume(ApollonPlayerBar *bar, int volume)
 {
     g_return_if_fail(APOLLON_IS_PLAYER_BAR(bar));
     apollon_playback_controls_set_volume(bar->controls, volume);
+}
+
+void apollon_player_bar_set_modes(ApollonPlayerBar *bar, gboolean shuffle, protocol_repeat repeat)
+{
+    g_return_if_fail(APOLLON_IS_PLAYER_BAR(bar));
+    apollon_playback_controls_set_modes(bar->controls, shuffle, repeat);
 }
 
 int apollon_player_bar_get_volume_before_mute(ApollonPlayerBar *bar)
@@ -450,6 +471,12 @@ static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
                                         NULL, NULL, NULL, G_TYPE_NONE, 0);
     signals[SIGNAL_SEEK] = g_signal_new("seek", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
                                         NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
+    signals[SIGNAL_SET_SHUFFLE] =
+        g_signal_new("set-shuffle", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                     NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
+    signals[SIGNAL_SET_REPEAT] =
+        g_signal_new("set-repeat", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                     G_TYPE_NONE, 1, G_TYPE_INT);
     signals[SIGNAL_SET_VOLUME] =
         g_signal_new("set-volume", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 1, G_TYPE_INT);
@@ -509,6 +536,8 @@ static void apollon_player_bar_init(ApollonPlayerBar *self)
         .prev_button = self->prev_button,
         .play_button = self->play_button,
         .next_button = self->next_button,
+        .shuffle_button = self->shuffle_button,
+        .repeat_button = self->repeat_button,
         .mute_button = self->mute_button,
         .progress_scale = self->progress_scale,
         .volume_scale = self->volume_scale,
@@ -522,6 +551,8 @@ static void apollon_player_bar_init(ApollonPlayerBar *self)
     g_signal_connect(self->controls, "prev", G_CALLBACK(forward_prev), self);
     g_signal_connect(self->controls, "seek", G_CALLBACK(forward_seek), self);
     g_signal_connect(self->controls, "set-volume", G_CALLBACK(forward_volume), self);
+    g_signal_connect(self->controls, "set-shuffle", G_CALLBACK(forward_shuffle), self);
+    g_signal_connect(self->controls, "set-repeat", G_CALLBACK(forward_repeat), self);
     g_signal_connect(self->controls, "notify::volume-before-mute", G_CALLBACK(on_controls_notify),
                      self);
     g_signal_connect(self->cover_button, "clicked", G_CALLBACK(on_cover_clicked), self);

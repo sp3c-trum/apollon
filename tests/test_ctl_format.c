@@ -183,6 +183,8 @@ static int test_format_output(void)
                                          "utwór:     C:/Muzyka/Łąka/żółw.flac\n"
                                          "pozycja:   1:23 / 3:45\n"
                                          "głośność:  80\n"
+                                         "losowo:    wyłączone\n"
+                                         "powtarzaj: wyłączone\n"
                                          "format:    flac, 44100 Hz, 2 kan., 16 bit\n"));
     r.track.replaygain =
         (protocol_replaygain){.applied = true, .db = -6.5, .mode = PROTOCOL_REPLAYGAIN_USED_ALBUM};
@@ -203,7 +205,9 @@ static int test_format_output(void)
                                          "kolejka:   2/5\n"
                                          "utwór:     C:/Muzyka/Łąka/żółw.flac\n"
                                          "pozycja:   0:00 / -:--\n"
-                                         "głośność:  80\n"));
+                                         "głośność:  80\n"
+                                         "losowo:    wyłączone\n"
+                                         "powtarzaj: wyłączone\n"));
 
     /* MP3: bez liczby bitów. Pauza. */
     r.state = PROTOCOL_STATE_PAUSED;
@@ -222,7 +226,9 @@ static int test_format_output(void)
     r.volume = 100;
     CHECK(text_is(ctl_format_status(&r), "stan:      zatrzymany\n"
                                          "kolejka:   -/0\n"
-                                         "głośność:  100\n"));
+                                         "głośność:  100\n"
+                                         "losowo:    wyłączone\n"
+                                         "powtarzaj: wyłączone\n"));
 
     protocol_event e;
     memset(&e, 0, sizeof(e));

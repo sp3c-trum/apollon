@@ -1,6 +1,6 @@
 # apollon — baza biblioteki
 
-Wersja schematu: **10**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
+Wersja schematu: **11**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
 jako SQL). Testy: `tests/test_db.c`.
 
 Ten dokument to kontrakt, tak jak `PROTOCOL.md`. GUI czyta bazę bezpośrednio z SQLite,
@@ -443,6 +443,7 @@ Pozycje czyta się `ORDER BY position` (jak `common/playlist_read.c`).
 | `position` | INTEGER PK | 0 … n−1 |
 | `uri` | TEXT NOT NULL | utwór w postaci kanonicznej; bez klucza obcego do `tracks` (plik może zniknąć) |
 | `play_next` | INTEGER NOT NULL | 1 = dodany przez `queue_play_next` i jeszcze niegrany |
+| `original_position` | INTEGER | tryb losowy: numer w pierwotnej kolejności (0 … n−1, bez powtórzeń); NULL poza nim. Niepełne albo powtórzone numery: demon bierze kolejność `position` |
 
 | `queue_state` | Typ | Opis |
 | --- | --- | --- |
@@ -450,6 +451,8 @@ Pozycje czyta się `ORDER BY position` (jak `common/playlist_read.c`).
 | `queue_index` | INTEGER NOT NULL | bieżąca pozycja; −1 = brak |
 | `position_ms` | INTEGER NOT NULL | miejsce w bieżącym utworze |
 | `saved_at` | INTEGER NOT NULL | czas zapisu, s od epoki |
+| `shuffle` | INTEGER NOT NULL | 1 = tryb losowy |
+| `repeat` | INTEGER NOT NULL | 0 = bez powtarzania, 1 = wszystko, 2 = jeden utwór |
 
 Pisze je wątek `daemon/queue_store.c` (własne połączenie, `BEGIN IMMEDIATE`): zawartość
 w całości (DELETE + INSERT w jednej transakcji, 10 000 pozycji ok. 25 ms z ASan), sam
@@ -525,3 +528,5 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | 7 | tabele `queue_items` i `queue_state` (zapamiętana kolejka demona) |
 | 8 | tabela `settings` (ustawienia demona) |
 | 9 | `playlists.cover_id` (własna okładka), indeks `playlists_cover`, triggery `covers_keep_playlist`, `playlists_cover_update`, `playlists_cover_delete` |
+| 10 | `tracks.tags_version` (jakimi regułami czytano ReplayGain) |
+| 11 | `queue_items.original_position`, `queue_state.shuffle` i `repeat` (tryby odtwarzania) |

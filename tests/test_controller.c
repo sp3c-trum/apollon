@@ -84,6 +84,10 @@ typedef struct {
     size_t count;
     int64_t queue_index;
     int64_t position_ms;
+    uint32_t *original; /* NULL poza trybem losowym */
+    bool modes_only;
+    bool shuffle;
+    protocol_repeat repeat;
     gint64 at;
 } saved_copy;
 
@@ -94,6 +98,7 @@ static void saved_free(gpointer data)
         return;
     g_strfreev(s->uris);
     g_free(s->next);
+    g_free(s->original);
     g_free(s);
 }
 
@@ -171,6 +176,11 @@ static void on_save(void *user, const controller_saved *saved)
     }
     copy->queue_index = saved->queue_index;
     copy->position_ms = saved->position_ms;
+    if (saved->original != NULL)
+        copy->original = g_memdup2(saved->original, saved->count * sizeof(uint32_t));
+    copy->modes_only = saved->modes_only;
+    copy->shuffle = saved->shuffle;
+    copy->repeat = saved->repeat;
     copy->at = g_get_monotonic_time();
     g_async_queue_push(h->saves, copy);
 }
@@ -233,6 +243,7 @@ static bool harness_init_full(harness *h, bool save, const protocol_settings *se
         .track_gain = gain_count > 0 ? on_track_gain : NULL,
         .file_gain = gain_count > 0 ? on_file_gain : NULL,
         .settings = settings,
+        .shuffle_seed = 20,
         .user = h,
     };
     return controller_new(&config, &h->ctl) == CONTROLLER_OK;
@@ -2120,6 +2131,416 @@ out:
     return failed;
 }
 
+/* ---- losowo i powtarzaj -------------------------------------------------- */
+
+static protocol_command cmd_shuffle(bool on)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_SET_SHUFFLE);
+    c.enabled = on;
+    return c;
+}
+
+static protocol_command cmd_repeat(protocol_repeat mode)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_SET_REPEAT);
+    c.repeat = mode;
+    return c;
+}
+
+static protocol_command cmd_replace(char **uris, size_t count, int64_t play_index, bool shuffle)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_QUEUE_REPLACE);
+    c.uris = uris;
+    c.uri_count = count;
+    c.play_index = play_index;
+    c.replace_shuffle = shuffle;
+    return c;
+}
+
+static bool expect_modes(harness *h, bool shuffle, protocol_repeat repeat)
+{
+    record *r = next_record(h, false);
+    const bool good = r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_MODES_CHANGED &&
+                      r->ev.shuffle == shuffle && r->ev.repeat == repeat;
+    record_free(r);
+    return good;
+}
+
+static bool modes_are(controller *ctl, bool shuffle, protocol_repeat repeat)
+{
+    protocol_response resp;
+    const bool good = run_cmd(ctl, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK &&
+                      resp.ok && resp.shuffle == shuffle && resp.repeat == repeat;
+    resp_clear(&resp);
+    return good;
+}
+
+/* Kolejka jako litery z tablicy `names` (te same wskaźniki uri); g_free. */
+static char *queue_text(controller *ctl, char **uris, const char *names)
+{
+    protocol_response resp;
+    GString *s = g_string_new(NULL);
+    if (run_cmd(ctl, cmd_list(0, 100), &resp) == CONTROLLER_OK && resp.ok) {
+        for (size_t i = 0; i < resp.item_count; i++) {
+            for (size_t k = 0; names[k] != '\0'; k++)
+                if (strcmp(uris[k], resp.items[i].uri) == 0) {
+                    g_string_append_c(s, names[k]);
+                    break;
+                }
+        }
+    }
+    protocol_response_clear(&resp);
+    return g_string_free(s, FALSE);
+}
+
+/* Powtarzaj jeden: bez przerwy, osobne track_changed i osobny wpis w historii. */
+static int test_repeat_one(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_gap_a, uri_short, uri_gap_b};
+    CHECK(add(c, uris, 3));
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ONE)));
+    CHECK(expect_modes(&h, false, PROTOCOL_REPEAT_ONE));
+    CHECK(modes_are(c, false, PROTOCOL_REPEAT_ONE));
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ONE))); /* bez zmiany: bez zdarzenia */
+    CHECK(expect_silence(&h, 100));
+
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_played(&h, uri_gap_a, true, false, GAP_A_MS - 1, GAP_A_MS + 1));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_played(&h, uri_gap_a, true, false, GAP_A_MS - 1, GAP_A_MS + 1));
+    CHECK(gapless_of(c) == 2);
+    uint64_t underruns = 1;
+    CHECK(controller_get_underruns(c, &underruns) == CONTROLLER_OK && underruns == 0);
+
+    /* next i prev idą dalej, tryb zostaje i powtarza nowy bieżący. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    CHECK(expect_played(&h, uri_gap_a, false, true, 0, 600));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    /* Wyłączenie w trakcie: przygotowane powtórzenie odwołane, gra następny. */
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_OFF)));
+    CHECK(expect_modes(&h, false, PROTOCOL_REPEAT_OFF));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    /* Włączenie w trakcie: przygotowany następny odwołany, gra to samo. */
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ONE)));
+    CHECK(expect_modes(&h, false, PROTOCOL_REPEAT_ONE));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+
+    /* next na ostatnim: koniec kolejki. */
+    CHECK(ok(c, cmd_play_index(2)));
+    CHECK(expect_track(&h, 2, uri_gap_b, GAP_B_MS));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, -1, NULL, 0));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(modes_are(c, false, PROTOCOL_REPEAT_ONE));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Powtarzaj wszystko: styk ostatni→pierwszy bez przerwy, next i prev na brzegach. */
+static int test_repeat_all(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+
+    char *uris[] = {uri_gap_a, uri_short};
+    CHECK(add(c, uris, 2));
+    CHECK(ok(c, cmd_play_index(1)));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    /* Włączone, gdy gra ostatni i nic nie było przygotowane. */
+    CHECK(ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ALL)));
+    CHECK(expect_modes(&h, false, PROTOCOL_REPEAT_ALL));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(gapless_of(c) == 2);
+    CHECK(list_is(c, 0, 100, 1, 0, 2, uris, 2)); /* bez losowania kolejka się nie zmienia */
+
+    /* prev na pierwszym → ostatni; next na ostatnim → pierwszy. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(expect_track(&h, 1, uri_short, 1000));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 2));
+    /* Na pauzie i zatrzymany też. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_playback(&h, false));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, 1, 2));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, 0, 2));
+    drain(&h);
+
+    /* Jeden utwór w kolejce: powtarza się tak samo jak przy „jeden”. */
+    const uint64_t joins = gapless_of(c);
+    CHECK(ok(c, cmd_replace(uris, 1, 0, false)));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(gapless_of(c) == joins + 1);
+
+    /* prev po progu: ten sam od początku, nie ostatni. */
+    char *longs[] = {uri_15s, uri_short};
+    CHECK(ok(c, cmd_replace(longs, 2, 0, false)));
+    CHECK(expect_track(&h, 0, uri_15s, 15000));
+    CHECK(ok(c, cmd_seek(5000)));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 2) && position_of(c) < 1000);
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Same zepsute pliki z powtarzaniem: jeden obieg i koniec, bez kręcenia się w kółko. */
+static int test_repeat_broken(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    char *bad[] = {uri_broken, uri_broken, uri_broken};
+    CHECK(add(c, bad, 3));
+    for (int mode = PROTOCOL_REPEAT_ALL; mode <= PROTOCOL_REPEAT_ONE; mode++) {
+        CHECK(ok(c, cmd_repeat((protocol_repeat)mode)));
+        CHECK(expect_modes(&h, false, (protocol_repeat)mode));
+        CHECK(fails(c, cmd_of(PROTOCOL_CMD_PLAY), PROTOCOL_ERROR_NOT_FOUND));
+        CHECK(fails(c, cmd_play_index(1), PROTOCOL_ERROR_NOT_FOUND));
+        CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 3));
+        CHECK(expect_silence(&h, 200));
+    }
+
+    /* Jeden dobry wśród zepsutych gra w kółko, zepsute są pomijane. */
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ALL)));
+    CHECK(expect_modes(&h, false, PROTOCOL_REPEAT_ALL));
+    char *mixed[] = {uri_broken, uri_tiny, uri_broken};
+    CHECK(ok(c, cmd_replace(mixed, 3, 1, false)));
+    CHECK(expect_track(&h, 1, uri_tiny, 250));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(expect_track(&h, 1, uri_tiny, 250));
+    CHECK(expect_track(&h, 1, uri_tiny, 250));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Losowo w trakcie grania: utwór gra dalej, zdarzenia w kolejności, powrót kolejności. */
+static int test_shuffle_playing(void)
+{
+    int failed = 0;
+    harness h;
+    char *text = NULL;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    g_atomic_int_set(&h.record_queue, 1);
+
+    char *uris[] = {uri_long, uri_gap_a, uri_gap_b, uri_short, uri_tiny, uri_polish};
+    const char *names = "abcdef";
+    CHECK(add(c, uris, 6));
+    CHECK(expect_queue(&h, 1, 6));
+    CHECK(ok(c, cmd_play_index(1)));
+    CHECK(expect_track(&h, 1, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    sleep_ms(300);
+    const int64_t before = position_of(c);
+    /* modes_changed przed queue_changed; bez track_changed, bo indeks ten sam. */
+    CHECK(ok(c, cmd_shuffle(true)));
+    CHECK(expect_modes(&h, true, PROTOCOL_REPEAT_OFF));
+    CHECK(expect_queue(&h, 2, 6));
+    CHECK(position_of(c) >= before);
+    text = queue_text(c, uris, names);
+    CHECK(strlen(text) == 6 && strncmp(text, "ab", 2) == 0 && strcmp(text, names) != 0);
+
+    /* Gra to, co stoi za bieżącym po tasowaniu, a nie wcześniej przygotowane. */
+    char *after = uris[strchr(names, text[2]) - names];
+    record *r = next_record(&h, false);
+    const bool followed = r != NULL && r->ev.type == PROTOCOL_EVENT_TRACK_CHANGED &&
+                          r->ev.queue_index == 2 && g_strcmp0(r->uri, after) == 0;
+    record_free(r);
+    CHECK(followed);
+    CHECK(expect_played(&h, uri_gap_a, true, false, GAP_A_MS - 1, GAP_A_MS + 1));
+
+    /* Wyłączenie: kolejność z początku, indeks bieżącego na jego miejscu, gra dalej. */
+    CHECK(ok(c, cmd_shuffle(false)));
+    CHECK(expect_modes(&h, false, PROTOCOL_REPEAT_OFF));
+    CHECK(expect_queue(&h, 3, 6));
+    g_free(text);
+    text = queue_text(c, uris, names);
+    CHECK(strcmp(text, names) == 0);
+    CHECK(g_async_queue_try_pop(h.plays) == NULL); /* nic się nie skończyło */
+    CHECK(ok(c, cmd_shuffle(false)));
+
+    /* queue_replace z "shuffle": wybrany pierwszy, lista w podanej kolejności pierwotna. */
+    drain(&h);
+    CHECK(ok(c, cmd_replace(uris, 6, 0, true)));
+    CHECK(expect_modes(&h, true, PROTOCOL_REPEAT_OFF));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 6));
+    g_free(text);
+    text = queue_text(c, uris, names);
+    CHECK(strlen(text) == 6 && text[0] == 'a' && strcmp(text, names) != 0);
+    /* Bez pola tryb zostaje: następna kolejka też losowo. */
+    CHECK(ok(c, cmd_replace(uris, 6, 4, false)));
+    CHECK(modes_are(c, true, PROTOCOL_REPEAT_OFF));
+    g_free(text);
+    text = queue_text(c, uris, names);
+    CHECK(strlen(text) == 6 && text[0] == 'e');
+    CHECK(ok(c, cmd_shuffle(false)));
+    g_free(text);
+    text = queue_text(c, uris, names);
+    CHECK(strcmp(text, names) == 0);
+    /* clear zostawia tryb. */
+    CHECK(ok(c, cmd_shuffle(true)) && ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
+    CHECK(modes_are(c, true, PROTOCOL_REPEAT_OFF));
+
+out:
+    g_free(text);
+    harness_free(&h);
+    return failed;
+}
+
+/* Losowo + powtarzaj wszystko: nowy obieg bez przerwy, tasowany dopiero w chwili przejścia. */
+static int test_shuffle_cycle(void)
+{
+    int failed = 0;
+    harness h;
+    char *text = NULL;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    g_atomic_int_set(&h.record_queue, 1);
+
+    char *uris[] = {uri_gap_a, uri_short, uri_polish};
+    const char *names = "abc";
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ALL)));
+    CHECK(ok(c, cmd_replace(uris, 3, 0, true)));
+    CHECK(ok(c, cmd_play_index(2)));
+    drain(&h);
+    for (int round = 0; round < 3; round++) {
+        g_free(text);
+        text = queue_text(c, uris, names);
+        CHECK(strlen(text) == 3);
+        const char last = text[2];
+        /* Przygotowanie następnego nie zmienia kolejki: pierwsze przychodzi queue_changed
+         * z przejścia, tuż przed track_changed. */
+        record *r = next_record(&h, false);
+        const bool changed = r != NULL && r->ev.type == PROTOCOL_EVENT_QUEUE_CHANGED;
+        record_free(r);
+        CHECK(changed);
+        r = next_record(&h, false);
+        const bool first = r != NULL && r->ev.type == PROTOCOL_EVENT_TRACK_CHANGED &&
+                           r->ev.queue_index == 0 &&
+                           strcmp(r->uri, uris[strchr(names, last) - names]) != 0;
+        record_free(r);
+        CHECK(first);
+        CHECK(gapless_of(c) == (uint64_t)round + 1);
+        CHECK(ok(c, cmd_play_index(2)));
+        CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 2, 3));
+        drain(&h);
+    }
+    /* next na ostatnim: też nowy obieg. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 3));
+    CHECK(ok(c, cmd_shuffle(false)));
+    g_free(text);
+    text = queue_text(c, uris, names);
+    CHECK(strcmp(text, names) == 0);
+
+out:
+    g_free(text);
+    harness_free(&h);
+    return failed;
+}
+
+/* Zapis i odtworzenie trybów: z kolejką i bez niej. */
+static int test_modes_memory(void)
+{
+    int failed = 0;
+    saved_copy *sv = NULL;
+    harness h;
+    char *text = NULL;
+    CHECK(harness_init_with(&h, true));
+    controller *c = h.ctl;
+
+    /* Nikt nie ruszył kolejki: same tryby, od razu. */
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ONE)));
+    sv = next_save(&h, 1000);
+    CHECK(sv != NULL && !sv->has_items && sv->modes_only && !sv->shuffle);
+    CHECK(sv->repeat == PROTOCOL_REPEAT_ONE);
+    saved_free(sv);
+    sv = NULL;
+
+    char *uris[] = {uri_long, uri_gap_a, uri_gap_b, uri_short, uri_tiny, uri_polish};
+    const char *names = "abcdef";
+    CHECK(add(c, uris, 6));
+    CHECK(ok(c, cmd_shuffle(true)));
+    sv = next_save(&h, 4000);
+    CHECK(sv != NULL && sv->has_items && !sv->modes_only && sv->shuffle && sv->count == 6);
+    CHECK(sv->repeat == PROTOCOL_REPEAT_ONE && sv->original != NULL);
+    text = queue_text(c, uris, names);
+    harness_free(&h);
+
+    /* Nowy kontroler z tym zapisem: ta sama kolejność, a po wyłączeniu pierwotna. */
+    CHECK(harness_init(&h));
+    c = h.ctl;
+    const controller_saved whole = {.has_items = true,
+                                    .uris = sv->uris,
+                                    .next = sv->next,
+                                    .original = sv->original,
+                                    .count = sv->count,
+                                    .queue_index = -1,
+                                    .shuffle = true,
+                                    .repeat = PROTOCOL_REPEAT_ONE};
+    CHECK(controller_restore(c, &whole) == CONTROLLER_OK);
+    CHECK(modes_are(c, true, PROTOCOL_REPEAT_ONE));
+    char *restored = queue_text(c, uris, names);
+    const bool same = strcmp(restored, text) == 0;
+    g_free(restored);
+    CHECK(same);
+    CHECK(ok(c, cmd_shuffle(false)));
+    g_free(text);
+    text = queue_text(c, uris, names);
+    CHECK(strcmp(text, names) == 0);
+    harness_free(&h);
+
+    /* Same tryby: kolejka pusta. */
+    CHECK(harness_init(&h));
+    c = h.ctl;
+    const controller_saved modes = {
+        .modes_only = true, .queue_index = -1, .shuffle = true, .repeat = PROTOCOL_REPEAT_ALL};
+    CHECK(controller_restore(c, &modes) == CONTROLLER_OK);
+    CHECK(modes_are(c, true, PROTOCOL_REPEAT_ALL));
+    CHECK(status_is(c, PROTOCOL_STATE_STOPPED, -1, 0));
+
+out:
+    g_free(text);
+    saved_free(sv);
+    harness_free(&h);
+    return failed;
+}
+
 /* ---- ustawienia i urządzenia ------------------------------------------- */
 
 static protocol_command cmd_set_prev(int ms)
@@ -2579,6 +3000,12 @@ int main(int argc, char **argv)
         test_gapless_edits,
         test_restore,
         test_save,
+        test_repeat_one,
+        test_repeat_all,
+        test_repeat_broken,
+        test_shuffle_playing,
+        test_shuffle_cycle,
+        test_modes_memory,
         test_prev_setting,
         test_device_switch,
         test_device_lost,

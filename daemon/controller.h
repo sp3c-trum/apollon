@@ -66,9 +66,18 @@ typedef struct {
     bool has_items;
     char *const *uris;   /* `count` napisów */
     const uint8_t *next; /* znaczniki „odtwórz następne” (może być NULL: żadnych) */
+    /* Tryb losowy: numery w pierwotnej kolejności (NULL poza nim). */
+    const uint32_t *original;
     size_t count;
     int64_t queue_index; /* -1 = brak bieżącego */
     int64_t position_ms;
+    /*
+     * Tylko tryby: kolejki nikt jeszcze nie ruszył ani nie odtworzył, więc
+     * zapamiętana wcześniej ma zostać (save) albo nie wracać (controller_restore).
+     */
+    bool modes_only;
+    bool shuffle;
+    protocol_repeat repeat;
 } controller_saved;
 
 typedef struct {
@@ -76,6 +85,8 @@ typedef struct {
 
     /* Ustawienia na start (kopiowane); NULL = PROTOCOL_SETTINGS_DEFAULT. */
     const protocol_settings *settings;
+    /* Ziarno trybu losowego; 0 = za każdym razem inne (testy podają stałe). */
+    uint32_t shuffle_seed;
 
     /*
      * Callbacki są wołane z wątku kontrolera, zanim polecenie, które je

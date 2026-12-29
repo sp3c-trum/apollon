@@ -838,6 +838,15 @@ static int test_album_cover(const char *base)
     CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE tags_version = 0"
                    " AND rg_track_gain = -6.0") == 2);
     CHECK(q_int(d, "SELECT count(*) FROM playlists") == 1);
+    /* Migracja 11 dokłada tryby: zapamiętana kolejka zostaje, tryby wyłączone. */
+    CHECK(sqlite3_exec(db_handle(d),
+                       "INSERT INTO queue_state(id, queue_index, position_ms, saved_at)"
+                       " VALUES(1, 0, 1500, 1)",
+                       NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 11) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM queue_items WHERE original_position IS NULL") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM queue_state WHERE shuffle = 0 AND repeat = 0"
+                   " AND position_ms = 1500") == 1);
     db_close(d);
     d = NULL;
 

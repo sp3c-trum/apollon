@@ -252,6 +252,24 @@ static bool mini_playing(gpointer data)
     return tip != NULL && strcmp(tip, "Wstrzymaj (spacja)") == 0;
 }
 
+static bool mini_modes_on(gpointer data)
+{
+    return gtk_toggle_button_get_active(apollon_mini_window_get_shuffle_button(data)) &&
+           gtk_toggle_button_get_active(apollon_mini_window_get_repeat_button(data));
+}
+
+static bool bar_repeats_one(gpointer data)
+{
+    const char *tip = gtk_widget_get_tooltip_text(bar_child(data, "repeat_button"));
+    return tip != NULL && g_str_has_prefix(tip, "Powtarzaj: jeden utwór");
+}
+
+static bool mini_modes_off(gpointer data)
+{
+    return !gtk_toggle_button_get_active(apollon_mini_window_get_shuffle_button(data)) &&
+           !gtk_toggle_button_get_active(apollon_mini_window_get_repeat_button(data));
+}
+
 static bool progress_tall(gpointer data)
 {
     return gtk_widget_get_height(GTK_WIDGET(data)) > 0;
@@ -511,6 +529,9 @@ static gboolean scenario(gpointer data)
     CHECK(labelled(apollon_mini_window_get_next_button(mini), "Następny"));
     CHECK(labelled(apollon_mini_window_get_play_button(mini), "Odtwórz"));
     CHECK(labelled(apollon_mini_window_get_expand_button(mini), "Otwórz pełne okno"));
+    CHECK(labelled(GTK_WIDGET(apollon_mini_window_get_shuffle_button(mini)), "Losowo: wyłączone"));
+    CHECK(
+        labelled(GTK_WIDGET(apollon_mini_window_get_repeat_button(mini)), "Powtarzaj: wyłączone"));
     CHECK(labelled(apollon_mini_window_get_pin_button(mini), "Zawsze na wierzchu"));
     CHECK(labelled(apollon_mini_window_get_close_button(mini), "Zamknij apollon"));
     {
@@ -546,6 +567,20 @@ static gboolean scenario(gpointer data)
     dump_png(GTK_WIDGET(mini));
     CHECK(mini_value >= 1000 && mini_value <= 2000);
 
+    /* Tryby: klik w mini → demon → modes_changed; obca zmiana też widać. */
+    g_signal_emit_by_name(apollon_mini_window_get_shuffle_button(mini), "clicked");
+    g_signal_emit_by_name(apollon_mini_window_get_repeat_button(mini), "clicked");
+    CHECK(mini_modes_off(mini)); /* nic przed odpowiedzią demona */
+    CHECK(spin_until(mini_modes_on, mini, 5000));
+    CHECK(labelled(GTK_WIDGET(apollon_mini_window_get_repeat_button(mini)), "Powtarzaj: wszystko"));
+    if (g_getenv("APOLLON_TEST_MINI_PNG") != NULL)
+        spin_for(500);
+    dump_png(GTK_WIDGET(mini));
+    CHECK(command("set_shuffle", "{\"enabled\":false}"));
+    CHECK(command("set_repeat", "{\"mode\":\"off\"}"));
+    CHECK(spin_until(mini_modes_off, mini, 5000));
+    CHECK(command("set_repeat", "{\"mode\":\"one\"}"));
+
     /* „Zawsze na wierzchu”: od razu w gui.ini. */
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(apollon_mini_window_get_pin_button(mini)), TRUE);
     {
@@ -563,6 +598,9 @@ static gboolean scenario(gpointer data)
     CHECK(apollon_app_library_loaded(the_app));
     ApollonWindow *win = apollon_app_get_main_window(the_app);
     CHECK(labelled(bar_child(win, "play_button"), "Odtwórz"));
+    CHECK(spin_until(bar_repeats_one, win, 5000));
+    CHECK(labelled(bar_child(win, "repeat_button"), "Powtarzaj: jeden utwór"));
+    CHECK(command("set_repeat", "{\"mode\":\"off\"}"));
     CHECK(gtk_range_get_value(GTK_RANGE(bar_child(win, "progress_scale"))) == mini_value);
     CHECK(labelled(bar_child(win, "mini_button"), "Miniodtwarzacz"));
     {

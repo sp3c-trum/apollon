@@ -37,6 +37,14 @@ typedef enum {
     END_FAILED,    /* plik padł w trakcie */
 } end_reason;
 
+/* Co gra po bieżącym utworze (next_target). */
+typedef enum {
+    NEXT_NONE,   /* koniec kolejki */
+    NEXT_STEP,   /* pozycja za bieżącą */
+    NEXT_REPEAT, /* ten sam utwór (powtarzaj: jeden) */
+    NEXT_WRAP,   /* nowy obieg (powtarzaj: wszystko) */
+} next_kind;
+
 typedef enum {
     REQ_COMMAND,
     REQ_LISTENED,
@@ -50,9 +58,13 @@ typedef enum {
 typedef struct {
     char **uris;
     uint8_t *next;
+    uint32_t *original;
     size_t count;
     int64_t index;
     int64_t position_ms;
+    bool modes_only;
+    bool shuffle;
+    protocol_repeat repeat;
 } restore_data;
 
 /*
@@ -104,6 +116,8 @@ typedef struct {
     int volume;
     uint64_t queue_version;
     protocol_replaygain replaygain;
+    bool shuffle;
+    protocol_repeat repeat;
     bool active; /* dla callbacku playback: gra albo pauza, ale nie pauza po odtworzeniu */
 } snapshot;
 
@@ -118,7 +132,14 @@ struct controller {
     queue *q;
     player *pl; /* otwarty utwór; NULL w stanie stopped */
     protocol_state state;
-    int volume;                 /* 0–100 */
+    int volume;             /* 0–100 */
+    protocol_repeat repeat; /* tryb losowy trzyma kolejka (queue_shuffled) */
+    GRand *rand;
+    /* Tryb losowy z powtarzaniem: co otworzy nowy obieg, wylosowane dla tej wersji kolejki. */
+    int64_t wrap_first;
+    uint64_t wrap_version;
+    int64_t wrap_from;          /* bieżący, dla którego losowano; -1 = nic nie wylosowano */
+    size_t failed_in_a_row;     /* utwory, które z rzędu padły, zanim się skończyły */
     protocol_settings settings; /* output_device: własna kopia */
 
     /* Dane bieżącego utworu; ważne, gdy został choć raz otwarty na tej pozycji. */
@@ -140,6 +161,8 @@ struct controller {
     /* Gapless: następny utwór przygotowany w odtwarzaczu i licznik jego przejść. */
     bool next_prepared;
     char *prepared_uri; /* uri przygotowanego (porównywane po zmianie kolejki) */
+    next_kind prepared_kind;
+    int64_t prepared_index;
     uint64_t track_serial;
     uint64_t gapless_count;
 
@@ -154,6 +177,8 @@ struct controller {
     uint64_t saved_version; /* wersja ostatnio oddana do zapisu */
     gint64 save_first;      /* pierwsza niezapisana zmiana zawartości */
     gint64 save_due;        /* termin zapisu zawartości; 0 = nic nie czeka */
+    bool saved_shuffle;     /* tryby ostatnio oddane do zapisu */
+    protocol_repeat saved_repeat;
     int64_t saved_index;
     protocol_state last_state;
     gint64 next_position_save;
@@ -203,6 +228,8 @@ static snapshot take_snapshot(const controller *c)
         .volume = c->volume,
         .queue_version = queue_version(c->q),
         .replaygain = current_replaygain(c),
+        .shuffle = queue_shuffled(c->q),
+        .repeat = c->repeat,
         .active = is_active(c),
     };
 }
@@ -289,7 +316,14 @@ static void publish(controller *c, const snapshot *before)
     protocol_event ev;
     const int64_t index = queue_index(c->q);
 
-    /* Najpierw zawartość kolejki: klient zobaczy nowy indeks już na nowej liście. */
+    if (queue_shuffled(c->q) != before->shuffle || c->repeat != before->repeat) {
+        memset(&ev, 0, sizeof(ev));
+        ev.type = PROTOCOL_EVENT_MODES_CHANGED;
+        ev.shuffle = queue_shuffled(c->q);
+        ev.repeat = c->repeat;
+        emit(c, &ev);
+    }
+    /* Potem zawartość kolejki, przed utworem: klient zobaczy nowy indeks już na nowej liście. */
     if (queue_version(c->q) != before->queue_version) {
         memset(&ev, 0, sizeof(ev));
         ev.type = PROTOCOL_EVENT_QUEUE_CHANGED;
@@ -523,7 +557,7 @@ static float gain_refresh(controller *c, track_gain *g)
 static void refresh_next_gain(controller *c)
 {
     const float before = c->next_gain.result.linear;
-    find_neighbours(c, &c->next_gain, queue_index(c->q) + 1);
+    find_neighbours(c, &c->next_gain, c->prepared_index);
     const float next = gain_refresh(c, &c->next_gain);
     /* Przejście w tej chwili (ERR_NEXT): utwór zostaje z tym, z czym zaczął. */
     if (next > 0.0f && next != before &&
@@ -535,6 +569,7 @@ static void refresh_next_gain(controller *c)
 static void forget_prepared(controller *c)
 {
     c->next_prepared = false;
+    c->prepared_kind = NEXT_NONE;
     g_clear_pointer(&c->prepared_uri, g_free);
     track_gain_clear(&c->next_gain);
 }
@@ -560,6 +595,46 @@ static void close_track(controller *c, end_reason reason)
 }
 
 /*
+ * Co gra po bieżącym. `automatic`: utwór sam się skończył (next i błąd pliku nie
+ * powtarzają jednego utworu). *index ma sens poza NEXT_NONE; przy NEXT_WRAP to
+ * pozycja w kolejce sprzed nowego obiegu (begin_cycle).
+ */
+static next_kind next_target(controller *c, bool automatic, int64_t *index)
+{
+    const int64_t current = queue_index(c->q);
+    const int64_t length = (int64_t)queue_length(c->q);
+    if (automatic && c->repeat == PROTOCOL_REPEAT_ONE && current >= 0) {
+        *index = current;
+        return NEXT_REPEAT;
+    }
+    *index = current + 1;
+    if (*index < length)
+        return NEXT_STEP;
+    if (c->repeat != PROTOCOL_REPEAT_ALL || length == 0)
+        return NEXT_NONE;
+    *index = 0;
+    if (queue_shuffled(c->q)) {
+        /* Raz na koniec obiegu: przygotowany do gapless musi być tym, który zagra. */
+        if (c->wrap_from != current || c->wrap_version != queue_version(c->q)) {
+            c->wrap_first = queue_pick_first(c->q, c->rand);
+            c->wrap_from = current;
+            c->wrap_version = queue_version(c->q);
+        }
+        *index = c->wrap_first;
+    }
+    return NEXT_WRAP;
+}
+
+/* Bieżącą pozycją zostaje pierwsza nowego obiegu; w trybie losowym nowa kolejność. */
+static void begin_cycle(controller *c, int64_t first)
+{
+    if (!queue_shuffled(c->q) || queue_shuffle_from(c->q, first, c->rand) != QUEUE_OK)
+        queue_jump(c->q, 0);
+    c->wrap_from = -1;
+    c->track_dirty = true; /* kolejka z jednym utworem: indeks ten sam */
+}
+
+/*
  * Gapless: daje odtwarzaczowi następny utwór kolejki, żeby zagrał go bez
  * przerwy. Odmowa (inny format, plik nie do otwarcia, za późno) nie jest
  * błędem: koniec utworu przejdzie wtedy zwyczajnie przez start_from().
@@ -572,17 +647,25 @@ static void prepare_next(controller *c)
         refresh_next_gain(c);
         return;
     }
-    const char *uri = queue_at(c->q, queue_index(c->q) + 1);
+    int64_t index = -1;
+    const next_kind kind = next_target(c, true, &index);
+    /* Pusty plik nie powtarza się sam: o tym, czy grać dalej, decyduje tick(). */
+    if (c->total_frames == 0 && kind != NEXT_STEP)
+        return;
+    const char *uri = kind != NEXT_NONE ? queue_at(c->q, index) : NULL;
     char *path = NULL;
     if (uri == NULL || protocol_uri_to_path(uri, &path) != PROTOCOL_OK)
         return;
     player_gain gain;
-    gain_begin(c, &c->next_gain, queue_index(c->q) + 1, &gain);
+    gain_begin(c, &c->next_gain, index, &gain);
     c->next_prepared = player_set_next(c->pl, path, &gain) == PLAYER_OK;
-    if (c->next_prepared)
+    if (c->next_prepared) {
         c->prepared_uri = g_strdup(uri);
-    else
+        c->prepared_kind = kind;
+        c->prepared_index = index;
+    } else {
         track_gain_clear(&c->next_gain);
+    }
     g_free(path);
 }
 
@@ -621,7 +704,13 @@ static bool sync_transition(controller *c, end_reason reason)
     c->last_pos = 0;
     account(c, &st);
 
-    queue_jump(c->q, queue_index(c->q) + 1);
+    c->failed_in_a_row = c->total_frames == 0 ? c->failed_in_a_row + 1 : 0;
+    if (c->prepared_kind == NEXT_WRAP)
+        begin_cycle(c, c->prepared_index);
+    else if (c->prepared_kind == NEXT_REPEAT)
+        c->track_dirty = true; /* to samo miejsce, nowe odtworzenie */
+    else
+        queue_jump(c->q, queue_index(c->q) + 1);
     logfile_write(LOGFILE_INFO, "utwór %lld bez przerwy: %s", (long long)queue_index(c->q) + 1,
                   queue_current(c->q));
     c->info_valid = true;
@@ -715,12 +804,14 @@ static void end_of_queue(controller *c, end_reason reason)
 {
     close_track(c, reason);
     set_index(c, -1);
+    c->failed_in_a_row = 0;
     c->state = PROTOCOL_STATE_STOPPED;
 }
 
 /*
  * Zaczyna odtwarzanie (albo pauzę na początku utworu) od pozycji `index`.
- * Utwór, którego nie da się otworzyć, jest pomijany i próbowany jest następny.
+ * Utwór, którego nie da się otworzyć, jest pomijany i próbowany jest następny
+ * (przy powtarzaniu wszystkiego także od początku, ale każda pozycja raz).
  *
  * Zwraca 0, START_END (nic się nie otworzyło: koniec kolejki) albo kod błędu
  * player.h, po którym nie ma sensu próbować dalej (wyjście audio, pamięć) —
@@ -731,7 +822,13 @@ static int start_from(controller *c, int64_t index, bool playing, end_reason rea
     close_track(c, reason);
 
     const int64_t length = (int64_t)queue_length(c->q);
-    for (int64_t i = index; i < length; i++) {
+    int64_t i = index;
+    for (int64_t tries = 0; tries < length; tries++, i++) {
+        if (i >= length) {
+            if (c->repeat != PROTOCOL_REPEAT_ALL)
+                break;
+            i = 0;
+        }
         set_index(c, i);
         const int rc = open_current(c, playing);
         if (rc == PLAYER_OK) {
@@ -751,6 +848,27 @@ static int start_from(controller *c, int64_t index, bool playing, end_reason rea
 
     end_of_queue(c, reason);
     return START_END;
+}
+
+/*
+ * Zwyczajne przejście (bez przygotowanego) do wyniku next_target(). Bieżący
+ * kończy się z `reason`, zanim nowy obieg ruszy kolejkę.
+ */
+static int go_to(controller *c, next_kind kind, int64_t index, bool playing, end_reason reason)
+{
+    if (kind == NEXT_NONE) {
+        end_of_queue(c, reason);
+        return 0;
+    }
+    if (kind == NEXT_WRAP) {
+        close_track(c, reason);
+        begin_cycle(c, index);
+        c->info_valid = false;
+        index = 0;
+    }
+    /* Nowe odtworzenie, choćby na tej samej pozycji (powtórzenie, reszta kolejki zepsuta). */
+    c->track_dirty = true;
+    return start_from(c, index, playing, reason);
 }
 
 static void report_start(protocol_response *resp, int rc)
@@ -849,30 +967,37 @@ static void cmd_next(controller *c, protocol_response *resp)
     /* Utwór mógł właśnie przejść sam: wtedy "next" liczy się od nowego. */
     sync_transition(c, END_COMPLETED);
 
-    const int64_t target = queue_index(c->q) + 1;
-    if (target >= length) {
+    int64_t target = -1;
+    const next_kind kind = next_target(c, false, &target);
+    if (kind == NEXT_NONE) {
         end_of_queue(c, END_SKIPPED);
         return;
     }
     if (c->state == PROTOCOL_STATE_STOPPED) {
-        set_index(c, target);
+        if (kind == NEXT_WRAP) {
+            begin_cycle(c, target);
+            c->info_valid = false;
+        } else {
+            set_index(c, target);
+        }
         return;
     }
 
     /* Następny przygotowany: przeskok w tym samym odtwarzaczu, bez otwierania karty. */
-    if (c->next_prepared) {
-        const int64_t index = queue_index(c->q);
+    if (c->next_prepared && c->prepared_kind != NEXT_REPEAT) {
         account_now(c);
         if (player_skip_to_next(c->pl) == PLAYER_OK) {
             sync_transition(c, END_SKIPPED);
             return;
         }
         /* Przejście nastąpiło samo w tej chwili: jesteśmy już na następnym. */
-        if (sync_transition(c, END_COMPLETED) && queue_index(c->q) == index + 1)
+        if (sync_transition(c, END_COMPLETED))
             return;
         forget_prepared(c);
+    } else {
+        drop_next(c); /* przygotowane powtórzenie: next idzie dalej */
     }
-    report_start(resp, start_from(c, target, c->state == PROTOCOL_STATE_PLAYING, END_SKIPPED));
+    report_start(resp, go_to(c, kind, target, c->state == PROTOCOL_STATE_PLAYING, END_SKIPPED));
 }
 
 static void cmd_prev(controller *c, protocol_response *resp)
@@ -883,7 +1008,8 @@ static void cmd_prev(controller *c, protocol_response *resp)
     }
 
     const int64_t index = queue_index(c->q);
-    const int64_t previous = index > 0 ? index - 1 : 0;
+    const bool wrap = index == 0 && c->repeat == PROTOCOL_REPEAT_ALL;
+    const int64_t previous = wrap ? (int64_t)queue_length(c->q) - 1 : index > 0 ? index - 1 : 0;
     if (c->state == PROTOCOL_STATE_STOPPED) {
         set_index(c, previous);
         return;
@@ -973,19 +1099,23 @@ static bool check_uris(const protocol_command *cmd, protocol_response *resp)
     return true;
 }
 
+static void resync_next(controller *c);
+
 static void cmd_queue_add(controller *c, const protocol_command *cmd, protocol_response *resp)
 {
     /* Najpierw wszystko sprawdzamy: przy błędzie kolejka ma zostać nietknięta. */
     if (!check_uris(cmd, resp))
         return;
+    /* Sprawdzanie plików trwa: przejście w tym czasie liczy się jeszcze przed zmianą. */
+    sync_transition(c, END_COMPLETED);
     if (queue_add(c->q, cmd->uris, cmd->uri_count) != QUEUE_OK) {
         fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
         return;
     }
     resp->result = PROTOCOL_RESULT_QUEUE_ADD;
     resp->added = (int64_t)cmd->uri_count;
-    /* Kolejka rośnie za bieżącym: może teraz mieć następny do zagrania bez przerwy. */
-    prepare_next(c);
+    /* Kolejka rośnie za bieżącym: może teraz mieć (inny) następny do zagrania bez przerwy. */
+    resync_next(c);
 }
 
 /*
@@ -996,9 +1126,14 @@ static void resync_next(controller *c)
 {
     if (c->pl == NULL)
         return;
-    const char *want = queue_at(c->q, queue_index(c->q) + 1);
+    int64_t index = -1;
+    const next_kind kind = next_target(c, true, &index);
+    const char *want = kind != NEXT_NONE ? queue_at(c->q, index) : NULL;
     if (c->next_prepared) {
         if (want != NULL && strcmp(want, c->prepared_uri) == 0) {
+            /* Ten sam plik, ale może inne przejście (powtórzenie albo następny). */
+            c->prepared_kind = kind;
+            c->prepared_index = index;
             refresh_next_gain(c);
             return;
         }
@@ -1009,11 +1144,7 @@ static void resync_next(controller *c)
              * jest skończony, gra to, co teraz stoi za nim (z przerwą).
              */
             forget_prepared(c);
-            const int64_t next = queue_index(c->q) + 1;
-            if (next >= (int64_t)queue_length(c->q))
-                end_of_queue(c, END_COMPLETED);
-            else
-                start_from(c, next, c->state == PROTOCOL_STATE_PLAYING, END_COMPLETED);
+            go_to(c, kind, index, c->state == PROTOCOL_STATE_PLAYING, END_COMPLETED);
             return;
         }
         forget_prepared(c);
@@ -1049,7 +1180,9 @@ static void cmd_queue_insert(controller *c, const protocol_command *cmd, protoco
         return;
     /* Sprawdzanie plików trwa: przejście w tym czasie liczy się jeszcze przed zmianą. */
     sync_transition(c, END_COMPLETED);
-    const int rc = cmd->insert_next
+    const int rc = cmd->insert_mix ? queue_insert_mixed(c->q, (size_t)cmd->position, cmd->uris,
+                                                        cmd->uri_count, c->rand)
+                   : cmd->insert_next
                        ? queue_insert_marked(c->q, (size_t)cmd->position, cmd->uris, cmd->uri_count)
                        : queue_insert(c->q, (size_t)cmd->position, cmd->uris, cmd->uri_count);
     if (rc != QUEUE_OK) {
@@ -1194,11 +1327,16 @@ static void cmd_queue_replace(controller *c, const protocol_command *cmd, protoc
     queue_clear(c->q);
     c->info_valid = false;
     c->state = PROTOCOL_STATE_STOPPED;
-    if (queue_add(c->q, cmd->uris, cmd->uri_count) != QUEUE_OK) {
+    /* Na pustej kolejce włącza sam tryb: podana lista będzie pierwotną kolejnością. */
+    if ((cmd->replace_shuffle && queue_shuffle_on(c->q, c->rand) != QUEUE_OK) ||
+        queue_add(c->q, cmd->uris, cmd->uri_count) != QUEUE_OK) {
         fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
         return;
     }
-    const int rc = start_from(c, cmd->play_index, true, END_STOPPED);
+    /* Tryb losowy: wybrany utwór gra pierwszy, reszta losowo za nim. */
+    const bool front =
+        queue_shuffled(c->q) && queue_shuffle_from(c->q, cmd->play_index, c->rand) == QUEUE_OK;
+    const int rc = start_from(c, front ? 0 : cmd->play_index, true, END_STOPPED);
     report_start(resp, rc);
     /* Nowa kolejka na tym samym indeksie co stara (album B od utworu 1 po albumie A
      * od utworu 1): indeks i info_valid te same, a utwór inny. */
@@ -1218,12 +1356,35 @@ static void cmd_queue_clear(controller *c)
     c->state = PROTOCOL_STATE_STOPPED;
 }
 
+/* Zmiana kolejności pod grającym utworem: gra dalej, zmienia się to, co po nim. */
+static void cmd_set_shuffle(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    if (cmd->enabled == queue_shuffled(c->q))
+        return;
+    const int rc = cmd->enabled ? queue_shuffle_on(c->q, c->rand) : queue_shuffle_off(c->q);
+    if (rc != QUEUE_OK) {
+        fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
+        return;
+    }
+    resync_next(c);
+}
+
+static void cmd_set_repeat(controller *c, const protocol_command *cmd)
+{
+    if (cmd->repeat == c->repeat)
+        return;
+    c->repeat = cmd->repeat;
+    resync_next(c);
+}
+
 static void cmd_status(controller *c, protocol_response *resp)
 {
     resp->result = PROTOCOL_RESULT_STATUS;
     resp->state = c->state;
     resp->position_ms = current_position_ms(c);
     resp->volume = c->volume;
+    resp->shuffle = queue_shuffled(c->q);
+    resp->repeat = c->repeat;
     resp->queue_index = queue_index(c->q);
     resp->queue_length = (int64_t)queue_length(c->q);
     resp->has_track = resp->queue_index >= 0;
@@ -1318,7 +1479,7 @@ static void apply_replaygain(controller *c, bool mode_changed)
         const float current = gain_refresh(c, &c->gain);
         float next = 0.0f;
         if (c->next_prepared) {
-            find_neighbours(c, &c->next_gain, queue_index(c->q) + 1);
+            find_neighbours(c, &c->next_gain, c->prepared_index);
             next = gain_refresh(c, &c->next_gain);
         }
         if (c->pl == NULL || player_set_gains(c->pl, c->track_serial, current, next) == PLAYER_OK)
@@ -1445,6 +1606,12 @@ static void execute(controller *c, const protocol_command *cmd, protocol_respons
     case PROTOCOL_CMD_SET_VOLUME:
         cmd_set_volume(c, cmd, resp);
         break;
+    case PROTOCOL_CMD_SET_SHUFFLE:
+        cmd_set_shuffle(c, cmd, resp);
+        break;
+    case PROTOCOL_CMD_SET_REPEAT:
+        cmd_set_repeat(c, cmd);
+        break;
     case PROTOCOL_CMD_QUEUE_ADD:
         cmd_queue_add(c, cmd, resp);
         break;
@@ -1497,17 +1664,28 @@ static void save_now(controller *c, bool items, gint64 now)
         .has_items = items,
         .uris = items ? queue_uris(c->q) : NULL,
         .next = items ? queue_next_flags(c->q) : NULL,
+        .original = items ? queue_original(c->q) : NULL,
         .count = items ? queue_length(c->q) : 0,
         .queue_index = queue_index(c->q),
         .position_ms = current_position_ms(c),
+        .modes_only = queue_version(c->q) == 0,
+        .shuffle = queue_shuffled(c->q),
+        .repeat = c->repeat,
     };
     c->config.save(c->config.user, &saved);
     if (items) {
         c->saved_version = queue_version(c->q);
         c->save_due = 0;
     }
+    c->saved_shuffle = saved.shuffle;
+    c->saved_repeat = saved.repeat;
     c->saved_index = saved.queue_index;
     c->next_position_save = now + (gint64)CONTROLLER_SAVE_POSITION_MS * 1000;
+}
+
+static bool modes_unsaved(const controller *c)
+{
+    return queue_shuffled(c->q) != c->saved_shuffle || c->repeat != c->saved_repeat;
 }
 
 /*
@@ -1521,6 +1699,10 @@ static void persist(controller *c)
         return;
     const gint64 now = g_get_monotonic_time();
     const uint64_t version = queue_version(c->q);
+    /* Przełączenie losowania zmienia zapis pozycji (original) nawet przy jednej w kolejce. */
+    if (version == c->saved_version && c->save_due == 0 && version > 0 &&
+        queue_shuffled(c->q) != c->saved_shuffle)
+        c->saved_version = c->seen_version = 0;
     if (version != c->seen_version) {
         c->seen_version = version;
         if (version != c->saved_version) {
@@ -1541,7 +1723,7 @@ static void persist(controller *c)
             save_now(c, true, now);
         return;
     }
-    if (stopped_playing || queue_index(c->q) != c->saved_index ||
+    if (stopped_playing || modes_unsaved(c) || queue_index(c->q) != c->saved_index ||
         (c->state == PROTOCOL_STATE_PLAYING && now >= c->next_position_save))
         save_now(c, false, now);
 }
@@ -1573,7 +1755,15 @@ static int64_t frame_of_ms(const controller *c, int64_t ms)
 
 static void restore(controller *c, const restore_data *d)
 {
-    if (queue_load(c->q, d->uris, d->next, d->count, d->index) != QUEUE_OK) {
+    c->repeat = c->saved_repeat = d->repeat;
+    c->saved_shuffle = d->shuffle;
+    if (d->modes_only) {
+        if (d->shuffle)
+            queue_shuffle_on(c->q, c->rand);
+        return;
+    }
+    if (queue_load(c->q, d->uris, d->next, d->original, d->shuffle, d->count, d->index) !=
+        QUEUE_OK) {
         logfile_write(LOGFILE_ERROR, "kolejka: nie da się odtworzyć (brak pamięci)");
         return;
     }
@@ -1612,6 +1802,7 @@ static void restore_data_free(restore_data *d)
         g_free(d->uris[i]);
     g_free(d->uris);
     g_free(d->next);
+    g_free(d->original);
     g_free(d);
 }
 
@@ -1641,12 +1832,18 @@ static void tick(controller *c)
         st.state == PLAYER_ENDED || (st.state == PLAYER_FAILED && st.error != PLAYER_ERR_OUTPUT);
     if (finished) {
         const snapshot before = take_snapshot(c);
-        const int64_t next = queue_index(c->q) + 1;
         const end_reason reason = st.state == PLAYER_ENDED ? END_COMPLETED : END_FAILED;
-        if (next >= (int64_t)queue_length(c->q))
-            end_of_queue(c, reason);
-        else
-            start_from(c, next, true, reason);
+        /*
+         * Powtarzanie nie może kręcić się w kółko po plikach, które od razu padają
+         * albo są puste: po całym obiegu takich kolejka się kończy.
+         */
+        const bool failed = reason == END_FAILED || st.total_frames == 0;
+        c->failed_in_a_row = failed ? c->failed_in_a_row + 1 : 0;
+        int64_t next = -1;
+        next_kind kind = next_target(c, !failed, &next);
+        if (kind == NEXT_WRAP && c->failed_in_a_row >= queue_length(c->q))
+            kind = NEXT_NONE;
+        go_to(c, kind, next, true, reason);
         publish(c, &before);
         return;
     }
@@ -1699,7 +1896,7 @@ static gpointer controller_thread(gpointer data)
                 /* Kolejka i miejsce w utworze do zapamiętania, póki utwór jest otwarty.
                  * Wersja 0: kolejki nikt nie ruszył ani nie odtworzył (restore_queue
                  * wyłączone) — zapamiętana wcześniej zostaje w bazie. */
-                if (c->config.save != NULL && queue_version(c->q) > 0)
+                if (c->config.save != NULL && (queue_version(c->q) > 0 || modes_unsaved(c)))
                     save_now(c, queue_version(c->q) != c->saved_version, g_get_monotonic_time());
                 /* Bez zdarzeń: nikt już nie słucha. Historia dostaje ostatni wpis. */
                 close_track(c, END_STOPPED);
@@ -1792,6 +1989,8 @@ int controller_new(const controller_config *config, controller **out)
     c->duration_ms = -1;
     c->total_frames = -1;
     c->saved_index = -1;
+    c->wrap_from = -1;
+    c->rand = config->shuffle_seed != 0 ? g_rand_new_with_seed(config->shuffle_seed) : g_rand_new();
     c->inbox = g_async_queue_new();
     track_gain_clear(&c->gain);
     track_gain_clear(&c->next_gain);
@@ -1812,7 +2011,8 @@ int controller_new(const controller_config *config, controller **out)
 
 int controller_restore(controller *c, const controller_saved *saved)
 {
-    if (c == NULL || saved == NULL || (saved->uris == NULL && saved->count > 0))
+    if (c == NULL || saved == NULL || (unsigned)saved->repeat >= PROTOCOL_REPEAT_COUNT ||
+        (saved->uris == NULL && saved->count > 0))
         return CONTROLLER_ERR_INVAL;
 
     request *r = g_new0(request, 1);
@@ -1831,6 +2031,11 @@ int controller_restore(controller *c, const controller_saved *saved)
         d->count = i + 1;
         d->next[i] = saved->next != NULL ? saved->next[i] : 0;
     }
+    if (saved->original != NULL && saved->count > 0)
+        d->original = g_memdup2(saved->original, saved->count * sizeof(uint32_t));
+    d->modes_only = saved->modes_only;
+    d->shuffle = saved->shuffle;
+    d->repeat = saved->repeat;
     d->index = saved->queue_index;
     d->position_ms = saved->position_ms;
 
@@ -1907,6 +2112,7 @@ void controller_free(controller *c)
     track_gain_clear(&c->gain);
     track_gain_clear(&c->next_gain);
     queue_free(c->q);
+    g_rand_free(c->rand);
     g_async_queue_unref(c->inbox);
     g_free(c->backend);
     g_free((char *)c->settings.output_device);

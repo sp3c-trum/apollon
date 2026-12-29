@@ -22,6 +22,18 @@ static const gui_shortcut table[] = {
      0,
      GUI_SHORTCUT_SECTION_PLAYBACK,
      N_("Poprzedni utwór")},
+    {"shuffle",
+     {"<Control>s"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     0,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Losowo: włącz albo wyłącz")},
+    {"repeat",
+     {"<Control>r"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     0,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Powtarzaj: wszystko, jeden utwór, wyłączone")},
 
     /* Korekta przesunięcia tekstu: tylko przy widocznym tekście z czasami (M8.2). */
     {"lyrics-shift",

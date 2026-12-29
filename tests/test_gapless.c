@@ -213,6 +213,44 @@ static int test_flac_gapless(void)
     return 0;
 }
 
+/*
+ * Styki z powtarzania: b → a (powtarzaj wszystko: ostatni i pierwszy) oraz a → a
+ * (powtarzaj jeden: ten sam plik po sobie), potem zwykłe a → b. Każda próbka zgodna.
+ */
+static int test_repeat_gapless(void)
+{
+    const char *const next[] = {path_a, path_a, path_b};
+    rec_reset();
+    player *p = NULL;
+    CHECK(player_open(path_b, "null", &p) == PLAYER_OK);
+    player_set_tap(p, on_tap, &rec);
+    CHECK(player_set_next(p, next[0], NULL) == PLAYER_OK);
+    CHECK(player_play(p) == PLAYER_OK);
+    for (unsigned i = 1; i < G_N_ELEMENTS(next); i++) {
+        const gint64 deadline = g_get_monotonic_time() + (gint64)END_TIMEOUT_MS * 1000;
+        while (status_of(p).track_serial < i && g_get_monotonic_time() < deadline)
+            sleep_ms(2);
+        CHECK(status_of(p).track_serial == i);
+        CHECK(player_set_next(p, next[i], NULL) == PLAYER_OK);
+    }
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    CHECK(status_of(p).track_serial == 3 && status_of(p).underruns == 0);
+    player_close(p);
+    p = NULL;
+
+    const size_t split = (size_t)SPLIT * CHANNELS; /* b zaczyna się w szczycie fali */
+    const size_t b = reference_len - split;
+    size_t at = first_nonzero(rec.buf, atomic_load(&rec.len), 0);
+    CHECK(atomic_load(&rec.len) >= at + 2 * reference_len);
+    CHECK(memcmp(rec.buf + at, reference + split, b * sizeof(float)) == 0);
+    at += b;
+    CHECK(memcmp(rec.buf + at, reference, split * sizeof(float)) == 0);
+    at += split;
+    CHECK(common_run(at, 0) >= reference_len);
+    CHECK(silent_from(at + reference_len));
+    return 0;
+}
+
 /* MP3: stratnie, więc bez równości, ale bez ciszy na styku i z dokładną długością. */
 static int test_mp3_gapless(void)
 {
@@ -802,14 +840,14 @@ int main(int argc, char **argv)
     rec.cap = (size_t)RATE * CHANNELS * 6;
     rec.buf = g_new0(float, rec.cap);
 
-    bool failed = test_flac_gapless() != 0 || test_other_format() != 0 || test_too_late() != 0 ||
-                  test_seek_while_feeding() != 0 || test_clear_before_feeding() != 0 ||
-                  test_clear_while_feeding() != 0 || test_skip() != 0 || test_skip_paused() != 0 ||
-                  test_gain_boundary(1.0f) != 0 || test_gain_boundary(0.5f) != 0 ||
-                  test_gain_album() != 0 || test_gain_change() != 0 ||
-                  test_gain_change_at_boundary() != 0 || test_gain_seek() != 0 ||
-                  test_gain_skip() != 0 || test_gain_probe() != 0 ||
-                  test_gain_probe_overridden() != 0 || test_gain_clipping() != 0;
+    bool failed =
+        test_flac_gapless() != 0 || test_repeat_gapless() != 0 || test_other_format() != 0 ||
+        test_too_late() != 0 || test_seek_while_feeding() != 0 ||
+        test_clear_before_feeding() != 0 || test_clear_while_feeding() != 0 || test_skip() != 0 ||
+        test_skip_paused() != 0 || test_gain_boundary(1.0f) != 0 || test_gain_boundary(0.5f) != 0 ||
+        test_gain_album() != 0 || test_gain_change() != 0 || test_gain_change_at_boundary() != 0 ||
+        test_gain_seek() != 0 || test_gain_skip() != 0 || test_gain_probe() != 0 ||
+        test_gain_probe_overridden() != 0 || test_gain_clipping() != 0;
     if (!failed && path_a_mp3 != NULL)
         failed = test_mp3_gapless() != 0;
 

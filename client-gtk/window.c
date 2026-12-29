@@ -1545,6 +1545,29 @@ static gboolean shortcut_prev(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE;
 }
 
+/* Ctrl+S i Ctrl+R nic nie znaczą w polu tekstowym, więc działają także tam. */
+static gboolean shortcut_shuffle(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (dialog_open(win))
+        return FALSE;
+    apollon_playback_controls_toggle_shuffle(apollon_player_bar_get_controls(win->player_bar));
+    return TRUE;
+}
+
+static gboolean shortcut_repeat(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (dialog_open(win))
+        return FALSE;
+    apollon_playback_controls_cycle_repeat(apollon_player_bar_get_controls(win->player_bar));
+    return TRUE;
+}
+
 static gboolean shortcut_find(GtkWidget *widget, GVariant *args, gpointer user)
 {
     (void)args;
@@ -1619,6 +1642,8 @@ static void install_shortcuts(ApollonWindow *win)
         {"play-pause", shortcut_play_pause},
         {"next", shortcut_next},
         {"prev", shortcut_prev},
+        {"shuffle", shortcut_shuffle},
+        {"repeat", shortcut_repeat},
         {"lyrics-shift", shortcut_lyrics_shift},
         {"find", shortcut_find},
         {"escape", shortcut_escape},

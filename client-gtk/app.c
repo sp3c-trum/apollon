@@ -70,6 +70,8 @@ struct _ApollonApp {
     int64_t position_ms, duration_ms;
     int64_t position_at; /* kiedy przyszła position_ms (zegar monotoniczny, ms) */
     int volume;
+    gboolean shuffle;
+    protocol_repeat repeat;
     /* Odpowiedź na status liczy wątek kontrolera, a wysyła wątek sesji: zdarzenia
      * nowsze od niej mogą przyjść wcześniej. Zdarzenie stanu, utworu albo głośności
      * między pytaniem a odpowiedzią = odpowiedź mogła się zestarzeć, pytamy ponownie. */
@@ -198,12 +200,14 @@ static void sync_players(ApollonApp *self, ApollonWindow *win)
     apollon_player_bar_set_track(bar, self->has_track ? &self->track : NULL, item);
     apollon_player_bar_set_position(bar, self->position_ms, self->duration_ms);
     apollon_player_bar_set_volume(bar, self->volume);
+    apollon_player_bar_set_modes(bar, self->shuffle, self->repeat);
     apollon_now_view_set_connected(view, connected);
     apollon_now_view_set_state(view, state);
     /* Bez połączenia albo po końcu kolejki widok sam się zwija. */
     apollon_now_view_set_track(view, track, item);
     apollon_now_view_set_position(view, self->position_ms, self->duration_ms);
     apollon_now_view_set_volume(view, self->volume);
+    apollon_now_view_set_modes(view, self->shuffle, self->repeat);
     /* Ta sama pozycja jeszcze raz (np. po odczycie biblioteki) zegara tekstu nie cofa. */
     ApollonLyricsView *lyrics = apollon_now_view_get_lyrics(view);
     apollon_lyrics_view_set_position(lyrics, self->position_ms, self->position_at);
@@ -248,6 +252,7 @@ static void sync_mini(ApollonApp *self)
         return;
     const gboolean connected = self->state == IPC_ASYNC_CONNECTED;
     apollon_mini_window_set_connected(self->mini, connected);
+    apollon_mini_window_set_modes(self->mini, self->shuffle, self->repeat);
     apollon_mini_window_set_state(self->mini,
                                   connected ? self->play_state : PROTOCOL_STATE_STOPPED);
     apollon_mini_window_set_track(self->mini, self->has_track ? &self->track : NULL);
@@ -565,6 +570,7 @@ static void send_album(void *user, int64_t album_id, char **uris, int play_index
     const protocol_command tmpl = {
         .cmd = action == ALBUM_PLAYER_ADD ? PROTOCOL_CMD_QUEUE_ADD : PROTOCOL_CMD_QUEUE_REPLACE,
         .play_index = play_index,
+        .replace_shuffle = action == ALBUM_PLAYER_SHUFFLE,
     };
     const gui_sender sender = {.send = action == ALBUM_PLAYER_ADD ? sender_send : sender_send_local,
                                .user = self};
@@ -679,6 +685,20 @@ static void on_bar_volume(gpointer source, int volume, gpointer user)
     ipc_async_request(APOLLON_APP(user)->ipc, &cmd, on_command_reply, user);
 }
 
+static void on_bar_shuffle(gpointer source, gboolean on, gpointer user)
+{
+    (void)source;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_SET_SHUFFLE, .enabled = on};
+    ipc_async_request(APOLLON_APP(user)->ipc, &cmd, on_command_reply, user);
+}
+
+static void on_bar_repeat(gpointer source, int mode, gpointer user)
+{
+    (void)source;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_SET_REPEAT, .repeat = (protocol_repeat)mode};
+    ipc_async_request(APOLLON_APP(user)->ipc, &cmd, on_command_reply, user);
+}
+
 /* Wiersz kolejki: play {index}. */
 static void on_play_index(GtkWidget *view, gint64 index, gpointer user)
 {
@@ -694,6 +714,8 @@ static void connect_player(GObject *player, ApollonApp *self)
     g_signal_connect(player, "prev", G_CALLBACK(on_bar_prev), self);
     g_signal_connect(player, "seek", G_CALLBACK(on_bar_seek), self);
     g_signal_connect(player, "set-volume", G_CALLBACK(on_bar_volume), self);
+    g_signal_connect(player, "set-shuffle", G_CALLBACK(on_bar_shuffle), self);
+    g_signal_connect(player, "set-repeat", G_CALLBACK(on_bar_repeat), self);
 }
 
 /* ---- kolejka ----------------------------------------------------------------- */
@@ -978,6 +1000,8 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
         if (!r->has_track)
             self->duration_ms = -1;
         self->volume = r->volume;
+        self->shuffle = r->shuffle;
+        self->repeat = r->repeat;
         self->status_received = TRUE;
         notify_logic_status(&self->notify, r->has_track, r->queue_index, self->current_uri,
                             r->state);
@@ -1009,6 +1033,12 @@ static void player_volume(ApollonWindow *win, ApollonApp *self)
 {
     apollon_player_bar_set_volume(apollon_window_get_player_bar(win), self->volume);
     apollon_now_view_set_volume(apollon_window_get_now_view(win), self->volume);
+}
+
+static void player_modes(ApollonWindow *win, ApollonApp *self)
+{
+    apollon_player_bar_set_modes(apollon_window_get_player_bar(win), self->shuffle, self->repeat);
+    apollon_now_view_set_modes(apollon_window_get_now_view(win), self->shuffle, self->repeat);
 }
 
 static void player_replaygain(ApollonWindow *win, ApollonApp *self)
@@ -1143,6 +1173,14 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->state_events++;
         self->volume = ev->volume;
         each_player(self, player_volume);
+        break;
+    case PROTOCOL_EVENT_MODES_CHANGED:
+        self->state_events++;
+        self->shuffle = ev->shuffle;
+        self->repeat = ev->repeat;
+        each_player(self, player_modes);
+        if (self->mini != NULL)
+            apollon_mini_window_set_modes(self->mini, self->shuffle, self->repeat);
         break;
     case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
         self->state_events++;

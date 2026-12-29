@@ -15,6 +15,7 @@
 #ifndef APOLLON_PLATFORM_MEDIA_SESSION_H
 #define APOLLON_PLATFORM_MEDIA_SESSION_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "platform/error.h"
@@ -27,17 +28,24 @@ typedef enum {
 } platform_media_state;
 
 typedef enum {
+    PLATFORM_MEDIA_REPEAT_OFF,
+    PLATFORM_MEDIA_REPEAT_ALL,
+    PLATFORM_MEDIA_REPEAT_ONE,
+} platform_media_repeat;
+
+typedef enum {
     PLATFORM_MEDIA_BUTTON_PLAY,
     PLATFORM_MEDIA_BUTTON_PAUSE,
     PLATFORM_MEDIA_BUTTON_STOP,
     PLATFORM_MEDIA_BUTTON_NEXT,
     PLATFORM_MEDIA_BUTTON_PREV,
-    PLATFORM_MEDIA_BUTTON_SEEK, /* position_ms: dokąd przewinąć */
+    PLATFORM_MEDIA_BUTTON_SEEK,    /* value: dokąd przewinąć, w ms */
+    PLATFORM_MEDIA_BUTTON_SHUFFLE, /* value: 1 = włącz tryb losowy, 0 = wyłącz */
+    PLATFORM_MEDIA_BUTTON_REPEAT,  /* value: żądany platform_media_repeat */
 } platform_media_button;
 
-/* position_ms ma znaczenie tylko dla PLATFORM_MEDIA_BUTTON_SEEK (inaczej 0). */
-typedef void (*platform_media_command_fn)(void *user, platform_media_button button,
-                                          int64_t position_ms);
+/* value: znaczenie przy przycisku; dla pozostałych 0. */
+typedef void (*platform_media_command_fn)(void *user, platform_media_button button, int64_t value);
 
 typedef struct platform_media_session platform_media_session;
 
@@ -62,6 +70,10 @@ int platform_media_session_set_track(platform_media_session *s, const char *titl
 /* Pozycja i długość utworu; duration_ms < 0 = nieznana (bez paska i przewijania). */
 int platform_media_session_set_timeline(platform_media_session *s, int64_t position_ms,
                                         int64_t duration_ms);
+
+/* Tryby odtwarzania (na początku oba wyłączone). */
+int platform_media_session_set_modes(platform_media_session *s, bool shuffle,
+                                     platform_media_repeat repeat);
 
 /*
  * Ukrywa sesję, czeka na trwające wywołania on_command i zwalnia. Po powrocie

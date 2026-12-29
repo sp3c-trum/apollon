@@ -103,6 +103,19 @@
                               <class name="mini-controls"/>
                             </style>
                             <child>
+                              <object class="GtkToggleButton" id="shuffle_button">
+                                <property name="icon-name">media-playlist-shuffle-symbolic</property>
+                                <property name="valign">center</property>
+                                <property name="tooltip-text" translatable="yes">Losowo: wyłączone</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Losowo: wyłączone</property>
+                                </accessibility>
+                                <style>
+                                  <class name="toggle-icon"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
                               <object class="GtkButton" id="prev_button">
                                 <property name="icon-name">media-skip-backward-symbolic</property>
                                 <property name="tooltip-text" translatable="yes">Poprzedni (Ctrl+←)</property>
@@ -139,6 +152,19 @@
                                 </accessibility>
                                 <style>
                                   <class name="icon-button"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkToggleButton" id="repeat_button">
+                                <property name="icon-name">media-playlist-repeat-symbolic</property>
+                                <property name="valign">center</property>
+                                <property name="tooltip-text" translatable="yes">Powtarzaj: wyłączone</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Powtarzaj: wyłączone</property>
+                                </accessibility>
+                                <style>
+                                  <class name="toggle-icon"/>
                                 </style>
                               </object>
                             </child>

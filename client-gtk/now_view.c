@@ -36,6 +36,7 @@ struct _ApollonNowView {
     GtkImage *cover_placeholder;
     GtkWidget *prev_button, *play_button, *next_button, *mute_button;
     GtkRange *progress_scale, *volume_scale;
+    GtkToggleButton *shuffle_button, *repeat_button;
     GtkLabel *time_label, *duration_label;
 
     ApollonPlaybackControls *controls;
@@ -76,6 +77,8 @@ enum {
     SIGNAL_PREV,
     SIGNAL_SEEK,
     SIGNAL_SET_VOLUME,
+    SIGNAL_SET_SHUFFLE,
+    SIGNAL_SET_REPEAT,
     SIGNAL_PLAY_INDEX,
     SIGNAL_COLLAPSE,
     SIGNAL_OPEN_ALBUM,
@@ -357,6 +360,18 @@ static void forward_lyrics_seek(ApollonNowView *self, gint64 ms)
     g_signal_emit(self, signals[SIGNAL_SEEK], 0, ms);
 }
 
+static void forward_shuffle(ApollonPlaybackControls *c, gboolean on, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_SET_SHUFFLE], 0, on);
+}
+
+static void forward_repeat(ApollonPlaybackControls *c, int mode, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_SET_REPEAT], 0, mode);
+}
+
 static void forward_volume(ApollonPlaybackControls *c, int volume, gpointer user)
 {
     (void)c;
@@ -519,6 +534,12 @@ void apollon_now_view_set_position(ApollonNowView *view, int64_t position_ms, in
 {
     g_return_if_fail(APOLLON_IS_NOW_VIEW(view));
     apollon_playback_controls_set_position(view->controls, position_ms, duration_ms);
+}
+
+void apollon_now_view_set_modes(ApollonNowView *view, gboolean shuffle, protocol_repeat repeat)
+{
+    g_return_if_fail(APOLLON_IS_NOW_VIEW(view));
+    apollon_playback_controls_set_modes(view->controls, shuffle, repeat);
 }
 
 void apollon_now_view_set_volume(ApollonNowView *view, int volume)
@@ -734,6 +755,10 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
         g_signal_new("prev", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL, G_TYPE_NONE, 0);
     signals[SIGNAL_SEEK] = g_signal_new("seek", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                                         G_TYPE_NONE, 1, G_TYPE_INT64);
+    signals[SIGNAL_SET_SHUFFLE] = g_signal_new("set-shuffle", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                                               NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
+    signals[SIGNAL_SET_REPEAT] = g_signal_new("set-repeat", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                                              NULL, G_TYPE_NONE, 1, G_TYPE_INT);
     signals[SIGNAL_SET_VOLUME] = g_signal_new("set-volume", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                                               NULL, G_TYPE_NONE, 1, G_TYPE_INT);
     signals[SIGNAL_PLAY_INDEX] = g_signal_new("play-index", t, G_SIGNAL_RUN_LAST, 0, NULL, NULL,
@@ -783,6 +808,8 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
     BIND(mute_button);
     BIND(progress_scale);
     BIND(volume_scale);
+    BIND(shuffle_button);
+    BIND(repeat_button);
     BIND(time_label);
     BIND(duration_label);
 }
@@ -802,6 +829,8 @@ static void apollon_now_view_init(ApollonNowView *self)
         .prev_button = self->prev_button,
         .play_button = self->play_button,
         .next_button = self->next_button,
+        .shuffle_button = self->shuffle_button,
+        .repeat_button = self->repeat_button,
         .mute_button = self->mute_button,
         .progress_scale = self->progress_scale,
         .volume_scale = self->volume_scale,
@@ -815,6 +844,8 @@ static void apollon_now_view_init(ApollonNowView *self)
     g_signal_connect(self->controls, "prev", G_CALLBACK(forward_prev), self);
     g_signal_connect(self->controls, "seek", G_CALLBACK(on_controls_seek), self);
     g_signal_connect(self->controls, "set-volume", G_CALLBACK(forward_volume), self);
+    g_signal_connect(self->controls, "set-shuffle", G_CALLBACK(forward_shuffle), self);
+    g_signal_connect(self->controls, "set-repeat", G_CALLBACK(forward_repeat), self);
     g_signal_connect(self->controls, "notify::volume-before-mute", G_CALLBACK(on_controls_notify),
                      self);
 

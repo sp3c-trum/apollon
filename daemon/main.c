@@ -575,11 +575,19 @@ static int run_daemon(const daemon_options *o)
         /*
          * Zapamiętana kolejka: kontroler odtwarza ją sam, w pauzie, przed
          * pierwszym poleceniem — serwer rusza od razu, bez czekania na plik.
-         * Bez restore_queue start jest z pustą, a zapis działa dalej.
+         * Bez restore_queue start jest z pustą, a zapis działa dalej. Tryby
+         * (losowo, powtarzaj) wracają zawsze.
          */
-        if (ctx.saved_queue.count > 0 && ctx.settings.restore_queue) {
+        const bool whole = ctx.saved_queue.count > 0 && ctx.settings.restore_queue;
+        if (whole || ctx.saved_queue.shuffle || ctx.saved_queue.repeat != 0) {
             const controller_saved saved = {
-                .has_items = true,
+                .has_items = whole,
+                .modes_only = !whole,
+                .shuffle = ctx.saved_queue.shuffle,
+                .repeat = (unsigned)ctx.saved_queue.repeat < PROTOCOL_REPEAT_COUNT
+                              ? (protocol_repeat)ctx.saved_queue.repeat
+                              : PROTOCOL_REPEAT_OFF,
+                .original = ctx.saved_queue.original,
                 .uris = ctx.saved_queue.uris,
                 .next = ctx.saved_queue.next,
                 .count = ctx.saved_queue.count,

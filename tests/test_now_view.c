@@ -332,6 +332,12 @@ static bool scrollable(void *data)
 
 /* ---- testy -------------------------------------------------------------------- */
 
+static void on_set_repeat(ApollonNowView *view, int mode, gpointer user)
+{
+    (void)view;
+    *(int *)user = mode;
+}
+
 static void on_seek(ApollonNowView *view, gint64 ms, gpointer user)
 {
     (void)view;
@@ -445,6 +451,8 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     ApollonNowView *view = apollon_window_get_now_view(win);
     apollon_player_bar_set_connected(bar, TRUE);
     apollon_now_view_set_connected(view, TRUE);
+    int asked = -1;
+    g_signal_connect(view, "set-repeat", G_CALLBACK(on_set_repeat), &asked);
     gint64 played = -1;
     g_signal_connect(view, "play-index", G_CALLBACK(on_play_index), &played);
     gtk_window_present(GTK_WINDOW(win));
@@ -476,6 +484,18 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     g_signal_emit_by_name(bar, "open-now-playing", FALSE);
     CHECK(is_open(win));
     CHECK(gtk_widget_get_sensitive(child(win, "lyrics_toggle")));
+
+    /* Tryby: stan z demona, klik tylko prosi. */
+    GtkToggleButton *shuffle = GTK_TOGGLE_BUTTON(child(win, "shuffle_button"));
+    GtkToggleButton *repeat = GTK_TOGGLE_BUTTON(child(win, "repeat_button"));
+    CHECK(gtk_widget_get_sensitive(GTK_WIDGET(shuffle)));
+    apollon_now_view_set_modes(view, TRUE, PROTOCOL_REPEAT_ALL);
+    CHECK(gtk_toggle_button_get_active(shuffle) && gtk_toggle_button_get_active(repeat));
+    CHECK(asked == -1);
+    g_signal_emit_by_name(repeat, "clicked");
+    CHECK(asked == PROTOCOL_REPEAT_ONE);
+    apollon_now_view_set_modes(view, FALSE, PROTOCOL_REPEAT_OFF);
+    CHECK(!gtk_toggle_button_get_active(shuffle) && !gtk_toggle_button_get_active(repeat));
 
     /* Etykiety: album dwupłytowy, liczba utworów płyty z bazy, ReplayGain od demona. */
     reads_req r1 = {view, 1};

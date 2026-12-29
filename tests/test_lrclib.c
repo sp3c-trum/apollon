@@ -428,8 +428,11 @@ static int test_limits(void)
     lrclib_free(f.l);
     f.l = open_lrclib(&f, fake_lrclib_url(f.server));
     fake_lrclib_reply(f.server, 200, NULL, SYNCED, 600);
+    const int sent = fake_lrclib_count(f.server);
+    CHECK(lrclib_request(f.l, URI_A, &QUERY, true) == LRCLIB_PENDING);
+    CHECK(wait_count(&f, sent + 1)); /* pierwsze już w drodze, więc kolejka stoi */
     lrclib_answer answer = LRCLIB_PENDING;
-    for (int i = 0; i < LRCLIB_QUEUE_MAX + 2; i++) {
+    for (int i = 0; i < LRCLIB_QUEUE_MAX + 1; i++) {
         char *uri = g_strdup_printf("local:C:/%d.flac", i);
         answer = lrclib_request(f.l, uri, &QUERY, true);
         g_free(uri);

@@ -52,6 +52,8 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_AUDIO_DEVICES] = "audio_devices",
     [PROTOCOL_CMD_LYRICS_GET] = "lyrics_get",
     [PROTOCOL_CMD_LYRICS_SAVE] = "lyrics_save",
+    [PROTOCOL_CMD_SET_SHUFFLE] = "set_shuffle",
+    [PROTOCOL_CMD_SET_REPEAT] = "set_repeat",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -66,6 +68,7 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_SETTINGS_CHANGED] = "settings_changed",
     [PROTOCOL_EVENT_REPLAYGAIN_CHANGED] = "replaygain_changed",
     [PROTOCOL_EVENT_LYRICS_CHANGED] = "lyrics_changed",
+    [PROTOCOL_EVENT_MODES_CHANGED] = "modes_changed",
 };
 
 static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
@@ -83,6 +86,12 @@ static const char *const replaygain_names[PROTOCOL_REPLAYGAIN_COUNT] = {
     [PROTOCOL_REPLAYGAIN_TRACK] = "track",
     [PROTOCOL_REPLAYGAIN_ALBUM] = "album",
     [PROTOCOL_REPLAYGAIN_AUTO] = "auto",
+};
+
+static const char *const repeat_names[PROTOCOL_REPEAT_COUNT] = {
+    [PROTOCOL_REPEAT_OFF] = "off",
+    [PROTOCOL_REPEAT_ALL] = "all",
+    [PROTOCOL_REPEAT_ONE] = "one",
 };
 
 /* USED_NONE to null, nie nazwa. */
@@ -160,6 +169,22 @@ bool protocol_replaygain_mode_from_name(const char *name, protocol_replaygain_mo
     for (int i = 0; name != NULL && i < PROTOCOL_REPLAYGAIN_COUNT; i++) {
         if (strcmp(name, replaygain_names[i]) == 0) {
             *out = (protocol_replaygain_mode)i;
+            return true;
+        }
+    }
+    return false;
+}
+
+const char *protocol_repeat_name(protocol_repeat mode)
+{
+    return name_of(repeat_names, PROTOCOL_REPEAT_COUNT, (unsigned)mode);
+}
+
+bool protocol_repeat_from_name(const char *name, protocol_repeat *out)
+{
+    for (int i = 0; name != NULL && i < PROTOCOL_REPEAT_COUNT; i++) {
+        if (strcmp(name, repeat_names[i]) == 0) {
+            *out = (protocol_repeat)i;
             return true;
         }
     }
@@ -394,11 +419,17 @@ static bool command_valid(const protocol_command *c)
         return in_range(c->position_ms, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_CMD_SET_VOLUME:
         return in_range(c->volume, 0, PROTOCOL_VOLUME_MAX);
+    case PROTOCOL_CMD_SET_SHUFFLE:
+        return true;
+    case PROTOCOL_CMD_SET_REPEAT:
+        return (unsigned)c->repeat < PROTOCOL_REPEAT_COUNT;
     case PROTOCOL_CMD_QUEUE_ADD:
     case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
         return uris_valid(c);
     case PROTOCOL_CMD_QUEUE_INSERT:
         if (c->has_queue_version && !in_range(c->queue_version, 0, PROTOCOL_MAX_ID))
+            return false;
+        if (c->insert_next && c->insert_mix)
             return false;
         return uris_valid(c) && c->has_position && in_range(c->position, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_CMD_QUEUE_REMOVE:
@@ -500,6 +531,7 @@ static bool response_valid(const protocol_response *r)
         return (unsigned)r->state < PROTOCOL_STATE_COUNT &&
                in_range(r->position_ms, 0, PROTOCOL_MAX_ID) &&
                in_range(r->volume, 0, PROTOCOL_VOLUME_MAX) &&
+               (unsigned)r->repeat < PROTOCOL_REPEAT_COUNT &&
                in_range(r->queue_index, -1, PROTOCOL_MAX_ID) &&
                in_range(r->queue_length, 0, PROTOCOL_MAX_ID) &&
                (!r->has_track || track_valid(&r->track));
@@ -569,6 +601,8 @@ static bool event_valid(const protocol_event *e)
                in_range(e->duration_ms, -1, PROTOCOL_MAX_ID);
     case PROTOCOL_EVENT_VOLUME_CHANGED:
         return in_range(e->volume, 0, PROTOCOL_VOLUME_MAX);
+    case PROTOCOL_EVENT_MODES_CHANGED:
+        return (unsigned)e->repeat < PROTOCOL_REPEAT_COUNT;
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
         return scan_valid(&e->scan);
@@ -889,6 +923,16 @@ static int parse_item_ids(yyjson_val *args, protocol_command *c)
 
 /* Opcjonalne "position" (liczba). */
 /* Opcjonalne "queue_version" (strażnik poleceń edycji kolejki). */
+/* Pole opcjonalne: brak = false, a cokolwiek poza true i false to błąd. */
+static int parse_flag(yyjson_val *args, const char *name, bool *out)
+{
+    yyjson_val *v = yyjson_obj_get(args, name);
+    if (v != NULL && !yyjson_is_bool(v))
+        return PROTOCOL_ERR_ARGS;
+    *out = v != NULL && yyjson_get_bool(v);
+    return PROTOCOL_OK;
+}
+
 static int parse_queue_version(yyjson_val *args, protocol_command *c)
 {
     yyjson_val *v = yyjson_obj_get(args, "queue_version");
@@ -1023,6 +1067,21 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
         if (!json_int(yyjson_obj_get(args, "volume"), &c->volume))
             return PROTOCOL_ERR_ARGS;
         break;
+    case PROTOCOL_CMD_SET_SHUFFLE: {
+        yyjson_val *enabled = yyjson_obj_get(args, "enabled");
+        if (!yyjson_is_bool(enabled))
+            return PROTOCOL_ERR_ARGS;
+        c->enabled = yyjson_get_bool(enabled);
+        break;
+    }
+    case PROTOCOL_CMD_SET_REPEAT: {
+        const int mode =
+            json_lookup(yyjson_obj_get(args, "mode"), repeat_names, PROTOCOL_REPEAT_COUNT);
+        if (mode < 0)
+            return PROTOCOL_ERR_ARGS;
+        c->repeat = (protocol_repeat)mode;
+        break;
+    }
     case PROTOCOL_CMD_QUEUE_ADD:
     case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
         rc = parse_queue_add(args, c);
@@ -1033,12 +1092,12 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
             rc = parse_position(args, c);
         if (rc == PROTOCOL_OK)
             rc = parse_queue_version(args, c);
-        if (rc == PROTOCOL_OK) {
-            yyjson_val *next = yyjson_obj_get(args, "next");
-            if (next != NULL && !yyjson_is_bool(next))
-                rc = PROTOCOL_ERR_ARGS;
-            c->insert_next = next != NULL && yyjson_get_bool(next);
-        }
+        if (rc == PROTOCOL_OK)
+            rc = parse_flag(args, "next", &c->insert_next);
+        if (rc == PROTOCOL_OK)
+            rc = parse_flag(args, "mix", &c->insert_mix);
+        if (rc == PROTOCOL_OK && c->insert_next && c->insert_mix)
+            rc = PROTOCOL_ERR_ARGS;
         break;
     case PROTOCOL_CMD_QUEUE_REMOVE:
         /* Albo "indices", albo "from" i "count" — nigdy oba. */
@@ -1064,6 +1123,8 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
         rc = parse_queue_add(args, c);
         if (rc == PROTOCOL_OK && !json_i64(yyjson_obj_get(args, "play_index"), &c->play_index))
             rc = PROTOCOL_ERR_ARGS;
+        if (rc == PROTOCOL_OK)
+            rc = parse_flag(args, "shuffle", &c->replace_shuffle);
         break;
     case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
@@ -1261,6 +1322,19 @@ static int parse_lyrics(yyjson_val *result, protocol_response *r)
     return PROTOCOL_OK;
 }
 
+/* Pola "shuffle" i "repeat" (status, modes_changed). */
+static int parse_modes(yyjson_val *obj, bool *shuffle, protocol_repeat *repeat)
+{
+    yyjson_val *on = yyjson_obj_get(obj, "shuffle");
+    const int mode =
+        json_lookup(yyjson_obj_get(obj, "repeat"), repeat_names, PROTOCOL_REPEAT_COUNT);
+    if (!yyjson_is_bool(on) || mode < 0)
+        return PROTOCOL_ERR_MESSAGE;
+    *shuffle = yyjson_get_bool(on);
+    *repeat = (protocol_repeat)mode;
+    return PROTOCOL_OK;
+}
+
 static int parse_result(yyjson_val *result, protocol_response *r)
 {
     if (yyjson_obj_get(result, "items") != NULL) {
@@ -1312,6 +1386,11 @@ static int parse_result(yyjson_val *result, protocol_response *r)
             !json_int(yyjson_obj_get(result, "volume"), &r->volume) ||
             !json_i64(yyjson_obj_get(result, "queue_index"), &r->queue_index) ||
             !json_i64(yyjson_obj_get(result, "queue_length"), &r->queue_length))
+            return PROTOCOL_ERR_MESSAGE;
+        /* Starszy demon nie zna trybów: brak obu pól = wyłączone. */
+        if ((yyjson_obj_get(result, "shuffle") != NULL ||
+             yyjson_obj_get(result, "repeat") != NULL) &&
+            parse_modes(result, &r->shuffle, &r->repeat) != PROTOCOL_OK)
             return PROTOCOL_ERR_MESSAGE;
         return parse_track_field(yyjson_obj_get(result, "track"), &r->has_track, &r->track);
     }
@@ -1467,6 +1546,9 @@ static int parse_event(yyjson_val *root, protocol_event *e)
     case PROTOCOL_EVENT_VOLUME_CHANGED:
         if (!json_int(yyjson_obj_get(root, "volume"), &e->volume))
             return PROTOCOL_ERR_MESSAGE;
+        break;
+    case PROTOCOL_EVENT_MODES_CHANGED:
+        rc = parse_modes(root, &e->shuffle, &e->repeat);
         break;
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED: {
@@ -1665,6 +1747,12 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
     case PROTOCOL_CMD_SET_VOLUME:
         chk(ok, yyjson_mut_obj_add_int(doc, args, "volume", c->volume));
         break;
+    case PROTOCOL_CMD_SET_SHUFFLE:
+        chk(ok, yyjson_mut_obj_add_bool(doc, args, "enabled", c->enabled));
+        break;
+    case PROTOCOL_CMD_SET_REPEAT:
+        chk(ok, yyjson_mut_obj_add_str(doc, args, "mode", repeat_names[c->repeat]));
+        break;
     case PROTOCOL_CMD_QUEUE_ADD:
     case PROTOCOL_CMD_QUEUE_REPLACE:
     case PROTOCOL_CMD_QUEUE_INSERT:
@@ -1675,10 +1763,14 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
         chk(ok, yyjson_mut_obj_add_val(doc, args, "uris", uris));
         if (c->cmd == PROTOCOL_CMD_QUEUE_REPLACE)
             chk(ok, yyjson_mut_obj_add_int(doc, args, "play_index", c->play_index));
+        if (c->cmd == PROTOCOL_CMD_QUEUE_REPLACE && c->replace_shuffle)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "shuffle", true));
         if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT)
             chk(ok, yyjson_mut_obj_add_int(doc, args, "position", c->position));
         if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT && c->insert_next)
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "next", true));
+        if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT && c->insert_mix)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "mix", true));
         if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT && c->has_queue_version)
             chk(ok, yyjson_mut_obj_add_int(doc, args, "queue_version", c->queue_version));
         break;
@@ -1852,6 +1944,8 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
         chk(ok, yyjson_mut_obj_add_str(doc, result, "state", state_names[r->state]));
         chk(ok, yyjson_mut_obj_add_int(doc, result, "position_ms", r->position_ms));
         chk(ok, yyjson_mut_obj_add_int(doc, result, "volume", r->volume));
+        chk(ok, yyjson_mut_obj_add_bool(doc, result, "shuffle", r->shuffle));
+        chk(ok, yyjson_mut_obj_add_str(doc, result, "repeat", repeat_names[r->repeat]));
         chk(ok, yyjson_mut_obj_add_int(doc, result, "queue_index", r->queue_index));
         chk(ok, yyjson_mut_obj_add_int(doc, result, "queue_length", r->queue_length));
         add_track(doc, result, r->has_track, &r->track, ok);
@@ -1943,6 +2037,10 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
         break;
     case PROTOCOL_EVENT_VOLUME_CHANGED:
         chk(ok, yyjson_mut_obj_add_int(doc, root, "volume", e->volume));
+        break;
+    case PROTOCOL_EVENT_MODES_CHANGED:
+        chk(ok, yyjson_mut_obj_add_bool(doc, root, "shuffle", e->shuffle));
+        chk(ok, yyjson_mut_obj_add_str(doc, root, "repeat", repeat_names[e->repeat]));
         break;
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:

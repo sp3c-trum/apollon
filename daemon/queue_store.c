@@ -16,12 +16,8 @@
 
 /* Zgłoszenie do zapisu: kopia controller_saved. */
 typedef struct {
-    bool has_items;
-    char **uris;
-    uint8_t *next;
-    size_t count;
-    int64_t queue_index;
-    int64_t position_ms;
+    db_queue_part part;
+    db_queue q;
 } item;
 
 /* Znacznik końca kolejki z queue_store_free(); nie jest zwalniany. */
@@ -48,25 +44,21 @@ static void item_free(item *it)
 {
     if (it == NULL || it == &stop_marker)
         return;
-    for (size_t i = 0; i < it->count; i++)
-        g_free(it->uris[i]);
-    g_free(it->uris);
-    g_free(it->next);
+    db_queue_clear(&it->q);
     free(it);
 }
 
 static void write_item(queue_store *s, const item *it)
 {
     const gint64 start = g_get_monotonic_time();
-    const int rc = db_queue_save(s->d, it->has_items, it->uris, it->next, it->count,
-                                 it->queue_index, it->position_ms);
+    const int rc = db_queue_save(s->d, it->part, &it->q);
     if (rc != DB_OK) {
         logfile_write(LOGFILE_ERROR, "kolejka: zapis się nie udał: %s (%s)", db_error_text(rc),
                       db_last_error(s->d));
         return;
     }
-    if (it->has_items)
-        logfile_write(LOGFILE_DEBUG, "kolejka zapisana: %zu poz., %lld ms", it->count,
+    if (it->part == DB_QUEUE_ITEMS)
+        logfile_write(LOGFILE_DEBUG, "kolejka zapisana: %zu poz., %lld ms", it->q.count,
                       (long long)((g_get_monotonic_time() - start) / 1000));
 }
 
@@ -87,7 +79,7 @@ static gpointer store_thread(gpointer data)
                 break;
             }
             count++;
-            if (it->has_items) {
+            if (it->part == DB_QUEUE_ITEMS) {
                 if (items != NULL && items != last)
                     item_free(items);
                 items = it;
@@ -101,8 +93,10 @@ static gpointer store_thread(gpointer data)
         if (last != NULL) {
             if (items != NULL && items != last) {
                 /* Zawartość ze starszego zgłoszenia, stan z najnowszego. */
-                items->queue_index = last->queue_index;
-                items->position_ms = last->position_ms;
+                items->q.queue_index = last->q.queue_index;
+                items->q.position_ms = last->q.position_ms;
+                items->q.shuffle = last->q.shuffle;
+                items->q.repeat = last->q.repeat;
             }
             write_item(s, items != NULL ? items : last);
         }
@@ -168,23 +162,33 @@ void queue_store_save(queue_store *s, const controller_saved *saved)
     item *it = calloc(1, sizeof(*it));
     if (it == NULL)
         return;
-    it->has_items = saved->has_items;
-    it->queue_index = saved->queue_index;
-    it->position_ms = saved->position_ms;
+    it->part = saved->has_items    ? DB_QUEUE_ITEMS
+               : saved->modes_only ? DB_QUEUE_MODES
+                                   : DB_QUEUE_STATE;
+    db_queue *q = &it->q;
+    q->queue_index = saved->queue_index;
+    q->position_ms = saved->position_ms;
+    q->shuffle = saved->shuffle;
+    q->repeat = (int)saved->repeat;
     if (saved->has_items && saved->count > 0) {
-        it->uris = g_try_malloc_n(saved->count, sizeof(char *));
-        it->next = g_try_malloc0(saved->count);
-        if (it->uris == NULL || it->next == NULL) {
+        q->uris = g_try_malloc_n(saved->count, sizeof(char *));
+        q->next = g_try_malloc0(saved->count);
+        if (saved->original != NULL)
+            q->original = g_try_malloc_n(saved->count, sizeof(uint32_t));
+        if (q->uris == NULL || q->next == NULL ||
+            (saved->original != NULL && q->original == NULL)) {
             item_free(it);
             logfile_write(LOGFILE_ERROR, "kolejka: brak pamięci na kopię do zapisu");
             return;
         }
         for (size_t i = 0; i < saved->count; i++) {
-            it->uris[i] = g_strdup(saved->uris[i]);
-            it->count = i + 1;
+            q->uris[i] = g_strdup(saved->uris[i]);
+            q->count = i + 1;
             if (saved->next != NULL)
-                it->next[i] = saved->next[i];
+                q->next[i] = saved->next[i];
         }
+        if (saved->original != NULL)
+            memcpy(q->original, saved->original, saved->count * sizeof(uint32_t));
     }
 
     g_mutex_lock(&s->lock);

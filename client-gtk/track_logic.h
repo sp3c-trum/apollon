@@ -24,9 +24,6 @@ gboolean track_logic_multi_disc(const library_query_album_track *t, size_t n);
  */
 int track_logic_play_index(char *const *uris, const char *uri);
 
-/* Losowa kolejność w miejscu (Fisher–Yates) z generatora `rand`. */
-void track_logic_shuffle(char **uris, GRand *rand);
-
 /*
  * Plakietka formatu albumu: „FLAC 24/96”, „FLAC 16/44.1”, „MP3 320”;
  * najczęstsza wśród utworów (remis: pierwsza w kolejności). Bez kodeka

@@ -185,7 +185,7 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 | Przycisk drugorzędny | `GtkButton` | `.pill .secondary` | tło `raised` |
 | Przycisk ikony | `GtkButton` z ikoną | `.icon-button` | 44 px, okrągły; tło `raised` albo przezroczyste |
 | Play/pauza | `GtkButton` | `.play-button` | biały krąg 44 px (68 px w „Teraz odtwarzane”), ikona `window_bg` |
-| Przełącznik (losowo, powtarzaj) | `GtkToggleButton` | `.toggle-icon` | wył.: `text_muted`; wł.: akcent |
+| Przełącznik (losowo, powtarzaj) | `GtkToggleButton` | `.toggle-icon` | wył.: `text_muted`; wł.: akcent; „jeden utwór” ma ikonę z jedynką. Stan pokazuje wyłącznie to, co potwierdził demon; tooltip i nazwa dla czytnika niosą stan („Powtarzaj: wszystko”), tooltip także skrót (Ctrl+S, Ctrl+R) |
 | Pigułki sortowania | `GtkToggleButton` w grupie (`.linked`) | `.segmented` | grupa na `field_bg`, aktywna: `control` + 600 |
 | Karta albumu | element `GtkGridView` | `.album-card` | najechanie: przyciemnienie `scrim_cover` + okrągły przycisk Odtwórz 44 px w akcencie w prawym dolnym rogu (150 ms); gra teraz: „halo z płyty” — za okładką powoli (8 s) krążą dwa miękkie światła w `accent` i `glow_2` po przeciwnych stronach, jakby spod okładki przeświecała krawędź obracającej się płyty; na pauzie stoją i przygasają (bez plakietki z napisem); brak okładki: tło `field_bg` + ikona nuty |
 | Wiersz utworu | wiersz `GtkColumnView` / `GtkListView` | `.track-row` | najechanie: tło `field_bg`, numer → ikona play; gra teraz: tło `accent_tint`, tytuł i wykonawca w akcencie 600, w miejscu numeru animowane trzy słupki (zatrzymane na pauzie); zaznaczony: tło `raised` + wewnętrzna ramka 1 px `control` |
@@ -410,6 +410,9 @@ gałka jak na pasku odtwarzania — tylko na najechaniu. Pierwsze otwarcie: praw
 róg obszaru roboczego ekranu (nad paskiem zadań). Na pasku odtwarzania przycisk
 „Miniodtwarzacz” (Ctrl+M) przed „Kolejką”.
 
+Od M8.5 rząd przycisków ma pięć pozycji (czego makieta nie pokazuje): losowo, poprzedni,
+play, następny, powtarzaj — przełączniki 36 px po bokach, rozmiar okna bez zmian.
+
 ### Powiadomienie o zmianie utworu (M5)
 Toast systemu: tytuł, w drugiej linii „wykonawca · album” (jak podtytuł paska), okładka
 256 px jako logo. Bez dźwięku (gra muzyka). Tylko gdy żadne okno apollona nie ma fokusu
@@ -465,6 +468,7 @@ Liniowe, grubość ok. 1,8 px, zaokrąglone końce, rozmiar 20 px (16–18 w gę
 22–26 w sterowaniu). Najpierw użyj ikon symbolicznych motywu Adwaita (zmieniają kolor razem
 z tekstem): `media-playback-start/pause-symbolic`, `media-skip-backward/forward-symbolic`,
 `media-playlist-shuffle-symbolic`, `media-playlist-repeat-symbolic`,
+`media-playlist-repeat-song-symbolic`,
 `audio-volume-high-symbolic`, `system-search-symbolic`, `view-grid-symbolic`,
 `folder-music-symbolic`, `view-more-symbolic`, `go-previous-symbolic`. Ikony, których tam
 nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu. Żadnych emoji.

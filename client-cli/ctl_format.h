@@ -48,6 +48,9 @@ char *ctl_format_search_hit(const search_hit *hit);
 /* URI do pokazania człowiekowi: "local:..." jako ścieżka, inne bez zmian. g_free(). */
 char *ctl_display_uri(const char *uri);
 
+/* "wyłączone", "wszystko" albo "jeden utwór". */
+const char *ctl_repeat_text(protocol_repeat mode);
+
 /* Wynik status w kilku liniach (każda zakończona '\n'). g_free(). */
 char *ctl_format_status(const protocol_response *status);
 

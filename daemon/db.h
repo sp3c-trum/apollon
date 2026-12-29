@@ -34,7 +34,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 10
+#define DB_SCHEMA_VERSION 11
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -294,18 +294,24 @@ char *db_key(const char *text);
 typedef struct {
     char **uris;   /* `count` napisów (db_queue_clear zwalnia) */
     uint8_t *next; /* znaczniki „odtwórz następne”, `count` bajtów */
+    /* Tryb losowy: numery w pierwotnej kolejności; NULL poza nim (i gdy w bazie ich brak). */
+    uint32_t *original;
     size_t count;
     int64_t queue_index; /* -1 = brak bieżącego */
     int64_t position_ms;
+    bool shuffle;
+    int repeat; /* protocol_repeat: 0 wyłączone, 1 wszystko, 2 jeden utwór */
 } db_queue;
 
-/*
- * Zapisuje kolejkę w jednej transakcji: zawartość (gdy uris != NULL albo
- * count == 0 przy `items`) i zawsze bieżącą pozycję z miejscem w utworze.
- * `items` == false: tylko stan, zawartość w bazie zostaje.
- */
-int db_queue_save(db *d, bool items, char *const *uris, const uint8_t *next, size_t count,
-                  int64_t queue_index, int64_t position_ms);
+/* Ile zapisać; każdy następny zawiera poprzednie. */
+typedef enum {
+    DB_QUEUE_MODES, /* same tryby: bieżąca pozycja i zawartość w bazie zostają */
+    DB_QUEUE_STATE, /* także bieżąca pozycja i miejsce w utworze */
+    DB_QUEUE_ITEMS, /* także zawartość */
+} db_queue_part;
+
+/* Zapisuje kolejkę w jednej transakcji. */
+int db_queue_save(db *d, db_queue_part part, const db_queue *q);
 
 /*
  * Wczytuje zapamiętaną kolejkę. Bez zapisu: pusta, queue_index -1. Indeks

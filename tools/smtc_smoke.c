@@ -27,6 +27,8 @@ typedef struct {
     platform_media_session *session;
     bool playing;
     int64_t position_ms; /* w chwili position_at */
+    bool shuffle;
+    int64_t repeat;
     int64_t position_at; /* g_get_monotonic_time() / 1000 */
 } smoke;
 
@@ -45,6 +47,10 @@ static const char *button_name(platform_media_button b)
         return "prev";
     case PLATFORM_MEDIA_BUTTON_SEEK:
         return "seek";
+    case PLATFORM_MEDIA_BUTTON_SHUFFLE:
+        return "losowo";
+    case PLATFORM_MEDIA_BUTTON_REPEAT:
+        return "powtarzaj (0 nie, 1 wszystko, 2 jeden)";
     default:
         return "?";
     }
@@ -64,14 +70,11 @@ static int64_t position_now(const smoke *s)
 }
 
 /* Z wątku systemu: tylko wypisuje i ustawia stan próbnej sesji (settery nie blokują). */
-static void on_command(void *user, platform_media_button button, int64_t position_ms)
+static void on_command(void *user, platform_media_button button, int64_t value)
 {
     smoke *s = user;
     g_mutex_lock(&s->lock);
-    if (button == PLATFORM_MEDIA_BUTTON_SEEK)
-        printf("przycisk: seek %lld ms\n", (long long)position_ms);
-    else
-        printf("przycisk: %s\n", button_name(button));
+    printf("przycisk: %s %lld\n", button_name(button), (long long)value);
     fflush(stdout);
 
     switch (button) {
@@ -92,9 +95,17 @@ static void on_command(void *user, platform_media_button button, int64_t positio
         platform_media_session_set_state(s->session, PLATFORM_MEDIA_STOPPED);
         break;
     case PLATFORM_MEDIA_BUTTON_SEEK:
-        s->position_ms = position_ms;
+        s->position_ms = value;
         s->position_at = now_ms();
-        platform_media_session_set_timeline(s->session, position_ms, DURATION_MS);
+        platform_media_session_set_timeline(s->session, value, DURATION_MS);
+        break;
+    case PLATFORM_MEDIA_BUTTON_SHUFFLE:
+    case PLATFORM_MEDIA_BUTTON_REPEAT:
+        if (button == PLATFORM_MEDIA_BUTTON_SHUFFLE)
+            s->shuffle = value != 0;
+        else
+            s->repeat = value;
+        platform_media_session_set_modes(s->session, s->shuffle, (platform_media_repeat)s->repeat);
         break;
     default:
         break;

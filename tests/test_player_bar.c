@@ -157,6 +157,9 @@ typedef struct {
     int64_t last_seek;
     int last_volume;
     int64_t last_album;
+    int shuffles, repeats;
+    gboolean last_shuffle;
+    int last_repeat;
 } counts;
 
 static void on_play_pause(ApollonPlayerBar *b, gpointer u)
@@ -196,8 +199,25 @@ static void on_open_album(ApollonPlayerBar *b, gint64 id, gpointer u)
     c->last_album = id;
 }
 
+static void on_shuffle(ApollonPlayerBar *b, gboolean on, gpointer u)
+{
+    (void)b;
+    counts *c = u;
+    c->shuffles++;
+    c->last_shuffle = on;
+}
+static void on_repeat(ApollonPlayerBar *b, int mode, gpointer u)
+{
+    (void)b;
+    counts *c = u;
+    c->repeats++;
+    c->last_repeat = mode;
+}
+
 static void connect_counts(ApollonPlayerBar *bar, counts *c)
 {
+    g_signal_connect(bar, "set-shuffle", G_CALLBACK(on_shuffle), c);
+    g_signal_connect(bar, "set-repeat", G_CALLBACK(on_repeat), c);
     g_signal_connect(bar, "play-pause", G_CALLBACK(on_play_pause), c);
     g_signal_connect(bar, "next", G_CALLBACK(on_next), c);
     g_signal_connect(bar, "prev", G_CALLBACK(on_prev), c);
@@ -248,6 +268,69 @@ static void click(gpointer button)
     g_signal_emit_by_name(button, "clicked");
 }
 
+/* Przycisk trybu: wciśnięty albo nie, etykieta i początek tooltipu, ikona. */
+static bool mode_shown(ApollonPlayerBar *bar, const char *name, bool on, const char *text,
+                       const char *icon)
+{
+    GtkWidget *b = GTK_WIDGET(bar_child(bar, name));
+    char *err =
+        gtk_test_accessible_check_property(GTK_ACCESSIBLE(b), GTK_ACCESSIBLE_PROPERTY_LABEL, text);
+    const char *tip = gtk_widget_get_tooltip_text(b);
+    const bool ok = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(b)) == on && err == NULL &&
+                    tip != NULL && g_str_has_prefix(tip, text) &&
+                    g_strcmp0(gtk_button_get_icon_name(GTK_BUTTON(b)), icon) == 0;
+    if (!ok)
+        fprintf(stderr, "%s: tooltip „%s”, etykieta %s, ikona %s\n", name, tip,
+                err != NULL ? err : "zgodna", gtk_button_get_icon_name(GTK_BUTTON(b)));
+    g_free(err);
+    return ok;
+}
+
+#define SHUFFLE_ICON "media-playlist-shuffle-symbolic"
+#define REPEAT_ICON "media-playlist-repeat-symbolic"
+
+/* Losowo i powtarzaj: klik tylko prosi, stan zmienia dopiero demon. */
+static bool test_modes(ApollonPlayerBar *bar, counts *c)
+{
+    bool ok = false;
+    GtkToggleButton *shuffle = GTK_TOGGLE_BUTTON(bar_child(bar, "shuffle_button"));
+    GtkToggleButton *repeat = GTK_TOGGLE_BUTTON(bar_child(bar, "repeat_button"));
+    CHECK(gtk_widget_get_sensitive(GTK_WIDGET(shuffle)));
+    CHECK(gtk_widget_get_sensitive(GTK_WIDGET(repeat)));
+    CHECK(mode_shown(bar, "shuffle_button", false, "Losowo: wyłączone", SHUFFLE_ICON));
+    CHECK(mode_shown(bar, "repeat_button", false, "Powtarzaj: wyłączone", REPEAT_ICON));
+
+    /* Klik: jedna prośba, przycisk bez zmian. */
+    click(shuffle);
+    CHECK(c->shuffles == 1 && c->last_shuffle);
+    CHECK(mode_shown(bar, "shuffle_button", false, "Losowo: wyłączone", SHUFFLE_ICON));
+    apollon_player_bar_set_modes(bar, TRUE, PROTOCOL_REPEAT_OFF);
+    CHECK(mode_shown(bar, "shuffle_button", true, "Losowo: włączone", SHUFFLE_ICON));
+    CHECK(c->shuffles == 1); /* stan z demona nie wysyła polecenia */
+    click(shuffle);
+    CHECK(c->shuffles == 2 && !c->last_shuffle && gtk_toggle_button_get_active(shuffle));
+
+    /* Powtarzaj: wyłączone → wszystko → jeden → wyłączone. */
+    click(repeat);
+    CHECK(c->repeats == 1 && c->last_repeat == PROTOCOL_REPEAT_ALL);
+    CHECK(!gtk_toggle_button_get_active(repeat));
+    apollon_player_bar_set_modes(bar, TRUE, PROTOCOL_REPEAT_ALL);
+    CHECK(mode_shown(bar, "repeat_button", true, "Powtarzaj: wszystko", REPEAT_ICON));
+    click(repeat);
+    CHECK(c->repeats == 2 && c->last_repeat == PROTOCOL_REPEAT_ONE);
+    apollon_player_bar_set_modes(bar, TRUE, PROTOCOL_REPEAT_ONE);
+    CHECK(mode_shown(bar, "repeat_button", true, "Powtarzaj: jeden utwór",
+                     "media-playlist-repeat-song-symbolic"));
+    click(repeat);
+    CHECK(c->repeats == 3 && c->last_repeat == PROTOCOL_REPEAT_OFF);
+    apollon_player_bar_set_modes(bar, FALSE, PROTOCOL_REPEAT_OFF);
+    CHECK(mode_shown(bar, "repeat_button", false, "Powtarzaj: wyłączone", REPEAT_ICON));
+    CHECK(c->shuffles == 2 && c->repeats == 3);
+    ok = true;
+out:
+    return ok;
+}
+
 /* ---- pasek ------------------------------------------------------------------ */
 
 static void test_bar(ApollonLibrary *lib, cover_cache *covers)
@@ -274,9 +357,8 @@ static void test_bar(ApollonLibrary *lib, cover_cache *covers)
     CHECK(g_strcmp0(page_of(bar), "empty") == 0);
     CHECK(!gtk_widget_has_css_class(GTK_WIDGET(bar), "offline"));
     CHECK(gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "play_button"))));
-    /* Losowo i powtarzaj czekają na demona; kolejka to przełącznik panelu okna (M6.5). */
-    CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "shuffle_button"))));
-    CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "repeat_button"))));
+    CHECK(test_modes(bar, &c));
+    /* Kolejka to przełącznik panelu okna (M6.5). */
     CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "lyrics_button")))); /* bez utworu */
     CHECK(GTK_IS_TOGGLE_BUTTON(bar_child(bar, "queue_button")));
     CHECK(g_strcmp0(gtk_actionable_get_action_name(GTK_ACTIONABLE(bar_child(bar, "queue_button"))),
@@ -595,6 +677,13 @@ static void test_window(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlay
     /* Ctrl+→/← poza polem. */
     CHECK(press(win, next, list) && c.next == 1);
     CHECK(press(win, prev, list) && c.prev == 1);
+
+    /* Ctrl+S i Ctrl+R: prośba do demona, także z pola wyszukiwania. */
+    GtkShortcutAction *shuffle = shortcut_action(sc, "<Control>s");
+    GtkShortcutAction *repeat = shortcut_action(sc, "<Control>r");
+    CHECK(shuffle != NULL && repeat != NULL);
+    CHECK(press(win, shuffle, list) && c.shuffles == 1 && c.last_shuffle);
+    CHECK(press(win, repeat, search) && c.repeats == 1 && c.last_repeat == PROTOCOL_REPEAT_ALL);
 
     /* Ctrl+F: fokus w polu wyszukiwania. */
     CHECK(press(win, find, list) && focus_in(search));

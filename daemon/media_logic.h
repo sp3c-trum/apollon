@@ -41,6 +41,10 @@ typedef struct {
 
     bool state;
     platform_media_state state_value;
+
+    bool modes;
+    bool shuffle;
+    platform_media_repeat repeat;
 } media_actions;
 
 typedef struct media_logic media_logic;
@@ -54,8 +58,9 @@ int media_logic_event(media_logic *ml, const protocol_event *ev, int64_t now_ms,
 
 /*
  * Przycisk nakładki (albo klawisz multimedialny) -> polecenie kontrolera.
- * *out bez napisów do zwalniania. Seek przed początek idzie jako 0.
+ * `value` jak w platform/media_session.h. *out bez napisów do zwalniania.
+ * Seek przed początek idzie jako 0.
  */
-int media_logic_command(platform_media_button button, int64_t position_ms, protocol_command *out);
+int media_logic_command(platform_media_button button, int64_t value, protocol_command *out);
 
 #endif

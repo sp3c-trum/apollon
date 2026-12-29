@@ -357,6 +357,26 @@ static int test_control(const char *tmp_dir)
     CHECK(FAILS(name, 2, "od 0 do 100", "volume", "101"));
     CHECK(STATUS_HAS(name, "głośność:  40"));
 
+    /* Tryby: bez argumentu pokazuje, jak volume; zmiana widoczna w status. */
+    CHECK(CTL(name, &out, NULL, "shuffle") == 0);
+    CHECK(strcmp(g_strstrip(out), "off") == 0);
+    g_clear_pointer(&out, g_free);
+    CHECK(OK(name, "shuffle", "on"));
+    CHECK(OK(name, "repeat", "one"));
+    CHECK(CTL(name, &out, NULL, "shuffle") == 0);
+    CHECK(strcmp(g_strstrip(out), "on") == 0);
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "repeat") == 0);
+    CHECK(strcmp(g_strstrip(out), "one") == 0);
+    g_clear_pointer(&out, g_free);
+    CHECK(STATUS_HAS(name, "losowo:    włączone", "powtarzaj: jeden utwór"));
+    CHECK(OK(name, "repeat", "all"));
+    CHECK(STATUS_HAS(name, "powtarzaj: wszystko"));
+    CHECK(FAILS(name, 2, "on", "shuffle", "tak"));
+    CHECK(FAILS(name, 2, "off", "repeat", "dwa"));
+    CHECK(OK(name, "shuffle", "off"));
+    CHECK(OK(name, "repeat", "off"));
+
     /* add nie zmienia stanu ani bieżącego utworu. */
     CHECK(OK(name, "add", audio_short));
     CHECK(STATUS_HAS(name, "stan:      pauza", "kolejka:   1/3"));
@@ -429,9 +449,10 @@ static int test_watch(void)
     watch = spawn_watch(name, &in);
     CHECK(watch != NULL);
 
-    /* Na starcie stan wyjściowy; jego ostatnia linia to głośność. */
+    /* Na starcie stan wyjściowy; jego ostatnia linia to tryb powtarzania. */
     CHECK(read_until(in, "stan:      zatrzymany", 10));
     CHECK(read_until(in, "głośność:  100", 10));
+    CHECK(read_until(in, "powtarzaj: wyłączone", 10));
 
     CHECK(OK(name, "play", audio_tiny, audio_short));
     CHECK(read_until(in, "sine_mono_48.flac (0:00)", 20));
@@ -444,6 +465,10 @@ static int test_watch(void)
 
     CHECK(OK(name, "volume", "30"));
     CHECK(read_until(in, "głośność: 30", 10));
+    CHECK(OK(name, "shuffle", "on"));
+    CHECK(read_until(in, "losowo: włączone, powtarzaj: wyłączone", 10));
+    CHECK(OK(name, "repeat", "all"));
+    CHECK(read_until(in, "losowo: włączone, powtarzaj: wszystko", 10));
 
     /* quit kończy demona, a watch razem z nim. */
     CHECK(OK(name, "quit"));

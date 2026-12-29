@@ -67,33 +67,6 @@ static void test_queue(void)
     CHECK(track_logic_play_index(uris, "local:x") == 0);
     CHECK(track_logic_play_index(uris, NULL) == 0);
     CHECK(track_logic_play_index(NULL, "local:a") == 0);
-
-    /* Losowo: zawsze permutacja; różne ziarna dają różne kolejności. */
-    GRand *rand = g_rand_new_with_seed(7);
-    int differ = 0;
-    for (int round = 0; round < 20; round++) {
-        char **list = g_new0(char *, 9);
-        for (int i = 0; i < 8; i++)
-            list[i] = g_strdup_printf("%d", i);
-        track_logic_shuffle(list, rand);
-        bool seen[8] = {false};
-        bool moved = false;
-        for (int i = 0; i < 8; i++) {
-            const int k = atoi(list[i]);
-            CHECK(k >= 0 && k < 8 && !seen[k]);
-            if (k >= 0 && k < 8)
-                seen[k] = true;
-            moved |= k != i;
-        }
-        differ += moved;
-        CHECK(list[8] == NULL);
-        g_strfreev(list);
-    }
-    CHECK(differ >= 19);
-    char *empty[] = {NULL};
-    track_logic_shuffle(empty, rand);
-    track_logic_shuffle(NULL, rand);
-    g_rand_free(rand);
 }
 
 static void test_badge(void)

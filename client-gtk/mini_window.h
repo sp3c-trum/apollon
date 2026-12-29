@@ -46,6 +46,8 @@ void apollon_mini_window_set_connected(ApollonMiniWindow *win, gboolean connecte
 void apollon_mini_window_set_state(ApollonMiniWindow *win, protocol_state state);
 /* Utwór z demona (NULL = żaden); opis z bazy dochodzi w tle. */
 void apollon_mini_window_set_track(ApollonMiniWindow *win, const protocol_track *track);
+void apollon_mini_window_set_modes(ApollonMiniWindow *win, gboolean shuffle,
+                                   protocol_repeat repeat);
 void apollon_mini_window_set_position(ApollonMiniWindow *win, int64_t position_ms,
                                       int64_t duration_ms);
 /* Główne okno widoczne: „Zamknij miniodtwarzacz”, schowane: „Zamknij apollon”. */
@@ -58,6 +60,8 @@ GtkWidget *apollon_mini_window_get_play_button(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_prev_button(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_next_button(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_expand_button(ApollonMiniWindow *win);
+GtkToggleButton *apollon_mini_window_get_shuffle_button(ApollonMiniWindow *win);
+GtkToggleButton *apollon_mini_window_get_repeat_button(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_pin_button(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_close_button(ApollonMiniWindow *win);
 GtkRange *apollon_mini_window_get_progress(ApollonMiniWindow *win);

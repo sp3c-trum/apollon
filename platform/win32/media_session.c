@@ -43,6 +43,8 @@ typedef __x_ABI_CWindows_CMedia_CIMusicDisplayProperties2 music2_t;
 typedef __x_ABI_CWindows_CMedia_CISystemMediaTransportControlsTimelineProperties timeline_t;
 typedef __x_ABI_CWindows_CMedia_CISystemMediaTransportControlsButtonPressedEventArgs button_args_t;
 typedef __x_ABI_CWindows_CMedia_CIPlaybackPositionChangeRequestedEventArgs seek_args_t;
+typedef __x_ABI_CWindows_CMedia_CIShuffleEnabledChangeRequestedEventArgs shuffle_args_t;
+typedef __x_ABI_CWindows_CMedia_CIAutoRepeatModeChangeRequestedEventArgs repeat_args_t;
 typedef __x_ABI_CWindows_CStorage_CStreams_CIRandomAccessStreamReferenceStatics
     stream_ref_statics_t;
 typedef __x_ABI_CWindows_CStorage_CStreams_CIRandomAccessStreamReference stream_ref_t;
@@ -51,6 +53,10 @@ typedef __FITypedEventHandler_2_Windows__CMedia__CSystemMediaTransportControls_W
     button_handler_t;
 typedef __FITypedEventHandler_2_Windows__CMedia__CSystemMediaTransportControls_Windows__CMedia__CPlaybackPositionChangeRequestedEventArgs
     seek_handler_t;
+typedef __FITypedEventHandler_2_Windows__CMedia__CSystemMediaTransportControls_Windows__CMedia__CShuffleEnabledChangeRequestedEventArgs
+    shuffle_handler_t;
+typedef __FITypedEventHandler_2_Windows__CMedia__CSystemMediaTransportControls_Windows__CMedia__CAutoRepeatModeChangeRequestedEventArgs
+    repeat_handler_t;
 
 #define WM_SESSION_UPDATE (WM_APP + 1)
 #define WM_SESSION_QUIT (WM_APP + 2)
@@ -76,18 +82,18 @@ static void hub_unref(cmd_hub *hub)
         g_free(hub);
 }
 
-static void hub_send(cmd_hub *hub, platform_media_button button, int64_t position_ms)
+static void hub_send(cmd_hub *hub, platform_media_button button, int64_t value)
 {
     AcquireSRWLockShared(&hub->lock);
     if (!hub->closed && hub->on_command != NULL)
-        hub->on_command(hub->user, button, position_ms);
+        hub->on_command(hub->user, button, value);
     ReleaseSRWLockShared(&hub->lock);
 }
 
 /* ---- delegaty (ITypedEventHandler) w C --------------------------------- */
 
 typedef struct {
-    const void *vtbl; /* button_handler_t albo seek_handler_t: musi być pierwsze */
+    const void *vtbl; /* jeden z *_handler_t: musi być pierwsze */
     volatile LONG refs;
     const IID *iid;
     cmd_hub *hub;
@@ -213,6 +219,79 @@ static const struct
             .Invoke = seek_invoke,
 };
 
+static HRESULT STDMETHODCALLTYPE shuffle_query(shuffle_handler_t *self, REFIID riid, void **out)
+{
+    return delegate_query((delegate *)self, riid, out);
+}
+
+static ULONG STDMETHODCALLTYPE shuffle_add_ref(shuffle_handler_t *self)
+{
+    return delegate_add_ref((delegate *)self);
+}
+
+static ULONG STDMETHODCALLTYPE shuffle_release(shuffle_handler_t *self)
+{
+    return delegate_release((delegate *)self);
+}
+
+static HRESULT STDMETHODCALLTYPE shuffle_invoke(shuffle_handler_t *self, smtc_t *sender,
+                                                shuffle_args_t *args)
+{
+    (void)sender;
+    boolean on;
+    if (args != NULL && SUCCEEDED(args->lpVtbl->get_RequestedShuffleEnabled(args, &on)))
+        hub_send(((delegate *)self)->hub, PLATFORM_MEDIA_BUTTON_SHUFFLE, on ? 1 : 0);
+    return S_OK;
+}
+
+static const struct
+    __FITypedEventHandler_2_Windows__CMedia__CSystemMediaTransportControls_Windows__CMedia__CShuffleEnabledChangeRequestedEventArgsVtbl
+        shuffle_vtbl = {
+            .QueryInterface = shuffle_query,
+            .AddRef = shuffle_add_ref,
+            .Release = shuffle_release,
+            .Invoke = shuffle_invoke,
+};
+
+static HRESULT STDMETHODCALLTYPE repeat_query(repeat_handler_t *self, REFIID riid, void **out)
+{
+    return delegate_query((delegate *)self, riid, out);
+}
+
+static ULONG STDMETHODCALLTYPE repeat_add_ref(repeat_handler_t *self)
+{
+    return delegate_add_ref((delegate *)self);
+}
+
+static ULONG STDMETHODCALLTYPE repeat_release(repeat_handler_t *self)
+{
+    return delegate_release((delegate *)self);
+}
+
+static HRESULT STDMETHODCALLTYPE repeat_invoke(repeat_handler_t *self, smtc_t *sender,
+                                               repeat_args_t *args)
+{
+    (void)sender;
+    __x_ABI_CWindows_CMedia_CMediaPlaybackAutoRepeatMode mode;
+    if (args == NULL || FAILED(args->lpVtbl->get_RequestedAutoRepeatMode(args, &mode)))
+        return S_OK;
+    const platform_media_repeat ours =
+        mode == MediaPlaybackAutoRepeatMode_Track  ? PLATFORM_MEDIA_REPEAT_ONE
+        : mode == MediaPlaybackAutoRepeatMode_List ? PLATFORM_MEDIA_REPEAT_ALL
+                                                   : PLATFORM_MEDIA_REPEAT_OFF;
+    hub_send(((delegate *)self)->hub, PLATFORM_MEDIA_BUTTON_REPEAT, ours);
+    return S_OK;
+}
+
+static const struct
+    __FITypedEventHandler_2_Windows__CMedia__CSystemMediaTransportControls_Windows__CMedia__CAutoRepeatModeChangeRequestedEventArgsVtbl
+        repeat_vtbl = {
+            .QueryInterface = repeat_query,
+            .AddRef = repeat_add_ref,
+            .Release = repeat_release,
+            .Invoke = repeat_invoke,
+};
+
 static delegate *delegate_new(const void *vtbl, const IID *iid, cmd_hub *hub)
 {
     delegate *d = g_new0(delegate, 1);
@@ -227,10 +306,12 @@ static delegate *delegate_new(const void *vtbl, const IID *iid, cmd_hub *hub)
 /* ---- sesja ------------------------------------------------------------- */
 
 typedef struct {
-    bool state_dirty, track_dirty, timeline_dirty;
+    bool state_dirty, track_dirty, timeline_dirty, modes_dirty;
     platform_media_state state;
     char *title, *artist, *album, *cover_path;
     int64_t position_ms, duration_ms;
+    bool shuffle;
+    platform_media_repeat repeat;
 } mailbox;
 
 struct platform_media_session {
@@ -249,8 +330,8 @@ typedef struct {
     smtc2_t *smtc2;
     updater_t *updater;
     stream_ref_statics_t *stream_refs;
-    EventRegistrationToken button_token, seek_token;
-    bool button_added, seek_added;
+    EventRegistrationToken button_token, seek_token, shuffle_token, repeat_token;
+    bool button_added, seek_added, shuffle_added, repeat_added;
 } winrt;
 
 static void warn_hr(const char *what, HRESULT hr)
@@ -346,6 +427,28 @@ static int winrt_open(winrt *w, HWND hwnd, cmd_hub *hub)
         if (FAILED(hr))
             warn_hr("add_PlaybackPositionChangeRequested", hr);
         delegate_release(on_seek);
+
+        delegate *on_shuffle = delegate_new(
+            &shuffle_vtbl,
+            &IID___FITypedEventHandler_2_Windows__CMedia__CSystemMediaTransportControls_Windows__CMedia__CShuffleEnabledChangeRequestedEventArgs,
+            hub);
+        hr = w->smtc2->lpVtbl->add_ShuffleEnabledChangeRequested(
+            w->smtc2, (shuffle_handler_t *)on_shuffle, &w->shuffle_token);
+        w->shuffle_added = SUCCEEDED(hr);
+        if (FAILED(hr))
+            warn_hr("add_ShuffleEnabledChangeRequested", hr);
+        delegate_release(on_shuffle);
+
+        delegate *on_repeat = delegate_new(
+            &repeat_vtbl,
+            &IID___FITypedEventHandler_2_Windows__CMedia__CSystemMediaTransportControls_Windows__CMedia__CAutoRepeatModeChangeRequestedEventArgs,
+            hub);
+        hr = w->smtc2->lpVtbl->add_AutoRepeatModeChangeRequested(
+            w->smtc2, (repeat_handler_t *)on_repeat, &w->repeat_token);
+        w->repeat_added = SUCCEEDED(hr);
+        if (FAILED(hr))
+            warn_hr("add_AutoRepeatModeChangeRequested", hr);
+        delegate_release(on_repeat);
     } else {
         w->smtc2 = NULL;
     }
@@ -367,6 +470,10 @@ static void winrt_close(winrt *w)
     if (w->smtc2 != NULL) {
         if (w->seek_added)
             w->smtc2->lpVtbl->remove_PlaybackPositionChangeRequested(w->smtc2, w->seek_token);
+        if (w->shuffle_added)
+            w->smtc2->lpVtbl->remove_ShuffleEnabledChangeRequested(w->smtc2, w->shuffle_token);
+        if (w->repeat_added)
+            w->smtc2->lpVtbl->remove_AutoRepeatModeChangeRequested(w->smtc2, w->repeat_token);
         w->smtc2->lpVtbl->Release(w->smtc2);
     }
     if (w->updater != NULL)
@@ -512,6 +619,21 @@ static void apply_timeline(winrt *w, int64_t position_ms, int64_t duration_ms)
     t->lpVtbl->Release(t);
 }
 
+static void apply_modes(winrt *w, bool shuffle, platform_media_repeat repeat)
+{
+    if (w->smtc2 == NULL)
+        return;
+    const __x_ABI_CWindows_CMedia_CMediaPlaybackAutoRepeatMode mode =
+        repeat == PLATFORM_MEDIA_REPEAT_ONE   ? MediaPlaybackAutoRepeatMode_Track
+        : repeat == PLATFORM_MEDIA_REPEAT_ALL ? MediaPlaybackAutoRepeatMode_List
+                                              : MediaPlaybackAutoRepeatMode_None;
+    HRESULT hr = w->smtc2->lpVtbl->put_ShuffleEnabled(w->smtc2, shuffle);
+    if (SUCCEEDED(hr))
+        hr = w->smtc2->lpVtbl->put_AutoRepeatMode(w->smtc2, mode);
+    if (FAILED(hr))
+        warn_hr("tryby odtwarzania", hr);
+}
+
 static void mailbox_clear_track(mailbox *m)
 {
     g_free(m->title);
@@ -529,6 +651,7 @@ static void apply_pending(platform_media_session *s, winrt *w)
     m = s->box;
     s->box.title = s->box.artist = s->box.album = s->box.cover_path = NULL;
     s->box.state_dirty = s->box.track_dirty = s->box.timeline_dirty = false;
+    s->box.modes_dirty = false;
     g_mutex_unlock(&s->lock);
 
     if (w->smtc != NULL) {
@@ -536,6 +659,8 @@ static void apply_pending(platform_media_session *s, winrt *w)
             apply_track(w, &m);
         if (m.timeline_dirty)
             apply_timeline(w, m.position_ms, m.duration_ms);
+        if (m.modes_dirty)
+            apply_modes(w, m.shuffle, m.repeat);
         if (m.state_dirty)
             apply_state(w, m.state);
     }
@@ -623,6 +748,7 @@ int platform_media_session_new(platform_media_command_fn on_command, void *user,
     s->hub->user = user;
     g_mutex_init(&s->lock);
     s->box.duration_ms = -1;
+    s->box.modes_dirty = true; /* wyłączone: system wie od razu, że tryby są obsługiwane */
     s->thread = g_thread_try_new("media-session", session_thread, s, NULL);
     if (s->thread == NULL) {
         g_mutex_clear(&s->lock);
@@ -672,6 +798,20 @@ int platform_media_session_set_timeline(platform_media_session *s, int64_t posit
     s->box.position_ms = position_ms;
     s->box.duration_ms = duration_ms;
     s->box.timeline_dirty = true;
+    wake_locked(s);
+    g_mutex_unlock(&s->lock);
+    return PLATFORM_OK;
+}
+
+int platform_media_session_set_modes(platform_media_session *s, bool shuffle,
+                                     platform_media_repeat repeat)
+{
+    if (s == NULL || repeat < PLATFORM_MEDIA_REPEAT_OFF || repeat > PLATFORM_MEDIA_REPEAT_ONE)
+        return PLATFORM_ERR_INVAL;
+    g_mutex_lock(&s->lock);
+    s->box.shuffle = shuffle;
+    s->box.repeat = repeat;
+    s->box.modes_dirty = true;
     wake_locked(s);
     g_mutex_unlock(&s->lock);
     return PLATFORM_OK;

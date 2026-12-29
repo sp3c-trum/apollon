@@ -102,6 +102,13 @@ void album_player_read_album_uris(const char *db_path, int64_t album_id, GCancel
 
 /* ---- zlecenia ------------------------------------------------------------ */
 
+/* Lista w swojej kolejności: tasuje demon, stąd tylko pierwszy utwór. */
+static void send_shuffled(album_player *p, int64_t album_id, char **uris)
+{
+    const int first = g_rand_int_range(p->rand, 0, (gint32)g_strv_length(uris));
+    p->ops.send(p->ops.user, album_id, uris, first, ALBUM_PLAYER_SHUFFLE);
+}
+
 static void on_read(char **uris, void *token)
 {
     request *r = token;
@@ -115,8 +122,7 @@ static void on_read(char **uris, void *token)
             p->ops.send(p->ops.user, r->album_id, uris, 0, ALBUM_PLAYER_ADD);
             break;
         case REQ_SHUFFLE:
-            track_logic_shuffle(uris, p->rand);
-            p->ops.send(p->ops.user, r->album_id, uris, 0, ALBUM_PLAYER_REPLACE);
+            send_shuffled(p, r->album_id, uris);
             break;
         case REQ_PLAY:
         default:
@@ -214,10 +220,7 @@ guint64 album_player_shuffle_uris(album_player *p, char *const *uris)
 {
     g_return_val_if_fail(p != NULL && uris != NULL && uris[0] != NULL, 0);
     next_play(p);
-    char **copy = g_strdupv((char **)uris);
-    track_logic_shuffle(copy, p->rand);
-    p->ops.send(p->ops.user, 0, copy, 0, ALBUM_PLAYER_REPLACE);
-    g_strfreev(copy);
+    send_shuffled(p, 0, (char **)uris);
     return p->serial;
 }
 

@@ -178,6 +178,13 @@ int media_logic_event(media_logic *ml, const protocol_event *ev, int64_t now_ms,
     case PROTOCOL_EVENT_POSITION:
         on_position(ml, ev, now_ms, out);
         break;
+    case PROTOCOL_EVENT_MODES_CHANGED:
+        out->modes = true;
+        out->shuffle = ev->shuffle;
+        out->repeat = ev->repeat == PROTOCOL_REPEAT_ALL   ? PLATFORM_MEDIA_REPEAT_ALL
+                      : ev->repeat == PROTOCOL_REPEAT_ONE ? PLATFORM_MEDIA_REPEAT_ONE
+                                                          : PLATFORM_MEDIA_REPEAT_OFF;
+        break;
     default:
         break;
     }
@@ -185,7 +192,7 @@ int media_logic_event(media_logic *ml, const protocol_event *ev, int64_t now_ms,
     return MEDIA_LOGIC_OK;
 }
 
-int media_logic_command(platform_media_button button, int64_t position_ms, protocol_command *out)
+int media_logic_command(platform_media_button button, int64_t value, protocol_command *out)
 {
     if (out == NULL)
         return MEDIA_LOGIC_ERR_INVAL;
@@ -209,7 +216,17 @@ int media_logic_command(platform_media_button button, int64_t position_ms, proto
         break;
     case PLATFORM_MEDIA_BUTTON_SEEK:
         out->cmd = PROTOCOL_CMD_SEEK;
-        out->position_ms = position_ms > 0 ? position_ms : 0;
+        out->position_ms = value > 0 ? value : 0;
+        break;
+    case PLATFORM_MEDIA_BUTTON_SHUFFLE:
+        out->cmd = PROTOCOL_CMD_SET_SHUFFLE;
+        out->enabled = value != 0;
+        break;
+    case PLATFORM_MEDIA_BUTTON_REPEAT:
+        out->cmd = PROTOCOL_CMD_SET_REPEAT;
+        out->repeat = value == PLATFORM_MEDIA_REPEAT_ALL   ? PROTOCOL_REPEAT_ALL
+                      : value == PLATFORM_MEDIA_REPEAT_ONE ? PROTOCOL_REPEAT_ONE
+                                                           : PROTOCOL_REPEAT_OFF;
         break;
     default:
         return MEDIA_LOGIC_ERR_INVAL;

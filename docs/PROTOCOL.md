@@ -181,11 +181,13 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `prev` | — | — |
 | `seek` | `position_ms` (≥ 0) | — |
 | `set_volume` | `volume` (0–100) | — |
+| `set_shuffle` | `enabled` (bool) | — |
+| `set_repeat` | `mode` (`"off"`, `"all"`, `"one"`) | — |
 | `queue_add` | `uris` (niepusta tablica URI) | `added` |
 | `queue_clear` | — | — |
-| `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0) | `added` |
+| `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0), opcjonalnie `shuffle` (bool) | `added` |
 | `queue_list` | opcjonalnie `offset` (≥ 0, domyślnie 0) i `limit` (1–500, domyślnie 100) | strona kolejki, patrz niżej |
-| `queue_insert` | `uris` (niepusta tablica URI), `position` (≥ 0), opcjonalnie `next` (bool) i `queue_version` | `added` |
+| `queue_insert` | `uris` (niepusta tablica URI), `position` (≥ 0), opcjonalnie `next` albo `mix` (bool) i `queue_version` | `added` |
 | `queue_play_next` | `uris` (niepusta tablica URI) | `added` |
 | `queue_remove` | `indices` (niepusta tablica pozycji kolejki, od 0) albo zakres `from` (≥ 0) i `count` (≥ 1); opcjonalnie `queue_version` | — |
 | `queue_move` | `from` (≥ 0), `count` (≥ 1), `to` (≥ 0), opcjonalnie `queue_version` | — |
@@ -220,13 +222,15 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `pause` | Wstrzymuje. | nic nie jest odtwarzane → `bad_state` |
 | `resume` | Wznawia z pauzy. | nic nie jest odtwarzane → `bad_state` |
 | `stop` | Zatrzymuje. Bieżąca pozycja kolejki zostaje, więc następne `play` gra ten sam utwór od początku. | — |
-| `next` | Następny utwór. Stan zostaje: grający gra dalej, wstrzymany czeka na początku nowego utworu, zatrzymany tylko zmienia bieżącą pozycję. Na ostatnim utworze: koniec kolejki. | pusta kolejka → `bad_state` |
-| `prev` | Próg to ustawienie `prev_restart_ms` (domyślnie 3000). Gdy pozycja w bieżącym utworze przekracza próg: ten sam utwór od początku (bez `track_changed`, od razu `position`). Przed progiem, przy progu 0 albo gdy nic nie jest odtwarzane: poprzedni utwór; na pierwszym — ten sam od początku. Stan zostaje jak przy `next`. | pusta kolejka → `bad_state` |
+| `next` | Następny utwór. Stan zostaje: grający gra dalej, wstrzymany czeka na początku nowego utworu, zatrzymany tylko zmienia bieżącą pozycję. Na ostatnim utworze: koniec kolejki, a przy powtarzaniu wszystkiego — pierwszy (patrz „Powtarzaj”). | pusta kolejka → `bad_state` |
+| `prev` | Próg to ustawienie `prev_restart_ms` (domyślnie 3000). Gdy pozycja w bieżącym utworze przekracza próg: ten sam utwór od początku (bez `track_changed`, od razu `position`). Przed progiem, przy progu 0 albo gdy nic nie jest odtwarzane: poprzedni utwór; na pierwszym — ten sam od początku, a przy powtarzaniu wszystkiego — ostatni. Stan zostaje jak przy `next`. | pusta kolejka → `bad_state` |
 | `seek` | Ustawia pozycję w bieżącym utworze; pozycja ponad jego długość oznacza koniec utworu. Od razu wysyła `position`. | nic nie jest odtwarzane albo utworu nie da się przewijać → `bad_state` |
 | `set_volume` | Ustawia głośność; obowiązuje także dla następnych utworów. Po starcie demona: 100. `volume` jest percepcyjne: wzmocnienie próbek = (volume/100)³ (50 ≈ −18 dB, 0 = cisza), więc klient wysyła wartość suwaka bez przeliczania. | wartość spoza 0–100 albo ułamkowa → `bad_args` (nic nie jest przycinane) |
+| `set_shuffle` | Włącza albo wyłącza tryb losowy; zasady w „Losowo”. Bieżący utwór gra dalej bez przerwy. Ta sama wartość: zwykłe `ok` bez zdarzeń. | brak `enabled` albo nie bool → `bad_args` |
+| `set_repeat` | Ustawia powtarzanie; zasady w „Powtarzaj”. Ta sama wartość: zwykłe `ok` bez zdarzeń. | nieznany `mode` → `bad_args` |
 | `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` albo ścieżka względna → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
 | `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
-| `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`; `track_changed` przychodzi zawsze, także gdy `play_index` równa się poprzedniej pozycji. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
+| `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`; `track_changed` przychodzi zawsze, także gdy `play_index` równa się poprzedniej pozycji. W trybie losowym wybrany utwór staje na początku, a reszta losowo za nim. `"shuffle":true` włącza tryb losowy razem z nową kolejką (przycisk „Losowo” albumu); bez tego pola i z `false` tryb się nie zmienia. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
 | `queue_insert` | Wstawia utwory przed pozycję `position` (0 = na początek, długość kolejki = na koniec), nie zaczyna odtwarzania. Bieżący utwór zostaje bieżącym — gdy wstawiono przed nim, rośnie tylko jego `queue_index` (`track_changed` z tym samym utworem). `added` jak w `queue_add`. | `position` za końcem → `bad_args`; adresy i pliki jak w `queue_add`. Przy błędzie nic się nie zmienia. |
 | `queue_play_next` | „Odtwórz następne”: wstawia utwory tuż za bieżącym i za utworami dodanymi wcześniej tym poleceniem, które jeszcze nie grały — kilka kliknięć zagra w kolejności kliknięć. Takie utwory są oznaczone, dopóki bieżący utwór ich nie minie (przejście na nie albo za nie, także `play` z `index` i `next`); `queue_replace` i `queue_clear` kasują oznaczenia razem z kolejką. Bez bieżącego utworu — na początek kolejki. | adresy i pliki jak w `queue_add` |
 | `queue_remove` | Usuwa wskazane pozycje (dowolna kolejność). Pozostałe zachowują kolejność. Usunięcie bieżącego to przejście do pierwszego zachowanego utworu za nim: grający gra dalej (od początku tamtego), wstrzymany czeka w pauzie, zatrzymany tylko zmienia bieżącą pozycję; za nim nic — koniec kolejki. `track_changed` przychodzi także wtedy, gdy nowy bieżący ma ten sam `queue_index`. | pozycja poza kolejką, powtórzona pozycja → `bad_args`; kolejka nietknięta |
@@ -245,7 +249,7 @@ we własnym wątku: nie wstrzymuje odtwarzania ani innych poleceń. Gdy demon ni
 otworzyć bazy biblioteki, dostają `bad_state`.
 
 **Koniec utworu i kolejki.** Gdy utwór dogra do końca, demon gra następny
-(`track_changed`). Za ostatnim utworem — także po `next` na ostatnim — odtwarzanie się
+(`track_changed`). Bez powtarzania za ostatnim utworem — także po `next` na ostatnim — odtwarzanie się
 zatrzymuje i żaden utwór nie jest bieżący: przychodzi `track_changed` z `null` i −1,
 potem `state_changed` ze `stopped`. Następne `play` zaczyna od pierwszego utworu.
 
@@ -256,8 +260,50 @@ Przejście daje tylko `track_changed` (i `position` od zera), bez `state_changed
 Przy innym formacie przejście jest takie samo dla klienta, ale słychać krótką przerwę.
 
 Następny utwór przygotowany do grania bez przerwy jest zawsze tym, który po zmianie
-kolejki (`queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`) stoi za
-bieżącym — demon odwołuje i przygotowuje go od nowa.
+kolejki (`queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`) albo trybu
+(`set_shuffle`, `set_repeat`) stoi za bieżącym — demon odwołuje i przygotowuje go od
+nowa. Powtórzenia (ten sam utwór, początek kolejki po ostatnim) też grają bez przerwy.
+
+**Losowo.** Tasowanie zmienia samą kolejkę (`queue_list`, `queue_changed` z nową
+wersją), a demon pamięta przy każdej pozycji jej miejsce w **pierwotnej kolejności**.
+
+- Włączenie: bieżący i to, co przed nim, zostaje na miejscu; za bieżącym najpierw
+  oznaczone `next` w swojej kolejności, potem reszta losowo.
+- Wyłączenie: cała kolejka wraca do pierwotnej kolejności, bieżący gra dalej na swoim
+  miejscu, a niezagrane oznaczone `next` stoją tuż za nim.
+- Zmiany kolejki w trybie losowym nie tasują jej od nowa:
+
+| Polecenie | Kolejka teraz | Pierwotna kolejność |
+| --- | --- | --- |
+| `queue_add` | na koniec | na koniec |
+| `queue_insert`, `queue_play_next` | w podanym miejscu | tuż za utworem, za którym je wstawiono |
+| `queue_remove` | znika | znika |
+| `queue_move` | przeniesione | bez zmian (po wyłączeniu przeniesienie przepada) |
+| `queue_replace` | utwór `play_index` pierwszy, reszta losowo za nim | nowa lista w podanej kolejności |
+| `queue_clear` | pusta, tryb zostaje | — |
+
+**`mix` w `queue_insert`.** `"mix":true` to dalsza część listy, która nie zmieściła się
+w jednym `queue_replace`: `position` liczy się w pierwotnej kolejności, a w trybie losowym
+nowe utwory trafiają w losowe miejsca za bieżącym i oznaczonymi `next`. Przy wyłączonym
+trybie losowym to zwykłe wstawienie. Razem z `next` → `bad_args`.
+
+**Powtarzaj.**
+
+- `one`: utwór dogrywa do końca i gra od początku. `next` i `prev` przechodzą dalej jak
+  zwykle (tryb zostaje), `next` na ostatnim kończy kolejkę. Utwór, którego nie dało się
+  dograć, nie jest powtarzany: gra następny.
+- `all`: po ostatnim gra pierwszy, także po `next`; `prev` na pierwszym przechodzi na
+  ostatni (gdy zwykły próg nie każe zacząć utworu od początku). Kolejka, w której żaden
+  utwór się nie otwiera, kończy się po jednym pełnym obiegu.
+- Losowo razem z `all`: po ostatnim utworze demon tasuje kolejkę od nowa, a na jej
+  początek daje utwór inny niż właśnie zagrany (gdy taki jest). `queue_changed` przychodzi
+  dopiero w chwili przejścia, przed `track_changed`.
+- Każde powtórzenie to osobne `track_changed` (przy `one` z tym samym `queue_index`)
+  i osobne odsłuchanie w historii.
+
+**Tryby** żyją niezależnie od kolejki: `queue_clear`, `stop` i koniec kolejki ich nie
+zmieniają, a po ponownym uruchomieniu demona wracają — także przy wyłączonym
+`restore_queue`.
 
 **Utwory, których nie da się odtworzyć** (plik uszkodzony, w nieobsługiwanym formacie
 albo usunięty po dodaniu), są pomijane: demon próbuje następnego. Gdy do końca kolejki
@@ -296,6 +342,10 @@ Przykłady:
 {"id":46,"cmd":"queue_insert","args":{"uris":["local:C:/Muzyka/b.mp3"],"position":1,"next":true}}
 {"id":45,"cmd":"queue_move","args":{"from":4,"count":1,"to":2,"queue_version":7}}
 {"id":45,"ok":false,"error":{"code":"conflict","message":"kolejka się zmieniła"}}
+{"id":47,"cmd":"set_shuffle","args":{"enabled":true}}
+{"id":48,"cmd":"set_repeat","args":{"mode":"all"}}
+{"id":49,"cmd":"queue_replace","args":{"uris":["local:C:/Muzyka/Łąka/żółw.flac","local:C:/Muzyka/b.mp3"],"play_index":1,"shuffle":true}}
+{"id":50,"cmd":"queue_insert","args":{"uris":["local:C:/Muzyka/b.mp3"],"position":2,"mix":true}}
 ```
 
 **Strażnik wersji.** `queue_insert`, `queue_remove` i `queue_move` przyjmują opcjonalne
@@ -360,14 +410,18 @@ połączeniu klient traktuje zapamiętaną kolejkę jako nieaktualną, bez wzgl�
 | `state` | napis | `"stopped"`, `"playing"`, `"paused"` |
 | `position_ms` | liczba | pozycja w bieżącym utworze |
 | `volume` | liczba | 0–100 |
+| `shuffle` | bool | tryb losowy |
+| `repeat` | napis | `"off"`, `"all"`, `"one"` |
 | `queue_index` | liczba | pozycja bieżącego utworu w kolejce; −1 = brak |
 | `queue_length` | liczba | liczba utworów w kolejce |
 | `track` | obiekt albo `null` | bieżący utwór |
 
 ```
-{"id":13,"ok":true,"result":{"state":"playing","position_ms":61500,"volume":80,"queue_index":0,"queue_length":2,"track":{"uri":"local:C:/Muzyka/Łąka/żółw.flac","duration_ms":215000,"sample_rate":44100,"channels":2,"bits_per_sample":16,"codec":"flac","replaygain_db":-6.5,"replaygain_mode":"album"}}}
-{"id":13,"ok":true,"result":{"state":"stopped","position_ms":0,"volume":100,"queue_index":-1,"queue_length":0,"track":null}}
+{"id":13,"ok":true,"result":{"state":"playing","position_ms":61500,"volume":80,"shuffle":true,"repeat":"all","queue_index":0,"queue_length":2,"track":{"uri":"local:C:/Muzyka/Łąka/żółw.flac","duration_ms":215000,"sample_rate":44100,"channels":2,"bits_per_sample":16,"codec":"flac","replaygain_db":-6.5,"replaygain_mode":"album"}}}
+{"id":13,"ok":true,"result":{"state":"stopped","position_ms":0,"volume":100,"shuffle":false,"repeat":"off","queue_index":-1,"queue_length":0,"track":null}}
 ```
+
+Klient przyjmuje brak `shuffle` i `repeat` (starszy demon) jak wyłączone.
 
 Zatrzymany demon podaje `position_ms` równe 0. Utwór, który jest bieżący, ale nie był
 jeszcze otwarty (np. po `next` bez odtwarzania), ma w `track` tylko `uri`: `duration_ms`
@@ -564,10 +618,11 @@ Dostają je klienci z `events` równym `true`.
 | `track_changed` | `queue_index`, `track` (obiekt albo `null`) | zmiana bieżącego utworu albo jego danych; `null` i −1, gdy kolejka się skończyła albo została wyczyszczona |
 | `position` | `position_ms`, `duration_ms` | co 250 ms w stanie `playing` oraz od razu po skoku pozycji (`seek`, utwór od początku), także na pauzie |
 | `volume_changed` | `volume` | zmiana głośności |
+| `modes_changed` | `shuffle` (bool), `repeat` (jak w `status`) | zmiana trybu losowego albo powtarzania (`set_shuffle`, `set_repeat`, `queue_replace` z `shuffle`); przed `queue_changed` i przed odpowiedzią |
 | `replaygain_changed` | `replaygain_db`, `replaygain_mode` (jak w `track`) | zmiana wzmocnienia bieżącego utworu bez zmiany utworu: po `settings_set` (za `settings_changed`, przed odpowiedzią) albo gdy demon przeczytał tagi pliku spoza biblioteki, chwilę po `track_changed` |
 | `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed` | co ok. 250 ms w trakcie skanu |
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
-| `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej); ruch bieżącej pozycji niesie `track_changed` |
+| `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej, `set_shuffle`, nowy obieg w trybie losowym); ruch bieżącej pozycji niesie `track_changed` |
 | `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename`, `playlist_set_description` i `playlist_set_cover` (lista playlist, ich nazwy, opisy i okładki); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
 | `settings_changed` | `settings` (jak w `settings_get`), `device_lost` (bool) | udane `settings_set`, które coś zmieniło; `device_lost` = `true`, gdy wybrane urządzenie zniknęło i demon sam wrócił na domyślne |
 | `lyrics_changed` | `uri`, `status`: `"found"`, `"none"` (LRCLIB nie ma tekstu) albo `"failed"` (brak sieci, błąd serwera, limit zapytań) | koniec szukania w LRCLIB, na które `lyrics_get` odpowiedziało `pending`; bywa, że wyprzedza tę odpowiedź, gdy idzie innym połączeniem |
@@ -580,6 +635,7 @@ Dostają je klienci z `events` równym `true`.
 {"event":"track_changed","queue_index":-1,"track":null}
 {"event":"position","position_ms":61750,"duration_ms":215000}
 {"event":"volume_changed","volume":80}
+{"event":"modes_changed","shuffle":true,"repeat":"one"}
 {"event":"library_scan_progress","scan_id":7,"total":10023,"scanned":4512,"changed":120,"removed":3}
 {"event":"library_scan_finished","scan_id":7,"total":10023,"scanned":10023,"changed":250,"removed":3,"failed":2,"cancelled":false}
 {"event":"queue_changed","queue_version":4,"queue_length":12}

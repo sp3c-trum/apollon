@@ -293,6 +293,7 @@ Po zbudowaniu uruchom aplikację i wypisz, co mam sprawdzić w oknie.
 2. Widok tekstu przewijany w rytm utworu; kliknięcie linii przewija utwór w to miejsce.
 3. ReplayGain z tagów, w trybie utworu i albumu.
 4. Opcjonalnie: pobieranie brakujących tekstów z LRCLIB z zapisem w cache.
+5. Tryby Losowo i Powtarzaj w demonie, CLI, nakładce Windows i GUI.
 
 **Gotowe, gdy:** tekst synchronizowany trzyma tempo utworu także po przewinięciu.
 

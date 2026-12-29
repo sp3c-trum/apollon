@@ -665,22 +665,25 @@ static void test_player(const char *base)
     album_player_play_from(p, 7, "local:C:/M/obcy.flac");
     CHECK(spin_until(sent_one, &f, 2000) && f.last_index == 0);
 
-    /* Losowo: permutacja tych samych pięciu uri, od pozycji 0. */
+    /* Losowo: kolejność albumu i losowa pozycja startu; tasuje demon. */
     g_array_set_size(f.sent, 0);
     album_player_shuffle(p, 7);
     CHECK(spin_until(sent_one, &f, 2000));
-    CHECK(f.last_index == 0 && g_strv_length(f.last_uris) == 5);
-    {
-        bool seen[5] = {false}, moved = false;
-        for (int i = 0; i < 5; i++) {
-            int k = -1;
-            CHECK(sscanf(f.last_uris[i], "local:C:/M/t%d.flac", &k) == 1 && k >= 0 && k < 5);
-            CHECK(!seen[k]);
-            seen[k] = true;
-            moved |= k != i;
-        }
-        CHECK(moved); /* ziarno testowe daje inną kolejność */
+    CHECK(f.last_action == ALBUM_PLAYER_SHUFFLE && g_strv_length(f.last_uris) == 5);
+    for (int i = 0; i < 5; i++) {
+        int k = -1;
+        CHECK(sscanf(f.last_uris[i], "local:C:/M/t%d.flac", &k) == 1 && k == i);
     }
+    /* Start losowy: przez 40 prób każdy z pięciu utworów choć raz. */
+    unsigned starts = 0;
+    char **five = g_strdupv(f.last_uris);
+    for (int i = 0; i < 40; i++) {
+        album_player_shuffle_uris(p, five);
+        CHECK(f.last_action == ALBUM_PLAYER_SHUFFLE && f.last_index >= 0 && f.last_index < 5);
+        starts |= 1u << f.last_index;
+    }
+    g_strfreev(five);
+    CHECK(starts == 31);
 
     /* Dodaj do kolejki nie przerywa grania i samo nie jest przerywane. */
     g_array_set_size(f.sent, 0);

@@ -2175,7 +2175,8 @@ window.mini > contents {
   border-spacing: 8px;
 }
 
-.mini-controls button.icon-button {
+.mini-controls button.icon-button,
+.mini-controls button.toggle-icon {
   min-width: 36px;
   min-height: 36px;
 }

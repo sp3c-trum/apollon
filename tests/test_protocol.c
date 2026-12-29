@@ -273,6 +273,8 @@ static int test_responses(void)
     r->state = PROTOCOL_STATE_PLAYING;
     r->position_ms = 61500;
     r->volume = 80;
+    r->shuffle = true;
+    r->repeat = PROTOCOL_REPEAT_ONE;
     r->queue_index = 0;
     r->queue_length = 2;
     r->has_track = true;
@@ -282,6 +284,7 @@ static int test_responses(void)
     CHECK(got->u.response.state == PROTOCOL_STATE_PLAYING);
     CHECK(got->u.response.position_ms == 61500);
     CHECK(got->u.response.volume == 80);
+    CHECK(got->u.response.shuffle && got->u.response.repeat == PROTOCOL_REPEAT_ONE);
     CHECK(got->u.response.queue_index == 0);
     CHECK(got->u.response.queue_length == 2);
     CHECK(got->u.response.has_track);
@@ -663,6 +666,13 @@ static const char *const doc_examples[] = {
     "{\"id\":4,\"cmd\":\"play\",\"args\":{\"index\":1}}",
     "{\"id\":5,\"cmd\":\"seek\",\"args\":{\"position_ms\":61500}}",
     "{\"id\":6,\"cmd\":\"set_volume\",\"args\":{\"volume\":80}}",
+    "{\"id\":47,\"cmd\":\"set_shuffle\",\"args\":{\"enabled\":true}}",
+    "{\"id\":48,\"cmd\":\"set_repeat\",\"args\":{\"mode\":\"all\"}}",
+    "{\"id\":49,\"cmd\":\"queue_replace\",\"args\":{\"uris\":[\"local:C:/Muzyka/Łąka/"
+    "żółw.flac\",\"local:C:/Muzyka/b.mp3\"],\"play_index\":1,\"shuffle\":true}}",
+    "{\"id\":50,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/"
+    "b.mp3\"],\"position\":2,\"mix\":true}}",
+    "{\"event\":\"modes_changed\",\"shuffle\":true,\"repeat\":\"one\"}",
     "{\"id\":7,\"cmd\":\"pause\"}",
     "{\"id\":8,\"cmd\":\"resume\"}",
     "{\"id\":9,\"cmd\":\"next\"}",
@@ -681,10 +691,12 @@ static const char *const doc_examples[] = {
     "\"local:C:/Muzyka/b.mp3\",\"title\":null,\"artist\":null,\"album\":null,\"duration_ms\":-1,"
     "\"next\":true}]}}",
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"playing\",\"position_ms\":61500,\"volume\":80,"
+    "\"shuffle\":true,\"repeat\":\"all\","
     "\"queue_index\":0,\"queue_length\":2,\"track\":{\"uri\":\"local:C:/Muzyka/Łąka/"
     "żółw.flac\",\"duration_ms\":215000,\"sample_rate\":44100,\"channels\":2,\"bits_per_sample\":"
     "16,\"codec\":\"flac\",\"replaygain_db\":-6.5,\"replaygain_mode\":\"album\"}}}",
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":100,"
+    "\"shuffle\":false,\"repeat\":\"off\","
     "\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
     "{\"id\":20,\"cmd\":\"library_add_folder\",\"args\":{\"path\":\"C:/Muzyka/Łąka\"}}",
     "{\"id\":20,\"ok\":true,\"result\":{\"folder\":{\"id\":1,\"path\":\"C:/Muzyka/Łąka\","
@@ -1038,6 +1050,58 @@ static int test_queue_edit_messages(void)
     return 0;
 }
 
+/* Tryby: nazwy, polecenia, pola opcjonalne i zdarzenie. */
+static int test_modes_messages(void)
+{
+    protocol_message *got = NULL;
+    protocol_repeat mode = PROTOCOL_REPEAT_OFF;
+    for (int m = 0; m < PROTOCOL_REPEAT_COUNT; m++) {
+        CHECK(protocol_repeat_from_name(protocol_repeat_name((protocol_repeat)m), &mode));
+        CHECK((int)mode == m);
+    }
+    CHECK(!protocol_repeat_from_name("dwa", &mode) && !protocol_repeat_from_name(NULL, &mode));
+
+    protocol_message cmd = {.kind = PROTOCOL_MSG_COMMAND};
+    cmd.u.command.id = 5;
+    cmd.u.command.cmd = PROTOCOL_CMD_SET_SHUFFLE;
+    for (int on = 0; on < 2; on++) {
+        cmd.u.command.enabled = on == 1;
+        CHECK(roundtrip(&cmd, &got) == 0);
+        CHECK(got->u.command.cmd == PROTOCOL_CMD_SET_SHUFFLE &&
+              got->u.command.enabled == (on == 1));
+        protocol_message_free(got);
+    }
+    cmd.u.command.cmd = PROTOCOL_CMD_SET_REPEAT;
+    for (int m = 0; m < PROTOCOL_REPEAT_COUNT; m++) {
+        cmd.u.command.repeat = (protocol_repeat)m;
+        CHECK(roundtrip(&cmd, &got) == 0);
+        CHECK(got->u.command.cmd == PROTOCOL_CMD_SET_REPEAT && (int)got->u.command.repeat == m);
+        protocol_message_free(got);
+    }
+
+    /* Bez "shuffle" i "mix" (także z false): zwykłe polecenia. */
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_replace\",\"args\":{\"uris\":[\"local:a\"],"
+                    "\"play_index\":0,\"shuffle\":false}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(!got->u.command.replace_shuffle);
+    protocol_message_free(got);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:a\"],"
+                    "\"position\":0}}",
+                    &got) == PROTOCOL_OK);
+    CHECK(!got->u.command.insert_mix && !got->u.command.insert_next);
+    protocol_message_free(got);
+
+    protocol_message ev = {.kind = PROTOCOL_MSG_EVENT};
+    ev.u.event.type = PROTOCOL_EVENT_MODES_CHANGED;
+    ev.u.event.shuffle = true;
+    ev.u.event.repeat = PROTOCOL_REPEAT_ALL;
+    CHECK(roundtrip(&ev, &got) == 0);
+    CHECK(got->u.event.type == PROTOCOL_EVENT_MODES_CHANGED);
+    CHECK(got->u.event.shuffle && got->u.event.repeat == PROTOCOL_REPEAT_ALL);
+    protocol_message_free(got);
+    return 0;
+}
+
 static int test_uri(void)
 {
     CHECK(protocol_uri_is_valid("local:C:/Muzyka/a.flac"));
@@ -1203,6 +1267,21 @@ static const struct {
     {CMD("\"set_volume\",\"args\":{\"volume\":50.5}"), PROTOCOL_ERR_ARGS},
     {CMD("\"set_volume\",\"args\":{\"volume\":\"50\"}"), PROTOCOL_ERR_ARGS},
     {CMD("\"set_volume\",\"args\":{\"volume\":4294967346}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_shuffle\""), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_shuffle\",\"args\":{}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_shuffle\",\"args\":{\"enabled\":1}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_shuffle\",\"args\":{\"enabled\":null}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_repeat\""), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_repeat\",\"args\":{}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_repeat\",\"args\":{\"mode\":\"All\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"set_repeat\",\"args\":{\"mode\":1}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_replace\",\"args\":{\"uris\":[\"local:a\"],\"play_index\":0,\"shuffle\":1}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_insert\",\"args\":{\"uris\":[\"local:a\"],\"position\":0,\"mix\":\"x\"}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_insert\",\"args\":{\"uris\":[\"local:a\"],\"position\":0,\"mix\":true,\"next\":"
+         "true}"),
+     PROTOCOL_ERR_ARGS},
     {CMD("\"queue_add\""), PROTOCOL_ERR_ARGS},
     {ADD("[]"), PROTOCOL_ERR_ARGS},
     {ADD("\"local:C:/a.flac\""), PROTOCOL_ERR_ARGS},
@@ -1304,6 +1383,16 @@ static const struct {
     {"{\"event\":\"position\",\"position_ms\":-1,\"duration_ms\":5}", PROTOCOL_ERR_MESSAGE},
     {"{\"event\":\"position\",\"position_ms\":1,\"duration_ms\":-2}", PROTOCOL_ERR_MESSAGE},
     {"{\"event\":\"position\",\"position_ms\":1.5,\"duration_ms\":5}", PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"shuffle\":true,\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
+     "\"shuffle\":0,\"repeat\":\"off\",\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"modes_changed\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"modes_changed\",\"shuffle\":true}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"modes_changed\",\"shuffle\":true,\"repeat\":\"two\"}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"modes_changed\",\"shuffle\":\"yes\",\"repeat\":\"off\"}", PROTOCOL_ERR_MESSAGE},
     {"{\"event\":\"volume_changed\"}", PROTOCOL_ERR_MESSAGE},
     {"{\"event\":\"volume_changed\",\"volume\":200}", PROTOCOL_ERR_MESSAGE},
     {"{\"event\":\"volume_changed\",\"volume\":-1}", PROTOCOL_ERR_MESSAGE},
@@ -1406,6 +1495,13 @@ static int test_tolerated(void)
           PROTOCOL_OK);
     CHECK(msg->u.response.error == PROTOCOL_ERROR_INTERNAL);
     CHECK(strcmp(msg->u.response.error_message, "") == 0);
+    protocol_message_free(msg);
+
+    /* status starszego demona, bez trybów: wyłączone */
+    CHECK(parse_str("{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,"
+                    "\"volume\":1,\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
+                    &msg) == PROTOCOL_OK);
+    CHECK(!msg->u.response.shuffle && msg->u.response.repeat == PROTOCOL_REPEAT_OFF);
     protocol_message_free(msg);
 
     /* pusty "result" to wynik bez danych */
@@ -1983,6 +2079,7 @@ int main(void)
         test_hello_events,
         test_doc_examples,
         test_uri,
+        test_modes_messages,
         test_malicious,
         test_tolerated,
         test_parse_info,

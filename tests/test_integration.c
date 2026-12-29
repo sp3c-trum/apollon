@@ -352,6 +352,22 @@ static bool expect_queue(recorder *r, int64_t version, int64_t length)
     return ok;
 }
 
+static bool expect_modes(recorder *r, bool shuffle, protocol_repeat repeat)
+{
+    bool closed = false;
+    protocol_message *m = next_event(r, EVENT_TIMEOUT_MS, true, &closed);
+    const bool ok = m != NULL && m->u.event.type == PROTOCOL_EVENT_MODES_CHANGED &&
+                    m->u.event.shuffle == shuffle && m->u.event.repeat == repeat;
+    if (!ok) {
+        fprintf(stderr, "oczekiwane modes_changed %d %s\n", (int)shuffle,
+                protocol_repeat_name(repeat));
+        if (m != NULL)
+            describe(m);
+    }
+    protocol_message_free(m);
+    return ok;
+}
+
 static bool expect_volume(recorder *r, int volume)
 {
     bool closed = false;
@@ -554,6 +570,28 @@ static int test_session(const char *tmp_dir)
     CHECK(OK(name, "pause"));
     CHECK(expect_state(rec, PROTOCOL_STATE_PAUSED));
     CHECK(STATUS_HAS(name, "stan:      pauza", "kolejka:   2/3", "żółw — drugi.flac"));
+
+    /* Tryby: modes_changed przed queue_changed, bez track_changed; ta sama wartość: cisza.
+     * Gra 2 z 3: za nim jeden utwór, więc włączenie nie ma czego tasować (bez
+     * queue_changed), a wyłączenie zgłasza powrót pierwotnej kolejności. */
+    CHECK(OK(name, "shuffle", "on"));
+    CHECK(expect_modes(rec, true, PROTOCOL_REPEAT_OFF));
+    CHECK(OK(name, "shuffle", "on"));
+    CHECK(OK(name, "repeat", "one"));
+    CHECK(expect_modes(rec, true, PROTOCOL_REPEAT_ONE));
+    CHECK(OK(name, "repeat", "one"));
+    CHECK(expect_silence(rec, 200));
+    CHECK(OK(name, "shuffle", "off"));
+    CHECK(expect_modes(rec, false, PROTOCOL_REPEAT_ONE));
+    CHECK(expect_queue(rec, 2, 3));
+    /* Powtórzenie: track_changed z tym samym miejscem w kolejce i pozycja od zera. */
+    CHECK(OK(name, "seek", "4.6"));
+    CHECK(expect_position(rec, 4600, 4800));
+    CHECK(OK(name, "resume"));
+    CHECK(expect_state(rec, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_track(rec, 1, second, 5000, 44100, 2));
+    CHECK(expect_position(rec, 0, 400));
+    CHECK(STATUS_HAS(name, "stan:      gra", "kolejka:   2/3", "powtarzaj: jeden utwór"));
 
     /* quit: odpowiedź dla apollonctl, rozłączenie rejestratora, kod 0. */
     CHECK(OK(name, "quit"));

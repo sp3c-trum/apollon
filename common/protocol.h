@@ -82,6 +82,8 @@ typedef enum {
     PROTOCOL_CMD_AUDIO_DEVICES,
     PROTOCOL_CMD_LYRICS_GET,
     PROTOCOL_CMD_LYRICS_SAVE,
+    PROTOCOL_CMD_SET_SHUFFLE,
+    PROTOCOL_CMD_SET_REPEAT,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -97,8 +99,17 @@ typedef enum {
     PROTOCOL_EVENT_SETTINGS_CHANGED,
     PROTOCOL_EVENT_REPLAYGAIN_CHANGED,
     PROTOCOL_EVENT_LYRICS_CHANGED,
+    PROTOCOL_EVENT_MODES_CHANGED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
+
+/* Tryb powtarzania. */
+typedef enum {
+    PROTOCOL_REPEAT_OFF,
+    PROTOCOL_REPEAT_ALL,
+    PROTOCOL_REPEAT_ONE,
+    PROTOCOL_REPEAT_COUNT,
+} protocol_repeat;
 
 /* Rola decyduje tylko o tym, czy klient trzyma demona przy życiu. */
 typedef enum {
@@ -310,6 +321,11 @@ typedef struct {
     /* set_volume */
     int volume;
 
+    /* set_shuffle */
+    bool enabled;
+    /* set_repeat */
+    protocol_repeat repeat;
+
     /* queue_add, queue_replace, queue_insert, queue_play_next, playlist_add:
      * `uri_count` napisów; po
      * protocol_parse() tablica kończy się NULL-em */
@@ -318,6 +334,8 @@ typedef struct {
 
     /* queue_replace: od którego utworu nowej kolejki zacząć (0 … uri_count - 1) */
     int64_t play_index;
+    /* queue_replace: opcjonalne "shuffle":true — włącza tryb losowy razem z nową kolejką */
+    bool replace_shuffle;
 
     /* library_add_folder, library_remove_folder; playlist_set_cover (pole
      * wymagane, NULL = null: usuń własną okładkę) */
@@ -358,6 +376,9 @@ typedef struct {
 
     /* queue_insert: opcjonalne "next" — wstawione dostają znacznik „odtwórz następne” */
     bool insert_next;
+    /* queue_insert: opcjonalne "mix" — pozycja w pierwotnej kolejności, a w trybie
+     * losowym losowe miejsca za bieżącym; nie razem z "next" */
+    bool insert_mix;
 
     /* queue_insert, queue_remove, queue_move: opcjonalny strażnik — polecenie
      * działa tylko na tej wersji kolejki (inna → conflict) */
@@ -396,6 +417,8 @@ typedef struct {
     protocol_state state;
     int64_t position_ms;
     int volume;
+    bool shuffle;
+    protocol_repeat repeat;
     int64_t queue_index; /* -1 = brak bieżącego utworu */
     int64_t queue_length;
     bool has_track;
@@ -460,6 +483,10 @@ typedef struct {
 
     /* volume_changed */
     int volume;
+
+    /* modes_changed */
+    bool shuffle;
+    protocol_repeat repeat;
 
     /* library_scan_progress, library_scan_finished */
     protocol_scan scan;
@@ -575,6 +602,9 @@ const char *protocol_setting_name(protocol_setting key);
 const char *protocol_replaygain_mode_name(protocol_replaygain_mode mode);
 /* false (i *out bez zmian), gdy nazwa nieznana. */
 bool protocol_replaygain_mode_from_name(const char *name, protocol_replaygain_mode *out);
+const char *protocol_repeat_name(protocol_repeat mode);
+/* false (i *out bez zmian), gdy nazwa nieznana. */
+bool protocol_repeat_from_name(const char *name, protocol_repeat *out);
 const char *protocol_role_name(protocol_role role);
 const char *protocol_state_name(protocol_state state);
 const char *protocol_error_name(protocol_error_code code);

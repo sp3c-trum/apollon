@@ -136,7 +136,8 @@ bieżącym krokiem i odhacz go po skończeniu.
   Callbacki kontrolera (emit, playback) nie mogą wołać controller_*().
 - Gapless: player trzyma następny utwór (player_set_next) i gra go w tym samym
   buforze i wyjściu. Tylko przy tej samej częstotliwości i liczbie kanałów;
-  utwory krótsze niż bufor (0,5 s) mogą nie złapać się bez przerwy, bo kontroler
+  utwory krótsze niż bufor (przy 44,1 kHz 0,74 s: ringbuf zaokrągla do potęgi
+  dwójki) mogą nie złapać się bez przerwy, bo kontroler
   ustawia następny dopiero po przejściu. Testy w tests/test_gapless.c porównują
   próbki z wyjścia (player_set_tap) ze wzorcem.
 - Test integracyjny (tests/test_integration.c) sprawdza kolejność zdarzeń
@@ -730,6 +731,22 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Testy nie mogą dotknąć lrclib.net: add_test_setup daje APOLLON_LRCLIB_URL na zamknięty port
   (tylko z tą zmienną wolno http) i APOLLON_LYRICS_DIR. Odpowiedzi udaje tests/fake_lrclib.c.
   Program testu uruchomiony ręcznie, bez meson, tych zmiennych nie ma — ustaw je.
+- Tryby (M8.5): o tym, co gra po bieżącym, decyduje jedno miejsce — next_target()
+  w controller.c (zwykły / powtórzenie / nowy obieg); nie licz `index + 1` gdzie indziej.
+  Przygotowany gapless niesie rodzaj przejścia (prepared_kind), bo przy powtórzeniu
+  ten sam uri znaczy co innego. go_to() ustawia track_dirty: powtórzenie na tej samej
+  pozycji to osobne track_changed. Obieg samych zepsutych plików kończy
+  failed_in_a_row — bez tego powtarzanie kręciłoby się w kółko.
+- player_set_next() tuż po przejściu czeka (do 200 ms), aż wątek dekodujący awansuje grający
+  utwór: bez tego powtórzenie i krótkie utwory czasem traciły gapless. W callbacku audio
+  `refilling` czytaj PRZED buforem (po nim: fałszywy underrun przy starcie).
+- Losowo zmienia kolejkę naprawdę, a queue.c trzyma obok numery pierwotnej kolejności
+  (permutacja 0…n−1, tylko w trybie losowym; każda edycja musi ją zachować).
+  Nowy obieg losuje się dwa razy: utwór otwierający, gdy rusza ostatni (musi być
+  przygotowany do gapless), reszta w chwili przejścia. W testach stałe ziarno:
+  controller_config.shuffle_seed.
+- Losowo/Powtarzaj w GUI: GtkToggleButton przełącza się sam, więc on_shuffle/on_repeat
+  (playback_controls.c) od razu cofają go do stanu demona; zmienia go modes_changed.
 - ninja -C build bez celu nie generuje plików audio testów: dodaj meson-test-prereq albo
   użyj meson test bez --no-rebuild.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".

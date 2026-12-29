@@ -33,6 +33,7 @@ typedef struct {
     void (*set_track)(void *user, const char *title, const char *artist, const char *album,
                       const char *cover_path);
     void (*set_timeline)(void *user, int64_t position_ms, int64_t duration_ms);
+    void (*set_modes)(void *user, bool shuffle, platform_media_repeat repeat);
     void *user;
 } media_link_sink;
 
@@ -60,7 +61,7 @@ void media_link_event(media_link *ml, const protocol_message *event);
  * Przycisk nakładki albo klawisz multimedialny (callback sesji, testy).
  * Nie blokuje: polecenie wyśle wątek linku. Po media_link_stop() ignorowany.
  */
-void media_link_button(media_link *ml, platform_media_button button, int64_t position_ms);
+void media_link_button(media_link *ml, platform_media_button button, int64_t value);
 
 /*
  * Koniec poleceń i nakładki: czeka na trwające wywołanie `command`, ukrywa

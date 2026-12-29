@@ -19,6 +19,7 @@ struct _ApollonMiniWindow {
     GtkImage *cover_image, *cover_placeholder;
     GtkLabel *title_label, *artist_label, *time_label;
     GtkWidget *prev_button, *play_button, *next_button;
+    GtkToggleButton *shuffle_button, *repeat_button;
     GtkWidget *pin_button, *expand_button, *close_button;
     GtkRange *progress_scale;
 
@@ -42,7 +43,16 @@ struct _ApollonMiniWindow {
     int restore_x, restore_y;
 };
 
-enum { SIGNAL_PLAY_PAUSE, SIGNAL_NEXT, SIGNAL_PREV, SIGNAL_SEEK, SIGNAL_SET_VOLUME, N_SIGNALS };
+enum {
+    SIGNAL_PLAY_PAUSE,
+    SIGNAL_NEXT,
+    SIGNAL_PREV,
+    SIGNAL_SEEK,
+    SIGNAL_SET_VOLUME,
+    SIGNAL_SET_SHUFFLE,
+    SIGNAL_SET_REPEAT,
+    N_SIGNALS
+};
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(ApollonMiniWindow, apollon_mini_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -258,13 +268,28 @@ static gboolean shortcut_prev(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE;
 }
 
+static gboolean shortcut_shuffle(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    apollon_playback_controls_toggle_shuffle(APOLLON_MINI_WINDOW(widget)->controls);
+    return TRUE;
+}
+
+static gboolean shortcut_repeat(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    apollon_playback_controls_cycle_repeat(APOLLON_MINI_WINDOW(widget)->controls);
+    return TRUE;
+}
+
 /* Jak w głównym oknie: capture, więc spacja nie wciska przycisku z fokusem. */
 static void install_shortcuts(ApollonMiniWindow *self)
 {
     static const gui_shortcut_handler handlers[] = {
-        {"play-pause", shortcut_play_pause},
-        {"next", shortcut_next},
-        {"prev", shortcut_prev},
+        {"play-pause", shortcut_play_pause}, {"next", shortcut_next},     {"prev", shortcut_prev},
+        {"shuffle", shortcut_shuffle},       {"repeat", shortcut_repeat},
     };
     gui_shortcuts_install(GTK_WIDGET(self), GUI_SHORTCUT_MINI, GTK_PHASE_CAPTURE, handlers,
                           G_N_ELEMENTS(handlers), NULL);
@@ -294,6 +319,18 @@ static void forward_seek(ApollonPlaybackControls *c, gint64 ms, gpointer user)
 {
     (void)c;
     g_signal_emit(user, signals[SIGNAL_SEEK], 0, ms);
+}
+
+static void forward_shuffle(ApollonPlaybackControls *c, gboolean on, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_SET_SHUFFLE], 0, on);
+}
+
+static void forward_repeat(ApollonPlaybackControls *c, int mode, gpointer user)
+{
+    (void)c;
+    g_signal_emit(user, signals[SIGNAL_SET_REPEAT], 0, mode);
 }
 
 static void forward_volume(ApollonPlaybackControls *c, int volume, gpointer user)
@@ -361,6 +398,12 @@ void apollon_mini_window_set_track(ApollonMiniWindow *win, const protocol_track 
     update_idle(win);
 }
 
+void apollon_mini_window_set_modes(ApollonMiniWindow *win, gboolean shuffle, protocol_repeat repeat)
+{
+    g_return_if_fail(APOLLON_IS_MINI_WINDOW(win));
+    apollon_playback_controls_set_modes(win->controls, shuffle, repeat);
+}
+
 void apollon_mini_window_set_position(ApollonMiniWindow *win, int64_t position_ms,
                                       int64_t duration_ms)
 {
@@ -390,6 +433,18 @@ GtkWidget *apollon_mini_window_get_prev_button(ApollonMiniWindow *win)
 GtkWidget *apollon_mini_window_get_next_button(ApollonMiniWindow *win)
 {
     return win->next_button;
+}
+
+GtkToggleButton *apollon_mini_window_get_shuffle_button(ApollonMiniWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_MINI_WINDOW(win), NULL);
+    return win->shuffle_button;
+}
+
+GtkToggleButton *apollon_mini_window_get_repeat_button(ApollonMiniWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_MINI_WINDOW(win), NULL);
+    return win->repeat_button;
 }
 
 GtkWidget *apollon_mini_window_get_expand_button(ApollonMiniWindow *win)
@@ -478,6 +533,12 @@ static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
                                         NULL, NULL, NULL, G_TYPE_NONE, 0);
     signals[SIGNAL_SEEK] = g_signal_new("seek", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
                                         NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_INT64);
+    signals[SIGNAL_SET_SHUFFLE] =
+        g_signal_new("set-shuffle", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                     NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
+    signals[SIGNAL_SET_REPEAT] =
+        g_signal_new("set-repeat", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                     G_TYPE_NONE, 1, G_TYPE_INT);
     signals[SIGNAL_SET_VOLUME] =
         g_signal_new("set-volume", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 1, G_TYPE_INT);
@@ -495,6 +556,8 @@ static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, prev_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, play_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, next_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, shuffle_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, repeat_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, pin_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, expand_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, close_button);
@@ -514,6 +577,8 @@ static void apollon_mini_window_init(ApollonMiniWindow *self)
         .prev_button = self->prev_button,
         .play_button = self->play_button,
         .next_button = self->next_button,
+        .shuffle_button = self->shuffle_button,
+        .repeat_button = self->repeat_button,
         .progress_scale = self->progress_scale,
         .time_label = self->time_label,
     };
@@ -523,6 +588,8 @@ static void apollon_mini_window_init(ApollonMiniWindow *self)
     g_signal_connect(self->controls, "prev", G_CALLBACK(forward_prev), self);
     g_signal_connect(self->controls, "seek", G_CALLBACK(forward_seek), self);
     g_signal_connect(self->controls, "set-volume", G_CALLBACK(forward_volume), self);
+    g_signal_connect(self->controls, "set-shuffle", G_CALLBACK(forward_shuffle), self);
+    g_signal_connect(self->controls, "set-repeat", G_CALLBACK(forward_repeat), self);
 
     g_signal_connect(self->pin_button, "toggled", G_CALLBACK(on_pin_toggled), self);
     g_signal_connect(self->close_button, "clicked", G_CALLBACK(on_close_clicked), self);

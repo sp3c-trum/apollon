@@ -37,6 +37,9 @@ typedef struct {
     char *title, *artist, *album, *cover;
     platform_media_state state;
     int64_t position_ms, duration_ms;
+    int modes;
+    bool shuffle;
+    platform_media_repeat repeat;
 } sink_rec;
 
 static void rec_state(void *user, platform_media_state state)
@@ -74,6 +77,17 @@ static void rec_timeline(void *user, int64_t position_ms, int64_t duration_ms)
     r->position_ms = position_ms;
     r->duration_ms = duration_ms;
     r->timelines++;
+    g_cond_broadcast(&r->changed);
+    g_mutex_unlock(&r->lock);
+}
+
+static void rec_modes(void *user, bool shuffle, platform_media_repeat repeat)
+{
+    sink_rec *r = user;
+    g_mutex_lock(&r->lock);
+    r->shuffle = shuffle;
+    r->repeat = repeat;
+    r->modes++;
     g_cond_broadcast(&r->changed);
     g_mutex_unlock(&r->lock);
 }
@@ -116,6 +130,8 @@ typedef struct {
     int calls;
     protocol_cmd last;
     int64_t last_position;
+    bool last_enabled;
+    protocol_repeat last_repeat;
     GThread *caller;
     bool gate_closed; /* command czeka, aż test otworzy bramkę */
     bool inside;
@@ -128,6 +144,8 @@ static int fake_command(void *user, const protocol_command *cmd)
     f->calls++;
     f->last = cmd->cmd;
     f->last_position = cmd->position_ms;
+    f->last_enabled = cmd->enabled;
+    f->last_repeat = cmd->repeat;
     f->caller = g_thread_self();
     f->inside = true;
     g_cond_broadcast(&f->changed);
@@ -170,6 +188,7 @@ static media_link *link_new(sink_rec *r, fake_ctl *f, library *lib)
         .set_state = rec_state,
         .set_track = rec_track,
         .set_timeline = rec_timeline,
+        .set_modes = rec_modes,
         .user = r,
     };
     const media_link_config config = {
@@ -248,6 +267,29 @@ static int test_no_library(void)
     const bool seek = f.last == PROTOCOL_CMD_SEEK && f.last_position == 61500;
     g_mutex_unlock(&f.lock);
     CHECK(seek);
+
+    /* Tryby w obie strony: zdarzenie do nakładki, przycisk nakładki jako polecenie. */
+    protocol_message modes = {.kind = PROTOCOL_MSG_EVENT};
+    modes.u.event.type = PROTOCOL_EVENT_MODES_CHANGED;
+    modes.u.event.shuffle = true;
+    modes.u.event.repeat = PROTOCOL_REPEAT_ONE;
+    media_link_event(ml, &modes);
+    const gint64 end = g_get_monotonic_time() + WAIT_US;
+    g_mutex_lock(&r.lock);
+    while (r.modes == 0)
+        if (!g_cond_wait_until(&r.changed, &r.lock, end))
+            break;
+    const bool shown = r.modes == 1 && r.shuffle && r.repeat == PLATFORM_MEDIA_REPEAT_ONE;
+    g_mutex_unlock(&r.lock);
+    CHECK(shown);
+    media_link_button(ml, PLATFORM_MEDIA_BUTTON_SHUFFLE, 1);
+    CHECK(fake_wait_calls(&f, 3));
+    media_link_button(ml, PLATFORM_MEDIA_BUTTON_REPEAT, PLATFORM_MEDIA_REPEAT_ALL);
+    CHECK(fake_wait_calls(&f, 4));
+    g_mutex_lock(&f.lock);
+    const bool asked = f.last == PROTOCOL_CMD_SET_REPEAT && f.last_repeat == PROTOCOL_REPEAT_ALL;
+    g_mutex_unlock(&f.lock);
+    CHECK(asked);
 
 out:
     media_link_free(ml);

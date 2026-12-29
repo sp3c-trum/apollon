@@ -28,7 +28,7 @@ typedef struct {
     char **uris;
     bool has_position;
     int64_t position, play_index, playlist_id;
-    bool has_version, next;
+    bool has_version, next, mix, shuffle;
     int64_t version;
 } part;
 
@@ -57,6 +57,8 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
     x->has_version = cmd->has_queue_version;
     x->version = cmd->queue_version;
     x->next = cmd->insert_next;
+    x->mix = cmd->insert_mix;
+    x->shuffle = cmd->replace_shuffle;
     g_ptr_array_add(parts, x);
     protocol_response r;
     memset(&r, 0, sizeof(r));
@@ -153,7 +155,7 @@ static void test_queue_insert(char **uris)
     size_t at = 0;
     for (guint k = 0; k < parts->len; k++) {
         part *x = g_ptr_array_index(parts, k);
-        CHECK(x->cmd == PROTOCOL_CMD_QUEUE_INSERT && x->next);
+        CHECK(x->cmd == PROTOCOL_CMD_QUEUE_INSERT && x->next && !x->mix);
         CHECK(x->has_position && x->position == 5 + (int64_t)at);
         CHECK(x->has_version == (k == 0) && (k > 0 || x->version == 12));
         for (size_t i = 0; x->uris[i] != NULL; i++, at++)
@@ -169,7 +171,8 @@ static void test_replace(char **uris)
     result r = {0};
     g_ptr_array_set_size(parts, 0);
     /* Części po 20: [0,20) [20,40) [40,50); gra 25 → replace drugiej (indeks 5). */
-    protocol_command t = {.cmd = PROTOCOL_CMD_QUEUE_REPLACE, .play_index = 25};
+    protocol_command t = {
+        .cmd = PROTOCOL_CMD_QUEUE_REPLACE, .play_index = 25, .replace_shuffle = true};
     gui_send_uris(&sender, &t, uris, N, budget_for(uris, 20), on_done, &r);
     CHECK(r.calls == 1 && r.added == N && r.error == NULL);
     CHECK(parts->len == 3);
@@ -177,9 +180,11 @@ static void test_replace(char **uris)
          *c = g_ptr_array_index(parts, 2);
     CHECK(a->cmd == PROTOCOL_CMD_QUEUE_REPLACE && a->play_index == 5);
     CHECK(g_strcmp0(a->uris[0], uris[20]) == 0 && g_strv_length(a->uris) == 20);
-    CHECK(b->cmd == PROTOCOL_CMD_QUEUE_INSERT && b->has_position && b->position == 0);
+    CHECK(a->shuffle && !a->mix);
+    CHECK(b->cmd == PROTOCOL_CMD_QUEUE_INSERT && b->has_position && b->position == 0 && b->mix);
     CHECK(g_strcmp0(b->uris[0], uris[0]) == 0 && g_strv_length(b->uris) == 20);
-    CHECK(c->cmd == PROTOCOL_CMD_QUEUE_ADD && g_strcmp0(c->uris[0], uris[40]) == 0);
+    CHECK(c->cmd == PROTOCOL_CMD_QUEUE_INSERT && c->has_position && c->position == 40 && c->mix);
+    CHECK(g_strcmp0(c->uris[0], uris[40]) == 0);
 
     /* Kolejka po złożeniu = lista w oryginalnej kolejności. */
     GPtrArray *q = g_ptr_array_new();
@@ -188,19 +193,21 @@ static void test_replace(char **uris)
     for (size_t i = 0; b->uris[i] != NULL; i++)
         g_ptr_array_insert(q, (gint)(b->position + (int64_t)i), b->uris[i]);
     for (size_t i = 0; c->uris[i] != NULL; i++)
-        g_ptr_array_add(q, c->uris[i]);
+        g_ptr_array_insert(q, (gint)(c->position + (int64_t)i), c->uris[i]);
     bool same = q->len == N;
     for (guint i = 0; same && i < q->len; i++)
         same = g_strcmp0(g_ptr_array_index(q, i), uris[i]) == 0;
     g_ptr_array_free(q, TRUE);
     CHECK(same);
 
-    /* play_index w pierwszej części: replace + add. */
+    /* play_index w pierwszej części: replace, potem reszta po kolei na swoje miejsca. */
     g_ptr_array_set_size(parts, 0);
     t.play_index = 3;
     gui_send_uris(&sender, &t, uris, N, budget_for(uris, 20), on_done, &r);
     CHECK(((part *)g_ptr_array_index(parts, 0))->play_index == 3);
-    CHECK(((part *)g_ptr_array_index(parts, 1))->cmd == PROTOCOL_CMD_QUEUE_ADD);
+    CHECK(((part *)g_ptr_array_index(parts, 1))->cmd == PROTOCOL_CMD_QUEUE_INSERT);
+    CHECK(((part *)g_ptr_array_index(parts, 1))->position == 20);
+    CHECK(((part *)g_ptr_array_index(parts, 2))->position == 40);
 out:
     g_free(r.error);
 }

@@ -11,6 +11,7 @@
  *       najwyżej co BAR_SEEK_THROTTLE_MS;
  *   "set-volume" (gint 0–100) — najwyżej co BAR_VOLUME_THROTTLE_MS, ostatnia
  *       wartość zawsze;
+ *   "set-shuffle" (gboolean), "set-repeat" (gint protocol_repeat);
  *   "open-album" (gint64) — klik w tytuł utworu z albumem;
  *   "open-now-playing" (gboolean queue) — klik w okładkę (FALSE) albo
  *       w przycisk kolejki (TRUE): widok „Teraz odtwarzane”.
@@ -59,6 +60,9 @@ void apollon_player_bar_set_position(ApollonPlayerBar *bar, int64_t position_ms,
                                      int64_t duration_ms);
 /* Głośność z demona (status, volume_changed). */
 void apollon_player_bar_set_volume(ApollonPlayerBar *bar, int volume);
+
+/* Tryby z demona (status, modes_changed). */
+void apollon_player_bar_set_modes(ApollonPlayerBar *bar, gboolean shuffle, protocol_repeat repeat);
 
 int apollon_player_bar_get_volume_before_mute(ApollonPlayerBar *bar);
 void apollon_player_bar_set_volume_before_mute(ApollonPlayerBar *bar, int volume);

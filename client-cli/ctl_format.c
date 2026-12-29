@@ -172,6 +172,18 @@ static const char *state_text(protocol_state state)
     }
 }
 
+const char *ctl_repeat_text(protocol_repeat mode)
+{
+    switch (mode) {
+    case PROTOCOL_REPEAT_ALL:
+        return "wszystko";
+    case PROTOCOL_REPEAT_ONE:
+        return "jeden utwór";
+    default:
+        return "wyłączone";
+    }
+}
+
 /* "-6,50 dB (album)"; NULL, gdy wzmocnienia nie ma (wyłączone, nic nie otwarte). */
 static char *replaygain_text(const protocol_replaygain *g)
 {
@@ -225,6 +237,8 @@ char *ctl_format_status(const protocol_response *r)
         g_free(dur);
     }
     g_string_append_printf(s, "głośność:  %d\n", r->volume);
+    g_string_append_printf(s, "losowo:    %s\n", r->shuffle ? "włączone" : "wyłączone");
+    g_string_append_printf(s, "powtarzaj: %s\n", ctl_repeat_text(r->repeat));
     if (r->has_track) {
         char *format = track_format(&r->track);
         if (format != NULL)
@@ -272,6 +286,9 @@ char *ctl_format_event(const protocol_event *e)
     }
     case PROTOCOL_EVENT_VOLUME_CHANGED:
         return g_strdup_printf("głośność: %d", e->volume);
+    case PROTOCOL_EVENT_MODES_CHANGED:
+        return g_strdup_printf("losowo: %s, powtarzaj: %s", e->shuffle ? "włączone" : "wyłączone",
+                               ctl_repeat_text(e->repeat));
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
         return g_strdup_printf("skan %" G_GINT64_FORMAT ": %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT
                                ", zmienionych %" G_GINT64_FORMAT ", usuniętych %" G_GINT64_FORMAT,

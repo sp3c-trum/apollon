@@ -56,6 +56,18 @@ static char **make_uris(size_t count)
     return uris;
 }
 
+/* Zapis bez trybów (losowo wyłączone, bez powtarzania). */
+static int save_queue(db *d, db_queue_part part, char **uris, const uint8_t *next, size_t count,
+                      int64_t index, int64_t position_ms)
+{
+    const db_queue q = {.uris = uris,
+                        .next = (uint8_t *)next,
+                        .count = count,
+                        .queue_index = index,
+                        .position_ms = position_ms};
+    return db_queue_save(d, part, &q);
+}
+
 static int test_db_roundtrip(void)
 {
     int failed = 0;
@@ -71,7 +83,7 @@ static int test_db_roundtrip(void)
 
     char *uris[] = {"local:C:/a.flac", "local:C:/Łąka/żółw.flac", "local:C:/a.flac"};
     const uint8_t next[] = {0, 1, 1};
-    CHECK(db_queue_save(d, true, uris, next, 3, 1, 61500) == DB_OK);
+    CHECK(save_queue(d, DB_QUEUE_ITEMS, uris, next, 3, 1, 61500) == DB_OK);
     CHECK(db_queue_load(d, &q) == DB_OK);
     CHECK(q.count == 3 && q.queue_index == 1 && q.position_ms == 61500);
     CHECK(strcmp(q.uris[1], uris[1]) == 0 && strcmp(q.uris[2], uris[2]) == 0);
@@ -79,25 +91,50 @@ static int test_db_roundtrip(void)
     db_queue_clear(&q);
 
     /* Sam stan: zawartość zostaje. */
-    CHECK(db_queue_save(d, false, NULL, NULL, 0, 2, 0) == DB_OK);
+    CHECK(save_queue(d, DB_QUEUE_STATE, NULL, NULL, 0, 2, 0) == DB_OK);
     CHECK(db_queue_load(d, &q) == DB_OK && q.count == 3 && q.queue_index == 2 &&
           q.position_ms == 0);
     db_queue_clear(&q);
 
     /* Krótsza zawartość: indeks spoza niej czytany jako -1, ujemna pozycja jako 0. */
-    CHECK(db_queue_save(d, true, uris, NULL, 1, 2, -5) == DB_OK);
+    CHECK(save_queue(d, DB_QUEUE_ITEMS, uris, NULL, 1, 2, -5) == DB_OK);
     CHECK(db_queue_load(d, &q) == DB_OK && q.count == 1 && q.queue_index == -1 &&
           q.position_ms == 0 && q.next[0] == 0);
     db_queue_clear(&q);
 
     /* Pusta kolejka. */
-    CHECK(db_queue_save(d, true, NULL, NULL, 0, -1, 0) == DB_OK);
+    CHECK(save_queue(d, DB_QUEUE_ITEMS, NULL, NULL, 0, -1, 0) == DB_OK);
     CHECK(db_queue_load(d, &q) == DB_OK && q.count == 0 && q.queue_index == -1);
     db_queue_clear(&q);
 
+    /* Tryby z zawartością, same tryby (reszta zostaje) i niepełne numery. */
+    uint32_t original[] = {2, 0, 1};
+    db_queue w = {.uris = uris,
+                  .original = original,
+                  .count = 3,
+                  .queue_index = 1,
+                  .position_ms = 700,
+                  .shuffle = true,
+                  .repeat = 1};
+    CHECK(db_queue_save(d, DB_QUEUE_ITEMS, &w) == DB_OK);
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 3 && q.shuffle && q.repeat == 1);
+    CHECK(q.original != NULL && memcmp(q.original, original, sizeof(original)) == 0);
+    db_queue_clear(&q);
+    const db_queue modes = {.queue_index = -1, .repeat = 2};
+    CHECK(db_queue_save(d, DB_QUEUE_MODES, &modes) == DB_OK);
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 3 && !q.shuffle && q.repeat == 2);
+    CHECK(q.queue_index == 1 && q.position_ms == 700);
+    db_queue_clear(&q);
+    /* Tryb losowy bez numerów (nie powinno się zdarzyć): kolejność jak zapisana. */
+    w.original = NULL;
+    CHECK(db_queue_save(d, DB_QUEUE_ITEMS, &w) == DB_OK);
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 3 && q.original == NULL);
+    db_queue_clear(&q);
+    CHECK(save_queue(d, DB_QUEUE_ITEMS, NULL, NULL, 0, -1, 0) == DB_OK);
+
     char *broken[] = {"local:C:/a.flac", NULL};
-    CHECK(db_queue_save(d, true, broken, NULL, 2, 0, 0) == DB_ERR_INVAL);
-    CHECK(db_queue_save(NULL, true, uris, NULL, 1, 0, 0) == DB_ERR_INVAL);
+    CHECK(save_queue(d, DB_QUEUE_ITEMS, broken, NULL, 2, 0, 0) == DB_ERR_INVAL);
+    CHECK(save_queue(NULL, DB_QUEUE_ITEMS, uris, NULL, 1, 0, 0) == DB_ERR_INVAL);
     CHECK(db_queue_load(NULL, &q) == DB_ERR_INVAL);
 
 out:
@@ -171,6 +208,39 @@ static int test_store(void)
     queue_store_free(s);
     s = NULL;
 
+    /* Same tryby (pusta sesja): kolejka z poprzedniej zostaje. Potem zawartość z numerami. */
+    CHECK(queue_store_new(path, &q, &s) == QUEUE_STORE_OK);
+    db_queue_clear(&q);
+    sv = (controller_saved){
+        .modes_only = true, .queue_index = -1, .shuffle = true, .repeat = PROTOCOL_REPEAT_ALL};
+    queue_store_save(s, &sv);
+    queue_store_flush(s);
+    CHECK(db_open_current(path, &d) == DB_OK);
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 1 && q.queue_index == 0);
+    CHECK(q.shuffle && q.repeat == PROTOCOL_REPEAT_ALL);
+    db_queue_clear(&q);
+    char *pair[] = {"local:C:/d.flac", "local:C:/e.flac"};
+    uint32_t numbers[] = {1, 0};
+    sv = saved_of(pair, NULL, 2, 0, 0, true);
+    sv.original = numbers;
+    sv.shuffle = true;
+    queue_store_save(s, &sv);
+    numbers[0] = 7; /* kopia już zrobiona */
+    /* Późniejszy sam stan niesie nowszy tryb powtarzania. */
+    sv = saved_of(NULL, NULL, 0, 1, 10, false);
+    sv.shuffle = true;
+    sv.repeat = PROTOCOL_REPEAT_ONE;
+    queue_store_save(s, &sv);
+    queue_store_flush(s);
+    CHECK(db_queue_load(d, &q) == DB_OK && q.count == 2 && q.queue_index == 1);
+    CHECK(q.original != NULL && q.original[0] == 1 && q.original[1] == 0);
+    CHECK(q.shuffle && q.repeat == PROTOCOL_REPEAT_ONE);
+    db_queue_clear(&q);
+    db_close(d);
+    d = NULL;
+    queue_store_free(s);
+    s = NULL;
+
     /* Baza nie do otwarcia: błąd, pusta kolejka. */
     char *missing = g_build_filename(base_dir, "brak", "nie.db", NULL);
     const int rc = queue_store_new(missing, &q, &s);
@@ -227,11 +297,12 @@ static int test_perf(const char *flac)
     gint64 worst = 0;
     for (int round = 0; round < 5; round++) {
         const gint64 t0 = g_get_monotonic_time();
-        CHECK(db_queue_save(d, true, uris, NULL, PERF_COUNT, PERF_COUNT / 2, 61500) == DB_OK);
+        CHECK(save_queue(d, DB_QUEUE_ITEMS, uris, NULL, PERF_COUNT, PERF_COUNT / 2, 61500) ==
+              DB_OK);
         worst = MAX(worst, g_get_monotonic_time() - t0);
     }
     const gint64 t1 = g_get_monotonic_time();
-    CHECK(db_queue_save(d, false, NULL, NULL, 0, PERF_COUNT / 2, 62000) == DB_OK);
+    CHECK(save_queue(d, DB_QUEUE_STATE, NULL, NULL, 0, PERF_COUNT / 2, 62000) == DB_OK);
     const gint64 state_us = g_get_monotonic_time() - t1;
     db_close(d);
     d = NULL;

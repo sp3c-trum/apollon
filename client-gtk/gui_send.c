@@ -61,6 +61,9 @@ static void send_part(uris_job *j)
     cmd.play_index = cmd.cmd == PROTOCOL_CMD_QUEUE_REPLACE ? j->pos[k] : 0;
     /* Strażnik wersji tylko na pierwszej części: po niej kolejka ma już nową wersję. */
     cmd.has_queue_version = k == 0 && j->tmpl.has_queue_version;
+    /* Dalsze części queue_replace w trybie losowym mieszają się z resztą. */
+    cmd.insert_mix =
+        cmd.cmd == PROTOCOL_CMD_QUEUE_INSERT && j->tmpl.cmd == PROTOCOL_CMD_QUEUE_REPLACE;
     cmd.insert_next = cmd.cmd == PROTOCOL_CMD_QUEUE_INSERT && j->tmpl.insert_next;
     j->sender.send(j->sender.user, &cmd, on_part, j);
 }
@@ -103,7 +106,7 @@ void gui_send_uris(const gui_sender *sender, const protocol_command *tmpl, char 
     j->has_pos = g_new0(bool, parts);
 
     if (tmpl->cmd == PROTOCOL_CMD_QUEUE_REPLACE) {
-        /* Część z play_index najpierw, potem wcześniejsze (insert), potem dalsze (add). */
+        /* Część z play_index najpierw, potem wcześniejsze i dalsze (insert na ich miejsce). */
         const size_t play = tmpl->play_index >= 0 && (size_t)tmpl->play_index < count
                                 ? (size_t)tmpl->play_index
                                 : 0;
@@ -119,17 +122,15 @@ void gui_send_uris(const gui_sender *sender, const protocol_command *tmpl, char 
         j->cmd[out] = PROTOCOL_CMD_QUEUE_REPLACE;
         j->pos[out] = (int64_t)(play - j->start[out]);
         out++;
-        for (size_t k = 0; k < first; k++, out++) {
+        for (size_t k = 0; k < parts; k++) {
+            if (k == first)
+                continue;
             j->start[out] = g_array_index(starts, size_t, k);
             j->len[out] = g_array_index(lens, size_t, k);
             j->cmd[out] = PROTOCOL_CMD_QUEUE_INSERT;
             j->has_pos[out] = true;
             j->pos[out] = (int64_t)j->start[out];
-        }
-        for (size_t k = first + 1; k < parts; k++, out++) {
-            j->start[out] = g_array_index(starts, size_t, k);
-            j->len[out] = g_array_index(lens, size_t, k);
-            j->cmd[out] = PROTOCOL_CMD_QUEUE_ADD;
+            out++;
         }
     } else {
         for (size_t k = 0; k < parts; k++) {

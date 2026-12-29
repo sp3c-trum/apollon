@@ -60,6 +60,7 @@ void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *trac
 void apollon_now_view_set_replaygain(ApollonNowView *view, const protocol_replaygain *g);
 gboolean apollon_now_view_has_track(ApollonNowView *view);
 void apollon_now_view_set_position(ApollonNowView *view, int64_t position_ms, int64_t duration_ms);
+void apollon_now_view_set_modes(ApollonNowView *view, gboolean shuffle, protocol_repeat repeat);
 void apollon_now_view_set_volume(ApollonNowView *view, int volume);
 
 /* Rozmyta okładka jako tło widoku (ApollonCoverTheme; NULL = bez). Przenika 600 ms. */

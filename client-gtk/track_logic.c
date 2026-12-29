@@ -27,19 +27,6 @@ int track_logic_play_index(char *const *uris, const char *uri)
     return 0;
 }
 
-void track_logic_shuffle(char **uris, GRand *rand)
-{
-    if (uris == NULL)
-        return;
-    const guint n = g_strv_length(uris);
-    for (guint i = n; i > 1; i--) {
-        const guint j = (guint)g_rand_int_range(rand, 0, (gint32)i);
-        char *tmp = uris[i - 1];
-        uris[i - 1] = uris[j];
-        uris[j] = tmp;
-    }
-}
-
 /* „44.1”, „96”, „48”: kHz bez zbędnego zera. */
 static char *khz(int rate)
 {

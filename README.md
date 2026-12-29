@@ -41,7 +41,9 @@ własny motyw.
   .m3u w CP1250); pliki spoza biblioteki z importu też grają.
 - **Kolejka**: panel po prawej (Ctrl+Q), „Odtwórz następne”, przestawianie,
   „Wyczyść” i usuwanie z cofnięciem. Demon pamięta kolejkę i miejsce
-  w utworze po restarcie (startuje w pauzie).
+  w utworze po restarcie (startuje w pauzie). **Losowo** (Ctrl+S) i **Powtarzaj**
+  (Ctrl+R: wszystko albo jeden utwór) bez przerw na stykach; wyłączenie Losowo
+  oddaje pierwotną kolejność.
 - **Wyszukiwanie globalne** (Ctrl+F) z wynikami na żywo: najlepszy wynik,
   utwory, albumy, wykonawcy i playlisty, bez polskich znaków („lzy” znajduje
   „Łzy”), poniżej 50 ms na 20 000 utworów.
@@ -153,6 +155,8 @@ apollonctl playlist create "Wieczór"  # nowa playlista; wypisuje jej id
 apollonctl playlist add 1 "D:/Muzyka/b.flac"
 apollonctl seek +30                   # przewiń o 30 s
 apollonctl volume 40
+apollonctl shuffle on                 # odtwarzanie losowe
+apollonctl repeat one                 # powtarzaj: off, all albo one
 apollonctl status
 apollonctl watch                      # zdarzenia demona na żywo
 ```
@@ -180,7 +184,8 @@ z albumami, wykonawcami, utworami, „Teraz odtwarzane”, płynnością i szybk
 startem, nakładka multimediów Windows, klawisze multimedialne, miniodtwarzacz,
 powiadomienia, playlisty z własnymi okładkami oraz importem i eksportem M3U,
 przestawialna kolejka z pamięcią po restarcie, globalne wyszukiwanie, motywy
-z kolorami z okładki okno ustawień, teksty utworów i ReplayGain. Dalej: serwer
+z kolorami z okładki, okno ustawień, teksty utworów, ReplayGain, tryby losowo
+i powtarzaj. Dalej: serwer
 Subsonic (M9), instalator (M10), statystyki i podsumowanie roku (M11).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),

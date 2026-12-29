@@ -43,7 +43,7 @@ static protocol_event pos_ev(int64_t pos, int64_t duration_ms)
 
 static bool nothing(const media_actions *a)
 {
-    return !a->track && !a->timeline && !a->state;
+    return !a->track && !a->timeline && !a->state && !a->modes;
 }
 
 /* play: queue_changed, track_changed, state_changed, potem position co 250 ms. */
@@ -240,6 +240,23 @@ static int test_commands(void)
     CHECK(cmd.cmd == PROTOCOL_CMD_SEEK && cmd.position_ms == 61500);
     CHECK(media_logic_command(PLATFORM_MEDIA_BUTTON_SEEK, -20, &cmd) == MEDIA_LOGIC_OK);
     CHECK(cmd.cmd == PROTOCOL_CMD_SEEK && cmd.position_ms == 0);
+    for (int on = 0; on < 2; on++) {
+        CHECK(media_logic_command(PLATFORM_MEDIA_BUTTON_SHUFFLE, on, &cmd) == MEDIA_LOGIC_OK);
+        CHECK(cmd.cmd == PROTOCOL_CMD_SET_SHUFFLE && cmd.enabled == (on == 1));
+    }
+    static const struct {
+        platform_media_repeat asked;
+        protocol_repeat mode;
+    } repeats[] = {
+        {PLATFORM_MEDIA_REPEAT_OFF, PROTOCOL_REPEAT_OFF},
+        {PLATFORM_MEDIA_REPEAT_ONE, PROTOCOL_REPEAT_ONE},
+        {PLATFORM_MEDIA_REPEAT_ALL, PROTOCOL_REPEAT_ALL},
+    };
+    for (size_t i = 0; i < sizeof(repeats) / sizeof(repeats[0]); i++) {
+        CHECK(media_logic_command(PLATFORM_MEDIA_BUTTON_REPEAT, repeats[i].asked, &cmd) ==
+              MEDIA_LOGIC_OK);
+        CHECK(cmd.cmd == PROTOCOL_CMD_SET_REPEAT && cmd.repeat == repeats[i].mode);
+    }
     CHECK(media_logic_command((platform_media_button)99, 0, &cmd) == MEDIA_LOGIC_ERR_INVAL);
     CHECK(media_logic_command(PLATFORM_MEDIA_BUTTON_PLAY, 0, NULL) == MEDIA_LOGIC_ERR_INVAL);
 
@@ -247,10 +264,36 @@ out:
     return failed;
 }
 
+/* modes_changed: same tryby, w nazwach nakładki; utworu ani stanu nie rusza. */
+static int test_modes(void)
+{
+    int failed = 0;
+    media_logic *ml = NULL;
+    media_actions a;
+    CHECK(media_logic_new(&ml) == MEDIA_LOGIC_OK);
+    protocol_event ev = {.type = PROTOCOL_EVENT_MODES_CHANGED, .shuffle = true};
+    ev.repeat = PROTOCOL_REPEAT_ONE;
+    CHECK(media_logic_event(ml, &ev, 0, &a) == MEDIA_LOGIC_OK);
+    CHECK(a.modes && a.shuffle && a.repeat == PLATFORM_MEDIA_REPEAT_ONE);
+    CHECK(!a.track && !a.state && !a.timeline);
+    ev.shuffle = false;
+    ev.repeat = PROTOCOL_REPEAT_ALL;
+    CHECK(media_logic_event(ml, &ev, 0, &a) == MEDIA_LOGIC_OK);
+    CHECK(a.modes && !a.shuffle && a.repeat == PLATFORM_MEDIA_REPEAT_ALL);
+    ev.repeat = PROTOCOL_REPEAT_OFF;
+    CHECK(media_logic_event(ml, &ev, 0, &a) == MEDIA_LOGIC_OK);
+    CHECK(a.modes && a.repeat == PLATFORM_MEDIA_REPEAT_OFF);
+
+out:
+    media_logic_free(ml);
+    return failed;
+}
+
 int main(void)
 {
-    const int failed = test_play_and_throttle() != 0 || test_pause_resume() != 0 ||
-                       test_stop_and_end() != 0 || test_gapless() != 0 || test_commands() != 0;
+    const int failed = test_play_and_throttle() != 0 || test_modes() != 0 ||
+                       test_pause_resume() != 0 || test_stop_and_end() != 0 ||
+                       test_gapless() != 0 || test_commands() != 0;
     if (!failed)
         printf("test_media_logic: OK\n");
     return failed;

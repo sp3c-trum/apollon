@@ -1657,6 +1657,19 @@ static bool status_is(test_client *tc, int64_t id, protocol_state state, int64_t
     return ok;
 }
 
+/* status: tryby. */
+static bool modes_are(test_client *tc, int64_t id, bool shuffle, protocol_repeat repeat)
+{
+    char *json = g_strdup_printf("{\"id\":%lld,\"cmd\":\"status\"}", (long long)id);
+    const bool sent = client_send(tc, json);
+    g_free(json);
+    protocol_message *msg = sent ? client_recv_response(tc, id) : NULL;
+    const bool ok = msg != NULL && msg->u.response.ok && msg->u.response.shuffle == shuffle &&
+                    msg->u.response.repeat == repeat;
+    protocol_message_free(msg);
+    return ok;
+}
+
 /* queue_list całej (krótkiej) kolejki == `want`. */
 static bool queue_is(test_client *tc, int64_t id, char **want, size_t count)
 {
@@ -1784,6 +1797,113 @@ out:
     for (int i = 0; i < 3; i++) {
         g_free(paths[i]);
         g_free(uris[i]);
+    }
+    if (base != NULL)
+        remove_tree(base);
+    g_free(data);
+    g_free(db_path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
+/*
+ * Tryby po restarcie: przetasowana kolejka wraca w tej samej kolejności, a wyłączenie
+ * oddaje pierwotną. Bez „przywracaj kolejkę” wracają same tryby.
+ */
+static int test_modes_memory(void)
+{
+    if (audio_tiny == NULL) {
+        fprintf(stderr, "test_daemon_ipc: pamięć trybów pominięta, brak plików testowych\n");
+        return 0;
+    }
+    enum { N = 8 };
+    int failed = 0;
+    char *name = test_unique_name("tryby");
+    char *base = g_dir_make_tmp("apollond-tryby-XXXXXX", NULL);
+    char *db_path = base != NULL ? g_build_filename(base, "library.db", NULL) : NULL;
+    char *uris[N + 1] = {NULL}, *order[N + 1] = {NULL};
+    char *data = NULL;
+    gsize len = 0;
+    test_client *tc = NULL;
+    GSubprocess *proc = NULL;
+    protocol_message *page = NULL;
+    int code = -1;
+    CHECK(base != NULL && g_file_get_contents(audio_short, &data, &len, NULL));
+    for (int i = 0; i < N; i++) {
+        char *file = g_strdup_printf("%d ż.flac", i);
+        char *path = g_build_filename(base, file, NULL);
+        const bool written = write_bytes(path, data, (size_t)len);
+        uris[i] = uri_of(path);
+        g_free(path);
+        g_free(file);
+        CHECK(written && uris[i] != NULL);
+    }
+
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(modes_are(tc, 2, false, PROTOCOL_REPEAT_OFF));
+    CHECK(command_ok(tc, (protocol_command){.id = 3,
+                                            .cmd = PROTOCOL_CMD_QUEUE_REPLACE,
+                                            .uris = uris,
+                                            .uri_count = N,
+                                            .play_index = 2,
+                                            .replace_shuffle = true}));
+    CHECK(command_ok(tc, (protocol_command){.id = 4, .cmd = PROTOCOL_CMD_PAUSE}));
+    CHECK(command_ok(tc, (protocol_command){.id = 5,
+                                            .cmd = PROTOCOL_CMD_SET_REPEAT,
+                                            .repeat = PROTOCOL_REPEAT_ALL}));
+    page = list_page(tc, 6, 0, 100);
+    CHECK(page != NULL && page->u.response.item_count == N);
+    for (int i = 0; i < N; i++)
+        order[i] = g_strdup(page->u.response.items[i].uri);
+    CHECK(strcmp(order[0], uris[2]) == 0);
+    client_close(tc);
+    tc = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(modes_are(tc, 2, true, PROTOCOL_REPEAT_ALL));
+    CHECK(status_is(tc, 3, PROTOCOL_STATE_PAUSED, 0, N, 0, 1000));
+    CHECK(queue_is(tc, 4, order, N));
+    CHECK(command_ok(tc, (protocol_command){.id = 5, .cmd = PROTOCOL_CMD_SET_SHUFFLE}));
+    CHECK(queue_is(tc, 6, uris, N));
+    CHECK(status_is(tc, 7, PROTOCOL_STATE_PAUSED, 2, N, 0, 1000));
+    CHECK(command_ok(
+        tc, (protocol_command){.id = 8, .cmd = PROTOCOL_CMD_SET_SHUFFLE, .enabled = true}));
+    CHECK(client_command_ok(tc, 9,
+                            "{\"id\":9,\"cmd\":\"settings_set\",\"args\":{\"key\":"
+                            "\"restore_queue\",\"value\":false}}"));
+    client_close(tc);
+    tc = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+    /* Bez przywracania kolejki: pusta, ale tryby te same. */
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(modes_are(tc, 2, true, PROTOCOL_REPEAT_ALL));
+    CHECK(status_is(tc, 3, PROTOCOL_STATE_STOPPED, -1, 0, 0, 0));
+    client_close(tc);
+    tc = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+out:
+    protocol_message_free(page);
+    client_close(tc);
+    kill_daemon(proc);
+    for (int i = 0; i < N; i++) {
+        g_free(uris[i]);
+        g_free(order[i]);
     }
     if (base != NULL)
         remove_tree(base);
@@ -2312,6 +2432,7 @@ int main(int argc, char **argv)
         test_queue_list,
         test_playlists,
         test_queue_memory,
+        test_modes_memory,
         test_settings,
         test_lyrics,
         test_lrclib,

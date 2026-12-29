@@ -45,6 +45,14 @@ int platform_media_session_set_timeline(platform_media_session *s, int64_t posit
     return s != NULL ? PLATFORM_OK : PLATFORM_ERR_INVAL;
 }
 
+int platform_media_session_set_modes(platform_media_session *s, bool shuffle,
+                                     platform_media_repeat repeat)
+{
+    (void)shuffle;
+    (void)repeat;
+    return s != NULL ? PLATFORM_OK : PLATFORM_ERR_INVAL;
+}
+
 void platform_media_session_free(platform_media_session *s)
 {
     g_free(s);

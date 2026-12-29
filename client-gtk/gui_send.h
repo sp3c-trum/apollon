@@ -46,8 +46,8 @@ typedef void (*gui_uris_done_fn)(size_t added, size_t total, const char *error, 
  *    dzięki znacznikowi „odtwórz następne” w demonie);
  *  - queue_replace: najpierw queue_replace z częścią zawierającą
  *    tmpl->play_index (gra od razu właściwy utwór), potem queue_insert
- *    wcześniejszych części na pozycje 0, n0, n0 + n1…, potem queue_add
- *    dalszych.
+ *    z "mix" wcześniejszych i dalszych części na ich pozycje w liście
+ *    (w trybie losowym demon rozrzuca je za bieżącym).
  * Części idą jedna po drugiej (następna po odpowiedzi ok poprzedniej);
  * done dokładnie raz. uris kopiowane. count 0 = done(0, 0, NULL) od razu.
  */

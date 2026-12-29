@@ -13,6 +13,8 @@
  *       BAR_SEEK_THROTTLE_MS;
  *   "set-volume" (gint 0–100) — najwyżej co BAR_VOLUME_THROTTLE_MS, ostatnia
  *       wartość zawsze.
+ *   "set-shuffle" (gboolean), "set-repeat" (gint protocol_repeat) — żądany
+ *       tryb; przycisk zmienia się dopiero po set_modes().
  * Właściwość "volume-before-mute": głośność sprzed wyciszenia (0 = brak).
  */
 #ifndef APOLLON_GUI_PLAYBACK_CONTROLS_H
@@ -34,6 +36,7 @@ G_DECLARE_FINAL_TYPE(ApollonPlaybackControls, apollon_playback_controls, APOLLON
  */
 typedef struct {
     GtkWidget *prev_button, *play_button, *next_button, *mute_button;
+    GtkToggleButton *shuffle_button, *repeat_button;
     GtkRange *progress_scale, *volume_scale;
     GtkLabel *time_label, *duration_label;
     /* TRUE: duration_label pokazuje czas pozostały ("−2:24") zamiast całkowitego. */
@@ -50,6 +53,10 @@ void apollon_playback_controls_set_position(ApollonPlaybackControls *c, int64_t 
                                             int64_t duration_ms);
 void apollon_playback_controls_set_volume(ApollonPlaybackControls *c, int volume);
 
+/* Tryby z demona (status, modes_changed). */
+void apollon_playback_controls_set_modes(ApollonPlaybackControls *c, gboolean shuffle,
+                                         protocol_repeat repeat);
+
 int apollon_playback_controls_get_volume_before_mute(ApollonPlaybackControls *c);
 void apollon_playback_controls_set_volume_before_mute(ApollonPlaybackControls *c, int volume);
 
@@ -57,6 +64,9 @@ void apollon_playback_controls_set_volume_before_mute(ApollonPlaybackControls *c
 void apollon_playback_controls_play_pause(ApollonPlaybackControls *c);
 void apollon_playback_controls_next(ApollonPlaybackControls *c);
 void apollon_playback_controls_prev(ApollonPlaybackControls *c);
+/* Losowo: włącz albo wyłącz. Powtarzaj: wyłączone → wszystko → jeden utwór → wyłączone. */
+void apollon_playback_controls_toggle_shuffle(ApollonPlaybackControls *c);
+void apollon_playback_controls_cycle_repeat(ApollonPlaybackControls *c);
 
 /* Do testów: wciśnięcie/puszczenie przycisku myszy na suwaku (jak z myszy). */
 void apollon_playback_controls_test_progress_press(ApollonPlaybackControls *c, gboolean pressed);

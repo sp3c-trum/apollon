@@ -57,6 +57,9 @@ static const char usage_text[] =
     "  pause | resume | stop | next | prev\n"
     "  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"
     "  volume [0-100]    pokaż albo ustaw głośność\n"
+    "  shuffle [on|off]  pokaż albo przełącz odtwarzanie losowe\n"
+    "  repeat [off|all|one]\n"
+    "                    pokaż albo ustaw powtarzanie: wyłączone, wszystko, jeden utwór\n"
     "  status            stan odtwarzania\n"
     "  lyrics [--online] [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez argumentu:\n"
     "                    bieżący); --online: gdy go brak, zapytaj LRCLIB (wysyła wykonawcę,\n"
@@ -216,13 +219,21 @@ static int collect_uris(char **files, int count, char ***out)
     return EXIT_OK;
 }
 
-/* Dopisuje URI do kolejki w paczkach mieszczących się w limicie linii protokołu. */
-static int add_uris(ipc_client *c, const char *what, char **uris, size_t count)
+/*
+ * Wysyła URI w paczkach mieszczących się w limicie linii protokołu. `replace`:
+ * pierwsza zastępuje kolejkę i gra, dalsze wchodzą na swoje miejsca w liście
+ * (w trybie losowym demon rozrzuca je za bieżącym); inaczej na koniec kolejki.
+ */
+static int send_uris(ipc_client *c, const char *what, char **uris, size_t count, bool replace)
 {
     size_t done = 0;
     while (done < count) {
         const size_t batch = protocol_uri_batch(uris + done, count - done, QUEUE_ADD_BUDGET);
-        protocol_command cmd = command_of(PROTOCOL_CMD_QUEUE_ADD);
+        protocol_command cmd = command_of(!replace    ? PROTOCOL_CMD_QUEUE_ADD
+                                          : done == 0 ? PROTOCOL_CMD_QUEUE_REPLACE
+                                                      : PROTOCOL_CMD_QUEUE_INSERT);
+        cmd.has_position = cmd.insert_mix = replace && done > 0;
+        cmd.position = (int64_t)done;
         cmd.uris = uris + done;
         cmd.uri_count = batch;
         const int code = request(c, what, cmd, NULL);
@@ -250,15 +261,7 @@ static int play_uris(const globals *g, char **uris, size_t count)
     ipc_client *c = NULL;
     int code = connect_daemon(g, true, false, &c);
     if (code == EXIT_OK)
-        code = request(c, "play", command_of(PROTOCOL_CMD_QUEUE_CLEAR), NULL);
-    if (code == EXIT_OK)
-        code = add_uris(c, "play", uris, count);
-    if (code == EXIT_OK) {
-        protocol_command play = command_of(PROTOCOL_CMD_PLAY);
-        play.has_index = true;
-        play.index = 0;
-        code = request(c, "play", play, NULL);
-    }
+        code = send_uris(c, "play", uris, count, true);
     ipc_client_free(c);
     return code;
 }
@@ -355,7 +358,7 @@ static int cmd_add(const globals *g, char **args, int n)
     ipc_client *c = NULL;
     code = connect_daemon(g, true, false, &c);
     if (code == EXIT_OK)
-        code = add_uris(c, "add", uris, (size_t)n);
+        code = send_uris(c, "add", uris, (size_t)n, false);
     ipc_client_free(c);
     g_strfreev(uris);
     return code;
@@ -420,6 +423,53 @@ static int cmd_volume(const globals *g, char **args, int n)
     }
     ipc_client_free(c);
     return code;
+}
+
+/* Bez argumentu wypisuje tryb słowem, którym się go ustawia. */
+static int run_mode(const globals *g, const char *what, const protocol_command *set)
+{
+    ipc_client *c = NULL;
+    int code = connect_daemon(g, false, false, &c);
+    if (code == EXIT_OK && set != NULL) {
+        code = request(c, what, *set, NULL);
+    } else if (code == EXIT_OK) {
+        protocol_message *status = NULL;
+        code = request(c, what, command_of(PROTOCOL_CMD_STATUS), &status);
+        if (code == EXIT_OK) {
+            const protocol_response *r = &status->u.response;
+            puts(strcmp(what, "repeat") == 0 ? protocol_repeat_name(r->repeat)
+                 : r->shuffle                ? "on"
+                                             : "off");
+        }
+        protocol_message_free(status);
+    }
+    ipc_client_free(c);
+    return code;
+}
+
+static int cmd_shuffle(const globals *g, char **args, int n)
+{
+    if (n == 0)
+        return run_mode(g, "shuffle", NULL);
+    protocol_command cmd = command_of(PROTOCOL_CMD_SET_SHUFFLE);
+    cmd.enabled = strcmp(args[0], "on") == 0;
+    if (!cmd.enabled && strcmp(args[0], "off") != 0) {
+        fprintf(stderr, "apollonctl: shuffle: on albo off, nie \"%s\"\n", args[0]);
+        return EXIT_USAGE;
+    }
+    return run_mode(g, "shuffle", &cmd);
+}
+
+static int cmd_repeat(const globals *g, char **args, int n)
+{
+    if (n == 0)
+        return run_mode(g, "repeat", NULL);
+    protocol_command cmd = command_of(PROTOCOL_CMD_SET_REPEAT);
+    if (!protocol_repeat_from_name(args[0], &cmd.repeat)) {
+        fprintf(stderr, "apollonctl: repeat: off, all albo one, nie \"%s\"\n", args[0]);
+        return EXIT_USAGE;
+    }
+    return run_mode(g, "repeat", &cmd);
 }
 
 static int cmd_status(const globals *g, char **args, int n)
@@ -1229,12 +1279,13 @@ typedef struct {
 } command;
 
 static const command commands[] = {
-    {"play", 0, -1, cmd_play},         {"add", 1, -1, cmd_add},     {"pause", 0, 0, cmd_pause},
-    {"resume", 0, 0, cmd_resume},      {"stop", 0, 0, cmd_stop},    {"next", 0, 0, cmd_next},
-    {"prev", 0, 0, cmd_prev},          {"seek", 1, 1, cmd_seek},    {"volume", 0, 1, cmd_volume},
-    {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch},  {"quit", 0, 0, cmd_quit},
-    {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},    {"search", 1, -1, cmd_search},
-    {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue}, {"lyrics", 0, 2, cmd_lyrics},
+    {"play", 0, -1, cmd_play},         {"add", 1, -1, cmd_add},      {"pause", 0, 0, cmd_pause},
+    {"resume", 0, 0, cmd_resume},      {"stop", 0, 0, cmd_stop},     {"next", 0, 0, cmd_next},
+    {"prev", 0, 0, cmd_prev},          {"seek", 1, 1, cmd_seek},     {"volume", 0, 1, cmd_volume},
+    {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch},   {"quit", 0, 0, cmd_quit},
+    {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},     {"search", 1, -1, cmd_search},
+    {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue},  {"lyrics", 0, 2, cmd_lyrics},
+    {"shuffle", 0, 1, cmd_shuffle},    {"repeat", 0, 1, cmd_repeat},
 };
 
 static int run(int argc, char **argv)
