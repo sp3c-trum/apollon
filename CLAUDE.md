@@ -14,7 +14,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   meson setup build-rel --buildtype=release -Db_ndebug=if-release, potem
   ./build-rel/client-gtk/apollon.exe
 - Płynność: meson test -C build-rel --suite perf gui-frames-perf albo
-  ./build-rel/tests/test_gui_frames.exe [--only albums|artists|tracks|wheel|play|trans|now];
+  ./build-rel/tests/test_gui_frames.exe [--only albums|artists|tracks|wheel|play|trans|now|lyrics];
   w działającym GUI APOLLON_FRAME_STATS=1 (statystyki klatek co 5 s w dzienniku)
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
@@ -690,7 +690,19 @@ bieżącym krokiem i odhacz go po skończeniu.
   NIE może wysyłać go głównym połączeniem (uśpiony HDD albo dysk sieciowy opóźniłby pauzę
   i next o sekundy). M8.2: drugie połączenie „wolne” — ipc_async z rolą transient, events
   false, otwierane leniwie, zamykane przy rozłączeniu głównego; M8.4 (sieć) też nim. Test
-  w apollond-ipc udaje wolny dysk zmienną APOLLON_TEST_LYRICS_DELAY_MS.
+  w apollond-ipc udaje wolny dysk zmienną APOLLON_TEST_LYRICS_DELAY_MS. W app.c to `slow`
+  (pump_lyrics, close_slow); test mini-window sprawdza pauzę w trakcie wolnego lyrics_get.
+- Widok tekstu (M8.2): lyrics_logic.c (zegar i wybór linii, bez GTK), lyrics_fetch.c (co
+  i kiedy pobrać: jedno zlecenie naraz z numerem, pamięć 8 tekstów, i tak odświeżana),
+  lyrics_offsets.c (przesunięcia per uri), lyrics_view.c (panel). Zegar dostaje pozycję
+  Z CHWILĄ ODEBRANIA (position_at w app.c): sync_windows wysyła starą position_ms jeszcze
+  raz przy każdej zmianie biblioteki czy skanu i bez tego cofałaby tekst. Panel budzi się
+  timerem na początek następnej linii, nie w każdej klatce.
+- Wiersze GtkListBox mierzą się wszystkie naraz (270 linii = klatka ~190 ms), więc nowy
+  tekst dochodzi po 20 wierszy na klatkę (on_place_tick), a do ustawienia lista ma klasę
+  .placing. compute_bounds względem widżetu liczy od jego treści, bez paddingu — cel
+  przewinięcia odejmuje początek pudełka listy. Test: „placed” dopiero, gdy strona ma
+  rozmiar (przed pierwszym układem wszystko jest zerem i warunek przechodzi).
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania

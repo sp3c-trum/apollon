@@ -129,6 +129,7 @@ void apollon_window_save_settings(ApollonWindow *win)
     s.tracks_sort =
         g_strdup(apollon_track_sort_name(apollon_tracks_view_get_sort(win->tracks_view)));
     s.tracks_descending = apollon_tracks_view_get_descending(win->tracks_view);
+    s.now_panel = g_strdup(apollon_now_panel_name(apollon_now_view_get_saved_panel(win->now_view)));
     s.volume_before_mute = apollon_player_bar_get_volume_before_mute(win->player_bar);
     /* Ten sam plik pisze miniodtwarzacz: [mini] zostaje z pliku. */
     if (gui_settings_save_main(win->settings_path, &s) != 0)
@@ -147,6 +148,8 @@ static void load_settings(ApollonWindow *win)
     if (s.maximized)
         gtk_window_maximize(GTK_WINDOW(win));
     adw_overlay_split_view_set_show_sidebar(win->queue_split, s.queue_panel);
+    if (s.now_panel != NULL)
+        apollon_now_view_set_panel(win->now_view, apollon_now_panel_from_name(s.now_panel), TRUE);
     if (s.view != NULL)
         apollon_window_set_view(win, s.view);
     if (s.albums_sort != NULL)
@@ -1393,13 +1396,41 @@ void apollon_window_open_now_playing(ApollonWindow *win, gboolean queue)
         return;
     gboolean narrow = FALSE;
     g_object_get(win->now_view, "narrow", &narrow, NULL);
-    /* Przycisk kolejki: panel kolejki. Okładka w wąskim oknie: środek, nie panel. */
+    /* queue: panel kolejki. Okładka: zapamiętany panel, a w wąskim oknie środek zamiast niego. */
     if (queue)
         apollon_now_view_show_queue(win->now_view, TRUE);
-    else if (narrow)
-        apollon_now_view_show_queue(win->now_view, FALSE);
+    else
+        apollon_now_view_set_panel(win->now_view,
+                                   narrow ? APOLLON_NOW_PANEL_NONE
+                                          : apollon_now_view_get_saved_panel(win->now_view),
+                                   FALSE);
     set_now_open(win, TRUE, !queue);
     gtk_widget_grab_focus(apollon_now_view_get_child(win->now_view, "play_button"));
+}
+
+void apollon_window_open_lyrics(ApollonWindow *win)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    if (!apollon_now_view_has_track(win->now_view))
+        return;
+    /* Najpierw panel: pierwsza klatka przejścia ma już właściwy układ. */
+    apollon_now_view_set_panel(win->now_view, APOLLON_NOW_PANEL_LYRICS, TRUE);
+    set_now_open(win, TRUE, FALSE);
+    /* W wąskim oknie środka (z przyciskiem Odtwórz) nie widać. */
+    if (!gtk_widget_grab_focus(apollon_now_view_get_child(win->now_view, "play_button")))
+        gtk_widget_grab_focus(apollon_now_view_get_child(win->now_view, "lyrics_toggle"));
+}
+
+static void on_bar_open_lyrics(ApollonPlayerBar *bar, gpointer user)
+{
+    (void)bar;
+    apollon_window_open_lyrics(user);
+}
+
+static void on_lyrics_message(ApollonLyricsView *view, const char *text, gpointer user)
+{
+    (void)view;
+    apollon_window_toast(user, text);
 }
 
 /* Przejście do albumu, wykonawcy albo wyników: przenikanie bez przelotu okładki. */
@@ -1554,6 +1585,18 @@ static gboolean shortcut_escape(GtkWidget *widget, GVariant *args, gpointer user
     return TRUE;
 }
 
+/* [ i ]: korekta przesunięcia tekstu, gdy widać tekst z czasami. */
+static gboolean shortcut_lyrics_shift(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win) || !win->now_open ||
+        apollon_now_view_get_panel(win->now_view) != APOLLON_NOW_PANEL_LYRICS)
+        return FALSE;
+    return apollon_lyrics_view_shift(apollon_now_view_get_lyrics(win->now_view),
+                                     g_variant_get_int32(args));
+}
+
 /* Shift+F10 / klawisz Menu: menu wiersza (karty) z fokusem. */
 static gboolean shortcut_menu(GtkWidget *widget, GVariant *args, gpointer user)
 {
@@ -1576,6 +1619,7 @@ static void install_shortcuts(ApollonWindow *win)
         {"play-pause", shortcut_play_pause},
         {"next", shortcut_next},
         {"prev", shortcut_prev},
+        {"lyrics-shift", shortcut_lyrics_shift},
         {"find", shortcut_find},
         {"escape", shortcut_escape},
         {"menu", shortcut_menu},
@@ -1761,6 +1805,10 @@ static void apollon_window_init(ApollonWindow *win)
     g_signal_connect(win->player_bar, "notify::volume-before-mute", G_CALLBACK(on_sort_changed),
                      win);
     g_signal_connect(win->player_bar, "open-now-playing", G_CALLBACK(on_bar_open_now), win);
+    g_signal_connect(win->player_bar, "open-lyrics", G_CALLBACK(on_bar_open_lyrics), win);
+    g_signal_connect(win->now_view, "notify::panel", G_CALLBACK(on_sort_changed), win);
+    g_signal_connect(apollon_now_view_get_lyrics(win->now_view), "message",
+                     G_CALLBACK(on_lyrics_message), win);
     g_signal_connect(win->now_view, "collapse", G_CALLBACK(on_now_collapse), win);
     g_signal_connect(win->now_view, "open-album", G_CALLBACK(on_now_open_album), win);
     g_signal_connect(win->now_view, "show-artist", G_CALLBACK(on_now_show_artist), win);

@@ -28,7 +28,7 @@ static bool is_empty(const gui_settings *s)
            !s->has_position && s->view == NULL && s->albums_sort == NULL &&
            s->artists_sort == NULL && s->tracks_sort == NULL && !s->tracks_descending &&
            s->volume_before_mute == 0 && !s->mini_has_position && !s->mini_on_top &&
-           !s->notifications_off && !s->dynamic_accent_off;
+           !s->notifications_off && !s->dynamic_accent_off && s->now_panel == NULL;
 }
 
 static void write_file(const char *path, const char *text)
@@ -74,6 +74,7 @@ int main(int argc, char **argv)
                                .artists_sort = "plays",
                                .tracks_sort = "duration",
                                .tracks_descending = true,
+                               .now_panel = "lyrics",
                                .volume_before_mute = 45};
     CHECK(gui_settings_save(path, &want) == 0);
     gui_settings_load(path, &s);
@@ -84,6 +85,7 @@ int main(int argc, char **argv)
     CHECK(s.tracks_sort != NULL && strcmp(s.tracks_sort, "duration") == 0 && s.tracks_descending);
     CHECK(s.volume_before_mute == 45);
     CHECK(s.queue_panel);
+    CHECK(s.now_panel != NULL && strcmp(s.now_panel, "lyrics") == 0);
     gui_settings_clear(&s);
     CHECK(is_empty(&s));
 

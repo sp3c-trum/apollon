@@ -15,6 +15,7 @@
 #define GROUP_TRACKS "tracks"
 #define GROUP_PLAYER "player"
 #define GROUP_MINI "mini"
+#define GROUP_NOW "now"
 #define GROUP_NOTIFICATIONS "notifications"
 #define GROUP_APPEARANCE "appearance"
 
@@ -86,6 +87,7 @@ void gui_settings_load(const char *path, gui_settings *out)
         int v = 0;
         if (get_int(kf, GROUP_PLAYER, "volume_before_mute", &v) && v > 0 && v <= 100)
             out->volume_before_mute = v;
+        out->now_panel = get_name(kf, GROUP_NOW, "panel");
         if (get_int(kf, GROUP_MINI, "x", &x) && get_int(kf, GROUP_MINI, "y", &y)) {
             out->mini_has_position = true;
             out->mini_x = x;
@@ -153,6 +155,8 @@ int gui_settings_save(const char *path, const gui_settings *s)
     }
     if (s->volume_before_mute > 0)
         g_key_file_set_integer(kf, GROUP_PLAYER, "volume_before_mute", s->volume_before_mute);
+    if (s->now_panel != NULL)
+        g_key_file_set_string(kf, GROUP_NOW, "panel", s->now_panel);
     if (s->mini_has_position) {
         g_key_file_set_integer(kf, GROUP_MINI, "x", s->mini_x);
         g_key_file_set_integer(kf, GROUP_MINI, "y", s->mini_y);
@@ -264,6 +268,7 @@ void gui_settings_clear(gui_settings *s)
     g_free(s->albums_sort);
     g_free(s->artists_sort);
     g_free(s->tracks_sort);
+    g_free(s->now_panel);
     g_free(s->theme);
     memset(s, 0, sizeof(*s));
 }

@@ -23,6 +23,20 @@ static const gui_shortcut table[] = {
      GUI_SHORTCUT_SECTION_PLAYBACK,
      N_("Poprzedni utwór")},
 
+    /* Korekta przesunięcia tekstu: tylko przy widocznym tekście z czasami (M8.2). */
+    {"lyrics-shift",
+     {"bracketleft"},
+     GUI_SHORTCUT_WINDOW,
+     -1,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Tekst utworu wcześniej o 0,5 s")},
+    {"lyrics-shift",
+     {"bracketright"},
+     GUI_SHORTCUT_WINDOW,
+     1,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Tekst utworu później o 0,5 s")},
+
     {"find",
      {"<Control>f"},
      GUI_SHORTCUT_WINDOW,

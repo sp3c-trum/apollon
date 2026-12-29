@@ -14,6 +14,7 @@
  *  - grający wiersz ze słupkami: strona albumu i Utwory, 3 s bez ruchu;
  *  - „Teraz odtwarzane” w czasie grania, 8 s: fps, praca wątku GTK i CPU
  *    procesu (rozmyta okładka w tle, M7);
+ *  - to samo z panelem tekstu (M8.2): linia co 1 s, przewijanie 300 ms;
  *  - przełączanie widoków panelu, otwieranie i zwijanie „Teraz odtwarzane”,
  *    przenikanie poświaty przy zmianie utworu;
  *  - zmiana akcentu z okładki (przeładowanie dostawcy CSS = przeliczenie stylów
@@ -71,8 +72,8 @@ enum { GEN_ALBUMS = 2000, GEN_PER_ALBUM = 10 };
 
 static int failed;
 static int over_budget;
-/* --only <grupa>: albums, artists, tracks, wheel, play, trans, now, accent, theme; NULL = wszystko.
- */
+/* --only <grupa>: albums, artists, tracks, wheel, play, trans, now, lyrics, accent, theme;
+ * NULL = wszystko. */
 static const char *only;
 
 static bool want(const char *group)
@@ -368,6 +369,7 @@ static void play(ctx *c, const char *uri)
 typedef struct {
     ApollonWindow *win;
     int64_t position_ms;
+    int first_line, lines; /* linie tekstu przebyte w czasie pomiaru */
 } position_feed;
 
 static gboolean feed_position(gpointer data)
@@ -375,8 +377,36 @@ static gboolean feed_position(gpointer data)
     position_feed *f = data;
     f->position_ms += 250;
     apollon_player_bar_set_position(apollon_window_get_player_bar(f->win), f->position_ms, 278000);
-    apollon_now_view_set_position(apollon_window_get_now_view(f->win), f->position_ms, 278000);
+    ApollonNowView *now = apollon_window_get_now_view(f->win);
+    ApollonLyricsView *lyrics = apollon_now_view_get_lyrics(now);
+    apollon_now_view_set_position(now, f->position_ms, 278000);
+    apollon_lyrics_view_set_position(lyrics, f->position_ms, g_get_monotonic_time() / 1000);
+    f->lines = apollon_lyrics_view_get_line(lyrics) - f->first_line;
     return G_SOURCE_CONTINUE;
+}
+
+/* Tekst utworu: linia co sekundę (gęściej niż w prawdziwych), co piąta zawijana. */
+static void show_lyrics(ApollonWindow *win, const char *uri)
+{
+    enum { N = 270 };
+    int64_t times[N];
+    char *lines[N];
+    for (int i = 0; i < N; i++) {
+        times[i] = (int64_t)i * 1000;
+        lines[i] = g_strdup_printf("Linia tekstu numer %d%s", i + 1,
+                                   i % 5 == 2 ? ", dłuższa, więc zajmuje dwa wiersze panelu" : "");
+    }
+    lyrics_text *t = lyrics_text_new(uri, true, N, times, lines);
+    ApollonLyricsView *v = apollon_now_view_get_lyrics(apollon_window_get_now_view(win));
+    apollon_lyrics_view_set_content(v, LYRICS_FETCH_READY, t, NULL);
+    lyrics_text_unref(t);
+    for (int i = 0; i < N; i++)
+        g_free(lines[i]);
+}
+
+static void open_lyrics(void *data)
+{
+    apollon_window_open_lyrics(data);
 }
 
 /* Jak app.c: kolory i tło z okładki do okna. */
@@ -660,7 +690,7 @@ static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying 
         run_for(1200);
         scenario_idle(fm, "Teraz odtwarzane, gra, 8 s", 8000);
         {
-            position_feed feed = {win, 30000};
+            position_feed feed = {win, 30000, 0, 0};
             const guint id = g_timeout_add(250, feed_position, &feed);
             scenario_idle(fm, "Teraz odtwarzane, gra, position co 250 ms, 8 s", 8000);
             g_source_remove(id);
@@ -673,6 +703,29 @@ static void run_all(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying 
         run_for(900);
     }
     play(&c, uri0);
+
+    if (want("lyrics")) {
+        fprintf(stderr, "Tekst utworu:\n");
+        ApollonNowView *now = apollon_window_get_now_view(win);
+        apollon_now_view_set_connected(now, TRUE);
+        /* Pierwsze otwarcie widoku (okładka 1024 px, shadery) to nie koszt tekstu. */
+        apollon_window_open_now_playing(win, FALSE);
+        run_for(900);
+        apollon_window_close_now_playing(win);
+        run_for(900);
+        show_lyrics(win, uri0);
+        position_feed feed = {win, 30000, 30, 0};
+        measure_change(fm, "Otwarcie na tekście", open_lyrics, win, 900);
+        const guint id = g_timeout_add(250, feed_position, &feed);
+        scenario_idle(fm, "Tekst, gra, linia co 1 s, 15 s", 15000);
+        g_source_remove(id);
+        fprintf(stderr, "  przebyte linie: %d\n", feed.lines);
+        if (feed.lines < 12)
+            failed = 1; /* tekst nie szedł: pomiar niczego nie mówi */
+        apollon_window_close_now_playing(win);
+        apollon_now_view_set_panel(now, APOLLON_NOW_PANEL_QUEUE, TRUE);
+        run_for(900);
+    }
 
     if (want("trans")) {
         fprintf(stderr, "Przejścia:\n");

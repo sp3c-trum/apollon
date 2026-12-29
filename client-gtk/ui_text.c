@@ -645,6 +645,34 @@ char *ui_text_replaygain(double gain_db)
     return text;
 }
 
+char *ui_text_lyrics_shift(int64_t ms)
+{
+    char *value = decimal((double)(ms < 0 ? -ms : ms) / 1000.0, FALSE);
+    /* Translators: przesunięcie tekstu piosenki w sekundach, np. "+0,5 s". */
+    char *signed_value = g_strconcat(ms < 0 ? "−" : ms > 0 ? "+" : "", value, NULL);
+    char *text = g_strdup_printf(_("%s s"), signed_value);
+    g_free(signed_value);
+    g_free(value);
+    return text;
+}
+
+char *ui_text_lyrics_hint(const char *uri)
+{
+    char *name = ui_text_title_from_uri(uri);
+    char *text = g_strdup_printf(_("Połóż obok utworu plik „%s.lrc”."), name);
+    g_free(name);
+    return text;
+}
+
+char *ui_text_lyrics_truncated(int64_t lines)
+{
+    /* Translators: na końcu bardzo długiego tekstu piosenki. */
+    return with_number(ngettext("Tekst jest dłuższy. Widać tylko %s linię.",
+                                "Tekst jest dłuższy. Widać tylko pierwsze %s linii.",
+                                plural_of(lines)),
+                       lines);
+}
+
 char *ui_text_queue_next(int64_t count)
 {
     /* Translators: nagłówek kolejki (wersalikami): "DALEJ · 7 UTWORÓW". */

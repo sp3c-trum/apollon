@@ -329,6 +329,22 @@ static bool hero_loaded(void *win)
     return page != NULL && apollon_playlist_cover_is_loaded(apollon_playlist_view_get_cover(page));
 }
 
+/* „Teraz odtwarzane” z tekstem synchronizowanym (linie, korekta przesunięcia). */
+static void show_lyrics(ApollonWindow *win)
+{
+    ApollonLyricsView *lyrics = apollon_now_view_get_lyrics(apollon_window_get_now_view(win));
+    char *uri = library_gen_uri(0, 1);
+    int64_t times[] = {0, 5000, 10000};
+    char *lines[] = {"Pierwsza linia", "Druga linia", "Trzecia linia"};
+    lyrics_text *t = lyrics_text_new(uri, true, G_N_ELEMENTS(lines), times, lines);
+    apollon_lyrics_view_set_track(lyrics, uri);
+    apollon_lyrics_view_set_connected(lyrics, TRUE);
+    apollon_lyrics_view_set_content(lyrics, LYRICS_FETCH_READY, t, NULL);
+    lyrics_text_unref(t);
+    g_free(uri);
+    apollon_window_open_lyrics(win);
+}
+
 static void test_theme(scene *sc, run *r)
 {
     ApollonWindow *win = sc->win;
@@ -381,6 +397,12 @@ static void test_theme(scene *sc, run *r)
     apollon_window_open_now_playing(win, FALSE);
     spin_for(300);
     walk(r, w, "Teraz odtwarzane");
+    apollon_window_close_now_playing(win);
+    spin_for(100);
+    show_lyrics(win);
+    spin_for(300);
+    walk(r, w, "Tekst utworu");
+    apollon_now_view_set_panel(apollon_window_get_now_view(win), APOLLON_NOW_PANEL_QUEUE, TRUE);
     apollon_window_close_now_playing(win);
     spin_for(100);
 

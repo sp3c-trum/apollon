@@ -188,6 +188,13 @@ char *ui_text_channels(int channels);
 /* "ReplayGain −6,5 dB" (znak U+2212, przecinek), "ReplayGain +1,0 dB". g_free(). */
 char *ui_text_replaygain(double gain_db);
 
+/* Przesunięcie tekstu utworu: "+0,5 s", "−1,0 s" (U+2212), 0 → "0,0 s". g_free(). */
+char *ui_text_lyrics_shift(int64_t ms);
+/* Podpowiedź przy braku tekstu, z nazwą pliku .lrc tego utworu. g_free(). */
+char *ui_text_lyrics_hint(const char *uri);
+/* Ostatni wiersz bardzo długiego tekstu. g_free(). */
+char *ui_text_lyrics_truncated(int64_t lines);
+
 /* Nagłówek kolejki wersalikami: "DALEJ · 7 UTWORÓW". g_free(). */
 char *ui_text_queue_next(int64_t count);
 

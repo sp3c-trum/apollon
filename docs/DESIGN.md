@@ -168,13 +168,13 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 - Pasek odtwarzania w trzech strefach: lewa (okładka 56 px z poświatą w akcencie, tytuł,
   „wykonawca · album”, klik → widok albumu), środek (losowo, poprzedni, play/pauza,
   następny, powtarzaj; pod spodem czas, suwak, czas całkowity), prawa (plakietka formatu,
-  głośność, przycisk kolejki).
+  głośność, przyciski „Tekst utworu” i kolejki).
 - Panel kolejki (M6.5) po prawej, 340 px, przełączany przyciskiem kolejki w pasku
   i Ctrl+Q (wyjście z aplikacji: Ctrl+Shift+Q); stan w gui.ini. Opis w §7.
 - Punkty przełamania (`AdwBreakpoint`): poniżej 1180 px panel kolejki jest nakładką
   nad treścią (240 + 340 + treść ≥ 600 px); poniżej 900 px panel boczny chowa się
   (przycisk w nagłówku go wysuwa); poniżej 640 px pasek ukrywa losowo/powtarzaj,
-  plakietkę i suwak głośności.
+  plakietkę, „Tekst utworu” i suwak głośności.
 
 ## 6. Komponenty → widżety GTK
 
@@ -306,6 +306,33 @@ Album · rok” (linki), plakietki (FLAC, 24 bit / 96 kHz, Stereo, ReplayGain), 
 z gałką, czasy (pozostały czas ze znakiem minus), przyciski (play 68 px), głośność.
 Po prawej panel kolejki 300 px na półprzezroczystym tle: „TERAZ” (wiersz w `accent_tint`)
 i „DALEJ · N UTWORÓW”.
+
+### Panel tekstu (bez makiety, M8.2)
+W „Teraz odtwarzane” w miejscu panelu kolejki, na tym samym tle; przełącznik
+„Kolejka / Tekst” pokazuje najwyżej jeden z nich, ponowne kliknięcie chowa. Wybór
+zostaje (`[now] panel` w gui.ini: `queue`, `lyrics`, `none`). Przycisk „Tekst utworu” na
+pasku odtwarzania, między miniodtwarzaczem a kolejką, otwiera „Teraz odtwarzane” od razu
+z tekstem; bez utworu jest nieaktywny.
+- Szerokość 420 px (kolejka 342 px z odstępami); 80 px oddaje okładka, 400 → 320 px, więc
+  próg wąskiego układu (1220 px) zostaje. Węziej panel zastępuje środek, jak kolejka.
+- Nagłówek: „TEKST” (`.label-caps`) i korekta przesunięcia dla bieżącego utworu:
+  „−0,5 s” (tekst wcześniej), wartość (`.caption`, tylko niezerowa), „+0,5 s” (później);
+  skróty `[` i `]`. Granica ±60 s. Pamiętana per uri w `lyrics-offsets.tsv` obok gui.ini;
+  pliku .lrc nikt nie zmienia. Przy tekście bez czasów korekty nie ma.
+- Tekst synchronizowany: linie `.heading` w 22 px / 700, odstęp 8 px, zawijane. Minione
+  `text_muted`, bieżąca w akcencie (z okładki), przyszłe `text_2`; przerwa „· · ·”. Stany
+  różnią się tylko kolorem, więc zmiana linii nie rusza układu. Najechanie: tło `raised`.
+  Klik i Enter przewijają utwór do początku linii.
+- Bieżąca linia stoi środkiem na 1/3 wysokości panelu. Przewinięcie ręką (kółko, pasek,
+  strzałki) wstrzymuje przewijanie i pokazuje u dołu „Wróć do bieżącej linii”; widok
+  wraca przyciskiem, kliknięciem linii albo po 5 s grania bez ruchu — na pauzie nie wraca
+  sam, żeby dało się czytać.
+- Tekst bez czasów: `.body` w `text`, bez podświetlenia i klikania, zwykłe przewijanie.
+- Stany: „Brak tekstu dla tego utworu” z nazwą pliku .lrc, który wystarczy położyć obok;
+  „Wczytuję tekst…” dopiero po 300 ms (zwykle trwa to kilka ms); „Nie da się wczytać
+  tekstu” z powodem; „Brak połączenia z apollond”.
+- Nowa bieżąca linia jest ogłaszana czytnikowi ekranu raz, przy zmianie, tylko w czasie
+  grania i przy widocznym panelu.
 
 ### Panel kolejki (bez makiety, M6.5)
 Prawa kolumna okna (`AdwOverlaySplitView`, `sidebar-position: end`), tło `raised`
@@ -443,6 +470,8 @@ nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu. Żadnych em
 - Przełączanie widoków w panelu bocznym (Albumy, Wykonawcy, Utwory): bez
   animacji, od razu (jak w Spotify). Przenikanie rysowało oba pełne widoki
   i klatki przekraczały 22 ms (pomiar gui-frames-perf, M4 „Płynność”).
+- Tekst utworu: przewinięcie do bieżącej linii 300 ms ease-out, zmiana koloru linii
+  150 ms. Nowy tekst staje na miejscu od razu, bez przewijania od góry.
 - Przenikanie poświaty: 600 ms. Tak samo (przejście CSS 600 ms) zmienia się akcent przy
   zmianie płyty na wypełnieniu suwaka postępu, poświacie dużego przycisku Odtwórz
   i napisie „TERAZ ODTWARZANE”; najechanie zostaje 150 ms.

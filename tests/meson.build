@@ -673,6 +673,31 @@ test_queue_fetch = executable(
 )
 test('queue-fetch', test_queue_fetch)
 
+# Tekst w rytm utworu bez GTK (M8.2): wybór linii, zegar między zdarzeniami, przewinięcie.
+test_lyrics_logic = executable(
+  'test_lyrics_logic',
+  'test_lyrics_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('lyrics-logic', test_lyrics_logic)
+
+# Pobieranie tekstu (zlecenia, pamięć) i zapamiętane przesunięcia, bez GTK (M8.2).
+test_lyrics_fetch = executable(
+  'test_lyrics_fetch',
+  'test_lyrics_fetch.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('lyrics-fetch', test_lyrics_fetch)
+
+# Panel tekstu w prawdziwym oknie (M8.2): bieżąca linia, przewijanie, kliknięcia, stany.
+test_lyrics_view = executable(
+  'test_lyrics_view',
+  'test_lyrics_view.c',
+  dependencies: [apollon_gui_core_dep, platform_dep],
+)
+test('lyrics-view', test_lyrics_view, env: gui_test_env, timeout: 120, is_parallel: false,
+  depends: po_targets[0])
+
 # Główne okno z szablonu: widoki, pasek, poświata, gui.ini, punkt przełamania.
 # Otwiera prawdziwe okno, więc nie równolegle z innymi testami GUI.
 test_gui_window = executable(

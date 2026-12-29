@@ -277,6 +277,7 @@ static void test_bar(ApollonLibrary *lib, cover_cache *covers)
     /* Losowo i powtarzaj czekają na demona; kolejka to przełącznik panelu okna (M6.5). */
     CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "shuffle_button"))));
     CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "repeat_button"))));
+    CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "lyrics_button")))); /* bez utworu */
     CHECK(GTK_IS_TOGGLE_BUTTON(bar_child(bar, "queue_button")));
     CHECK(g_strcmp0(gtk_actionable_get_action_name(GTK_ACTIONABLE(bar_child(bar, "queue_button"))),
                     "win.show-queue") == 0);
@@ -453,8 +454,9 @@ static void test_button_labels(void)
             g_free(block);
         }
     }
-    /* 8 przycisków sterowania (z miniodtwarzaczem) i okładka (przycisk z obrazkiem zastępczym). */
-    CHECK(buttons == 9);
+    /* 9 przycisków sterowania (z miniodtwarzaczem i tekstem) i okładka (przycisk z obrazkiem
+     * zastępczym). */
+    CHECK(buttons == 10);
 out:
     g_free(text);
 }

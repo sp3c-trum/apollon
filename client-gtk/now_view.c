@@ -22,7 +22,10 @@ struct _ApollonNowView {
 
     GtkWidget *root_box, *collapse_button, *body_box, *stage_scroller, *stage_box;
     ApollonQueuePanel *queue_panel;
+    ApollonLyricsView *lyrics_view;
     GtkToggleButton *queue_toggle, *lyrics_toggle;
+    ApollonNowPanel panel, saved_panel;
+    gboolean syncing_toggles;
     GtkLabel *header_label, *position_label, *title_label, *artist_label, *album_label, *year_label,
         *sep1_label;
     GtkWidget *artist_button, *album_button;
@@ -64,7 +67,7 @@ struct _ApollonNowView {
     guint detail_reads;
 };
 
-enum { PROP_0, PROP_VOLUME_BEFORE_MUTE, PROP_NARROW, PROP_COMPACT, N_PROPS };
+enum { PROP_0, PROP_VOLUME_BEFORE_MUTE, PROP_NARROW, PROP_COMPACT, PROP_PANEL, N_PROPS };
 static GParamSpec *props[N_PROPS];
 
 enum {
@@ -87,11 +90,18 @@ G_DEFINE_FINAL_TYPE(ApollonNowView, apollon_now_view, GTK_TYPE_WIDGET)
 
 static void update_layout(ApollonNowView *self)
 {
-    const gboolean queue = gtk_toggle_button_get_active(self->queue_toggle);
-    gtk_widget_set_visible(GTK_WIDGET(self->queue_panel), queue);
-    /* Wąskie okno: panel kolejki zajmuje miejsce środka, zamiast się obok niego ściskać. */
-    gtk_widget_set_visible(self->stage_scroller, !(self->narrow && queue));
+    const gboolean lyrics = self->panel == APOLLON_NOW_PANEL_LYRICS;
+    gtk_widget_set_visible(GTK_WIDGET(self->queue_panel), self->panel == APOLLON_NOW_PANEL_QUEUE);
+    gtk_widget_set_visible(GTK_WIDGET(self->lyrics_view), lyrics);
+    /* Wąskie okno: panel zajmuje miejsce środka, zamiast się obok niego ściskać. */
+    gtk_widget_set_visible(self->stage_scroller,
+                           !(self->narrow && self->panel != APOLLON_NOW_PANEL_NONE));
     gtk_widget_set_hexpand(GTK_WIDGET(self->queue_panel), self->narrow);
+    /* Tekst jest szerszy od kolejki, a okładka przy nim mniejsza (style.css). */
+    if (lyrics)
+        gtk_widget_add_css_class(GTK_WIDGET(self), "with-lyrics");
+    else
+        gtk_widget_remove_css_class(GTK_WIDGET(self), "with-lyrics");
     gtk_orientable_set_orientation(GTK_ORIENTABLE(self->stage_box),
                                    self->compact ? GTK_ORIENTATION_VERTICAL
                                                  : GTK_ORIENTATION_HORIZONTAL);
@@ -101,10 +111,16 @@ static void update_layout(ApollonNowView *self)
         gtk_widget_remove_css_class(GTK_WIDGET(self), "compact");
 }
 
-static void on_queue_toggled(GtkToggleButton *button, gpointer user)
+/* Najwyżej jeden przełącznik wciśnięty; wyłączenie wciśniętego chowa panel. */
+static void on_panel_toggled(GtkToggleButton *button, gpointer user)
 {
-    (void)button;
-    update_layout(user);
+    ApollonNowView *self = user;
+    if (self->syncing_toggles)
+        return;
+    const ApollonNowPanel panel =
+        button == self->queue_toggle ? APOLLON_NOW_PANEL_QUEUE : APOLLON_NOW_PANEL_LYRICS;
+    apollon_now_view_set_panel(
+        self, gtk_toggle_button_get_active(button) ? panel : APOLLON_NOW_PANEL_NONE, TRUE);
 }
 
 /* ---- okładki ---------------------------------------------------------------- */
@@ -334,6 +350,18 @@ static void forward_seek(ApollonPlaybackControls *c, gint64 ms, gpointer user)
     g_signal_emit(user, signals[SIGNAL_SEEK], 0, ms);
 }
 
+/* Suwak: tekst staje na celu od razu, bez czekania na position. */
+static void on_controls_seek(ApollonPlaybackControls *c, gint64 ms, gpointer user)
+{
+    apollon_lyrics_view_seek(APOLLON_NOW_VIEW(user)->lyrics_view, ms);
+    forward_seek(c, ms, user);
+}
+
+static void forward_lyrics_seek(ApollonNowView *self, gint64 ms)
+{
+    g_signal_emit(self, signals[SIGNAL_SEEK], 0, ms);
+}
+
 static void forward_volume(ApollonPlaybackControls *c, int volume, gpointer user)
 {
     (void)c;
@@ -380,6 +408,7 @@ void apollon_now_view_set_connected(ApollonNowView *view, gboolean connected)
     view->connected = connected;
     apollon_playback_controls_set_connected(view->controls, connected);
     gtk_widget_set_sensitive(GTK_WIDGET(view->queue_panel), connected);
+    apollon_lyrics_view_set_connected(view->lyrics_view, connected);
 }
 
 void apollon_now_view_set_state(ApollonNowView *view, protocol_state state)
@@ -387,6 +416,7 @@ void apollon_now_view_set_state(ApollonNowView *view, protocol_state state)
     g_return_if_fail(APOLLON_IS_NOW_VIEW(view));
     view->state = state;
     apollon_playback_controls_set_state(view->controls, state);
+    apollon_lyrics_view_set_playing(view->lyrics_view, state == PROTOCOL_STATE_PLAYING);
 }
 
 static void set_text_visible(GtkLabel *label, const char *text)
@@ -405,6 +435,7 @@ void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *trac
         view->uri = g_strdup(uri);
         apollon_playback_controls_reset_track(view->controls,
                                               track != NULL ? track->duration_ms : -1);
+        apollon_lyrics_view_set_track(view->lyrics_view, uri);
         view->detail_ready = FALSE;
         set_badge(view->rg_badge, NULL);
     }
@@ -496,7 +527,63 @@ void apollon_now_view_set_volume(ApollonNowView *view, int volume)
 void apollon_now_view_show_queue(ApollonNowView *view, gboolean show)
 {
     g_return_if_fail(APOLLON_IS_NOW_VIEW(view));
-    gtk_toggle_button_set_active(view->queue_toggle, show);
+    apollon_now_view_set_panel(view, show ? APOLLON_NOW_PANEL_QUEUE : APOLLON_NOW_PANEL_NONE,
+                               FALSE);
+}
+
+ApollonNowPanel apollon_now_view_get_panel(ApollonNowView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_NOW_VIEW(view), APOLLON_NOW_PANEL_NONE);
+    return view->panel;
+}
+
+ApollonNowPanel apollon_now_view_get_saved_panel(ApollonNowView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_NOW_VIEW(view), APOLLON_NOW_PANEL_QUEUE);
+    return view->saved_panel;
+}
+
+void apollon_now_view_set_panel(ApollonNowView *view, ApollonNowPanel panel, gboolean save)
+{
+    g_return_if_fail(APOLLON_IS_NOW_VIEW(view));
+    const gboolean changed = view->panel != panel || (save && view->saved_panel != panel);
+    view->panel = panel;
+    if (save)
+        view->saved_panel = panel;
+    view->syncing_toggles = TRUE;
+    gtk_toggle_button_set_active(view->queue_toggle, panel == APOLLON_NOW_PANEL_QUEUE);
+    gtk_toggle_button_set_active(view->lyrics_toggle, panel == APOLLON_NOW_PANEL_LYRICS);
+    view->syncing_toggles = FALSE;
+    if (!changed)
+        return;
+    update_layout(view);
+    g_object_notify_by_pspec(G_OBJECT(view), props[PROP_PANEL]);
+}
+
+static const char *const panel_names[] = {
+    [APOLLON_NOW_PANEL_NONE] = "none",
+    [APOLLON_NOW_PANEL_QUEUE] = "queue",
+    [APOLLON_NOW_PANEL_LYRICS] = "lyrics",
+};
+
+const char *apollon_now_panel_name(ApollonNowPanel panel)
+{
+    return panel_names[panel];
+}
+
+ApollonNowPanel apollon_now_panel_from_name(const char *name)
+{
+    for (int i = 0; i < (int)G_N_ELEMENTS(panel_names); i++) {
+        if (g_strcmp0(name, panel_names[i]) == 0)
+            return (ApollonNowPanel)i;
+    }
+    return APOLLON_NOW_PANEL_QUEUE;
+}
+
+ApollonLyricsView *apollon_now_view_get_lyrics(ApollonNowView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_NOW_VIEW(view), NULL);
+    return view->lyrics_view;
 }
 
 void apollon_now_view_set_backdrop(ApollonNowView *view, GdkTexture *texture)
@@ -552,6 +639,9 @@ static void apollon_now_view_get_property(GObject *object, guint id, GValue *val
         break;
     case PROP_COMPACT:
         g_value_set_boolean(value, self->compact);
+        break;
+    case PROP_PANEL:
+        g_value_set_int(value, (int)self->panel);
         break;
     default:
         G_OBJECT_WARN_INVALID_PROPERTY_ID(object, id, pspec);
@@ -626,6 +716,10 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
     props[PROP_COMPACT] =
         g_param_spec_boolean("compact", NULL, NULL, FALSE,
                              G_PARAM_READWRITE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS);
+    props[PROP_PANEL] =
+        g_param_spec_int("panel", NULL, NULL, APOLLON_NOW_PANEL_NONE, APOLLON_NOW_PANEL_LYRICS,
+                         APOLLON_NOW_PANEL_QUEUE,
+                         G_PARAM_READABLE | G_PARAM_EXPLICIT_NOTIFY | G_PARAM_STATIC_STRINGS);
     g_object_class_install_properties(object_class, N_PROPS, props);
 
     const GType t = G_TYPE_FROM_CLASS(klass);
@@ -661,6 +755,7 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
     BIND(stage_scroller);
     BIND(stage_box);
     BIND(queue_panel);
+    BIND(lyrics_view);
     BIND(queue_toggle);
     BIND(lyrics_toggle);
     BIND(header_label);
@@ -694,6 +789,8 @@ static void apollon_now_view_init(ApollonNowView *self)
     g_type_ensure(ADW_TYPE_BUTTON_CONTENT);
     g_type_ensure(ADW_TYPE_WRAP_BOX);
     g_type_ensure(APOLLON_TYPE_QUEUE_PANEL);
+    g_type_ensure(APOLLON_TYPE_LYRICS_VIEW);
+    self->panel = self->saved_panel = APOLLON_NOW_PANEL_QUEUE; /* jak w now_view.ui */
     gtk_widget_init_template(GTK_WIDGET(self));
     smooth_scroll_attach(GTK_SCROLLED_WINDOW(self->stage_scroller));
     self->state = PROTOCOL_STATE_STOPPED;
@@ -713,7 +810,7 @@ static void apollon_now_view_init(ApollonNowView *self)
     g_signal_connect(self->controls, "play-pause", G_CALLBACK(forward_play_pause), self);
     g_signal_connect(self->controls, "next", G_CALLBACK(forward_next), self);
     g_signal_connect(self->controls, "prev", G_CALLBACK(forward_prev), self);
-    g_signal_connect(self->controls, "seek", G_CALLBACK(forward_seek), self);
+    g_signal_connect(self->controls, "seek", G_CALLBACK(on_controls_seek), self);
     g_signal_connect(self->controls, "set-volume", G_CALLBACK(forward_volume), self);
     g_signal_connect(self->controls, "notify::volume-before-mute", G_CALLBACK(on_controls_notify),
                      self);
@@ -721,7 +818,9 @@ static void apollon_now_view_init(ApollonNowView *self)
     g_signal_connect(self->collapse_button, "clicked", G_CALLBACK(on_collapse_clicked), self);
     g_signal_connect(self->artist_button, "clicked", G_CALLBACK(on_artist_clicked), self);
     g_signal_connect(self->album_button, "clicked", G_CALLBACK(on_album_clicked), self);
-    g_signal_connect(self->queue_toggle, "toggled", G_CALLBACK(on_queue_toggled), self);
+    g_signal_connect(self->queue_toggle, "toggled", G_CALLBACK(on_panel_toggled), self);
+    g_signal_connect(self->lyrics_toggle, "toggled", G_CALLBACK(on_panel_toggled), self);
+    g_signal_connect_swapped(self->lyrics_view, "seek", G_CALLBACK(forward_lyrics_seek), self);
     gtk_widget_set_cursor_from_name(self->artist_button, "pointer");
     gtk_widget_set_cursor_from_name(self->album_button, "pointer");
 

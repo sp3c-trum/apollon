@@ -2,7 +2,7 @@
 <!--
   „Teraz odtwarzane” — docs/DESIGN.md §7, makieta teraz.png (ApollonNowView,
   now_view.c). Nagłówek: Zwiń | „Teraz odtwarzane · z albumu X” | Kolejka/Tekst.
-  Środek: okładka i opis ze sterowaniem; po prawej panel kolejki 300 px.
+  Środek: okładka i opis ze sterowaniem; po prawej kolejka (300 px) albo tekst (420 px).
   Wygląd wyłącznie w style.css.
 -->
 <interface domain="apollon">
@@ -66,11 +66,9 @@
                     </property>
                   </object>
                 </child>
-                <!-- Teksty piosenek: M8. -->
                 <child>
                   <object class="GtkToggleButton" id="lyrics_toggle">
-                    <property name="sensitive">False</property>
-                    <property name="tooltip-text" translatable="yes">Tekst — wkrótce</property>
+                    <property name="tooltip-text" translatable="yes">Pokaż albo ukryj tekst utworu</property>
                     <property name="child">
                       <object class="AdwButtonContent">
                         <property name="icon-name">format-justify-left-symbolic</property>
@@ -420,6 +418,15 @@
               <object class="ApollonQueuePanel" id="queue_panel">
                 <style>
                   <class name="queue-panel"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="ApollonLyricsView" id="lyrics_view">
+                <property name="visible">False</property>
+                <style>
+                  <class name="queue-panel"/>
+                  <class name="lyrics-panel"/>
                 </style>
               </object>
             </child>

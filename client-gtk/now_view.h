@@ -14,6 +14,12 @@
  * Ciężkie rzeczy (okładka 1024 px, ReplayGain i liczba utworów płyty
  * z bazy) dopiero przy pokazaniu (apollon_now_view_set_active).
  *
+ * Panel po prawej: kolejka albo tekst utworu, albo nic (przełączniki w nagłówku).
+ * Właściwość "panel" (ApollonNowPanel, tylko odczyt, notify). Wybór użytkownika
+ * zapisuje okno w gui.ini ([now] panel); w wąskim oknie panel zastępuje środek,
+ * więc otwarcie z okładki chowa go tylko na ten raz.
+ * Tekst: ApollonLyricsView (lyrics_view.h) — treść podaje aplikacja.
+ *
  * Kolejka: ApollonQueuePanel (queue_panel.h) — ten sam widżet co panel
  * boczny okna, na wspólnym ApollonQueue (podaje go okno przez
  * apollon_now_view_get_queue_panel).
@@ -29,6 +35,7 @@
 
 #include "cover_cache.h"
 #include "library_model.h"
+#include "lyrics_view.h"
 #include "playback_controls.h"
 #include "protocol.h"
 #include "queue_panel.h"
@@ -56,7 +63,23 @@ void apollon_now_view_set_volume(ApollonNowView *view, int volume);
 /* Rozmyta okładka jako tło widoku (ApollonCoverTheme; NULL = bez). Przenika 600 ms. */
 void apollon_now_view_set_backdrop(ApollonNowView *view, GdkTexture *texture);
 
-/* Panel kolejki włączony (przełącznik „Kolejka”). */
+typedef enum {
+    APOLLON_NOW_PANEL_NONE,
+    APOLLON_NOW_PANEL_QUEUE,
+    APOLLON_NOW_PANEL_LYRICS,
+} ApollonNowPanel;
+
+ApollonNowPanel apollon_now_view_get_panel(ApollonNowView *view);
+/* save: wybór użytkownika, do zapamiętania; bez niego tylko na teraz. */
+void apollon_now_view_set_panel(ApollonNowView *view, ApollonNowPanel panel, gboolean save);
+/* Zapamiętany wybór i jego nazwa w gui.ini ("none", "queue", "lyrics"; nieznana = kolejka). */
+ApollonNowPanel apollon_now_view_get_saved_panel(ApollonNowView *view);
+const char *apollon_now_panel_name(ApollonNowPanel panel);
+ApollonNowPanel apollon_now_panel_from_name(const char *name);
+
+ApollonLyricsView *apollon_now_view_get_lyrics(ApollonNowView *view);
+
+/* Panel kolejki włączony (bez zapamiętania). */
 void apollon_now_view_show_queue(ApollonNowView *view, gboolean show);
 
 ApollonPlaybackControls *apollon_now_view_get_controls(ApollonNowView *view);

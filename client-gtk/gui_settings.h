@@ -10,6 +10,7 @@
  *   [artists] sort — sortowanie wykonawców ("name", "plays", "albums")
  *   [tracks]  sort — kolumna tabeli Utwory ("title", "artist", ...), descending
  *   [player]  volume_before_mute — głośność sprzed wyciszenia (1–100)
+ *   [now]     panel — panel w „Teraz odtwarzane”: "queue", "lyrics", "none" (M8.2)
  *   [mini]    x, y (piksele ekranu; tylko gdy mini_has_position), on_top —
  *             miniodtwarzacz
  *   [notifications] enabled — powiadomienie o zmianie utworu (M5)
@@ -48,6 +49,7 @@ typedef struct {
     char *tracks_sort;  /* NULL = brak */
     bool tracks_descending;
     int volume_before_mute; /* 0 = brak */
+    char *now_panel;        /* NULL = brak */
 
     /* Miniodtwarzacz. */
     bool mini_has_position;

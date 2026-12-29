@@ -89,6 +89,8 @@ ApollonPlayerBar *apollon_window_get_player_bar(ApollonWindow *win);
  */
 ApollonNowView *apollon_window_get_now_view(ApollonWindow *win);
 void apollon_window_open_now_playing(ApollonWindow *win, gboolean queue);
+/* To samo od razu z tekstem utworu (przycisk „Tekst utworu” w pasku). */
+void apollon_window_open_lyrics(ApollonWindow *win);
 void apollon_window_close_now_playing(ApollonWindow *win);
 gboolean apollon_window_get_now_open(ApollonWindow *win);
 

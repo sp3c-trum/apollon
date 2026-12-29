@@ -11,7 +11,10 @@
  *  - odświeżenie kolejki (queue_add albumu) przy przewiniętej liście:
  *    istniejące elementy to te same obiekty, przewinięcie bez zmian;
  *  - wąskie okno: panel kolejki zamiast środka; okładka pokazuje środek;
- *  - Tekst nieaktywny; tooltipy i etykiety dostępności przycisków z ikoną;
+ *  - panel tekstu (M8.2): przełączniki wykluczają się, przycisk paska otwiera widok
+ *    od razu z tekstem, klik linii i suwak przewijają utwór i linię, zmiana utworu
+ *    czyści panel, wybór trafia do gui.ini; okładka oddaje mu miejsce;
+ *  - tooltipy i etykiety dostępności przycisków z ikoną;
  *  - ruch (M7.4): przelot okładki rusza, zawraca i kończy się, stara strona jest
  *    potem odłączana; przy „Ogranicz animacje” zmiana jest natychmiastowa,
  *    a okno z grającym albumem (halo, słupki) nie rysuje kolejnych klatek;
@@ -34,6 +37,7 @@
 #include "cover_theme.h"
 #include "db.h"
 #include "glow.h"
+#include "gui_settings.h"
 #include "library_model.h"
 #include "now_playing.h"
 #include "now_view.h"
@@ -279,6 +283,15 @@ static gboolean press(ApollonWindow *win, GtkShortcutAction *action)
     return gtk_shortcut_action_activate(action, 0, GTK_WIDGET(win), NULL);
 }
 
+/* Skrót z argumentem ([ i ]). */
+static gboolean press_args(ApollonWindow *win, GtkShortcutAction *action, int arg)
+{
+    GVariant *v = g_variant_ref_sink(g_variant_new_int32(arg));
+    const gboolean done = gtk_shortcut_action_activate(action, 0, GTK_WIDGET(win), v);
+    g_variant_unref(v);
+    return done;
+}
+
 static void on_play_index(ApollonNowView *view, gint64 index, gpointer user)
 {
     (void)view;
@@ -313,6 +326,106 @@ static bool scrollable(void *data)
 }
 
 /* ---- testy -------------------------------------------------------------------- */
+
+static void on_seek(ApollonNowView *view, gint64 ms, gpointer user)
+{
+    (void)view;
+    *(gint64 *)user = ms;
+}
+
+static bool toggled(ApollonWindow *win, const char *name)
+{
+    return gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(child(win, name)));
+}
+
+static bool cover_is(void *data)
+{
+    ApollonWindow *win = data;
+    return gtk_widget_get_width(child(win, "cover_frame")) == 320;
+}
+
+/* Widok jest otwarty, z panelem kolejki, gra b1. */
+static bool test_lyrics_panel(ctx *c, const char *ini)
+{
+    bool ok = false;
+    ApollonWindow *win = c->win;
+    ApollonNowView *view = apollon_window_get_now_view(win);
+    ApollonPlayerBar *bar = apollon_window_get_player_bar(win);
+    ApollonLyricsView *lyrics = apollon_now_view_get_lyrics(view);
+    GtkListBox *list = GTK_LIST_BOX(apollon_lyrics_view_get_child(lyrics, "list"));
+    char *uri = uri_of("b1");
+    const int64_t times[] = {0, 30000, 60000};
+    char *lines[] = {"Raz", "Dwa", "Trzy"};
+    lyrics_text *text = lyrics_text_new(uri, true, G_N_ELEMENTS(lines), times, lines);
+    gint64 sought = -1;
+    const gulong id = g_signal_connect(view, "seek", G_CALLBACK(on_seek), &sought);
+
+    /* Przełączniki: najwyżej jeden panel; ponowne kliknięcie chowa. */
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(child(win, "lyrics_toggle")), TRUE);
+    CHECK(shown(win, "lyrics_view") && !shown(win, "queue_panel") && !toggled(win, "queue_toggle"));
+    CHECK(gtk_widget_has_css_class(GTK_WIDGET(view), "with-lyrics"));
+    CHECK(spin_until(cover_is, win, 3000));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(child(win, "lyrics_toggle")), FALSE);
+    CHECK(!shown(win, "lyrics_view") && !shown(win, "queue_panel"));
+    CHECK(apollon_now_view_get_saved_panel(view) == APOLLON_NOW_PANEL_NONE);
+
+    /* Przycisk „Tekst utworu” w pasku otwiera widok od razu z tekstem. */
+    apollon_window_close_now_playing(win);
+    CHECK(is_closed(win));
+    g_signal_emit_by_name(
+        gtk_widget_get_template_child(GTK_WIDGET(bar), APOLLON_TYPE_PLAYER_BAR, "lyrics_button"),
+        "clicked");
+    CHECK(is_open(win) && toggled(win, "lyrics_toggle") && shown(win, "lyrics_view"));
+
+    /* Klik linii: seek z widoku; suwak widoku przestawia linię. */
+    apollon_lyrics_view_set_content(lyrics, LYRICS_FETCH_READY, text, NULL);
+    CHECK(apollon_lyrics_view_get_line(lyrics) == 0);
+    g_signal_emit_by_name(list, "row-activated", gtk_list_box_get_row_at_index(list, 2));
+    CHECK(sought == 60000 && apollon_lyrics_view_get_line(lyrics) == 2);
+
+    /* Skróty [ i ]: korekta tylko przy widocznym tekście. */
+    GtkShortcutAction *later = shortcut_action(GTK_WIDGET(win), "bracketright");
+    CHECK(later != NULL && press_args(win, later, 1));
+    CHECK(apollon_lyrics_view_get_line(lyrics) == 1); /* linia 2 zaczyna się teraz w 60,5 s */
+    CHECK(press_args(win, later, -1));
+
+    /* Zmiana utworu przy otwartym panelu: stary tekst znika od razu. */
+    play(c, "a1");
+    CHECK(gtk_list_box_get_row_at_index(list, 0) == NULL);
+    CHECK(apollon_lyrics_view_get_line(lyrics) == -1);
+    apollon_lyrics_view_set_content(lyrics, LYRICS_FETCH_READY, text, NULL); /* spóźniony */
+    CHECK(gtk_list_box_get_row_at_index(list, 0) == NULL);
+
+    /* Wybór w gui.ini; okładka otwiera zapamiętany panel, a w wąskim oknie środek. */
+    apollon_window_save_settings(win);
+    gui_settings s;
+    gui_settings_load(ini, &s);
+    const bool saved = g_strcmp0(s.now_panel, "lyrics") == 0;
+    gui_settings_clear(&s);
+    CHECK(saved);
+    apollon_window_close_now_playing(win);
+    CHECK(!press_args(win, later, 1));
+    g_signal_emit_by_name(bar, "open-now-playing", FALSE);
+    CHECK(shown(win, "lyrics_view") && shown(win, "stage_scroller"));
+    apollon_window_close_now_playing(win);
+    g_object_set(view, "narrow", TRUE, NULL);
+    g_signal_emit_by_name(bar, "open-now-playing", FALSE);
+    CHECK(!shown(win, "lyrics_view") && shown(win, "stage_scroller"));
+    CHECK(apollon_now_view_get_saved_panel(view) == APOLLON_NOW_PANEL_LYRICS);
+    apollon_window_close_now_playing(win);
+    apollon_window_open_lyrics(win);
+    CHECK(shown(win, "lyrics_view") && !shown(win, "stage_scroller"));
+    g_object_set(view, "narrow", FALSE, NULL);
+    apollon_now_view_set_panel(view, APOLLON_NOW_PANEL_QUEUE, TRUE);
+    CHECK(shown(win, "queue_panel") && !gtk_widget_has_css_class(GTK_WIDGET(view), "with-lyrics"));
+    ok = true;
+
+out:
+    g_signal_handler_disconnect(view, id);
+    lyrics_text_unref(text);
+    g_free(uri);
+    return ok;
+}
 
 static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlaying *np,
                       const char *ini)
@@ -357,7 +470,7 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     play(&c, "a1");
     g_signal_emit_by_name(bar, "open-now-playing", FALSE);
     CHECK(is_open(win));
-    CHECK(!gtk_widget_get_sensitive(child(win, "lyrics_toggle")));
+    CHECK(gtk_widget_get_sensitive(child(win, "lyrics_toggle")));
 
     /* Etykiety: album dwupłytowy, liczba utworów płyty i ReplayGain z bazy. */
     reads_req r1 = {view, 1};
@@ -496,6 +609,9 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     g_object_set(view, "narrow", FALSE, NULL);
     apollon_now_view_show_queue(view, TRUE);
     CHECK(shown(win, "queue_panel") && shown(win, "stage_scroller"));
+
+    /* Panel tekstu. */
+    CHECK(test_lyrics_panel(&c, ini));
 
     /* Koniec kolejki (track null): widok zwija się sam. */
     CHECK(is_open(win));

@@ -11,6 +11,9 @@
  *    akcja app.toggle-mini), aktywacja przy samym mini pokazuje główne;
  *  - skróty aplikacji z tabeli mają akcje, a „Ustawienia” (app.preferences)
  *    czytają wartości z tego demona;
+ *  - tekst utworu (M8.2) z demona, który udaje wolny dysk: pauza i wznowienie
+ *    nie czekają na lyrics_get (drugie połączenie); potem stan „brak tekstu”,
+ *    a po dorzuceniu pliku .lrc i pokazaniu panelu — tekst i bieżąca linia;
  *  - zamknięcie głównego okna przy otwartym mini: połączenie z demonem
  *    zostaje (te same połączenia, demon odpowiada);
  *  - tooltipy i etykiety dostępności przycisków mini, „Zamknij apollon” /
@@ -330,6 +333,89 @@ static bool check_corner(ApollonMiniWindow *mini)
     return ok;
 }
 
+/* Demon czeka tyle na „dysk” przy każdym lyrics_get. */
+#define LYRICS_DELAY_MS 1500
+
+static ApollonLyricsView *lyrics_of(ApollonWindow *win)
+{
+    return apollon_now_view_get_lyrics(apollon_window_get_now_view(win));
+}
+
+static const char *lyrics_page(ApollonWindow *win)
+{
+    return gtk_stack_get_visible_child_name(
+        GTK_STACK(apollon_lyrics_view_get_child(lyrics_of(win), "stack")));
+}
+
+static bool lyrics_empty(gpointer data)
+{
+    return strcmp(lyrics_page(data), "empty") == 0;
+}
+
+static bool lyrics_ready(gpointer data)
+{
+    return strcmp(lyrics_page(data), "text") == 0;
+}
+
+static bool bar_plays(gpointer data)
+{
+    const char *tip = gtk_widget_get_tooltip_text(bar_child(data, "play_button"));
+    return tip != NULL && g_str_has_prefix(tip, "Wstrzymaj");
+}
+
+static bool bar_paused(gpointer data)
+{
+    return !bar_plays(data);
+}
+
+/* Utwór na pauzie w 1,5 s — i tak samo ma być po powrocie. */
+static bool test_lyrics(ApollonWindow *win)
+{
+    bool ok = false;
+    char *lrc = NULL;
+    FILE *f = NULL;
+    const guint connections = apollon_app_get_connections(the_app);
+
+    apollon_window_open_lyrics(win);
+    CHECK(apollon_window_get_now_open(win));
+    spin_for(300); /* lyrics_get już czeka w demonie */
+    const gint64 t0 = g_get_monotonic_time();
+    g_signal_emit_by_name(bar_child(win, "play_button"), "clicked");
+    CHECK(spin_until(bar_plays, win, 5000));
+    g_signal_emit_by_name(bar_child(win, "play_button"), "clicked");
+    CHECK(spin_until(bar_paused, win, 5000));
+    fprintf(stderr, "wznowienie i pauza w czasie lyrics_get: %.0f ms\n",
+            (double)(g_get_monotonic_time() - t0) / 1000.0);
+    CHECK(!lyrics_empty(win)); /* odpowiedź na lyrics_get jeszcze nie przyszła */
+    CHECK(spin_until(lyrics_empty, win, 10000));
+
+    /* Plik .lrc dorzucony obok utworu: widać go po ponownym pokazaniu panelu. */
+    lrc = g_strndup(audio_path, strlen(audio_path) - strlen(".flac"));
+    char *with_ext = g_strconcat(lrc, ".lrc", NULL);
+    g_free(lrc);
+    lrc = with_ext;
+    f = g_fopen(lrc, "wb");
+    CHECK(f != NULL);
+    fputs("[00:00.00]Pierwsza\n[00:01.00]Druga zażółć\n[00:59.00]Ostatnia\n", f);
+    fclose(f);
+    CHECK(command("seek", "{\"position_ms\":1500}"));
+    apollon_window_close_now_playing(win);
+    apollon_window_open_lyrics(win);
+    CHECK(spin_until(lyrics_ready, win, 10000));
+    CHECK(apollon_lyrics_view_get_line(lyrics_of(win)) == 1);
+
+    /* Połączenie dla tekstów nie rusza głównego. */
+    CHECK(apollon_app_get_connections(the_app) == connections);
+    apollon_window_close_now_playing(win);
+    CHECK(command("seek", "{\"position_ms\":1500}"));
+    CHECK(spin_until(main_shown, NULL, 5000));
+    ok = true;
+
+out:
+    g_free(lrc);
+    return ok;
+}
+
 static gboolean scenario(gpointer data)
 {
     (void)data;
@@ -428,6 +514,8 @@ static gboolean scenario(gpointer data)
     adw_dialog_force_close(ADW_DIALOG(apollon_app_get_settings_dialog(the_app)));
     CHECK(spin_until(settings_gone, NULL, 5000));
 
+    CHECK(test_lyrics(win));
+
     g_action_group_activate_action(G_ACTION_GROUP(the_app), "toggle-mini", NULL);
     CHECK(spin_until(main_hidden_mini_shown, NULL, 10000));
     mini = apollon_app_get_mini_window(the_app);
@@ -523,6 +611,20 @@ int main(int argc, char **argv)
     g_setenv("APOLLON_CONFIG_DIR", cfg, TRUE);
     g_setenv("APOLLON_LOG_DIR", logs, TRUE);
 
+    /* Kopia utworu we własnym katalogu: obok niej test kładzie plik .lrc. */
+    char *own_audio = g_strconcat(base, G_DIR_SEPARATOR_S, expected_title, ".flac", NULL);
+    {
+        GFile *from = g_file_new_for_path(audio_path), *to = g_file_new_for_path(own_audio);
+        if (!g_file_copy(from, to, G_FILE_COPY_NONE, NULL, NULL, NULL, NULL))
+            failed = 1;
+        g_object_unref(from);
+        g_object_unref(to);
+    }
+    audio_path = own_audio;
+    char *delay = g_strdup_printf("%d", LYRICS_DELAY_MS);
+    g_setenv("APOLLON_TEST_LYRICS_DELAY_MS", delay, TRUE); /* dziedziczy ją demon */
+    g_free(delay);
+
     ipc_name = test_unique_name("mini");
     char *instance = g_strconcat(ipc_name, "-gui", NULL);
     char *missing = g_build_filename(base, "brak-apollond.exe", NULL);
@@ -572,6 +674,7 @@ out:
     g_free(ipc_name);
     g_free(instance);
     g_free(missing);
+    g_free(own_audio);
     g_free(expected_title);
     g_strfreev(args);
     if (!failed)

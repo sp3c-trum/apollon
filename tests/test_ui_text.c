@@ -258,6 +258,16 @@ int main(int argc, char **argv)
     expect(ui_text_replaygain(-6.5), "ReplayGain −6,5 dB", "replaygain");
     expect(ui_text_replaygain(1.0), "ReplayGain +1,0 dB", "replaygain");
     expect(ui_text_replaygain(-0.04), "ReplayGain −0,0 dB", "replaygain");
+    expect(ui_text_lyrics_shift(500), "+0,5 s", "przesunięcie tekstu");
+    expect(ui_text_lyrics_shift(-1500), "−1,5 s", "przesunięcie tekstu");
+    expect(ui_text_lyrics_shift(0), "0,0 s", "przesunięcie tekstu");
+    expect(ui_text_lyrics_hint("local:C:/M/Zażółć 01.flac"),
+           "Połóż obok utworu plik „Zażółć 01.lrc”.", "podpowiedź o .lrc");
+    expect(ui_text_lyrics_truncated(1000),
+           "Tekst jest dłuższy. Widać tylko pierwsze 1\u00A0000 linii.", "ucięty tekst");
+    expect(ui_text_lyrics_truncated(1), "Tekst jest dłuższy. Widać tylko 1 linię.", "ucięty tekst");
+    expect(ui_text_lyrics_truncated(3), "Tekst jest dłuższy. Widać tylko pierwsze 3 linie.",
+           "ucięty tekst");
     expect(ui_text_queue_next(1), "DALEJ · 1 UTWÓR", "kolejka");
     expect(ui_text_queue_next(2), "DALEJ · 2 UTWORY", "kolejka");
     expect(ui_text_queue_next(5), "DALEJ · 5 UTWORÓW", "kolejka");

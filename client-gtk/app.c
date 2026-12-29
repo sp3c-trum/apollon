@@ -13,6 +13,8 @@
 #include "gui_settings.h"
 #include "ipc_client_async.h"
 #include "library_model.h"
+#include "lyrics_fetch.h"
+#include "lyrics_offsets.h"
 #include "mini_window.h"
 #include "notify_logic.h"
 #include "now_playing.h"
@@ -66,6 +68,7 @@ struct _ApollonApp {
     char *current_uri; /* = track.uri albo NULL */
     char *track_codec; /* = track.codec */
     int64_t position_ms, duration_ms;
+    int64_t position_at; /* kiedy przyszła position_ms (zegar monotoniczny, ms) */
     int volume;
     /* Odpowiedź na status liczy wątek kontrolera, a wysyła wątek sesji: zdarzenia
      * nowsze od niej mogą przyjść wcześniej. Zdarzenie stanu, utworu albo głośności
@@ -80,6 +83,17 @@ struct _ApollonApp {
     queue_fetch *queue;
     uint64_t queue_token; /* zlecenie w drodze (jedno naraz) */
     ApollonQueue *queue_model;
+    /*
+     * Tekst utworu (lyrics_fetch.h) idzie drugim, „wolnym” połączeniem: lyrics_get
+     * czeka w demonie na dysk, a odpowiedzi na jednym połączeniu idą w kolejności,
+     * więc na głównym opóźniłby pauzę i next (CLAUDE.md). Otwierane przy pierwszym
+     * tekście, zamykane razem z głównym; bez zdarzeń i bez startu demona.
+     */
+    lyrics_fetch *lyrics;
+    uint64_t lyrics_token; /* zlecenie w drodze (jedno naraz) */
+    lyrics_offsets *lyrics_offsets;
+    ipc_async *slow;
+    gboolean slow_connected;
     /* Panel kolejki otwarty z gui.ini pobiera dopiero po pierwszej klatce okna. */
     gboolean main_painted;
     gulong main_paint_id;
@@ -151,6 +165,11 @@ static const GOptionEntry options[] = {
     G_OPTION_ENTRY_NULL,
 };
 
+static int64_t monotonic_ms(void)
+{
+    return g_get_monotonic_time() / 1000;
+}
+
 static ipc_async_status current_status(ApollonApp *self)
 {
     const ipc_async_status st = {
@@ -185,6 +204,12 @@ static void sync_players(ApollonApp *self, ApollonWindow *win)
     apollon_now_view_set_track(view, track, item);
     apollon_now_view_set_position(view, self->position_ms, self->duration_ms);
     apollon_now_view_set_volume(view, self->volume);
+    /* Ta sama pozycja jeszcze raz (np. po odczycie biblioteki) zegara tekstu nie cofa. */
+    ApollonLyricsView *lyrics = apollon_now_view_get_lyrics(view);
+    apollon_lyrics_view_set_position(lyrics, self->position_ms, self->position_at);
+    apollon_lyrics_view_set_content(lyrics, lyrics_fetch_get_state(self->lyrics),
+                                    lyrics_fetch_text(self->lyrics),
+                                    lyrics_fetch_error(self->lyrics));
 }
 
 static void sync_window(ApollonApp *self, ApollonWindow *win)
@@ -228,6 +253,8 @@ static void sync_mini(ApollonApp *self)
     apollon_mini_window_set_position(self->mini, self->position_ms, self->duration_ms);
 }
 
+static void pump_lyrics(ApollonApp *self);
+
 static void sync_windows(ApollonApp *self)
 {
     update_now_playing(self);
@@ -237,6 +264,9 @@ static void sync_windows(ApollonApp *self)
             self->cover_theme,
             self->state == IPC_ASYNC_CONNECTED && self->playing ? self->current_uri : NULL);
     apollon_queue_set_index(self->queue_model, self->queue_index);
+    lyrics_fetch_set_uri(self->lyrics, self->state == IPC_ASYNC_CONNECTED && self->has_track
+                                           ? self->current_uri
+                                           : NULL);
     for (GList *l = gtk_application_get_windows(GTK_APPLICATION(self)); l != NULL; l = l->next) {
         if (APOLLON_IS_WINDOW(l->data))
             sync_window(self, l->data);
@@ -245,6 +275,7 @@ static void sync_windows(ApollonApp *self)
     if (self->settings != NULL)
         apollon_settings_dialog_set_scan(self->settings, self->scanning, self->scanned, self->total,
                                          self->changed);
+    pump_lyrics(self);
 }
 
 /* ---- biblioteka ------------------------------------------------------------ */
@@ -729,11 +760,103 @@ static void update_queue_wanted(ApollonApp *self)
     pump_queue(self);
 }
 
+/* ---- tekst utworu ------------------------------------------------------------- */
+
+static void show_lyrics(ApollonApp *self)
+{
+    if (self->main_win == NULL)
+        return;
+    ApollonNowView *now = apollon_window_get_now_view(self->main_win);
+    apollon_lyrics_view_set_content(
+        apollon_now_view_get_lyrics(now), lyrics_fetch_get_state(self->lyrics),
+        lyrics_fetch_text(self->lyrics), lyrics_fetch_error(self->lyrics));
+}
+
+static void on_lyrics_reply(int rc, const protocol_message *reply, void *user)
+{
+    ApollonApp *self = user;
+    if (rc != IPC_CLIENT_OK) {
+        /* Zerwane: zlecenie pójdzie od nowa po ponownym połączeniu (on_slow_state). */
+        lyrics_fetch_disconnected(self->lyrics);
+        return;
+    }
+    gboolean changed;
+    if (reply->u.response.ok && reply->u.response.result == PROTOCOL_RESULT_LYRICS) {
+        changed = lyrics_fetch_reply(self->lyrics, self->lyrics_token, &reply->u.response);
+    } else {
+        char *msg = reply_error(rc, reply);
+        changed = lyrics_fetch_failed(self->lyrics, self->lyrics_token, msg);
+        g_free(msg);
+    }
+    if (changed)
+        show_lyrics(self);
+    pump_lyrics(self);
+}
+
+static void on_slow_state(const ipc_async_status *st, void *user)
+{
+    ApollonApp *self = user;
+    self->slow_connected = st->state == IPC_ASYNC_CONNECTED;
+    if (self->slow_connected)
+        pump_lyrics(self);
+}
+
+/* Nie z wnętrza callbacków `slow`: ipc_async_free nie może się tam wywołać. */
+static void close_slow(ApollonApp *self)
+{
+    g_clear_pointer(&self->slow, ipc_async_free);
+    self->slow_connected = FALSE;
+    lyrics_fetch_disconnected(self->lyrics);
+}
+
+static void pump_lyrics(ApollonApp *self)
+{
+    if (self->state != IPC_ASYNC_CONNECTED || !lyrics_fetch_pending(self->lyrics))
+        return;
+    if (self->slow == NULL) {
+        const ipc_client_options o = {
+            .ipc_name = self->ipc_name,
+            .role = PROTOCOL_ROLE_TRANSIENT,
+            .client = "apollon",
+        };
+        const ipc_async_callbacks cb = {.state = on_slow_state};
+        if (ipc_async_new(&o, NULL, &cb, self, &self->slow) != IPC_CLIENT_OK)
+            g_warning("apollon: nie da się otworzyć połączenia dla tekstów");
+        return; /* wyśle on_slow_state */
+    }
+    const char *uri = NULL;
+    if (!self->slow_connected || !lyrics_fetch_next(self->lyrics, &uri, &self->lyrics_token))
+        return;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_LYRICS_GET, .uri = (char *)uri};
+    if (ipc_async_request(self->slow, &cmd, on_lyrics_reply, self) != IPC_CLIENT_OK)
+        lyrics_fetch_disconnected(self->lyrics);
+}
+
+/* Tekst pobieramy tylko, gdy go widać: „Teraz odtwarzane” z panelem tekstu. */
+static void update_lyrics_wanted(ApollonApp *self)
+{
+    ApollonWindow *win = self->main_win;
+    lyrics_fetch_set_wanted(self->lyrics,
+                            win != NULL && apollon_window_get_now_open(win) &&
+                                gtk_widget_get_visible(GTK_WIDGET(win)) &&
+                                apollon_now_view_get_panel(apollon_window_get_now_view(win)) ==
+                                    APOLLON_NOW_PANEL_LYRICS);
+    pump_lyrics(self);
+}
+
 static void on_now_open(GObject *win, GParamSpec *pspec, gpointer user)
 {
     (void)win;
     (void)pspec;
     update_queue_wanted(user);
+    update_lyrics_wanted(user);
+}
+
+static void on_now_panel(GObject *view, GParamSpec *pspec, gpointer user)
+{
+    (void)view;
+    (void)pspec;
+    update_lyrics_wanted(user);
 }
 
 static void on_main_after_paint(GdkFrameClock *clock, gpointer user)
@@ -813,6 +936,7 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
         set_track(self, r->has_track, &r->track);
         self->queue_index = r->queue_index;
         self->position_ms = r->position_ms;
+        self->position_at = monotonic_ms();
         if (!r->has_track)
             self->duration_ms = -1;
         self->volume = r->volume;
@@ -837,8 +961,10 @@ static void player_position(ApollonWindow *win, ApollonApp *self)
 {
     apollon_player_bar_set_position(apollon_window_get_player_bar(win), self->position_ms,
                                     self->duration_ms);
-    apollon_now_view_set_position(apollon_window_get_now_view(win), self->position_ms,
-                                  self->duration_ms);
+    ApollonNowView *now = apollon_window_get_now_view(win);
+    apollon_now_view_set_position(now, self->position_ms, self->duration_ms);
+    apollon_lyrics_view_set_position(apollon_now_view_get_lyrics(now), self->position_ms,
+                                     self->position_at);
 }
 
 static void player_volume(ApollonWindow *win, ApollonApp *self)
@@ -894,6 +1020,7 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
         self->play_state = PROTOCOL_STATE_STOPPED;
         /* Bez połączenia nie przyjdzie koniec skanu: karta znika, wróci z postępem. */
         set_scanning(self, FALSE);
+        close_slow(self);
     }
     /* Każde (ponowne) połączenie: queue_version liczy się od nowa z demonem,
      * więc kolejka jest nieważna bez względu na numer (PROTOCOL.md). */
@@ -946,6 +1073,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
         set_track(self, ev->has_track, &ev->track);
         self->queue_index = ev->queue_index;
         self->position_ms = 0;
+        self->position_at = monotonic_ms();
         if (!ev->has_track)
             self->duration_ms = -1;
         sync_windows(self);
@@ -962,6 +1090,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_POSITION:
         /* Co 250 ms: tylko suwak i czasy, bez przeliczania reszty okna. */
         self->position_ms = ev->position_ms;
+        self->position_at = monotonic_ms();
         self->duration_ms = ev->duration_ms;
         each_player(self, player_position);
         if (self->mini != NULL)
@@ -1538,6 +1667,7 @@ static void on_main_visible(GObject *win, GParamSpec *pspec, gpointer user)
     (void)pspec;
     update_mini_close(user);
     update_queue_wanted(user);
+    update_lyrics_wanted(user);
 }
 
 static void on_main_destroy(GtkWidget *win, gpointer user)
@@ -1546,6 +1676,7 @@ static void on_main_destroy(GtkWidget *win, gpointer user)
     if (self->main_win == APOLLON_WINDOW(win))
         g_clear_weak_pointer(&self->main_win);
     update_mini_close(self);
+    update_lyrics_wanted(self);
 }
 
 /* Ostatnio aktywne okno: do niego wraca kliknięcie powiadomienia. */
@@ -1558,6 +1689,11 @@ static void on_window_active(GObject *win, GParamSpec *pspec, gpointer user)
         /* Przy otwartych ustawieniach rządzi ich lista (zamknięcie i tak czyta plik). */
         if (self->settings == NULL)
             gui_animations_apply(self->animations);
+        /* Użytkownik mógł właśnie dorzucić plik .lrc. */
+        if (win == (GObject *)self->main_win) {
+            lyrics_fetch_refresh(self->lyrics);
+            pump_lyrics(self);
+        }
     }
 }
 
@@ -1609,6 +1745,8 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     ApollonNowView *now = apollon_window_get_now_view(APOLLON_WINDOW(win));
     connect_player(G_OBJECT(now), self);
     g_signal_connect(now, "play-index", G_CALLBACK(on_play_index), self);
+    g_signal_connect(now, "notify::panel", G_CALLBACK(on_now_panel), self);
+    apollon_lyrics_view_set_offsets(apollon_now_view_get_lyrics(now), self->lyrics_offsets);
     apollon_window_set_queue(APOLLON_WINDOW(win), self->queue_model);
     g_signal_connect(apollon_window_get_queue_panel(APOLLON_WINDOW(win)), "play-index",
                      G_CALLBACK(on_play_index), self);
@@ -1685,6 +1823,7 @@ static void apollon_app_activate(GApplication *app)
 static void apollon_app_shutdown(GApplication *app)
 {
     ApollonApp *self = APOLLON_APP(app);
+    close_slow(self);
     /* Rozłączenie ostatniego klienta persistent kończy demona (reguła 2). */
     g_clear_pointer(&self->ipc, ipc_async_free);
     /* Czeka na wątek powiadomień; kliknięcia po tym już nie przyjdą. */
@@ -1715,6 +1854,7 @@ static void apollon_app_finalize(GObject *object)
     g_clear_weak_pointer(&self->mini);
     g_clear_weak_pointer(&self->last_active);
     g_clear_weak_pointer(&self->settings);
+    ipc_async_free(self->slow);
     ipc_async_free(self->ipc);
     track_notify_free(self->notifier);
     notify_logic_clear(&self->notify);
@@ -1738,6 +1878,8 @@ static void apollon_app_finalize(GObject *object)
     g_clear_object(&self->library);
     g_clear_object(&self->playlists);
     g_clear_pointer(&self->queue, queue_fetch_free);
+    lyrics_fetch_free(self->lyrics);
+    lyrics_offsets_free(self->lyrics_offsets);
     g_clear_object(&self->queue_model);
     G_OBJECT_CLASS(apollon_app_parent_class)->finalize(object);
 }
@@ -1759,6 +1901,8 @@ static void apollon_app_init(ApollonApp *self)
     self->volume = 100;
     self->queue_index = -1;
     self->queue = queue_fetch_new();
+    self->lyrics = lyrics_fetch_new();
+    self->lyrics_offsets = lyrics_offsets_new(NULL);
     self->queue_model = apollon_queue_new();
     const gui_sender sender = {.send = sender_send, .user = self};
     apollon_queue_set_sender(self->queue_model, &sender);

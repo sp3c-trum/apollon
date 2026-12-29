@@ -1809,6 +1809,13 @@ nowview.compact .now-cover {
   min-height: 280px;
 }
 
+/* Panel tekstu jest o 80 px szerszy od kolejki: tyle oddaje okładka, więc próg
+ * wąskiego układu (window.ui) i szerokość opisu zostają bez zmian. */
+nowview.with-lyrics:not(.compact) .now-cover {
+  min-width: 320px;
+  min-height: 320px;
+}
+
 .now-cover > image {
   color: var(--text-muted);
   -gtk-icon-size: 64px;
@@ -2520,4 +2527,96 @@ themepreview {
   color: var(--text-2);
   font-size: 13px;
   font-weight: 600;
+}
+
+/* ======================================================================
+ * Panel tekstu — DESIGN.md §7 „Panel tekstu” (lyrics_view.c)
+ * Stany linii zmieniają tylko kolor: rozmiar i grubość są stałe, więc zmiana
+ * linii nie przelicza układu listy.
+ * ====================================================================== */
+
+/* Ramka i tło z .queue-panel; linie dochodzą do krawędzi (pasek przewijania). */
+.queue-panel.lyrics-panel {
+  min-width: 420px;
+  padding: 24px 0 0 0;
+}
+
+nowview.compact .queue-panel.lyrics-panel {
+  min-width: 300px;
+}
+
+.lyrics-header {
+  min-height: 28px;
+  padding: 0 20px 12px 20px;
+}
+
+.lyrics-shift > button {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  font-feature-settings: "tnum";
+}
+
+.lyrics-shift > button:hover {
+  color: var(--text);
+}
+
+.lyrics-shift > label {
+  margin: 0 4px;
+}
+
+.lyrics-loading > * + * {
+  margin-top: 12px;
+}
+
+list.lyrics-list {
+  background: none;
+  padding: 4px 8px 24px 8px;
+}
+
+/* Nowy tekst, zanim widok stanie na bieżącej linii (kilka klatek, lyrics_view.c). */
+list.lyrics-list.placing {
+  opacity: 0;
+}
+
+list.lyrics-list > row.lyrics-line {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: none;
+  color: var(--text-2);
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.lyrics-line > .heading {
+  font-size: 22px;
+}
+
+list.lyrics-list > row.lyrics-line.past {
+  color: var(--text-muted);
+}
+
+list.lyrics-list > row.lyrics-line.current {
+  color: var(--accent);
+}
+
+list.lyrics-list > row.lyrics-line:not(.plain):hover {
+  background-color: var(--raised);
+}
+
+/* Tekst bez czasów: zwykły akapit, nic do klikania. */
+list.lyrics-list > row.lyrics-line.plain {
+  padding: 2px 12px;
+  color: var(--text);
+}
+
+list.lyrics-list > row.lyrics-line:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+
+button.lyrics-back {
+  margin-bottom: 20px;
+  box-shadow: 0 4px 16px var(--shadow);
 }

@@ -1,5 +1,7 @@
 #include "player_bar.h"
 
+#include <string.h>
+
 #include <glib/gi18n.h>
 
 #include "playback_controls.h"
@@ -14,7 +16,7 @@ struct _ApollonPlayerBar {
     GtkWidget *now_box, *cover_button;
     GtkImage *cover_image, *cover_placeholder;
     GtkLabel *title_label, *subtitle_label, *time_label, *duration_label, *format_badge;
-    GtkWidget *shuffle_button, *repeat_button, *queue_button, *mini_button;
+    GtkWidget *shuffle_button, *repeat_button, *queue_button, *mini_button, *lyrics_button;
     GtkWidget *prev_button, *play_button, *next_button, *mute_button;
     GtkRange *progress_scale, *volume_scale;
 
@@ -43,6 +45,7 @@ enum {
     SIGNAL_SET_VOLUME,
     SIGNAL_OPEN_ALBUM,
     SIGNAL_OPEN_NOW_PLAYING,
+    SIGNAL_OPEN_LYRICS,
     N_SIGNALS
 };
 static guint signals[N_SIGNALS];
@@ -60,6 +63,7 @@ static void update_page(ApollonPlayerBar *self)
              (self->state == PROTOCOL_STATE_PLAYING || self->state == PROTOCOL_STATE_PAUSED))
         page = "playing";
     gtk_stack_set_visible_child_name(self->bar_stack, page);
+    gtk_widget_set_sensitive(self->lyrics_button, strcmp(page, "playing") == 0);
     if (self->connected)
         gtk_widget_remove_css_class(GTK_WIDGET(self), "offline");
     else
@@ -70,6 +74,7 @@ static void update_compact(ApollonPlayerBar *self)
 {
     gtk_widget_set_visible(self->shuffle_button, !self->compact);
     gtk_widget_set_visible(self->repeat_button, !self->compact);
+    gtk_widget_set_visible(self->lyrics_button, !self->compact);
     gtk_widget_set_visible(GTK_WIDGET(self->volume_scale), !self->compact);
     gtk_widget_set_visible(GTK_WIDGET(self->format_badge), self->has_badge && !self->compact);
 }
@@ -129,6 +134,14 @@ static void on_cover_clicked(GtkButton *button, gpointer user)
     ApollonPlayerBar *self = user;
     if (self->uri != NULL)
         g_signal_emit(self, signals[SIGNAL_OPEN_NOW_PLAYING], 0, FALSE);
+}
+
+static void on_lyrics_clicked(GtkButton *button, gpointer user)
+{
+    (void)button;
+    ApollonPlayerBar *self = user;
+    if (self->uri != NULL)
+        g_signal_emit(self, signals[SIGNAL_OPEN_LYRICS], 0);
 }
 
 /* Sygnały sterowania przechodzą przez pasek (aplikacja i testy słuchają paska). */
@@ -446,6 +459,9 @@ static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
     signals[SIGNAL_OPEN_NOW_PLAYING] =
         g_signal_new("open-now-playing", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                      NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
+    signals[SIGNAL_OPEN_LYRICS] =
+        g_signal_new("open-lyrics", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                     NULL, G_TYPE_NONE, 0);
 
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
@@ -467,6 +483,7 @@ static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, shuffle_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, repeat_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, queue_button);
+    gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, lyrics_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, mini_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, prev_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, play_button);
@@ -508,6 +525,7 @@ static void apollon_player_bar_init(ApollonPlayerBar *self)
     g_signal_connect(self->controls, "notify::volume-before-mute", G_CALLBACK(on_controls_notify),
                      self);
     g_signal_connect(self->cover_button, "clicked", G_CALLBACK(on_cover_clicked), self);
+    g_signal_connect(self->lyrics_button, "clicked", G_CALLBACK(on_lyrics_clicked), self);
 
     GtkGesture *click = gtk_gesture_click_new();
     g_signal_connect(click, "released", G_CALLBACK(on_now_released), self);

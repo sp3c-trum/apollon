@@ -14,14 +14,15 @@
  *   "open-album" (gint64) — klik w tytuł utworu z albumem;
  *   "open-now-playing" (gboolean queue) — klik w okładkę (FALSE) albo
  *       w przycisk kolejki (TRUE): widok „Teraz odtwarzane”.
+ *   "open-lyrics" — przycisk „Tekst utworu”: ten widok od razu z tekstem.
  *
  * Przyciski i suwaki obsługuje ApollonPlaybackControls (playback_controls.h),
  * wspólne z widokiem „Teraz odtwarzane”: suwak pozycji nie słucha zdarzeń
  * position w trakcie przeciągania, a po seek trzyma cel do potwierdzenia
  * (bar_logic.h). Właściwość
  * "volume-before-mute" (głośność sprzed wyciszenia, 0 = brak) zapisuje okno
- * w gui.ini. "compact" (wąskie okno) chowa losowo/powtarzaj, plakietkę
- * i suwak głośności.
+ * w gui.ini. "compact" (wąskie okno) chowa losowo/powtarzaj, plakietkę,
+ * „Tekst utworu” i suwak głośności.
  */
 #ifndef APOLLON_GUI_PLAYER_BAR_H
 #define APOLLON_GUI_PLAYER_BAR_H

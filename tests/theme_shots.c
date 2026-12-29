@@ -453,7 +453,33 @@ typedef struct {
     ApollonLibrary *lib;
     int64_t album_id;
     int64_t playlist_id;
+    const char *uri; /* grający utwór */
 } scene;
+
+/* Tekst utworu z bieżącą linią w środku (M8.2). */
+static void set_lyrics(ApollonWindow *win, const char *uri)
+{
+    static char *const lines[] = {"Na szybie rośnie szron",
+                                  "a miasto cicho śpi",
+                                  "",
+                                  "Liczę latarnie do domu",
+                                  "i kroki, których już nie słychać",
+                                  "Zostań jeszcze chwilę",
+                                  "zanim zgaśnie ostatnie okno",
+                                  "Na szybie rośnie szron",
+                                  "a miasto cicho śpi",
+                                  "",
+                                  "Liczę latarnie do domu",
+                                  "Zostań jeszcze chwilę"};
+    int64_t times[G_N_ELEMENTS(lines)];
+    for (size_t i = 0; i < G_N_ELEMENTS(lines); i++)
+        times[i] = 70000 + (int64_t)i * 5000;
+    lyrics_text *t = lyrics_text_new(uri, true, G_N_ELEMENTS(lines), times, lines);
+    ApollonLyricsView *v = apollon_now_view_get_lyrics(apollon_window_get_now_view(win));
+    apollon_lyrics_view_set_content(v, LYRICS_FETCH_READY, t, NULL);
+    apollon_lyrics_view_set_position(v, 97000, g_get_monotonic_time() / 1000);
+    lyrics_text_unref(t);
+}
 
 static void shoot_theme(scene *sc)
 {
@@ -541,6 +567,10 @@ static void shoot_theme(scene *sc)
 
     apollon_window_open_now_playing(win, FALSE);
     take_after(w, NULL, "Teraz odtwarzane", 2500);
+    set_lyrics(win, sc->uri);
+    apollon_now_view_set_panel(apollon_window_get_now_view(win), APOLLON_NOW_PANEL_LYRICS, FALSE);
+    take_after(w, NULL, "Tekst utworu", 1500);
+    apollon_now_view_set_panel(apollon_window_get_now_view(win), APOLLON_NOW_PANEL_QUEUE, FALSE);
     apollon_window_close_now_playing(win);
     run_for(400);
 
@@ -670,8 +700,8 @@ int main(int argc, char **argv)
     char *uri = library_gen_uri(0, 2);
     first = apollon_library_find_track(lib, uri);
     play(win, lib, np, ct, mini, uri);
-    scene sc = {win,        empty, mini, lib, first ? apollon_track_item_get_album_id(first) : 1,
-                playlist_id};
+    scene sc = {win,         empty, mini, lib, first ? apollon_track_item_get_album_id(first) : 1,
+                playlist_id, uri};
     run_for(1500);
 
     static const char *const defaults[] = {"ciemny", "jasny", "oled"};
