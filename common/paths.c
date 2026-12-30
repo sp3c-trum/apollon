@@ -35,3 +35,11 @@ char *paths_lyrics_dir(void)
      */
     return g_build_filename(g_get_user_data_dir(), "apollon", "lyrics", NULL);
 }
+
+char *paths_tagger_dir(void)
+{
+    const char *forced = g_getenv("APOLLON_TAGGER_DIR");
+    if (forced != NULL && forced[0] != '\0')
+        return g_strdup(forced);
+    return g_build_filename(g_get_user_data_dir(), "apollon", "tagger", NULL);
+}

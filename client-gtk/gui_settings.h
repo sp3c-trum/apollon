@@ -18,13 +18,15 @@
  *   [mini]    x, y (piksele ekranu; tylko gdy mini_has_position), on_top —
  *             miniodtwarzacz
  *   [notifications] enabled — powiadomienie o zmianie utworu (M5)
+ *   [tagger]  ask — pytaj o rozpoznawanie plików bez tagów (M12.7; brak = tak),
+ *             consent — zgoda na wysyłanie odcisków, dismissed — „Nie teraz” przy tylu plikach
  *   [appearance] dynamic_accent — akcent i poświata z okładki (M7; false =
  *             zawsze akcent motywu), theme — id motywu (M7.1; brak = Ciemny),
  *             animations — "reduced" albo "full" (M7.6; brak = jak w systemie)
  *
  * Okna i ustawienia piszą ten sam plik: każde zmienia tylko swoje pola
  * (gui_settings_save_main, _save_mini, _save_appearance, _save_notifications,
- * _save_start, _save_sleep_quit, _save_sleep_button),
+ * _save_start, _save_sleep_quit, _save_sleep_button, _save_tagger),
  * resztę bierze z pliku.
  *
  * Brak pliku, uszkodzony plik albo brakujący klucz = wartość „brak”
@@ -71,6 +73,10 @@ typedef struct {
     /* [notifications] enabled (brak klucza = włączone; zero w strukturze też). */
     bool notifications_off;
 
+    bool tagger_ask_off; /* [tagger] ask=false; brak = pytaj */
+    bool tagger_consent;
+    int tagger_dismissed;
+
     /* [appearance] dynamic_accent (brak klucza = włączony; zero w strukturze też). */
     bool dynamic_accent_off;
     /* [appearance] theme: id motywu (docs/THEMES.md); NULL = domyślny. */
@@ -103,6 +109,9 @@ int gui_settings_save_appearance(const char *path, const gui_settings *s);
 
 /* [notifications] enabled, reszta z pliku. 0 = OK. */
 int gui_settings_save_notifications(const char *path, bool enabled);
+
+/* [tagger], reszta z pliku. 0 = OK. */
+int gui_settings_save_tagger(const char *path, bool ask, bool consent, int dismissed);
 
 /* [view] start („Widok startowy” w ustawieniach), reszta z pliku. 0 = OK. */
 int gui_settings_save_start(const char *path, bool last);

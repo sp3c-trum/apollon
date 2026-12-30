@@ -118,6 +118,9 @@ typedef struct {
 int library_track_meta(library *lib, const char *uri, library_track_meta_info *out);
 void library_track_meta_clear(library_track_meta_info *info);
 
+/* Blokada katalogu miniatur dla innego modułu, który je zapisuje (scanner_covers_lock). */
+void library_covers_lock(library *lib, bool lock);
+
 /* Przerywa skan, zamyka bazę i zwalnia. NULL dozwolony. */
 void library_free(library *lib);
 

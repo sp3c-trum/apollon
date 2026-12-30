@@ -8,6 +8,8 @@
  * gui_sender; to, co widać, pochodzi z odpowiedzi i z settings_changed, więc
  * odrzucona zmiana wraca do poprzedniej wartości.
  *
+ * „Pliki bez tagów” idą przez ApollonProposals; przegląd otwiera akcja app.review-tags.
+ *
  * Sygnały (resztę robi app.c, tymi samymi drogami co z widoku Albumy):
  *   "add-folder"            — „Dodaj folder…”
  *   "scan", "cancel-scan"   — „Skanuj teraz”, „Przerwij”
@@ -24,6 +26,7 @@
 #include "cover_theme.h"
 #include "gui_send.h"
 #include "library_model.h"
+#include "proposals_model.h"
 #include "theme_manager.h"
 
 G_BEGIN_DECLS
@@ -38,6 +41,7 @@ typedef struct {
     ApollonThemeManager *themes;    /* referencja */
     ApollonCoverTheme *cover_theme; /* referencja; NULL dozwolony */
     ApollonLibrary *library;        /* referencja; "changed" odświeża foldery */
+    ApollonProposals *proposals;    /* referencja; NULL = bez „Pliki bez tagów” */
     gboolean connected;             /* jest połączenie z demonem */
 } settings_dialog_deps;
 

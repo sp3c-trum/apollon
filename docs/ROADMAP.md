@@ -91,7 +91,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 ## M9 — Serwer sieciowy (Subsonic)
 
 - [ ] 1. Interfejs źródła wydzielony tak, by `local` było tylko jedną z implementacji.
-- [ ] 2. Klient API OpenSubsonic: logowanie, przeglądanie, wyszukiwanie, strumień. Nowe zależności (libcurl; hasła w Menedżerze poświadczeń Windows) do zatwierdzenia.
+- [ ] 2. Klient API OpenSubsonic: logowanie, przeglądanie, wyszukiwanie, strumień. libcurl (`daemon/http.c`, M8.4) i `platform/credentials.h` na hasła (M12.7) już są.
 - [ ] 3. Strumieniowanie FLAC z buforowaniem, dekodowane tak samo jak pliki lokalne.
 - [ ] 4. Utwory z serwera na tych samych playlistach co lokalne.
 - [ ] 5. Konfiguracja serwerów w ustawieniach.
@@ -101,6 +101,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [ ] 1. Skrypt, który zbiera apollon.exe, apollond.exe i apollonctl.exe razem ze wszystkimi potrzebnymi DLL z MSYS2 (GTK, GLib, FFmpeg) oraz zasobami GTK (ikony, schematy). Pierwszą wersję zrób już po M4.
 - [x] 2. Ikona aplikacji i informacje o wersji w plikach .exe. (Zrobione w M5.1.)
 - [ ] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem. Instalator instaluje Inter (third_party/inter) dla bieżącego użytkownika: plik w %LOCALAPPDATA%\Microsoft\Windows\Fonts i wpis w HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts; deinstalator usuwa oba. Aplikacja sama fontów nie instaluje (docs/M4 cycle.md „Start GUI”). Skrót w menu Start musi mieć AppUserModelID `io.github.sp3c_trum.Apollon` (Inno Setup: `AppUserModelID` w [Icons]), inaczej przypięta ikona i okno to dwie pozycje na pasku zadań; deinstalator usuwa też listę skoków (`platform_jump_list_delete`).
+- [ ] 3a. Klucz aplikacji AcoustID (M12.7): instalator zapisuje go w `keys.ini` (`[acoustid] app_key`); nie ma go w repozytorium, więc trzeba go podać przy budowaniu instalatora. Deinstalator pyta o usunięcie wpisu `apollon/acoustid-user` z Menedżera poświadczeń.
 - [ ] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3.
 
 ## M11 — Statystyki i podsumowanie roku
@@ -122,6 +123,8 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 5. Pasek zadań Windows: przyciski pod miniaturą, postęp na ikonie (do wyłączenia w ustawieniach), lista skoków z ostatnio odtwarzanymi i zadaniami, `apollon --action=…`. (platform/taskbar, platform/jump_list; DESIGN.md §7.)
 - [x] 6. Skróty klawiszowe: głośność, wyciszenie, przewijanie, widoki, „Teraz odtwarzane”, przejście do grającego (Ctrl+J), wstecz (Alt+←), nowa playlista i zmiana nazwy, ściąga (`?`, F1). Wszystko z tabeli `shortcuts.c`, lista w README.
 - [ ] 7. Rozpoznawanie i tagowanie plików bez tagów.
+  - [x] Część A: skaner oznacza pliki bez tagów, demon rozpoznaje je po zgodzie (Chromaprint, AcoustID, MusicBrainz, Cover Art Archive, zapas z nazwy pliku), a propozycje czekają w `tag_proposals`. Pasek, okno przeglądu z poprawkami i klucz AcoustID w ustawieniach. Pliki się nie zmieniają. `platform/credentials.h` (Menedżer poświadczeń) powstał tu zamiast w M9.
+  - [ ] Część B: zapis przyjętych propozycji do plików.
 - [ ] 8. Wersja angielska i język wg systemu.
 
 ## Później

@@ -58,6 +58,7 @@
 #include "player.h"
 #include "queue_store.h"
 #include "settings_store.h"
+#include "tagger.h"
 #include "tags.h"
 #include "version.h"
 
@@ -211,6 +212,7 @@ typedef struct {
     int64_t lyrics_index;           /* i jego miejsce w kolejce */
     gint save_lyrics;               /* atomowo: zapisuj pobrane jako .lrc */
     library *lib;                   /* NULL: biblioteka niedostępna */
+    tagger *tagger;                 /* rozpoznawanie plików bez tagów; NULL: bez bazy */
     db *gain_db;                    /* odczyt ReplayGain przez kontroler; NULL: bez bazy */
     history *history;               /* NULL: bez biblioteki nie ma też historii */
     queue_store *queue_store;       /* NULL: kolejka nie jest zapamiętywana */
@@ -241,6 +243,30 @@ static int on_lyrics(daemon_ctx *ctx, const protocol_command *cmd, protocol_resp
     return rc;
 }
 
+static int on_tagger(daemon_ctx *ctx, const protocol_command *cmd, protocol_response *resp)
+{
+    if (ctx->tagger == NULL) {
+        resp->ok = false;
+        resp->error = PROTOCOL_ERROR_BAD_STATE;
+        resp->error_message = g_strdup("biblioteka niedostępna (szczegóły w dzienniku)");
+        return 0;
+    }
+    char **uris = NULL;
+    protocol_command canonical = *cmd;
+    if (cmd->uri_count > 0) {
+        if (library_canonical_uris(ctx->lib, cmd->uris, cmd->uri_count, &uris) != LIBRARY_OK) {
+            resp->ok = false;
+            resp->error = PROTOCOL_ERROR_BAD_ARGS;
+            resp->error_message = g_strdup("ścieżka w adresie local: musi być bezwzględna");
+            return 0;
+        }
+        canonical.uris = uris;
+    }
+    const int rc = tagger_command(ctx->tagger, &canonical, resp);
+    g_strfreev(uris);
+    return rc;
+}
+
 /*
  * Wołane równolegle z wątków klientów. Polecenia library_* idą do biblioteki
  * (sama pilnuje blokad), lyrics_* do lyrics.h, reszta do kolejki kontrolera.
@@ -248,6 +274,8 @@ static int on_lyrics(daemon_ctx *ctx, const protocol_command *cmd, protocol_resp
 static int on_command(void *user, const protocol_command *cmd, protocol_response *resp)
 {
     daemon_ctx *ctx = user;
+    if (tagger_handles(cmd->cmd))
+        return on_tagger(ctx, cmd, resp);
     if (library_handles(cmd->cmd)) {
         if (ctx->lib == NULL) {
             resp->ok = false;
@@ -255,7 +283,10 @@ static int on_command(void *user, const protocol_command *cmd, protocol_response
             resp->error_message = g_strdup("biblioteka niedostępna (szczegóły w dzienniku)");
             return 0;
         }
-        return library_command(ctx->lib, cmd, resp);
+        const int rc = library_command(ctx->lib, cmd, resp);
+        if (cmd->cmd == PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER)
+            tagger_library_changed(ctx->tagger); /* propozycje zniknęły z utworami */
+        return rc;
     }
     if (cmd->cmd == PROTOCOL_CMD_LYRICS_GET || cmd->cmd == PROTOCOL_CMD_LYRICS_SAVE)
         return on_lyrics(ctx, cmd, resp);
@@ -292,11 +323,25 @@ static void on_busy(void *user, bool active)
     ipc_server_busy_changed(ctx->server, active);
 }
 
-/* Zdarzenia skanu: tylko do klientów. */
+/* Zdarzenia skanu: do klientów, a jego koniec także do rozpoznawania (pliki bez tagów). */
 static void on_library_event(void *user, const protocol_message *event)
 {
     daemon_ctx *ctx = user;
     ipc_server_broadcast(ctx->server, event);
+    if (event->u.event.type == PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED)
+        tagger_library_changed(ctx->tagger);
+}
+
+static void on_tagger_event(void *user, const protocol_message *event)
+{
+    daemon_ctx *ctx = user;
+    ipc_server_broadcast(ctx->server, event);
+}
+
+static void on_covers_lock(void *user, bool lock)
+{
+    daemon_ctx *ctx = user;
+    library_covers_lock(ctx->lib, lock);
 }
 
 /* Wątek skanera: przeniesione pliki. Kontroler tylko dostaje kopię, nie czekamy. */
@@ -530,6 +575,15 @@ static void open_library(const daemon_options *o, daemon_ctx *ctx)
             report(o, LOGFILE_WARNING, "ReplayGain bez danych z biblioteki (%s)", path);
         if (history_new(path, &ctx->history) != HISTORY_OK)
             report(o, LOGFILE_WARNING, "historia odsłuchań niedostępna (%s)", path);
+        const tagger_config tc = {
+            .db_path = path,
+            .emit = on_tagger_event,
+            .busy = on_busy,
+            .covers_lock = on_covers_lock,
+            .user = ctx,
+        };
+        if (tagger_new(&tc, &ctx->tagger) != TAGGER_OK)
+            report(o, LOGFILE_WARNING, "rozpoznawanie plików niedostępne (%s)", path);
         if (settings_store_new(path, &ctx->settings, &ctx->settings_store) != SETTINGS_STORE_OK)
             report(o, LOGFILE_WARNING, "ustawienia nie będą zapamiętywane (%s)", path);
         if (!queue_store_enabled())
@@ -683,6 +737,7 @@ static int run_daemon(const daemon_options *o)
     db_queue_clear(&ctx.saved_queue);
     media_link_free(ctx.media); /* czyta bibliotekę: przed library_free */
     history_free(ctx.history);
+    tagger_free(ctx.tagger); /* używa blokady miniatur ze skanera */
     library_free(ctx.lib);
     /* Oba wątki tekstów wołają lyrics.h, a lrclib rozgłasza przez serwer. */
     lyrics_auto_free(ctx.lyrics_auto);

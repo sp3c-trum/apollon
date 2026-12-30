@@ -279,6 +279,19 @@ int main(int argc, char **argv)
     CHECK(gui_settings_save_jump_hidden(path, NULL) == 0);
     gui_settings_load(path, &s);
     CHECK(!s.taskbar_progress_off && s.jump_hidden == NULL);
+
+    /* [tagger]: domyślnie pytaj, bez zgody; zapis okien tego nie rusza. */
+    CHECK(!s.tagger_ask_off && !s.tagger_consent && s.tagger_dismissed == 0);
+    gui_settings_clear(&s);
+    CHECK(gui_settings_save_tagger(path, false, true, 12) == 0);
+    CHECK(gui_settings_save_main(path, &visits) == 0);
+    CHECK(gui_settings_save_mini(path, &mini) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.tagger_ask_off && s.tagger_consent && s.tagger_dismissed == 12);
+    gui_settings_clear(&s);
+    CHECK(gui_settings_save_tagger(path, true, false, 0) == 0);
+    gui_settings_load(path, &s);
+    CHECK(!s.tagger_ask_off && !s.tagger_consent && s.tagger_dismissed == 0);
     gui_settings_clear(&s);
 
     /* [sleep] button: bez wpisu przycisk jest; zapis okna go nie rusza. */

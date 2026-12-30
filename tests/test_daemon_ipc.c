@@ -2682,6 +2682,117 @@ out:
     return failed;
 }
 
+/* Następne zdarzenie danego rodzaju; inne po drodze pomija. */
+static protocol_message *wait_event(test_client *tc, protocol_event_type type)
+{
+    int positions = 0;
+    protocol_message *msg;
+    while ((msg = next_event(tc, &positions)) != NULL && msg->u.event.type != type)
+        protocol_message_free(msg);
+    return msg;
+}
+
+/* Pliki bez tagów: skan → untagged_found → rozpoznanie z nazw → decyzja; pliki nietknięte. */
+static int test_untagged(void)
+{
+    if (audio_short == NULL)
+        return 0;
+    int failed = 0;
+    char *name = test_unique_name("beztagow");
+    char *base = g_dir_make_tmp("apollond-beztagow-XXXXXX", NULL);
+    if (base == NULL) {
+        g_free(name);
+        return 1;
+    }
+    char *music = g_build_filename(base, "muzyka", NULL);
+    char *db_path = g_build_filename(base, "library.db", NULL);
+    char *plain = g_build_filename(music, "Łąka - Świt.flac", NULL);
+    char *tagged = g_build_filename(music, "z tagami.flac", NULL);
+    char *data = NULL, *other = NULL, *after = NULL, *uri = NULL;
+    gsize len = 0, other_len = 0, after_len = 0;
+    test_client *ctl = NULL, *events = NULL;
+    protocol_message *msg = NULL;
+    platform_file_stamp before, now;
+    GSubprocess *proc = NULL;
+
+    CHECK(g_mkdir(music, 0755) == 0);
+    CHECK(g_file_get_contents(audio_short, &data, &len, NULL) && write_bytes(plain, data, len));
+    CHECK(g_file_get_contents(audio_tagged, &other, &other_len, NULL) &&
+          write_bytes(tagged, other, other_len));
+    CHECK(platform_file_stat(plain, &before) == PLATFORM_OK);
+    const char *argv[] = {apollond_exe, "--output", "null",  "--ipc-name",
+                          name,         "--db",     db_path, NULL};
+    proc = g_subprocess_newv(argv, G_SUBPROCESS_FLAGS_NONE, NULL);
+    CHECK(proc != NULL);
+    ctl = client_open_hello(name, "persistent", ",\"events\":false");
+    events = client_open_hello(name, "transient", ",\"events\":true");
+    CHECK(ctl != NULL && events != NULL);
+
+    protocol_command cmd = {.id = 2, .cmd = PROTOCOL_CMD_LIBRARY_ADD_FOLDER, .path = music};
+    for (char *c = music; *c != '\0'; c++)
+        if (*c == '\\')
+            *c = '/';
+    CHECK(command_ok(ctl, cmd));
+    CHECK(client_command_ok(ctl, 3, "{\"id\":3,\"cmd\":\"library_scan\"}"));
+    msg = wait_event(events, PROTOCOL_EVENT_UNTAGGED_FOUND);
+    CHECK(msg != NULL && msg->u.event.untagged_count == 1);
+    protocol_message_free(msg);
+
+    CHECK(client_send(ctl, "{\"id\":4,\"cmd\":\"tagger_status\"}"));
+    msg = client_recv_response(ctl, 4);
+    CHECK(msg != NULL && msg->u.response.ok && !msg->u.response.tagger_running);
+    CHECK(!msg->u.response.has_app_key && !msg->u.response.has_user_key);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    CHECK(client_command_ok(ctl, 5,
+                            "{\"id\":5,\"cmd\":\"tagger_identify\",\"args\":{\"offline\":true}}"));
+    msg = wait_event(events, PROTOCOL_EVENT_TAGGER_FINISHED);
+    CHECK(msg != NULL && msg->u.event.tagger_identified == 1 &&
+          msg->u.event.tagger_reason == PROTOCOL_TAGGER_DONE);
+    protocol_message_free(msg);
+    msg = NULL;
+
+    uri = g_strdup_printf("local:%s/Łąka - Świt.flac", music);
+    protocol_tag_decision d = {.uri = uri, .decision = PROTOCOL_DECISION_ACCEPT};
+    protocol_message m = {
+        .kind = PROTOCOL_MSG_COMMAND,
+        .u.command = {
+            .id = 6, .cmd = PROTOCOL_CMD_TAGGER_DECIDE, .decisions = &d, .decision_count = 1}};
+    char *line = NULL;
+    CHECK(protocol_serialize(&m, &line, NULL) == PROTOCOL_OK);
+    const bool sent = client_send_raw(ctl, line, strlen(line));
+    g_free(line);
+    CHECK(sent);
+    msg = client_recv_response(ctl, 6);
+    CHECK(msg != NULL && msg->u.response.ok && msg->u.response.decided == 1);
+
+    /* Zasada części A: plik ma te same bajty i ten sam czas zmiany. */
+    CHECK(platform_file_stat(plain, &now) == PLATFORM_OK && now.mtime == before.mtime);
+    CHECK(g_file_get_contents(plain, &after, &after_len, NULL) && after_len == len &&
+          memcmp(after, data, len) == 0);
+    CHECK(quit_daemon(name, proc));
+    g_clear_object(&proc);
+
+out:
+    protocol_message_free(msg);
+    client_close(events);
+    client_close(ctl);
+    kill_daemon(proc);
+    remove_tree(base);
+    g_free(music);
+    g_free(db_path);
+    g_free(plain);
+    g_free(tagged);
+    g_free(data);
+    g_free(other);
+    g_free(after);
+    g_free(uri);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -2729,6 +2840,7 @@ int main(int argc, char **argv)
         test_lyrics,
         test_lrclib,
         test_lyrics_auto,
+        test_untagged,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

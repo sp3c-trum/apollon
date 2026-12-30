@@ -99,6 +99,9 @@ typedef struct {
     ApollonWindow *win;
     ApollonThemeManager *themes;
     ApollonSettingsDialog *dlg;
+    ApollonProposals *proposals;
+    bool user_key; /* klucz AcoustID zapisany */
+    char *last_key_text;
 
     /* Demon. */
     protocol_settings settings;
@@ -148,6 +151,9 @@ static gboolean deliver(gpointer data)
         }
     } else if (r->cmd == PROTOCOL_CMD_SETTINGS_GET) {
         resp.settings = c->settings;
+    } else if (r->cmd == PROTOCOL_CMD_TAGGER_STATUS) {
+        resp.has_app_key = true;
+        resp.has_user_key = c->user_key;
     } else if (r->cmd == PROTOCOL_CMD_AUDIO_DEVICES) {
         resp.devices = (protocol_audio_device *)all_devices;
         resp.device_count = 2;
@@ -193,6 +199,12 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
                 c->settings.output_device = c->device;
             }
         }
+    } else if (cmd->cmd == PROTOCOL_CMD_TAGGER_SET_USER_KEY) {
+        g_ptr_array_add(c->sent, g_strdup("key"));
+        g_free(c->last_key_text);
+        c->last_key_text = g_strdup(cmd->key);
+        if (!c->refuse)
+            c->user_key = cmd->key[0] != '\0';
     } else if (cmd->cmd == PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER) {
         g_ptr_array_add(c->sent, g_strdup("remove"));
         g_free(c->last_path);
@@ -232,10 +244,15 @@ static void on_notifications(ApollonSettingsDialog *d, gboolean on, gpointer use
 
 static ApollonSettingsDialog *new_dialog(ctx *c)
 {
+    if (c->proposals == NULL) {
+        const gui_sender sender = {.send = fake_send, .user = c};
+        c->proposals = apollon_proposals_new(NULL, c->ini, &sender, NULL);
+    }
     const settings_dialog_deps deps = {
         .settings_path = c->ini,
         .sender = {.send = fake_send, .user = c},
         .themes = c->themes,
+        .proposals = c->proposals,
         .connected = TRUE,
     };
     return apollon_settings_dialog_new(&deps);
@@ -521,6 +538,38 @@ static void test_library(ctx *c)
     CHECK(toast_is(c, "Demon odmówił") && c->folders_changed == 1);
 out:
     c->refuse = false;
+}
+
+/* Pliki bez tagów: pytanie w gui.ini, klucz tylko do demona. */
+static void test_tagger(ctx *c)
+{
+    gui_settings s = {0};
+    GtkWidget *remove = child(c, "key_remove_button");
+    CHECK(adw_switch_row_get_active(child(c, "ask_tags_row")));
+    adw_switch_row_set_active(child(c, "ask_tags_row"), FALSE);
+    gui_settings_load(c->ini, &s);
+    CHECK(s.tagger_ask_off && !apollon_proposals_get_ask(c->proposals));
+    adw_switch_row_set_active(child(c, "ask_tags_row"), TRUE);
+
+    CHECK(!gtk_widget_get_visible(remove));
+    c->wait_len = c->sent->len;
+    gtk_editable_set_text(child(c, "key_row"), "  tajny1 ");
+    g_signal_emit_by_name(child(c, "key_row"), "apply");
+    CHECK(spin_until(one_more_sent, c, 5000));
+    CHECK(strcmp(c->last_key_text, "tajny1") == 0 && gtk_widget_get_visible(remove));
+    CHECK(gtk_editable_get_text(child(c, "key_row"))[0] == '\0'); /* nie zostaje w polu */
+    char *ini = NULL;
+    CHECK(g_file_get_contents(c->ini, &ini, NULL, NULL));
+    const bool clean = strstr(ini, "tajny1") == NULL;
+    g_free(ini);
+    CHECK(clean);
+
+    c->wait_len = c->sent->len;
+    click(remove);
+    CHECK(spin_until(one_more_sent, c, 5000));
+    CHECK(c->last_key_text[0] == '\0' && !gtk_widget_get_visible(remove));
+out:
+    gui_settings_clear(&s);
 }
 
 /* ---- 3. Odtwarzanie ---------------------------------------------------------------------------
@@ -893,6 +942,7 @@ static void run(GtkApplication *app, ctx *c, bool perf)
     }
     test_appearance(c);
     test_library(c);
+    test_tagger(c);
     test_playback(c);
     test_gain(c);
     test_notifications(c);
@@ -912,6 +962,8 @@ out:
     while (g_main_context_iteration(NULL, FALSE)) {
     }
     g_clear_object(&c->themes);
+    g_clear_object(&c->proposals);
+    g_free(c->last_key_text);
     if (c->sent != NULL)
         g_ptr_array_unref(c->sent);
     if (c->dir != NULL)

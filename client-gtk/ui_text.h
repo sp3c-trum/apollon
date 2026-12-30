@@ -230,4 +230,27 @@ char *ui_text_search_playlist(int64_t tracks);
  */
 char *ui_text_theme_error(const char *name, int line);
 
+/* ---- pliki bez tagów (M12.7) ---- */
+
+/* "1 plik", "2 pliki", "5 plików". g_free(). */
+char *ui_text_files(int64_t n);
+/* "Znaleziono 12 plików bez tagów". g_free(). */
+char *ui_text_untagged_found(int64_t n);
+/* Przycisk: "Rozpoznaj 12 plików". g_free(). */
+char *ui_text_identify_files(int64_t n);
+/* "Rozpoznawanie plików: 5 z 12". g_free(). */
+char *ui_text_tagger_progress(int64_t done, int64_t total);
+/* "Propozycje gotowe: 8 plików"; 0 = nic nie rozpoznano. g_free(). */
+char *ui_text_proposals_ready(int64_t n);
+/* Dlaczego rozpoznawanie się urwało. Nie zwalniać. */
+const char *ui_text_tagger_reason(protocol_tagger_reason reason);
+/* Co i dokąd trafia przy rozpoznawaniu. Nie zwalniać. */
+const char *ui_text_tagger_privacy(void);
+/* Pewność PROPOSAL_LOW…HIGH: "●●○ średnia". Nie zwalniać. */
+const char *ui_text_confidence(int confidence);
+/* "AcoustID", "z nazwy pliku"; z "· poprawione" i "· zapamiętano". g_free(). */
+char *ui_text_proposal_source(int source, bool edited, bool accepted);
+/* Po „Zastosuj zaznaczone”: co zapamiętano i że pliki się nie zmieniły. g_free(). */
+char *ui_text_proposals_applied(int64_t accepted, int64_t revoked, int64_t skipped);
+
 #endif

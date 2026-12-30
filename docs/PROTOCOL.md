@@ -674,12 +674,61 @@ odpowiedzią; gdy nic się nie zmieniło, zdarzenia nie ma.
 {"id":43,"cmd":"like_remove","args":{"uris":["local:C:/Muzyka/b.mp3"]}}
 ```
 
+### Pliki bez tagów
+
+Plik bez tagów to plik w bibliotece bez wykonawcy (także wykonawcy albumu) i bez tytułu;
+puste i same spacje to brak. Plik, który ma którekolwiek z nich, nigdy nie jest
+rozpoznawany. Wynik to **propozycja** w tabeli `tag_proposals` (`DATABASE.md`), którą
+klienci czytają sami — po `proposals_changed`, po `library_scan_finished` i po każdym
+(ponownym) połączeniu. Żadne z tych poleceń nie pisze do plików z muzyką ani do `tracks`.
+
+Bez `tagger_identify` nic nie wychodzi do sieci. Do AcoustID trafia odcisk dźwięku i długość
+utworu, do MusicBrainz i Cover Art Archive identyfikatory z odpowiedzi AcoustID.
+
+| `cmd` | Zachowanie | Błędy |
+| --- | --- | --- |
+| `tagger_identify` | Rozpoznaje w tle. Bez `uris`: wszystkie pliki bez tagów, które nie mają jeszcze propozycji ani wpisu „nie rozpoznano”; z `uris` (reguły jak w `queue_add`): wskazane, także ponownie; wskazane, które mają tagi albo nie są w bibliotece, odpadają. `offline` = `true`: tylko z nazw plików, bez sieci. Odpowiada od razu liczbą plików `files`; 0 = nie ma nic do zrobienia i nie będzie zdarzeń. | trwa inne rozpoznawanie, biblioteka niedostępna → `bad_state` |
+| `tagger_cancel` | Przerywa rozpoznawanie, także trwające zapytanie. Gotowe propozycje zostają. Gdy nic nie trwa: zwykłe `ok`. | — |
+| `tagger_status` | `running`, `done` i `total` jak w `tagger_progress` oraz czy są klucze AcoustID: aplikacji (`app_key`) i użytkownika (`user_key`). Samych kluczy demon nie oddaje. | — |
+| `tagger_decide` | Zapamiętuje decyzje o propozycjach: `accept`, `reject`, `none` (cofnięcie). `tags` (nieobowiązkowe) zastępuje wszystkie pola propozycji naraz i musi mieć każde z nich; `null` = puste. `accept` wymaga wykonawcy i tytułu oraz pliku, który od rozpoznania się nie zmienił i nadal nie ma tagów; inne pozycje liczy `skipped`. Najwyżej 200 pozycji. Czyta pliki, więc wysyłaj je osobnym połączeniem („Osobne połączenie na wolne polecenia”). | zły kształt pozycji → `bad_args` |
+| `tagger_set_user_key` | Zapisuje klucz użytkownika AcoustID w magazynie poświadczeń systemu (Windows: Menedżer poświadczeń, wpis `apollon/acoustid-user`); pusty go usuwa. Klucza nie ma w bazie, w plikach ani w dzienniku. | spacje w środku albo niedozwolone znaki → `bad_args`; system bez magazynu → `bad_state` |
+
+Rozpoznawanie podtrzymuje demona jak skan. Serwer, który prosi o przerwę (429, 503), demon
+pyta ponownie po `Retry-After` (bez niego po 5 i 10 s), najwyżej trzy razy.
+
+`reason` w `tagger_finished`:
+
+| `reason` | Znaczenie |
+| --- | --- |
+| `done` | przejrzano wszystkie pliki |
+| `cancelled` | `tagger_cancel` |
+| `network` | dwie porażki sieci z rzędu |
+| `busy` | serwer wciąż prosi o przerwę |
+| `app_key`, `user_key` | brak klucza AcoustID albo serwer go odrzucił |
+| `internal` | nie da się zapisać do bazy |
+
+Pliki, do których nie doszło, i te, przy których zawiodła sieć, liczy `skipped`: nie dostają
+wpisu „nie rozpoznano”, więc następne `tagger_identify` weźmie je znowu.
+
+```
+{"id":80,"cmd":"tagger_identify"}
+{"id":80,"ok":true,"result":{"files":12}}
+{"id":81,"cmd":"tagger_identify","args":{"uris":["local:C:/Muzyka/track1.mp3"],"offline":true}}
+{"id":82,"cmd":"tagger_cancel"}
+{"id":83,"cmd":"tagger_status"}
+{"id":83,"ok":true,"result":{"tagger":{"running":true,"done":5,"total":12,"app_key":true,"user_key":false}}}
+{"id":84,"cmd":"tagger_decide","args":{"items":[{"uri":"local:C:/Muzyka/track1.mp3","decision":"accept","tags":{"artist":"Zażółć","title":"Gęśl","album":null,"album_artist":null,"track_no":3,"track_total":null,"disc_no":null,"disc_total":null,"year":1997}},{"uri":"local:C:/Muzyka/b.mp3","decision":"reject"}]}}
+{"id":84,"ok":true,"result":{"decided":2,"skipped":0}}
+{"id":85,"cmd":"tagger_set_user_key","args":{"key":""}}
+```
+
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
 `status`, `added` — wynik `queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`,
 `playlist_add` i `like_add`, `items` — wynik `queue_list`, `folder` — `library_add_folder`,
 `folders` — `library_folders`, `scan_id` — `library_scan`, `playlist_id` —
 `playlist_create`, `settings` — `settings_get`, `devices` — `audio_devices`, `lines` —
-`lyrics_get`.
+`lyrics_get`, `files` — `tagger_identify`, `tagger` — `tagger_status`, `decided` —
+`tagger_decide`.
 
 ## 6. Zdarzenia
 
@@ -701,6 +750,10 @@ Dostają je klienci z `events` równym `true`.
 | `likes_changed` | `version` | udane `like_add` albo `like_remove`, które coś zmieniło; skan, który rozpoznał przeniesione pliki |
 | `settings_changed` | `settings` (jak w `settings_get`), `device_lost` (bool) | udane `settings_set`, które coś zmieniło; `device_lost` = `true`, gdy wybrane urządzenie zniknęło i demon sam wrócił na domyślne |
 | `lyrics_changed` | `uri`, `status`: `"found"`, `"none"` (LRCLIB nie ma tekstu) albo `"failed"` (brak sieci, błąd serwera, limit zapytań) | koniec szukania w LRCLIB, na które `lyrics_get` odpowiedziało `pending`; bywa, że wyprzedza tę odpowiedź, gdy idzie innym połączeniem |
+| `untagged_found` | `count` | po skanie (także w tle), gdy przybyło plików bez tagów, których nikt jeszcze nie rozpoznawał; `count` to ich liczba. Restart demona nie powtarza zdarzenia |
+| `tagger_progress` | `done`, `total` | po każdym pliku w trakcie rozpoznawania |
+| `tagger_finished` | `identified` (także z nazwy pliku), `unrecognized`, `skipped`, `reason` | koniec rozpoznawania — dokładnie raz na każde `tagger_identify` z `files` > 0 |
+| `proposals_changed` | `version` | nowe propozycje (co najwyżej 50 plików naraz) i udane `tagger_decide`, przed odpowiedzią |
 
 ```
 {"event":"state_changed","state":"paused"}
@@ -722,6 +775,10 @@ Dostają je klienci z `events` równym `true`.
 {"event":"likes_changed","version":1}
 {"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false,"library_watch":"watch","library_scan_interval_min":60},"device_lost":false}
 {"event":"lyrics_changed","uri":"local:C:/Muzyka/Łąka/żółw.flac","status":"found"}
+{"event":"untagged_found","count":12}
+{"event":"tagger_progress","done":5,"total":12}
+{"event":"tagger_finished","identified":9,"unrecognized":2,"skipped":1,"reason":"done"}
+{"event":"proposals_changed","version":3}
 ```
 
 **`playlists_changed`** nie niesie danych: klient czyta playlisty z bazy. `version` rośnie

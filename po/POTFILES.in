@@ -63,3 +63,8 @@ client-gtk/data/window.ui
 client-gtk/jump_model.c
 client-gtk/taskbar_logic.c
 client-gtk/shortcuts_window.c
+client-gtk/untagged_bar.c
+client-gtk/identify_flow.c
+client-gtk/proposals_dialog.c
+client-gtk/proposals_model.c
+client-gtk/data/proposals_dialog.ui

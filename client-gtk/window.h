@@ -44,6 +44,7 @@
 #include "stats_view.h"
 #include "track_actions.h"
 #include "tracks_view.h"
+#include "untagged_bar.h"
 
 G_BEGIN_DECLS
 
@@ -115,6 +116,9 @@ gboolean apollon_window_get_now_open(ApollonWindow *win);
 gboolean apollon_window_get_queue_shown(ApollonWindow *win);
 void apollon_window_set_queue_shown(ApollonWindow *win, gboolean shown);
 void apollon_window_set_queue(ApollonWindow *win, ApollonQueue *queue);
+
+/* Pasek „Znaleziono N plików bez tagów”; bez modelu schowany. */
+ApollonUntaggedBar *apollon_window_get_untagged_bar(ApollonWindow *win);
 ApollonQueue *apollon_window_get_queue(ApollonWindow *win);
 ApollonQueuePanel *apollon_window_get_queue_panel(ApollonWindow *win);
 

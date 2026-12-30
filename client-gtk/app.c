@@ -25,6 +25,7 @@
 #include "paths.h"
 #include "platform/jump_list.h"
 #include "platform/single_instance.h"
+#include "proposals_dialog.h"
 #include "queue_fetch.h"
 #include "settings_dialog.h"
 #include "shortcuts.h"
@@ -103,6 +104,7 @@ struct _ApollonApp {
     lyrics_offsets *lyrics_offsets;
     ipc_async *slow;
     gboolean slow_connected;
+    GQueue slow_jobs; /* slow_job: polecenia, które czekają na „wolne” połączenie */
     /* Panel kolejki otwarty z gui.ini pobiera dopiero po pierwszej klatce okna. */
     gboolean main_painted;
     gulong main_paint_id;
@@ -122,8 +124,10 @@ struct _ApollonApp {
     album_player *player;
     /* Playlisty (panel, widok Playlisty); czytane razem z biblioteką. */
     ApollonPlaylists *playlists;
-    ApollonLikes *likes; /* wspólne dla obu okien */
-    ApollonSleep *sleep; /* wyłącznik czasowy, jw. */
+    ApollonLikes *likes;            /* wspólne dla obu okien */
+    ApollonProposals *proposals;    /* pliki bez tagów */
+    ApollonProposalsDialog *review; /* słaby: otwarte okno przeglądu */
+    ApollonSleep *sleep;            /* wyłącznik czasowy, jw. */
     /* Okładki wspólne dla wszystkich widoków i bieżący utwór dla nich. */
     cover_cache *covers;
     ApollonNowPlaying *np;
@@ -359,7 +363,11 @@ static ApollonWindow *active_window(ApollonApp *self)
 
 static void toast(ApollonApp *self, const char *text)
 {
-    /* Okno ustawień zasłania toasty okna, nad którym stoi. */
+    /* Okno przeglądu i ustawień zasłania toasty okna, nad którym stoi. */
+    if (self->review != NULL) {
+        apollon_proposals_dialog_toast(self->review, text);
+        return;
+    }
     if (self->settings != NULL) {
         apollon_settings_dialog_toast(self->settings, text);
         return;
@@ -437,6 +445,81 @@ static void send_with(ApollonApp *self, gboolean local, protocol_command *cmd, g
 static void sender_send(gpointer user, protocol_command *cmd, gui_reply_fn done, gpointer done_user)
 {
     send_with(user, FALSE, cmd, done, done_user);
+}
+
+/* Polecenie jako linia protokołu: dane wywołującego nie muszą doczekać połączenia. */
+typedef struct {
+    char *line;
+    size_t len;
+    gui_reply_fn done;
+    gpointer done_user;
+} slow_job;
+
+static void slow_job_fail(gpointer data)
+{
+    slow_job *job = data;
+    job->done(NULL, _("Brak połączenia z apollond"), job->done_user);
+    g_free(job->line);
+    g_free(job);
+}
+
+static void on_slow_state(const ipc_async_status *st, void *user);
+
+/* Drugie połączenie otwiera się przy pierwszej potrzebie; wynik: on_slow_state. */
+static void open_slow(ApollonApp *self)
+{
+    if (self->slow != NULL)
+        return;
+    const ipc_client_options o = {
+        .ipc_name = self->ipc_name,
+        .role = PROTOCOL_ROLE_TRANSIENT,
+        .client = "apollon",
+    };
+    const ipc_async_callbacks cb = {.state = on_slow_state};
+    if (ipc_async_new(&o, NULL, &cb, self, &self->slow) != IPC_CLIENT_OK)
+        g_warning("apollon: nie da się otworzyć drugiego połączenia");
+}
+
+static void pump_slow_jobs(ApollonApp *self)
+{
+    while (self->slow_connected && !g_queue_is_empty(&self->slow_jobs)) {
+        slow_job *job = g_queue_pop_head(&self->slow_jobs);
+        protocol_message *msg = NULL;
+        sender_reply *r = g_new0(sender_reply, 1);
+        r->done = job->done;
+        r->user = job->done_user;
+        if (protocol_parse(job->line, job->len, &msg, NULL) == PROTOCOL_OK &&
+            ipc_async_request(self->slow, &msg->u.command, on_sender_reply, r) == IPC_CLIENT_OK) {
+            g_free(job->line);
+            g_free(job);
+        } else {
+            g_free(r);
+            slow_job_fail(job);
+        }
+        protocol_message_free(msg);
+    }
+}
+
+/* Polecenia, które w demonie czekają na dysk z muzyką (tagger_decide). */
+static void sender_send_slow(gpointer user, protocol_command *cmd, gui_reply_fn done,
+                             gpointer done_user)
+{
+    ApollonApp *self = user;
+    slow_job *job = g_new0(slow_job, 1);
+    job->done = done;
+    job->done_user = done_user;
+    protocol_message msg = {.kind = PROTOCOL_MSG_COMMAND, .u.command = *cmd};
+    msg.u.command.id = 1; /* właściwy nada ipc_async_request */
+    if (self->state != IPC_ASYNC_CONNECTED ||
+        protocol_serialize(&msg, &job->line, &job->len) != PROTOCOL_OK) {
+        slow_job_fail(job);
+        return;
+    }
+    while (job->len > 0 && job->line[job->len - 1] == '\n')
+        job->len--;
+    g_queue_push_tail(&self->slow_jobs, job);
+    open_slow(self);
+    pump_slow_jobs(self);
 }
 
 /*
@@ -931,8 +1014,10 @@ static void on_slow_state(const ipc_async_status *st, void *user)
 {
     ApollonApp *self = user;
     self->slow_connected = st->state == IPC_ASYNC_CONNECTED;
-    if (self->slow_connected)
+    if (self->slow_connected) {
+        pump_slow_jobs(self);
         pump_lyrics(self);
+    }
 }
 
 /* Nie z wnętrza callbacków `slow`: ipc_async_free nie może się tam wywołać. */
@@ -941,6 +1026,7 @@ static void close_slow(ApollonApp *self)
     g_clear_pointer(&self->slow, ipc_async_free);
     self->slow_connected = FALSE;
     lyrics_fetch_disconnected(self->lyrics);
+    g_queue_clear_full(&self->slow_jobs, slow_job_fail);
 }
 
 static void pump_lyrics(ApollonApp *self)
@@ -948,14 +1034,7 @@ static void pump_lyrics(ApollonApp *self)
     if (self->state != IPC_ASYNC_CONNECTED || !lyrics_fetch_pending(self->lyrics))
         return;
     if (self->slow == NULL) {
-        const ipc_client_options o = {
-            .ipc_name = self->ipc_name,
-            .role = PROTOCOL_ROLE_TRANSIENT,
-            .client = "apollon",
-        };
-        const ipc_async_callbacks cb = {.state = on_slow_state};
-        if (ipc_async_new(&o, NULL, &cb, self, &self->slow) != IPC_CLIENT_OK)
-            g_warning("apollon: nie da się otworzyć połączenia dla tekstów");
+        open_slow(self);
         return; /* wyśle on_slow_state */
     }
     const char *uri = NULL;
@@ -1216,6 +1295,7 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     sync_windows(self);
     if (self->settings != NULL)
         apollon_settings_dialog_set_connected(self->settings, st->state == IPC_ASYNC_CONNECTED);
+    apollon_proposals_set_connected(self->proposals, st->state == IPC_ASYNC_CONNECTED);
 
     if (st->state == IPC_ASYNC_CONNECTED && startup_trace_enabled() && !self->trace_connected) {
         self->trace_connected = TRUE;
@@ -1266,6 +1346,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
 {
     ApollonApp *self = user;
     const protocol_event *ev = &event->u.event;
+    apollon_proposals_event(self->proposals, ev);
     switch (ev->type) {
     case PROTOCOL_EVENT_STATE_CHANGED:
         self->state_events++;
@@ -1885,6 +1966,7 @@ static void on_preferences(GSimpleAction *action, GVariant *param, gpointer user
         .themes = self->themes,
         .cover_theme = self->cover_theme,
         .library = self->library,
+        .proposals = self->proposals,
         .connected = self->state == IPC_ASYNC_CONNECTED,
     };
     ApollonSettingsDialog *d = apollon_settings_dialog_new(&deps);
@@ -1904,7 +1986,53 @@ static void on_preferences(GSimpleAction *action, GVariant *param, gpointer user
     adw_dialog_present(ADW_DIALOG(d), GTK_WIDGET(self->main_win));
 }
 
+/* „Otwórz ustawienia” przy braku klucza AcoustID: od razu strona Biblioteka. */
+static void on_tagger_settings(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    ApollonApp *self = user;
+    if (self->review != NULL)
+        adw_dialog_close(ADW_DIALOG(self->review));
+    on_preferences(action, param, user);
+    if (self->settings != NULL)
+        adw_preferences_dialog_set_visible_page_name(ADW_PREFERENCES_DIALOG(self->settings),
+                                                     "library");
+}
+
+static void on_review_closed(AdwDialog *d, gpointer user)
+{
+    ApollonApp *self = user;
+    if (self->review == APOLLON_PROPOSALS_DIALOG(d))
+        g_clear_weak_pointer(&self->review);
+}
+
+/* Przegląd propozycji: z paska i z ustawień (te się wtedy zamykają). */
+static void on_review_tags(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    ApollonApp *self = user;
+    if (self->review != NULL)
+        return;
+    if (self->settings != NULL)
+        adw_dialog_close(ADW_DIALOG(self->settings));
+    show_main(self, self->main_win == NULL || !gtk_widget_get_visible(GTK_WIDGET(self->main_win)));
+    ApollonProposalsDialog *d = apollon_proposals_dialog_new(self->proposals, self->covers);
+    g_set_weak_pointer(&self->review, d);
+    g_signal_connect(d, "closed", G_CALLBACK(on_review_closed), self);
+    adw_dialog_present(ADW_DIALOG(d), GTK_WIDGET(self->main_win));
+}
+
+static void on_proposals_error(ApollonProposals *m, const char *text, gpointer user)
+{
+    (void)m;
+    ApollonApp *self = user;
+    if (self->review == NULL) /* okno przeglądu pokazuje błąd samo */
+        toast(self, text);
+}
+
 static const GActionEntry app_actions[] = {
+    {.name = "review-tags", .activate = on_review_tags},
+    {.name = "tagger-settings", .activate = on_tagger_settings},
     {.name = "preferences", .activate = on_preferences},
     {.name = "retry", .activate = on_retry},
     {.name = "quit", .activate = on_quit},
@@ -2004,6 +2132,10 @@ static void apollon_app_startup(GApplication *app)
     self->likes = apollon_likes_new(apollon_library_get_db_path(self->library), &sender);
     g_signal_connect_swapped(self->playlists, "changed", G_CALLBACK(run_pending), self);
     g_signal_connect(self->likes, "error", G_CALLBACK(on_likes_error), self);
+    const gui_sender slow = {.send = sender_send_slow, .user = self};
+    self->proposals =
+        apollon_proposals_new(apollon_library_get_db_path(self->library), NULL, &sender, &slow);
+    g_signal_connect(self->proposals, "error", G_CALLBACK(on_proposals_error), self);
     self->sleep = apollon_sleep_new();
     apollon_sleep_set_sender(self->sleep, &sender);
     g_signal_connect(self->sleep, "failed", G_CALLBACK(on_sleep_failed), self);
@@ -2224,6 +2356,8 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_signal_connect_swapped(apollon_now_view_get_lyrics(now), "save", G_CALLBACK(on_lyrics_save),
                              self);
     apollon_window_set_queue(APOLLON_WINDOW(win), self->queue_model);
+    apollon_untagged_bar_set_model(apollon_window_get_untagged_bar(APOLLON_WINDOW(win)),
+                                   self->proposals);
     g_signal_connect(apollon_window_get_queue_panel(APOLLON_WINDOW(win)), "play-index",
                      G_CALLBACK(on_play_index), self);
     g_signal_connect(win, "notify::now-open", G_CALLBACK(on_now_open), self);
@@ -2337,6 +2471,7 @@ static void apollon_app_finalize(GObject *object)
     g_clear_weak_pointer(&self->mini);
     g_clear_weak_pointer(&self->last_active);
     g_clear_weak_pointer(&self->settings);
+    g_clear_weak_pointer(&self->review);
     ipc_async_free(self->slow);
     ipc_async_free(self->ipc);
     track_notify_free(self->notifier);
@@ -2365,6 +2500,9 @@ static void apollon_app_finalize(GObject *object)
     if (self->likes != NULL)
         g_signal_handlers_disconnect_by_data(self->likes, self);
     g_clear_object(&self->likes);
+    if (self->proposals != NULL)
+        g_signal_handlers_disconnect_by_data(self->proposals, self);
+    g_clear_object(&self->proposals);
     if (self->sleep != NULL)
         g_signal_handlers_disconnect_by_data(self->sleep, self);
     g_clear_object(&self->sleep);

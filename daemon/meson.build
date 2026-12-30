@@ -7,9 +7,12 @@ avutil_dep = dependency('libavutil', version: '>=59', include_type: 'system')
 # Miniatury okładek (covers.c): skalowanie. Ten sam pakiet FFmpeg co libavcodec.
 swscale_dep = dependency('libswscale', version: '>=8', include_type: 'system')
 
-# Teksty z LRCLIB (http.c), w M9 także Subsonic. 7.85: CURLOPT_PROTOCOLS_STR
+# Teksty z LRCLIB i rozpoznawanie plików (http.c), w M9 także Subsonic. 7.85: CURLOPT_PROTOCOLS_STR
 # i CURLOPT_QUICK_EXIT (7.87). Linkuje ją tylko apollond.
 curl_dep = dependency('libcurl', version: '>=7.87', include_type: 'system')
+
+# Odcisk dźwięku dla AcoustID (fingerprint.c). FFmpeg z MSYS2 nie ma muxera chromaprint.
+chromaprint_dep = dependency('libchromaprint', version: '>=1.5', include_type: 'system')
 
 # miniaudio zawsze z subprojektu (subprojects/miniaudio.wrap), okrojone do samego
 # odtwarzania: bez dekoderów, enkoderów, silnika i generatorów.
@@ -39,10 +42,12 @@ apollond_core = static_library(
   'decoder.c',
   'decoder_flac.c',
   'decoder_mp3.c',
+  'fingerprint.c',
   'gain.c',
   'history.c',
   'http.c',
   'ipc_server.c',
+  'keys.c',
   'lifecycle.c',
   'logfile.c',
   'lrclib.c',
@@ -50,6 +55,7 @@ apollond_core = static_library(
   'lyrics_auto.c',
   'media_link.c',
   'media_logic.c',
+  'musicmeta.c',
   'output.c',
   'player.c',
   'library.c',
@@ -60,6 +66,8 @@ apollond_core = static_library(
   'ringbuf.c',
   'scanner.c',
   'settings_store.c',
+  'tagger.c',
+  'tagger_logic.c',
   'tags.c',
   'watch_logic.c',
   dependencies: [
@@ -76,6 +84,7 @@ apollond_core = static_library(
     avutil_dep,
     swscale_dep,
     curl_dep,
+    chromaprint_dep,
     yyjson_dep,
   ],
 )

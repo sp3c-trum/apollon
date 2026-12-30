@@ -46,7 +46,7 @@ typedef struct {
     int persistent;          /* klienci "persistent" po hello */
     bool ever_persistent;
     bool playback_active;   /* gra albo pauza */
-    bool busy;              /* praca w tle (skan biblioteki) */
+    int busy;               /* prace w tle: skan biblioteki, rozpoznawanie plików */
     bool stop_deferred;     /* reguła 3 zadziałała w trakcie pracy w tle; czeka na jej koniec */
     int64_t grace_until_us; /* koniec karencji startu; -1: bez karencji */
     lifecycle_exit exit;    /* zatrzaśnięte: raz ustawione, nie wraca do RUNNING */

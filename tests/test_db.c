@@ -879,6 +879,10 @@ static int test_album_cover(const char *base)
     CHECK(db_migrate(d, db_migrations, db_migration_count, 12) == DB_OK);
     CHECK(q_int(d, "SELECT count(*) FROM likes") == 0);
     CHECK(q_int(d, "SELECT count(*) FROM queue_items") == 1);
+    /* Migracja 13: nikt jeszcze nie sprawdził tagów, więc żaden utwór nie jest „bez tagów”. */
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 13) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE untagged = 0") == 2);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals") == 0);
     db_close(d);
     d = NULL;
 
@@ -1351,12 +1355,13 @@ static int test_replaygain(const char *base)
         "SELECT json_array(id, title, artist, album_id, cover_id, mtime_us, size, added_at,"
         " updated_at, search_title) FROM tracks";
     before = q_text(d, rest);
-    CHECK(db_track_retag(d, uri, &rg, 1) == DB_OK);
-    CHECK(db_track_retag(d, "local:C:/nie ma.flac", &rg, 1) == DB_OK);
-    CHECK(db_track_retag(reader, uri, &rg, 1) == DB_ERR_READONLY);
+    CHECK(db_track_retag(d, uri, &rg, true, 1) == DB_OK);
+    CHECK(db_track_retag(d, "local:C:/nie ma.flac", &rg, true, 1) == DB_OK);
+    CHECK(db_track_retag(reader, uri, &rg, true, 1) == DB_ERR_READONLY);
     after = q_text(d, rest);
     CHECK(before != NULL && g_strcmp0(before, after) == 0);
     CHECK(q_int(d, "SELECT tags_version FROM tracks") == 1);
+    CHECK(q_int(d, "SELECT untagged FROM tracks") == 1);
     /* Drugie połączenie widzi poprawkę od razu. */
     CHECK(db_track_replaygain(reader, uri, &got, &found) == DB_OK && found);
     CHECK(got.tags.track_gain == -6.5 && got.tags.track_peak == 0.75);
@@ -1375,6 +1380,127 @@ out:
     return failed;
 }
 
+static void note_uri(void *user, const char *uri, const char *path, const char *root)
+{
+    (void)path;
+    g_string_append_printf(user, "%s|%s;", uri, root);
+}
+
+static void note_file(void *user, const char *file)
+{
+    g_string_append_printf(user, "%s;", file);
+}
+
+/* Pliki bez tagów i propozycje: kto je usuwa, kto chroni okładkę, co robi przeniesienie. */
+static int test_proposals(const char *base)
+{
+    int failed = 0;
+    db *d = NULL;
+    char *path = g_build_filename(base, "propozycje.db", NULL);
+    GString *text = g_string_new(NULL);
+    int64_t folder = 0, cover = 0, count = -1, mtime = 0, size = 0;
+    static const char *const uris[] = {"local:C:/m/a.flac", "local:C:/m/b.flac",
+                                       "local:C:/m/c.flac"};
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/m", &folder) == DB_OK);
+    for (int i = 0; i < 3; i++) {
+        db_track t = empty_track(uris[i]);
+        t.path = uris[i] + strlen("local:");
+        t.folder_id = folder;
+        t.untagged = i < 2;
+        CHECK(db_track_put(d, &t, NULL) == DB_OK);
+    }
+    CHECK(db_untagged_count(d, &count) == DB_OK && count == 2);
+    CHECK(db_untagged_tracks(d, NULL, note_uri, text) == DB_OK);
+    CHECK(strcmp(text->str, "local:C:/m/a.flac|C:/m;local:C:/m/b.flac|C:/m;") == 0);
+    g_string_truncate(text, 0);
+    CHECK(db_untagged_tracks(d, uris[2], note_uri, text) == DB_OK && text->len == 0);
+
+    CHECK(db_cover_put(d, "0123", "image/jpeg", 500, 500, &cover) == DB_OK);
+    db_proposal p = {.uri = uris[0],
+                     .source = DB_PROPOSAL_SOURCE_ACOUSTID,
+                     .confidence = 3,
+                     .score = 0.9,
+                     .tags = {.artist = "Zażółć", .title = "Gęśl", .track_no = 3},
+                     .cover_id = cover,
+                     .cover_file = "okładka.jpg",
+                     .file_mtime = 7,
+                     .file_size = 8};
+    CHECK(db_proposal_put(d, &p) == DB_OK);
+    CHECK(db_untagged_count(d, &count) == DB_OK && count == 1);
+    CHECK(db_proposal_file(d, uris[0], &mtime, &size) == DB_OK && mtime == 7 && size == 8);
+    CHECK(db_proposal_file(d, uris[1], &mtime, &size) == DB_ERR_NOT_FOUND);
+    /* Plik z tagami i plik spoza biblioteki nie dostają propozycji. */
+    p.uri = uris[2];
+    CHECK(db_proposal_put(d, &p) == DB_ERR_NOT_FOUND);
+    p.uri = "local:C:/nie ma.flac";
+    CHECK(db_proposal_put(d, &p) == DB_ERR_NOT_FOUND);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals") == 1);
+
+    /* Nierozpoznany: zgoda dopiero po wpisaniu wykonawcy i tytułu. */
+    const db_proposal none = {.uri = uris[1], .score = NAN};
+    CHECK(db_proposal_put(d, &none) == DB_OK);
+    CHECK(db_proposal_decide(d, uris[1], DB_PROPOSAL_ACCEPTED, NULL) == DB_ERR_NOT_FOUND);
+    const db_proposal_tags half = {.title = "Tytuł"}, full = {.title = "Tytuł", .artist = "Ktoś"};
+    CHECK(db_proposal_decide(d, uris[1], DB_PROPOSAL_ACCEPTED, &half) == DB_ERR_NOT_FOUND);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals WHERE edited = 1") == 0); /* cofnięte */
+    CHECK(db_proposal_decide(d, uris[1], DB_PROPOSAL_ACCEPTED, &full) == DB_OK);
+    CHECK(db_proposal_decide(d, uris[0], DB_PROPOSAL_ACCEPTED, NULL) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals WHERE decision = 1"
+                   " AND decided_at IS NOT NULL") == 2);
+    CHECK(q_int(d, "SELECT edited FROM tag_proposals WHERE track_no = 3") == 0);
+    CHECK(db_proposal_decide(d, uris[0], DB_PROPOSAL_UNDECIDED, NULL) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals WHERE decided_at IS NULL") == 1);
+    /* Nic z tego nie trafia do tracks. */
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE artist IS NOT NULL") == 0);
+
+    /* Okładka propozycji przeżywa sprzątanie okładek bez utworów i albumów. */
+    CHECK(sqlite3_exec(db_handle(d), "DELETE FROM covers", NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM covers") == 1);
+    CHECK(db_proposal_cover_files(d, note_file, text) == DB_OK);
+    CHECK(strcmp(text->str, "okładka.jpg;") == 0);
+
+    /* Przeniesienie pliku: propozycja z decyzją idzie za nim. */
+    const db_move move = {.from = uris[1], .to = "local:C:/m/x/b.flac", .to_path = "C:/m/x/b.flac"};
+    CHECK(db_tracks_move(d, &move, 1) == DB_OK);
+    CHECK(q_int(d, "SELECT decision FROM tag_proposals WHERE uri = 'local:C:/m/x/b.flac'") == 1);
+
+    /* Ponowny skan bez zmian zostawia propozycję, tagi w pliku ją usuwają (z okładką). */
+    db_track t = empty_track(uris[0]);
+    t.path = "C:/m/a.flac";
+    t.folder_id = folder;
+    t.untagged = true;
+    CHECK(db_track_put(d, &t, NULL) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals") == 2);
+    t.untagged = false;
+    t.title = "Mam tytuł";
+    CHECK(db_track_put(d, &t, NULL) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM covers") == 0);
+
+    /* Podmieniona treść: rozpoznano inny plik. */
+    db_track b = empty_track("local:C:/m/x/b.flac");
+    b.path = "C:/m/x/b.flac";
+    b.folder_id = folder;
+    b.untagged = true;
+    b.size = 12345;
+    CHECK(db_track_put(d, &b, NULL) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals") == 0);
+
+    /* Usunięcie folderu zabiera propozycje razem z utworami. */
+    p.uri = b.uri;
+    p.cover_id = 0;
+    CHECK(db_proposal_put(d, &p) == DB_OK);
+    CHECK(db_folder_remove(d, folder) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals") == 0);
+out:
+    db_close(d);
+    g_string_free(text, TRUE);
+    g_free(path);
+    return failed;
+}
+
 int main(void)
 {
     char *base = g_dir_make_tmp("apollon-baza-XXXXXX", NULL);
@@ -1389,7 +1515,7 @@ int main(void)
                  test_album_cover(base) != 0 || test_plays(base) != 0 ||
                  test_read_only(base) != 0 || test_paths(base) != 0 ||
                  test_folder_queries(base) != 0 || test_two_writers(base) != 0 ||
-                 test_replaygain(base) != 0;
+                 test_replaygain(base) != 0 || test_proposals(base) != 0;
 
     remove_tree(base);
     g_free(base);

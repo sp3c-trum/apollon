@@ -390,7 +390,7 @@ static int test_incremental(const char *base, const inputs *in, int batch_size)
     text = q_text(d, "SELECT uri FROM tracks WHERE path LIKE '%%/01 pl.flac'");
     const replaygain_tags wrong = {
         .track_gain = -6.0, .track_peak = NAN, .album_gain = -7.0, .album_peak = NAN};
-    CHECK(db_track_retag(d, text, &wrong, 0) == DB_OK);
+    CHECK(db_track_retag(d, text, &wrong, false, 0) == DB_OK);
     g_clear_pointer(&text, g_free);
     CHECK(scan_once(s, &w, &st) == 0);
     print_stats("nowa wersja tagów", &st);
@@ -1352,7 +1352,7 @@ static int test_rescan_tags(const char *base, const inputs *in)
     const replaygain_tags wrong = {
         .track_gain = -6.0, .track_peak = NAN, .album_gain = NAN, .album_peak = NAN};
     uri = q_text(d, "SELECT uri FROM tracks");
-    CHECK(uri != NULL && db_track_retag(d, uri, &wrong, 0) == DB_OK);
+    CHECK(uri != NULL && db_track_retag(d, uri, &wrong, false, 0) == DB_OK);
     CHECK(db_set_tags_scanned(d, 0) == DB_OK);
     before = q_text(d, rest);
     CHECK(before != NULL && q_int(d, "SELECT cover_id FROM tracks") > 0);

@@ -355,10 +355,62 @@ static const char migration_12[] = "CREATE TABLE likes ("
                                    "  liked_at INTEGER NOT NULL"
                                    ");";
 
+/*
+ * Pliki bez tagów i propozycje dla nich (M12.7). tracks.untagged ustawia skaner. Propozycja
+ * stoi obok utworu, nigdy w tracks; znika razem z nim, a także gdy plik dostał tagi
+ * albo się zmienił (rozpoznano inną treść). Okładki propozycji pilnuje covers_keep_proposal
+ * tak, jak covers_keep_playlist pilnuje okładek playlist.
+ */
+static const char migration_13[] =
+    "ALTER TABLE tracks ADD COLUMN untagged INTEGER NOT NULL DEFAULT 0;"
+    "CREATE INDEX tracks_untagged ON tracks(uri) WHERE untagged = 1;"
+    "CREATE TABLE tag_proposals ("
+    "  id INTEGER PRIMARY KEY,"
+    "  uri TEXT NOT NULL UNIQUE,"
+    "  source INTEGER NOT NULL,"
+    "  confidence INTEGER NOT NULL,"
+    "  score REAL,"
+    "  artist TEXT,"
+    "  title TEXT,"
+    "  album TEXT,"
+    "  album_artist TEXT,"
+    "  track_no INTEGER,"
+    "  track_total INTEGER,"
+    "  disc_no INTEGER,"
+    "  disc_total INTEGER,"
+    "  year INTEGER,"
+    "  recording_mbid TEXT,"
+    "  release_mbid TEXT,"
+    "  cover_id INTEGER REFERENCES covers(id) ON DELETE SET NULL,"
+    "  cover_file TEXT,"
+    "  file_mtime INTEGER NOT NULL,"
+    "  file_size INTEGER NOT NULL,"
+    "  identified_at INTEGER NOT NULL,"
+    "  decision INTEGER NOT NULL DEFAULT 0,"
+    "  decided_at INTEGER,"
+    "  edited INTEGER NOT NULL DEFAULT 0"
+    ");"
+    "CREATE INDEX tag_proposals_cover ON tag_proposals(cover_id);"
+    "CREATE TRIGGER tracks_proposal_delete AFTER DELETE ON tracks"
+    " BEGIN DELETE FROM tag_proposals WHERE uri = OLD.uri; END;"
+    "CREATE TRIGGER tracks_proposal_update AFTER UPDATE OF untagged, mtime_us, size ON tracks"
+    " WHEN NEW.untagged = 0 OR NEW.mtime_us IS NOT OLD.mtime_us OR NEW.size IS NOT OLD.size"
+    " BEGIN DELETE FROM tag_proposals WHERE uri = NEW.uri; END;"
+    "CREATE TRIGGER covers_keep_proposal BEFORE DELETE ON covers"
+    " WHEN EXISTS (SELECT 1 FROM tag_proposals WHERE cover_id = OLD.id)"
+    " BEGIN SELECT RAISE(IGNORE); END;"
+    "CREATE TRIGGER proposals_cover_update AFTER UPDATE OF cover_id ON tag_proposals"
+    " WHEN OLD.cover_id IS NOT NULL AND OLD.cover_id IS NOT NEW.cover_id"
+    " BEGIN" DROP_OLD_PLAYLIST_COVER "END;"
+    "CREATE TRIGGER proposals_cover_delete AFTER DELETE ON tag_proposals"
+    " WHEN OLD.cover_id IS NOT NULL"
+    " BEGIN" DROP_OLD_PLAYLIST_COVER "END;";
+
 const db_migration db_migrations[] = {
-    {1, migration_1}, {2, migration_2},   {3, migration_3},   {4, migration_4},
-    {5, migration_5}, {6, migration_6},   {7, migration_7},   {8, migration_8},
-    {9, migration_9}, {10, migration_10}, {11, migration_11}, {12, migration_12},
+    {1, migration_1},   {2, migration_2},   {3, migration_3},   {4, migration_4},
+    {5, migration_5},   {6, migration_6},   {7, migration_7},   {8, migration_8},
+    {9, migration_9},   {10, migration_10}, {11, migration_11}, {12, migration_12},
+    {13, migration_13},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 
@@ -407,6 +459,15 @@ typedef enum {
     STMT_LIKE_ADD,
     STMT_LIKE_REMOVE,
     STMT_TRACKS_RECENT,
+    STMT_PROPOSAL_PUT,
+    STMT_PROPOSAL_DECIDE,
+    STMT_PROPOSAL_EDIT,
+    STMT_PROPOSAL_FILE,
+    STMT_PROPOSAL_REMOVE,
+    STMT_PROPOSAL_COVER_FILES,
+    STMT_UNTAGGED_COUNT,
+    STMT_UNTAGGED_ONE,
+    STMT_UNTAGGED_NEW,
     STMT_COUNT,
 } stmt_id;
 
@@ -433,10 +494,10 @@ static const char *const stmt_sql[STMT_COUNT] = {
         "  duration_ms, codec, sample_rate, bits_per_sample, channels, bitrate_kbps,"
         "  rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, cover_id,"
         "  added_at, updated_at, musicbrainz_album_id, search_title, search_artist, search_album,"
-        "  tags_version)"
+        "  tags_version, untagged)"
         " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,"
         "  ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, ?30, ?31, ?32, ?33,"
-        "  ?34)"
+        "  ?34, ?35)"
         " ON CONFLICT(uri) DO UPDATE SET"
         "  path = excluded.path, folder_id = excluded.folder_id,"
         "  mtime_us = excluded.mtime_us, size = excluded.size,"
@@ -454,10 +515,12 @@ static const char *const stmt_sql[STMT_COUNT] = {
         "  cover_id = excluded.cover_id, updated_at = excluded.updated_at,"
         "  musicbrainz_album_id = excluded.musicbrainz_album_id,"
         "  search_title = excluded.search_title, search_artist = excluded.search_artist,"
-        "  search_album = excluded.search_album, tags_version = excluded.tags_version"
+        "  search_album = excluded.search_album, tags_version = excluded.tags_version,"
+        "  untagged = excluded.untagged"
         " RETURNING id",
     [STMT_TRACK_RETAG] = "UPDATE tracks SET rg_track_gain = ?2, rg_track_peak = ?3,"
-                         " rg_album_gain = ?4, rg_album_peak = ?5, tags_version = ?6"
+                         " rg_album_gain = ?4, rg_album_peak = ?5, tags_version = ?6,"
+                         " untagged = ?7"
                          " WHERE uri = ?1",
     [STMT_TRACK_REPLAYGAIN] = "SELECT rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak,"
                               " album_id FROM tracks WHERE uri = ?1",
@@ -517,6 +580,35 @@ static const char *const stmt_sql[STMT_COUNT] = {
     [STMT_LIKE_ADD] = "INSERT INTO likes(uri, liked_at) VALUES(?1, ?2) ON CONFLICT(uri) DO NOTHING",
     [STMT_LIKE_REMOVE] = "DELETE FROM likes WHERE uri = ?1",
     [STMT_TRACKS_RECENT] = "SELECT uri, path, size FROM tracks WHERE added_at >= ?1",
+    /* INSERT … SELECT: bez utworu „bez tagów” o tym uri nie powstaje nic. */
+    [STMT_PROPOSAL_PUT] =
+        "INSERT INTO tag_proposals(uri, source, confidence, score, artist, title,"
+        " album, album_artist, track_no, track_total, disc_no, disc_total, year,"
+        " recording_mbid, release_mbid, cover_id, cover_file, file_mtime, file_size, identified_at)"
+        " SELECT uri, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,"
+        " ?18, ?19, ?20 FROM tracks WHERE uri = ?1 AND untagged = 1 RETURNING id",
+    [STMT_PROPOSAL_DECIDE] =
+        "UPDATE tag_proposals SET decision = ?2,"
+        " decided_at = CASE ?2 WHEN 0 THEN NULL ELSE ?3 END"
+        " WHERE uri = ?1 AND (?2 <> 1 OR (artist IS NOT NULL AND title IS NOT NULL))"
+        " RETURNING id",
+    [STMT_PROPOSAL_EDIT] =
+        "UPDATE tag_proposals SET artist = ?2, title = ?3, album = ?4, album_artist = ?5,"
+        " track_no = ?6, track_total = ?7, disc_no = ?8, disc_total = ?9, year = ?10, edited = 1"
+        " WHERE uri = ?1 RETURNING id",
+    [STMT_PROPOSAL_FILE] = "SELECT file_mtime, file_size FROM tag_proposals WHERE uri = ?1",
+    [STMT_PROPOSAL_REMOVE] = "DELETE FROM tag_proposals WHERE uri = ?1",
+    [STMT_PROPOSAL_COVER_FILES] =
+        "SELECT DISTINCT cover_file FROM tag_proposals WHERE cover_file IS NOT NULL",
+    [STMT_UNTAGGED_COUNT] = "SELECT count(*) FROM tracks t WHERE t.untagged = 1"
+                            " AND NOT EXISTS (SELECT 1 FROM tag_proposals p WHERE p.uri = t.uri)",
+    [STMT_UNTAGGED_ONE] = "SELECT t.uri, t.path, f.path FROM tracks t"
+                          " JOIN folders f ON f.id = t.folder_id"
+                          " WHERE t.untagged = 1 AND t.uri = ?1",
+    [STMT_UNTAGGED_NEW] = "SELECT t.uri, t.path, f.path FROM tracks t"
+                          " JOIN folders f ON f.id = t.folder_id WHERE t.untagged = 1"
+                          " AND NOT EXISTS (SELECT 1 FROM tag_proposals p WHERE p.uri = t.uri)"
+                          " ORDER BY t.path",
 };
 
 struct db {
@@ -1341,6 +1433,7 @@ static int track_put(db *d, const db_track *t, int64_t *id)
     sqlite3_bind_text(stmt, 32, search_artist, -1, g_free);
     sqlite3_bind_text(stmt, 33, search_album, -1, g_free);
     sqlite3_bind_int(stmt, 34, t->tags_version);
+    sqlite3_bind_int(stmt, 35, t->untagged ? 1 : 0);
     int64_t track_id = 0;
     rc = stmt_run(d, stmt, &track_id);
     if (rc == DB_OK && id != NULL)
@@ -1364,7 +1457,8 @@ int db_track_put(db *d, const db_track *t, int64_t *id)
     return write_end(d, own, track_put(d, t, id));
 }
 
-int db_track_retag(db *d, const char *uri, const replaygain_tags *rg, int tags_version)
+int db_track_retag(db *d, const char *uri, const replaygain_tags *rg, bool untagged,
+                   int tags_version)
 {
     int rc = writable(d);
     if (rc != DB_OK)
@@ -1384,6 +1478,7 @@ int db_track_retag(db *d, const char *uri, const replaygain_tags *rg, int tags_v
     bind_real(stmt, 4, rg->album_gain);
     bind_real(stmt, 5, rg->album_peak);
     sqlite3_bind_int(stmt, 6, tags_version);
+    sqlite3_bind_int(stmt, 7, untagged ? 1 : 0);
     return write_end(d, own, stmt_run(d, stmt, NULL));
 }
 
@@ -1482,7 +1577,8 @@ static const char moves_sql[] =
     " uri = (SELECT new FROM temp.moves WHERE old = tracks.uri)"
     " WHERE uri IN (SELECT old FROM temp.moves);"
     /* Oba polubione: zostaje polubienie nowego. */
-    "UPDATE OR IGNORE likes" MOVED_URI(
+    /* Zmiana tracks.uri nie rusza triggerów propozycji: ta idzie za plikiem. */
+    "UPDATE tag_proposals" MOVED_URI("tag_proposals") "UPDATE OR IGNORE likes" MOVED_URI(
         "likes") "DELETE FROM likes WHERE uri IN (SELECT old FROM temp.moves);"
                  "UPDATE playlist_items" MOVED_URI("playlist_items") "UPDATE queue_items" MOVED_URI(
                      "queue_items") "UPDATE plays" MOVED_URI("plays") "DELETE FROM temp.moves;";
@@ -2129,6 +2225,175 @@ int db_queue_save(db *d, db_queue_part part, const db_queue *q)
         rc = stmt_run(d, state, NULL);
     }
     return write_end(d, own, rc);
+}
+
+/* Pola propozycji od numeru `first`: kolejność jak w db_proposal_tags. */
+static void bind_proposal_tags(sqlite3_stmt *stmt, int first, const db_proposal_tags *t)
+{
+    bind_text(stmt, first, t->artist);
+    bind_text(stmt, first + 1, t->title);
+    bind_text(stmt, first + 2, t->album);
+    bind_text(stmt, first + 3, t->album_artist);
+    bind_positive(stmt, first + 4, t->track_no);
+    bind_positive(stmt, first + 5, t->track_total);
+    bind_positive(stmt, first + 6, t->disc_no);
+    bind_positive(stmt, first + 7, t->disc_total);
+    bind_positive(stmt, first + 8, t->year);
+}
+
+int db_proposal_put(db *d, const db_proposal *p)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (p == NULL || p->uri == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PROPOSAL_PUT);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    /* Osobne DELETE, nie OR REPLACE: ten nie rusza triggera, który sprząta starą okładkę. */
+    rc = db_proposal_remove(d, p->uri);
+    if (rc != DB_OK)
+        return write_end(d, own, rc);
+    bind_text(stmt, 1, p->uri);
+    sqlite3_bind_int(stmt, 2, (int)p->source);
+    sqlite3_bind_int(stmt, 3, p->confidence);
+    bind_real(stmt, 4, p->score);
+    bind_proposal_tags(stmt, 5, &p->tags);
+    bind_text(stmt, 14, p->recording_mbid);
+    bind_text(stmt, 15, p->release_mbid);
+    bind_positive(stmt, 16, p->cover_id);
+    bind_text(stmt, 17, p->cover_file);
+    sqlite3_bind_int64(stmt, 18, p->file_mtime);
+    sqlite3_bind_int64(stmt, 19, p->file_size);
+    sqlite3_bind_int64(stmt, 20, g_get_real_time() / G_USEC_PER_SEC);
+    int64_t id = 0;
+    rc = stmt_run(d, stmt, &id);
+    if (rc == DB_OK && id == 0)
+        rc = DB_ERR_NOT_FOUND;
+    return write_end(d, own, rc);
+}
+
+int db_proposal_decide(db *d, const char *uri, db_proposal_decision decision,
+                       const db_proposal_tags *tags)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (uri == NULL || decision < DB_PROPOSAL_UNDECIDED || decision > DB_PROPOSAL_REJECTED)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *edit = stmt_get(d, STMT_PROPOSAL_EDIT);
+    sqlite3_stmt *decide = stmt_get(d, STMT_PROPOSAL_DECIDE);
+    if (edit == NULL || decide == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    if (tags != NULL) {
+        bind_text(edit, 1, uri);
+        bind_proposal_tags(edit, 2, tags);
+        rc = stmt_run(d, edit, NULL);
+    }
+    int64_t id = 0;
+    if (rc == DB_OK) {
+        bind_text(decide, 1, uri);
+        sqlite3_bind_int(decide, 2, (int)decision);
+        sqlite3_bind_int64(decide, 3, g_get_real_time() / G_USEC_PER_SEC);
+        rc = stmt_run(d, decide, &id);
+    }
+    if (rc == DB_OK && id == 0)
+        rc = DB_ERR_NOT_FOUND;
+    return write_end(d, own, rc);
+}
+
+/* Kończy odczyt: kod z ostatniego sqlite3_step, instrukcja gotowa do następnego użycia. */
+static int read_done(db *d, sqlite3_stmt *stmt, int step)
+{
+    const int rc = step == SQLITE_ROW || step == SQLITE_DONE
+                       ? DB_OK
+                       : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    sqlite3_clear_bindings(stmt);
+    return rc;
+}
+
+int db_proposal_file(db *d, const char *uri, int64_t *mtime, int64_t *size)
+{
+    if (d == NULL || uri == NULL || mtime == NULL || size == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PROPOSAL_FILE);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bind_text(stmt, 1, uri);
+    const int step = sqlite3_step(stmt);
+    if (step == SQLITE_ROW) {
+        *mtime = sqlite3_column_int64(stmt, 0);
+        *size = sqlite3_column_int64(stmt, 1);
+    }
+    const int rc = read_done(d, stmt, step);
+    return rc == DB_OK && step != SQLITE_ROW ? DB_ERR_NOT_FOUND : rc;
+}
+
+int db_proposal_remove(db *d, const char *uri)
+{
+    const int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (uri == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PROPOSAL_REMOVE);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    bind_text(stmt, 1, uri);
+    return stmt_run(d, stmt, NULL);
+}
+
+int db_untagged_count(db *d, int64_t *count)
+{
+    if (d == NULL || count == NULL)
+        return DB_ERR_INVAL;
+    *count = 0;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_UNTAGGED_COUNT);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    const int step = sqlite3_step(stmt);
+    if (step == SQLITE_ROW)
+        *count = sqlite3_column_int64(stmt, 0);
+    return read_done(d, stmt, step);
+}
+
+int db_untagged_tracks(db *d, const char *uri, db_untagged_fn fn, void *user)
+{
+    if (d == NULL || fn == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, uri != NULL ? STMT_UNTAGGED_ONE : STMT_UNTAGGED_NEW);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    if (uri != NULL)
+        bind_text(stmt, 1, uri);
+    int step;
+    while ((step = sqlite3_step(stmt)) == SQLITE_ROW)
+        fn(user, (const char *)sqlite3_column_text(stmt, 0),
+           (const char *)sqlite3_column_text(stmt, 1), (const char *)sqlite3_column_text(stmt, 2));
+    return read_done(d, stmt, step);
+}
+
+int db_proposal_cover_files(db *d, void (*fn)(void *user, const char *file), void *user)
+{
+    if (d == NULL || fn == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_PROPOSAL_COVER_FILES);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    int step;
+    while ((step = sqlite3_step(stmt)) == SQLITE_ROW)
+        fn(user, (const char *)sqlite3_column_text(stmt, 0));
+    return read_done(d, stmt, step);
 }
 
 int db_setting_set(db *d, const char *key, const char *value)

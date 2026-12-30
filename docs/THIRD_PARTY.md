@@ -15,7 +15,8 @@ nowy wiersz (test settings-dialog sprawdza, że nic nie zniknęło).
 | mpg123 | © Michael Hipp i autorzy mpg123 | LGPL-2.1-or-later | https://www.mpg123.de | dekoder MP3 |
 | FFmpeg | © Autorzy FFmpeg | GPL-3.0-or-later | https://ffmpeg.org | tagi i okładki |
 | SQLite | domena publiczna | blessing | https://www.sqlite.org | biblioteka i historia |
-| libcurl | © Daniel Stenberg i autorzy curl | curl | https://curl.se | pobieranie tekstów (tylko apollond) |
+| libcurl | © Daniel Stenberg i autorzy curl | curl | https://curl.se | teksty i rozpoznawanie plików (tylko apollond) |
+| Chromaprint | © Lukáš Lalinský | LGPL-2.1-or-later | https://acoustid.org/chromaprint | odcisk dźwięku (tylko apollond) |
 | OpenSSL | © The OpenSSL Project Authors | Apache-2.0 | https://www.openssl.org | szyfrowane połączenia libcurl |
 | yyjson | © 2020 YaoYuan | MIT | https://github.com/ibireme/yyjson | protokół IPC |
 | Inter | © 2016 The Inter Project Authors | OFL-1.1 | https://rsms.me/inter/ | krój pisma |

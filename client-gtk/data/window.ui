@@ -464,6 +464,9 @@
                         </child>
                       </object>
                     </child>
+                    <child type="top">
+                      <object class="ApollonUntaggedBar" id="untagged_bar"/>
+                    </child>
                     <property name="content">
                       <object class="AdwToastOverlay" id="toast_overlay">
                         <property name="child">

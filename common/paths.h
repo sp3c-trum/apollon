@@ -26,4 +26,10 @@ char *paths_config_dir(void);
  */
 char *paths_lyrics_dir(void);
 
+/*
+ * Oryginały okładek z propozycji tagów (daemon/tagger.h): APOLLON_TAGGER_DIR (testy)
+ * albo %LOCALAPPDATA%\apollon\tagger. g_free().
+ */
+char *paths_tagger_dir(void);
+
 #endif

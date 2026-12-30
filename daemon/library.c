@@ -171,6 +171,14 @@ void library_set_watch(library *lib, protocol_library_watch mode, int interval_m
         library_watch_set_mode(lib->watch, mode, interval_min);
 }
 
+void library_covers_lock(library *lib, bool lock)
+{
+    if (lock)
+        scanner_covers_lock(lib->scan);
+    else
+        scanner_covers_unlock(lib->scan);
+}
+
 int library_new(const library_config *config, library **out)
 {
     if (out == NULL)
@@ -400,7 +408,8 @@ void library_rescan_tags(library *lib)
         return;
 
     /* Flagę zapisuje skaner po skończonym skanie. */
-    logfile_write(LOGFILE_INFO, "biblioteka: ponowny odczyt ReplayGain (wersja tagów %d → %d)",
+    logfile_write(LOGFILE_INFO,
+                  "biblioteka: ponowny odczyt ReplayGain i braku tagów (wersja tagów %d → %d)",
                   version, TAGS_VERSION);
     g_mutex_lock(&lib->ops);
     scanner_start(lib->scan, NULL);

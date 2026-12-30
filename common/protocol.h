@@ -88,6 +88,11 @@ typedef enum {
     PROTOCOL_CMD_LIKE_REMOVE,
     PROTOCOL_CMD_SLEEP_SET,
     PROTOCOL_CMD_SLEEP_CANCEL,
+    PROTOCOL_CMD_TAGGER_IDENTIFY,
+    PROTOCOL_CMD_TAGGER_CANCEL,
+    PROTOCOL_CMD_TAGGER_STATUS,
+    PROTOCOL_CMD_TAGGER_DECIDE,
+    PROTOCOL_CMD_TAGGER_SET_USER_KEY,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -106,6 +111,10 @@ typedef enum {
     PROTOCOL_EVENT_MODES_CHANGED,
     PROTOCOL_EVENT_LIKES_CHANGED,
     PROTOCOL_EVENT_SLEEP_CHANGED,
+    PROTOCOL_EVENT_UNTAGGED_FOUND,
+    PROTOCOL_EVENT_TAGGER_PROGRESS,
+    PROTOCOL_EVENT_TAGGER_FINISHED,
+    PROTOCOL_EVENT_PROPOSALS_CHANGED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -181,6 +190,9 @@ typedef enum {
     PROTOCOL_RESULT_SETTINGS,
     PROTOCOL_RESULT_AUDIO_DEVICES,
     PROTOCOL_RESULT_LYRICS,
+    PROTOCOL_RESULT_TAGGER_IDENTIFY,
+    PROTOCOL_RESULT_TAGGER_STATUS,
+    PROTOCOL_RESULT_TAGGER_DECIDE,
 } protocol_result_kind;
 
 /* queue_list: domyślna i największa liczba elementów na stronę. */
@@ -348,6 +360,40 @@ typedef struct {
     bool background;
 } protocol_scan;
 
+/* Dlaczego skończyło się rozpoznawanie (tagger_finished). */
+typedef enum {
+    PROTOCOL_TAGGER_DONE,
+    PROTOCOL_TAGGER_CANCELLED,
+    PROTOCOL_TAGGER_NETWORK,  /* brak sieci albo serwer nie odpowiada */
+    PROTOCOL_TAGGER_BUSY,     /* serwer prosi o przerwę */
+    PROTOCOL_TAGGER_APP_KEY,  /* brak klucza aplikacji AcoustID albo serwer go odrzucił */
+    PROTOCOL_TAGGER_USER_KEY, /* brak klucza użytkownika albo serwer go odrzucił */
+    PROTOCOL_TAGGER_INTERNAL, /* baza albo dysk */
+    PROTOCOL_TAGGER_REASON_COUNT,
+} protocol_tagger_reason;
+
+/* Decyzja o propozycji tagów (tagger_decide). Zapisuje ją tylko baza, plików nie rusza. */
+typedef enum {
+    PROTOCOL_DECISION_NONE, /* cofnięta albo jeszcze żadna */
+    PROTOCOL_DECISION_ACCEPT,
+    PROTOCOL_DECISION_REJECT,
+    PROTOCOL_DECISION_COUNT,
+} protocol_decision;
+
+/* Największa liczba w polach numerów i roku. */
+#define PROTOCOL_TAG_NUMBER_MAX 9999
+/* Najwięcej pozycji w jednym tagger_decide (każda czyta plik). */
+#define PROTOCOL_DECIDE_MAX 200
+
+typedef struct {
+    const char *uri;
+    protocol_decision decision;
+    /* Pola po poprawkach użytkownika: wszystkie naraz; NULL i 0 = puste (null). */
+    bool has_tags;
+    const char *artist, *title, *album, *album_artist;
+    int track_no, track_total, disc_no, disc_total, year;
+} protocol_tag_decision;
+
 /* Pola poza `id` i `cmd` mają znaczenie tylko dla polecenia z komentarza. */
 typedef struct {
     int64_t id;
@@ -449,6 +495,15 @@ typedef struct {
     /* settings_set: znaczenie ma tylko pole `setting` wskazane przez setting_key */
     protocol_setting setting_key;
     protocol_settings setting;
+
+    /* tagger_identify: `uris` jak wyżej, ale opcjonalne (uri_count 0 = wszystkie bez tagów,
+     * których nikt jeszcze nie rozpoznawał); offline = same nazwy plików, bez sieci */
+    bool offline;
+    /* tagger_decide: 1 … PROTOCOL_DECIDE_MAX */
+    protocol_tag_decision *decisions;
+    size_t decision_count;
+    /* tagger_set_user_key: "" = usuń. Sekret: nie zapisywać poza platform/credentials.h */
+    const char *key;
 } protocol_command;
 
 typedef struct {
@@ -520,6 +575,14 @@ typedef struct {
     size_t line_count;
     bool lyrics_pending;    /* trwa szukanie w LRCLIB: wynik zapowie lyrics_changed */
     bool lyrics_searchable; /* source "none": tagi wystarczą, żeby szukać w LRCLIB */
+
+    /* PROTOCOL_RESULT_TAGGER_IDENTIFY: ile plików wzięto (tagger_total) */
+    /* PROTOCOL_RESULT_TAGGER_STATUS: przy tagger_running także done i total */
+    bool tagger_running;
+    int64_t tagger_done, tagger_total;
+    bool has_app_key, has_user_key;
+    /* PROTOCOL_RESULT_TAGGER_DECIDE: zapisane i pominięte (plik się zmienił albo ma tagi) */
+    int64_t decided, decide_skipped;
 } protocol_response;
 
 typedef struct {
@@ -573,6 +636,16 @@ typedef struct {
     /* lyrics_changed */
     const char *lyrics_uri;
     protocol_lyrics_search lyrics_status;
+
+    /* untagged_found: pliki bez tagów, których nikt jeszcze nie rozpoznawał */
+    int64_t untagged_count;
+    /* tagger_progress */
+    int64_t tagger_done, tagger_total;
+    /* tagger_finished: rozpoznane (także z nazwy), nierozpoznane, bez wyniku */
+    int64_t tagger_identified, tagger_unrecognized, tagger_skipped;
+    protocol_tagger_reason tagger_reason;
+    /* proposals_changed: rośnie przy każdej zmianie w tym procesie demona */
+    int64_t proposals_version;
 } protocol_event;
 
 typedef struct {
@@ -676,6 +749,8 @@ const char *protocol_state_name(protocol_state state);
 const char *protocol_error_name(protocol_error_code code);
 const char *protocol_lyrics_source_name(protocol_lyrics_source source);
 const char *protocol_lyrics_search_name(protocol_lyrics_search status);
+const char *protocol_tagger_reason_name(protocol_tagger_reason reason);
+const char *protocol_decision_name(protocol_decision decision);
 
 /*
  * Czy klient po tym hello ma dostawać zdarzenia: jawne pole "events", a gdy go

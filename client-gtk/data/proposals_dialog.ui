@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Przegląd propozycji tagów — docs/DESIGN.md §7 (proposals_dialog.c). Wygląd w style.css. -->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <requires lib="libadwaita" version="1.5"/>
+  <template class="ApollonProposalsDialog" parent="AdwDialog">
+    <property name="title" translatable="yes">Pliki bez tagów</property>
+    <property name="content-width">860</property>
+    <property name="content-height">660</property>
+    <style>
+      <class name="proposals"/>
+    </style>
+    <property name="child">
+      <object class="AdwToastOverlay" id="toasts">
+        <property name="child">
+          <object class="AdwNavigationView" id="nav">
+            <child>
+              <object class="AdwNavigationPage" id="list_page">
+                <property name="title" translatable="yes">Pliki bez tagów</property>
+                <property name="tag">list</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar">
+                        <child type="start">
+                          <object class="GtkButton" id="identify_button">
+                            <property name="visible">False</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child type="top">
+                      <object class="GtkBox" id="progress_box">
+                        <property name="visible">False</property>
+                        <style>
+                          <class name="untagged-bar"/>
+                        </style>
+                        <child>
+                          <object class="GtkLabel" id="progress_label">
+                            <property name="xalign">0</property>
+                            <property name="hexpand">True</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkProgressBar" id="progress_bar">
+                            <property name="valign">center</property>
+                            <style>
+                              <class name="scan-progress"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="cancel_button">
+                            <property name="label" translatable="yes">Anuluj</property>
+                            <style>
+                              <class name="pill"/>
+                              <class name="secondary"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <property name="content">
+                      <object class="GtkStack" id="stack">
+                        <child>
+                          <object class="GtkStackPage">
+                            <property name="name">empty</property>
+                            <property name="child">
+                              <object class="ApollonEmptyState" id="empty">
+                                <property name="icon-name">emblem-ok-symbolic</property>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkStackPage">
+                            <property name="name">list</property>
+                            <property name="child">
+                              <object class="GtkScrolledWindow">
+                                <property name="hscrollbar-policy">never</property>
+                                <property name="child">
+                                  <object class="GtkListView" id="list">
+                                    <property name="tab-behavior">item</property>
+                                    <accessibility>
+                                      <property name="label" translatable="yes">Propozycje tagów</property>
+                                    </accessibility>
+                                    <style>
+                                      <class name="proposals-list"/>
+                                    </style>
+                                  </object>
+                                </property>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                    <child type="bottom">
+                      <object class="GtkBox">
+                        <style>
+                          <class name="proposals-footer"/>
+                        </style>
+                        <child>
+                          <object class="GtkLabel" id="privacy_label">
+                            <property name="xalign">0</property>
+                            <property name="wrap">True</property>
+                            <property name="hexpand">True</property>
+                            <style>
+                              <class name="secondary"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="apply_button">
+                            <property name="label" translatable="yes">Zastosuj zaznaczone</property>
+                            <property name="valign">center</property>
+                            <style>
+                              <class name="pill"/>
+                              <class name="primary"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwNavigationPage" id="edit_page">
+                <property name="title" translatable="yes">Edycja propozycji</property>
+                <property name="tag">edit</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar">
+                        <child type="end">
+                          <object class="GtkButton" id="save_button">
+                            <property name="label" translatable="yes">Gotowe</property>
+                            <style>
+                              <class name="suggested-action"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <property name="content">
+                      <object class="AdwPreferencesPage">
+                        <child>
+                          <object class="AdwPreferencesGroup" id="track_group">
+                            <property name="title" translatable="yes">Utwór</property>
+                            <child>
+                              <object class="AdwEntryRow" id="title_row">
+                                <property name="title" translatable="yes">Tytuł</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="artist_row">
+                                <property name="title" translatable="yes">Wykonawca</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Album</property>
+                            <child>
+                              <object class="AdwEntryRow" id="album_row">
+                                <property name="title" translatable="yes">Tytuł albumu</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="album_artist_row">
+                                <property name="title" translatable="yes">Wykonawca albumu</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSpinRow" id="year_row">
+                                <property name="title" translatable="yes">Rok</property>
+                                <property name="subtitle" translatable="yes">0 = brak</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="number_group">
+                            <property name="title" translatable="yes">Numeracja</property>
+                            <property name="description" translatable="yes">0 = brak</property>
+                            <child>
+                              <object class="AdwSpinRow" id="track_no_row">
+                                <property name="title" translatable="yes">Numer utworu</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSpinRow" id="track_total_row">
+                                <property name="title" translatable="yes">Utworów na płycie</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSpinRow" id="disc_no_row">
+                                <property name="title" translatable="yes">Numer płyty</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSpinRow" id="disc_total_row">
+                                <property name="title" translatable="yes">Liczba płyt</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </property>
+  </template>
+</interface>

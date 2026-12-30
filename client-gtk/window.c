@@ -60,6 +60,7 @@ struct _ApollonWindow {
     char *activate_phrase;
     gulong search_changed_id;
     AdwToastOverlay *toast_overlay;
+    ApollonUntaggedBar *untagged_bar;
     ApollonAlbumsView *albums_view;
     AdwNavigationView *albums_nav, *artists_nav;
     ApollonArtistsView *artists_view;
@@ -1538,6 +1539,12 @@ static void release_queue(ApollonWindow *win)
     g_clear_object(&win->queue);
 }
 
+ApollonUntaggedBar *apollon_window_get_untagged_bar(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->untagged_bar;
+}
+
 void apollon_window_set_queue(ApollonWindow *win, ApollonQueue *queue)
 {
     g_return_if_fail(APOLLON_IS_WINDOW(win));
@@ -2210,6 +2217,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
 
     g_type_ensure(APOLLON_TYPE_COVER_FLIGHT);
     g_type_ensure(APOLLON_TYPE_GLOW);
+    g_type_ensure(APOLLON_TYPE_UNTAGGED_BAR);
     g_type_ensure(APOLLON_TYPE_PAGE_FADE);
     g_type_ensure(APOLLON_TYPE_PLAYER_BAR);
     g_type_ensure(APOLLON_TYPE_NOW_VIEW);
@@ -2253,6 +2261,7 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, search_entry);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, search_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, toast_overlay);
+    gtk_widget_class_bind_template_child(widget_class, ApollonWindow, untagged_bar);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, albums_view);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, albums_nav);
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, artists_nav);

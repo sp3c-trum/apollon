@@ -67,6 +67,7 @@ void http_reply_clear(http_reply *r)
     if (r == NULL)
         return;
     g_free(r->body);
+    g_free(r->redirect);
     memset(r, 0, sizeof(*r));
 }
 
@@ -88,6 +89,8 @@ static void setup(CURL *easy, const http_request *req, sink *s, char *error)
     curl_easy_setopt(easy, CURLOPT_USERAGENT, req->user_agent);
     curl_easy_setopt(easy, CURLOPT_PROTOCOLS_STR, req->allow_http ? "http,https" : "https");
     curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 0L);
+    if (req->body != NULL)
+        curl_easy_setopt(easy, CURLOPT_POSTFIELDS, req->body); /* bez kopii: żyje do końca */
     curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT_MS, (long)req->connect_ms);
     curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, (long)req->total_ms);
     curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
@@ -159,6 +162,11 @@ int http_get(http_client *c, const http_request *req, http_reply *out)
     char error[CURL_ERROR_SIZE] = "";
     sink s = {.data = g_byte_array_new(), .max = MIN(req->max_bytes, (size_t)G_MAXUINT / 2)};
     setup(easy, req, &s, error);
+    struct curl_slist *headers = NULL;
+    for (const char *const *h = req->headers; h != NULL && *h != NULL; h++)
+        headers = curl_slist_append(headers, *h);
+    if (headers != NULL)
+        curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
 
     CURLcode code = CURLE_OK;
     int rc = HTTP_ERR_INIT;
@@ -169,6 +177,9 @@ int http_get(http_client *c, const http_request *req, http_reply *out)
             curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &out->status);
             curl_easy_getinfo(easy, CURLINFO_RETRY_AFTER, &retry);
             out->retry_after_s = retry;
+            char *redirect = NULL;
+            curl_easy_getinfo(easy, CURLINFO_REDIRECT_URL, &redirect);
+            out->redirect = g_strdup(redirect);
             out->body_len = s.data->len;
             g_byte_array_append(s.data, (const guint8 *)"", 1);
             out->body = (char *)g_byte_array_free(g_steal_pointer(&s.data), FALSE);
@@ -179,6 +190,7 @@ int http_get(http_client *c, const http_request *req, http_reply *out)
         curl_multi_remove_handle(c->multi, easy);
     }
     curl_easy_cleanup(easy);
+    curl_slist_free_all(headers);
     if (s.data != NULL)
         g_byte_array_unref(s.data);
     return rc;

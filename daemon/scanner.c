@@ -114,6 +114,7 @@ typedef struct {
      */
     char *retag_uri;
     replaygain_tags rg;
+    bool untagged;
 
     char *moved_from; /* uri, pod którym utwór był dotąd; NULL = nie przeniesiony */
 
@@ -589,6 +590,7 @@ static void fill_track(db_track *t, const batch_item *b, const char *uri)
     t->rg_album_gain = in->rg_album_gain;
     t->rg_album_peak = in->rg_album_peak;
     t->tags_version = TAGS_VERSION;
+    t->untagged = in->untagged;
 }
 
 /* Zapisane przeniesienia: do kolejki w pamięci i do klientów. */
@@ -658,7 +660,7 @@ static void flush_batch(scan_run *r)
     for (guint i = 0; i < r->batch->len; i++) {
         const batch_item *b = g_ptr_array_index(r->batch, i);
         if (b->retag_uri != NULL) {
-            rc = db_track_retag(d, b->retag_uri, &b->rg, TAGS_VERSION);
+            rc = db_track_retag(d, b->retag_uri, &b->rg, b->untagged, TAGS_VERSION);
             if (rc == DB_OK) {
                 written++;
             } else {
@@ -1022,14 +1024,15 @@ static bool still_growing(const found_file *file)
 
 /*
  * Plik bez zmian, ale z tagami czytanymi starszą wersją reguł (TAGS_VERSION):
- * same wartości ReplayGain. Nieudany odczyt zostawia wiersz do następnego skanu.
+ * same wartości ReplayGain i znacznik „bez tagów”. Nieudany odczyt zostawia wiersz do następnego
+ * skanu.
  */
 static void retag_file(scan_run *r, const work_item *w)
 {
     batch_item *b = g_new0(batch_item, 1);
     b->path = g_strdup(w->file->path);
     r->st.tags_read++;
-    const int rc = tags_read_replaygain(b->path, &b->rg);
+    const int rc = tags_read_retag(b->path, &b->rg, &b->untagged);
     if (rc != TAGS_OK) {
         r->st.failed++;
         logfile_write(LOGFILE_INFO, "skaner: ReplayGain bez zmian %s: %s", b->path,

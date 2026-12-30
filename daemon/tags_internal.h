@@ -41,6 +41,13 @@ double tags_parse_peak(const char *text);
  */
 char *tags_title_from_filename(const char *name, int *track);
 
+/*
+ * Czy koniec pliku (ostatnie `len` bajtów, najwyżej TAGS_TAIL_BYTES) niesie w ID3v1
+ * albo APEv2 niepusty tytuł czy wykonawcę. Uszkodzony albo ucięty blok APEv2: true.
+ */
+#define TAGS_TAIL_BYTES (64 * 1024)
+bool tags_tail_has_names(const uint8_t *tail, size_t len);
+
 /* Uzupełnia brakujące pola zgadywaniem ze ścieżki (tags.h). */
 void tags_guess_from_path(tags_info *t, const char *path, const char *root);
 

@@ -274,6 +274,13 @@ static int test_flac(const char *pl, const char *split, const char *comp, const 
     CHECK(tags_read_replaygain("nie-ma-takiego-pliku.flac", &rg) != TAGS_OK);
     CHECK(isnan(rg.track_gain) && isnan(rg.album_peak));
 
+    /* „Bez tagów”: zgadnięty tytuł się nie liczy, prawdziwy tak. */
+    bool untagged = true;
+    CHECK(tags_read_retag(pl, &rg, &untagged) == TAGS_OK && !untagged);
+    CHECK(near(rg.track_gain, -6.5));
+    CHECK(tags_read_retag(none, NULL, &untagged) == TAGS_OK && untagged);
+    CHECK(tags_read_retag("nie-ma-takiego-pliku.flac", NULL, &untagged) != TAGS_OK && !untagged);
+
     /* Bez tagów, katalog pliku jako katalog biblioteki: zgadnięty tylko tytuł. */
     dir = g_path_get_dirname(none);
     CHECK(tags_read(none, dir, &t) == TAGS_OK);
@@ -404,6 +411,87 @@ static bool write_file(const char *path, const char *data, gsize len)
         return false;
     const bool ok = fwrite(data, 1, len, file) == len;
     return fclose(file) == 0 && ok;
+}
+
+/* Końcówki MP3, których libavformat nie zgłasza: ID3v1 i APEv2 (daemon/tags_internal.h). */
+static size_t put_id3v1(uint8_t *out, const char *title, const char *artist, const char *album)
+{
+    memset(out, 0, 128);
+    memcpy(out, "TAG", 3);
+    memcpy(out + 3, title, strlen(title));
+    memcpy(out + 33, artist, strlen(artist));
+    memcpy(out + 63, album, strlen(album));
+    return 128;
+}
+
+/* Jedna pozycja APEv2 i stopka (bez nagłówka). */
+static size_t put_ape(uint8_t *out, const char *key, const char *value)
+{
+    const size_t vlen = strlen(value), klen = strlen(key) + 1;
+    memset(out, 0, 8 + klen + vlen + 32);
+    out[0] = (uint8_t)vlen;
+    memcpy(out + 8, key, klen);
+    memcpy(out + 8 + klen, value, vlen);
+    uint8_t *foot = out + 8 + klen + vlen;
+    memcpy(foot, "APETAGEX", 8);
+    foot[8] = 0xd0;
+    foot[9] = 0x07;
+    foot[12] = (uint8_t)(8 + klen + vlen + 32);
+    foot[16] = 1;
+    return 8 + klen + vlen + 32;
+}
+
+static int test_tail(const char *base, const char *plain_mp3)
+{
+    int failed = 0;
+    uint8_t b[600];
+    char *data = NULL, *path = g_build_filename(base, "końcówka.mp3", NULL);
+    gsize len = 0;
+
+    CHECK(!tags_tail_has_names(b, 0));
+    memset(b, 0, sizeof(b));
+    CHECK(!tags_tail_has_names(b, sizeof(b)));
+    CHECK(tags_tail_has_names(b, put_id3v1(b, "Tytul", "", "")));
+    CHECK(tags_tail_has_names(b, put_id3v1(b, "", "Ktos", "")));
+    CHECK(!tags_tail_has_names(b, put_id3v1(b, "", "", "Album"))); /* sam album: brak tagów */
+    CHECK(!tags_tail_has_names(b, put_id3v1(b, "    ", "   ", "")));
+    CHECK(tags_tail_has_names(b, put_ape(b, "Artist", "Ktos")));
+    CHECK(tags_tail_has_names(b, put_ape(b, "TITLE", "Cos")));
+    CHECK(tags_tail_has_names(b, put_ape(b, "Album Artist", "Ktos")));
+    CHECK(!tags_tail_has_names(b, put_ape(b, "Album", "Cos")));
+    CHECK(!tags_tail_has_names(b, put_ape(b, "Artist", "  ")));
+    /* APEv2 przed ID3v1 bez nazw. */
+    size_t n = put_ape(b, "Artist", "Ktos");
+    CHECK(tags_tail_has_names(b, n + put_id3v1(b + n, "", "", "")));
+    /* Kłamliwy rozmiar: wątpliwość = otagowany. */
+    n = put_ape(b, "Album", "Cos");
+    b[n - 32 + 13] = 0xff;
+    CHECK(tags_tail_has_names(b, n));
+    for (size_t i = 0; i < n; i++) { /* ucięte i popsute: nigdy poza bufor (ASan) */
+        uint8_t *copy = g_memdup2(b + i, n - i);
+        tags_tail_has_names(copy, n - i);
+        g_free(copy);
+    }
+
+    if (plain_mp3 != NULL) {
+        bool untagged = false;
+        CHECK(tags_read_retag(plain_mp3, NULL, &untagged) == TAGS_OK && untagged);
+        CHECK(g_file_get_contents(plain_mp3, &data, &len, NULL));
+        data = g_realloc(data, len + sizeof(b));
+        n = put_ape((uint8_t *)data + len, "Artist", "Ktos");
+        CHECK(write_file(path, data, len + n));
+        CHECK(tags_read_retag(path, NULL, &untagged) == TAGS_OK && !untagged);
+        n = put_id3v1((uint8_t *)data + len, "", "Ktos", "");
+        CHECK(write_file(path, data, len + n));
+        CHECK(tags_read_retag(path, NULL, &untagged) == TAGS_OK && !untagged);
+        n = put_id3v1((uint8_t *)data + len, " ", " ", "Album");
+        CHECK(write_file(path, data, len + n));
+        CHECK(tags_read_retag(path, NULL, &untagged) == TAGS_OK && untagged);
+    }
+out:
+    g_free(data);
+    g_free(path);
+    return failed;
 }
 
 static int test_broken(const char *base, const char *good)
@@ -551,6 +639,7 @@ int main(int argc, char **argv)
         char *base = g_dir_make_tmp("apollon-tagi-XXXXXX", NULL);
         failed = base == NULL || test_flac(args[1], args[2], args[3], args[4]) != 0 ||
                  test_guess_files(base, args[4]) != 0 || test_broken(base, args[1]) != 0 ||
+                 test_tail(base, argc == 11 ? args[9] : NULL) != 0 ||
                  test_cover(args[5], args[6], args[1], args[4], argc == 11 ? args[10] : NULL) != 0;
         if (!failed && argc == 11)
             failed = test_mp3(args[7], "ID3v2.4") != 0 || test_mp3(args[8], "ID3v2.3") != 0 ||

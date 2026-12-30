@@ -71,6 +71,9 @@ własny motyw.
   tygodnia, serie dni, najczęściej słuchane utwory, albumy i wykonawcy oraz
   odkrycia. Liczone lokalnie, z historii na Twoim dysku; w terminalu
   `apollonctl stats`.
+- **Pliki bez tagów**: apollon znajduje je sam i po Twojej zgodzie rozpoznaje po dźwięku
+  (AcoustID, MusicBrainz, Cover Art Archive) albo z nazw plików. Propozycje przeglądasz,
+  poprawiasz i zatwierdzasz; pliki z muzyką się przy tym nie zmieniają.
 - **apollonctl** — pełne sterowanie z terminala.
 
 ## Skróty klawiszowe
@@ -111,8 +114,10 @@ W polu tekstowym litery, `?`, spacja i strzałki należą do pola.
 
 ## Prywatność
 
-apollon łączy się z siecią tylko w jednym celu: po brakujący tekst utworu z LRCLIB.
-Robi to sam, gdy utwór bez tekstu gra dłużej niż 2 s (raz na odtworzenie). Wyłącza to
+apollon łączy się z siecią w dwóch celach: po brakujący tekst utworu i, tylko gdy o to
+poprosisz, żeby rozpoznać pliki bez tagów.
+
+**Teksty.** Pobiera je z LRCLIB sam, gdy utwór bez tekstu gra dłużej niż 2 s (raz na odtworzenie). Wyłącza to
 przełącznik „Automatycznie pobieraj brakujące teksty” w Ustawieniach → Odtwarzanie;
 zostaje wtedy tylko przycisk „Szukaj tekstu w LRCLIB” w panelu tekstu.
 
@@ -122,6 +127,20 @@ plików, foldery i historia odsłuchań nigdzie nie są wysyłane. Pobrane tekst
 w `%LOCALAPPDATA%\apollon\lyrics`; można je skasować w każdej chwili. Do folderów
 z muzyką apollon nic nie zapisuje, chyba że włączysz „Zapisuj pobrane teksty jako
 .lrc obok utworu” albo wybierzesz to w menu panelu tekstu.
+
+**Rozpoznawanie plików bez tagów** rusza dopiero po kliknięciu „Rozpoznaj” i zgodzie.
+Dotyczy wyłącznie plików, które nie mają ani wykonawcy, ani tytułu. Wysyłane są:
+
+| Serwer | Co dostaje |
+|---|---|
+| `https://api.acoustid.org` | odcisk dźwięku z pierwszych 2 minut, długość utworu, klucz programu i Twój klucz AcoustID |
+| `https://musicbrainz.org` | identyfikatory nagrań i wydań z odpowiedzi AcoustID, adres repozytorium apollona |
+| `https://coverartarchive.org` (przekierowuje do `archive.org`) | identyfikator wydania, adres repozytorium apollona |
+
+Każdy z nich widzi też Twój adres IP. Dźwięk, nazwy plików i foldery nie są wysyłane. Twój
+klucz AcoustID leży tylko w Menedżerze poświadczeń Windows (wpis `apollon/acoustid-user`);
+usuwa go przycisk w Ustawieniach → Biblioteka. Tam też wyłączysz pytanie o rozpoznawanie.
+Pobrane okładki są w `%LOCALAPPDATA%\apollon\tagger` i znikają razem z propozycją.
 
 ## Jak to działa
 

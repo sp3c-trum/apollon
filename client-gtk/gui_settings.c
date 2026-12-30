@@ -22,6 +22,7 @@
 #define GROUP_NOW "now"
 #define GROUP_NOTIFICATIONS "notifications"
 #define GROUP_APPEARANCE "appearance"
+#define GROUP_TAGGER "tagger"
 
 char *gui_settings_path(void)
 {
@@ -97,6 +98,13 @@ void gui_settings_load(const char *path, gui_settings *out)
         out->taskbar_progress_off = g_strcmp0(progress, "false") == 0;
         g_free(progress);
         out->jump_hidden = get_name(kf, GROUP_TASKBAR, "hidden");
+        char *ask = get_name(kf, GROUP_TAGGER, "ask");
+        out->tagger_ask_off = g_strcmp0(ask, "false") == 0;
+        g_free(ask);
+        out->tagger_consent = g_key_file_get_boolean(kf, GROUP_TAGGER, "consent", NULL);
+        int dismissed = 0;
+        if (get_int(kf, GROUP_TAGGER, "dismissed", &dismissed) && dismissed > 0)
+            out->tagger_dismissed = dismissed;
         out->albums_sort = get_name(kf, GROUP_ALBUMS, "sort");
         out->artists_sort = get_name(kf, GROUP_ARTISTS, "sort");
         out->tracks_sort = get_name(kf, GROUP_TRACKS, "sort");
@@ -173,6 +181,12 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_boolean(kf, GROUP_TASKBAR, "progress", FALSE);
     if (s->jump_hidden != NULL)
         g_key_file_set_string(kf, GROUP_TASKBAR, "hidden", s->jump_hidden);
+    if (s->tagger_ask_off)
+        g_key_file_set_boolean(kf, GROUP_TAGGER, "ask", FALSE);
+    if (s->tagger_consent)
+        g_key_file_set_boolean(kf, GROUP_TAGGER, "consent", TRUE);
+    if (s->tagger_dismissed > 0)
+        g_key_file_set_integer(kf, GROUP_TAGGER, "dismissed", s->tagger_dismissed);
     if (s->home_visits != NULL)
         g_key_file_set_string(kf, GROUP_HOME, "playlists", s->home_visits);
     if (s->albums_sort != NULL)
@@ -252,6 +266,9 @@ int gui_settings_save_main(const char *path, const gui_settings *s)
     merged.sleep_button_off = old.sleep_button_off;
     merged.taskbar_progress_off = old.taskbar_progress_off;
     merged.jump_hidden = old.jump_hidden; /* napis należy do `old` */
+    merged.tagger_ask_off = old.tagger_ask_off;
+    merged.tagger_consent = old.tagger_consent;
+    merged.tagger_dismissed = old.tagger_dismissed;
     const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&old);
     return rc;
@@ -292,6 +309,18 @@ int gui_settings_save_notifications(const char *path, bool enabled)
     gui_settings merged;
     gui_settings_load(path, &merged);
     merged.notifications_off = !enabled;
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
+    return rc;
+}
+
+int gui_settings_save_tagger(const char *path, bool ask, bool consent, int dismissed)
+{
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    merged.tagger_ask_off = !ask;
+    merged.tagger_consent = consent;
+    merged.tagger_dismissed = dismissed;
     const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&merged);
     return rc;

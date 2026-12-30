@@ -235,6 +235,20 @@ static int test_busy_idle(void)
     return 0;
 }
 
+/* Dwie prace naraz (skan i rozpoznawanie): demon czeka na obie. */
+static int test_busy_counts(void)
+{
+    lifecycle l;
+    lifecycle_init(&l, IDLE, 0);
+    lifecycle_busy_changed(&l, true, 1);
+    lifecycle_busy_changed(&l, true, 2);
+    lifecycle_busy_changed(&l, false, 3);
+    CHECK(lifecycle_idle_deadline(&l) == -1);
+    lifecycle_busy_changed(&l, false, 4);
+    CHECK(lifecycle_idle_deadline(&l) == 4 + IDLE);
+    return 0;
+}
+
 /* Reguła 3 w trakcie skanu: zakończenie czeka na koniec pracy w tle. */
 static int test_busy_defers_stop(void)
 {
@@ -362,6 +376,7 @@ int main(void)
         test_playback_with_persistent,
         test_idle,
         test_busy_idle,
+        test_busy_counts,
         test_busy_defers_stop,
         test_busy_stop_then_play,
         test_busy_with_persistent,

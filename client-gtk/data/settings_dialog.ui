@@ -171,6 +171,53 @@
             </child>
           </object>
         </child>
+        <child>
+          <object class="AdwPreferencesGroup" id="tagger_group">
+            <property name="title" translatable="yes">Pliki bez tagów</property>
+            <child>
+              <object class="AdwSwitchRow" id="ask_tags_row">
+                <property name="title" translatable="yes">Pytaj o rozpoznawanie plików bez tagów</property>
+                <property name="subtitle" translatable="yes">Dotyczy plików, które nie mają ani wykonawcy, ani tytułu.</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="review_row">
+                <child type="suffix">
+                  <object class="GtkButton" id="review_button">
+                    <property name="label" translatable="yes">Przejrzyj</property>
+                    <property name="valign">center</property>
+                    <property name="action-name">app.review-tags</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="key_state_row">
+                <property name="title" translatable="yes">Klucz AcoustID</property>
+                <child type="suffix">
+                  <object class="GtkLinkButton" id="key_link">
+                    <property name="label" translatable="yes">Zdobądź klucz</property>
+                    <property name="uri">https://acoustid.org/api-key</property>
+                    <property name="valign">center</property>
+                  </object>
+                </child>
+                <child type="suffix">
+                  <object class="GtkButton" id="key_remove_button">
+                    <property name="label" translatable="yes">Usuń</property>
+                    <property name="valign">center</property>
+                    <property name="visible">False</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwPasswordEntryRow" id="key_row">
+                <property name="title" translatable="yes">Wklej klucz AcoustID</property>
+                <property name="show-apply-button">True</property>
+              </object>
+            </child>
+          </object>
+        </child>
       </object>
     </child>
     <child>

@@ -34,7 +34,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 12
+#define DB_SCHEMA_VERSION 13
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -78,6 +78,7 @@ typedef struct {
     double rg_track_gain, rg_track_peak; /* dB, współczynnik; NAN = brak */
     double rg_album_gain, rg_album_peak;
     int tags_version; /* wersja reguł odczytu tagów (TAGS_VERSION) */
+    bool untagged;    /* ani tytułu, ani wykonawcy w pliku (tags.h) */
 
     int64_t cover_id; /* z db_cover_put() */
 } db_track;
@@ -188,11 +189,12 @@ int db_cover_hashes(db *d, void (*fn)(void *user, const char *hash), void *user)
 int db_track_put(db *d, const db_track *t, int64_t *id);
 
 /*
- * Poprawia w istniejącym utworze same wartości ReplayGain i wersję odczytu
- * tagów; reszty wiersza, okładek i indeksu wyszukiwania nie rusza.
+ * Poprawia w istniejącym utworze same wartości ReplayGain, znacznik „bez tagów”
+ * i wersję odczytu tagów; reszty wiersza, okładek i indeksu wyszukiwania nie rusza.
  * Nieistniejące uri to nie błąd.
  */
-int db_track_retag(db *d, const char *uri, const replaygain_tags *rg, int tags_version);
+int db_track_retag(db *d, const char *uri, const replaygain_tags *rg, bool untagged,
+                   int tags_version);
 
 /* Plik przeniesiony albo przemianowany: `from` i `to` to uri, to_path — nowa ścieżka. */
 typedef struct {
@@ -312,6 +314,65 @@ int db_playlist_move(db *d, int64_t id, const int64_t *item_ids, size_t count, i
  */
 int db_like_add(db *d, char *const *uris, size_t count, int64_t *changed);
 int db_like_remove(db *d, char *const *uris, size_t count, int64_t *changed);
+
+/* ---- propozycje tagów (docs/DATABASE.md, tag_proposals) -------------------- */
+
+/* Pola, które można zaproponować. NULL i 0 = brak. */
+typedef struct {
+    const char *artist, *title, *album, *album_artist;
+    int track_no, track_total, disc_no, disc_total;
+    int year;
+} db_proposal_tags;
+
+typedef enum {
+    DB_PROPOSAL_SOURCE_NONE, /* nie rozpoznano */
+    DB_PROPOSAL_SOURCE_ACOUSTID,
+    DB_PROPOSAL_SOURCE_FILENAME,
+} db_proposal_source;
+
+typedef enum {
+    DB_PROPOSAL_UNDECIDED,
+    DB_PROPOSAL_ACCEPTED,
+    DB_PROPOSAL_REJECTED,
+} db_proposal_decision;
+
+typedef struct {
+    const char *uri;
+    db_proposal_source source;
+    int confidence; /* 0 nie rozpoznano, 1 niska, 2 średnia, 3 wysoka */
+    double score;   /* wynik AcoustID 0–1; NAN = brak */
+    db_proposal_tags tags;
+    const char *recording_mbid, *release_mbid;
+    int64_t cover_id;              /* z db_cover_put(); 0 = brak */
+    const char *cover_file;        /* nazwa oryginału w katalogu taggera */
+    int64_t file_mtime, file_size; /* platform_file_stat() z chwili rozpoznania */
+} db_proposal;
+
+/*
+ * Zapisuje wynik rozpoznania w miejsce poprzedniego (także z decyzją). Tylko dla
+ * utworu biblioteki oznaczonego „bez tagów”, inaczej DB_ERR_NOT_FOUND.
+ */
+int db_proposal_put(db *d, const db_proposal *p);
+
+/*
+ * Decyzja, a przy `tags` != NULL także pola po poprawkach (edited = 1). Brak propozycji,
+ * a przy zgodzie także brak wykonawcy albo tytułu: DB_ERR_NOT_FOUND i nic się nie zmienia.
+ */
+int db_proposal_decide(db *d, const char *uri, db_proposal_decision decision,
+                       const db_proposal_tags *tags);
+
+/* Stan pliku zapisany w propozycji (sprawdzenie przed decyzją). */
+int db_proposal_file(db *d, const char *uri, int64_t *mtime, int64_t *size);
+int db_proposal_remove(db *d, const char *uri);
+
+/* Utwory „bez tagów”, których nikt jeszcze nie próbował rozpoznać. */
+int db_untagged_count(db *d, int64_t *count);
+/* Wołana dla utworów „bez tagów”; `root` to folder biblioteki. */
+typedef void (*db_untagged_fn)(void *user, const char *uri, const char *path, const char *root);
+/* `uri` != NULL: tylko ten utwór, także już rozpoznawany. NULL: wszystkie nieruszane. */
+int db_untagged_tracks(db *d, const char *uri, db_untagged_fn fn, void *user);
+/* Nazwy oryginałów okładek, których używa jakaś propozycja. */
+int db_proposal_cover_files(db *d, void (*fn)(void *user, const char *file), void *user);
 
 /*
  * Klucz tożsamości napisu: NFKC, casefold, bez białych znaków na brzegach,

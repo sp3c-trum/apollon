@@ -1,5 +1,7 @@
 #include "settings_dialog.h"
 
+#include <string.h>
+
 #include <glib/gi18n.h>
 
 #include "about.h"
@@ -38,6 +40,11 @@ struct _ApollonSettingsDialog {
     AdwSwitchRow *save_lrc_row;
     AdwComboRow *watch_row;
     AdwSpinRow *interval_row;
+    AdwPreferencesGroup *tagger_group;
+    AdwSwitchRow *ask_tags_row;
+    AdwActionRow *review_row, *key_state_row;
+    GtkButton *key_remove_button;
+    AdwPasswordEntryRow *key_row;
     AdwPreferencesGroup *gain_group;
     AdwComboRow *gain_row; /* pozycje w kolejności protocol_replaygain_mode */
     AdwSpinRow *preamp_row, *untagged_row;
@@ -50,6 +57,7 @@ struct _ApollonSettingsDialog {
     ApollonThemeManager *themes;
     ApollonCoverTheme *cover_theme;
     ApollonLibrary *library;
+    ApollonProposals *proposals;
     gboolean connected;
 
     gboolean updating; /* zmiana z danych, nie z ręki: bez zapisu i poleceń */
@@ -513,6 +521,79 @@ void apollon_settings_dialog_set_scan(ApollonSettingsDialog *d, gboolean active,
     update_library_buttons(d);
 }
 
+/* ---- pliki bez tagów ------------------------------------------------------------- */
+
+static void update_tagger(ApollonSettingsDialog *d)
+{
+    const proposal_read_counts *n = apollon_proposals_get_counts(d->proposals);
+    d->updating = TRUE;
+    adw_switch_row_set_active(d->ask_tags_row, apollon_proposals_get_ask(d->proposals));
+    d->updating = FALSE;
+    const gint64 files = n->untagged + n->undecided + n->unrecognized + n->accepted;
+    char *count = ui_text_files(files);
+    char *title = g_strdup_printf(_("Pliki bez tagów: %s"), count);
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(d->review_row), title);
+    g_free(title);
+    g_free(count);
+    char *wait = n->undecided > 0 ? ui_text_proposals_ready(n->undecided) : NULL;
+    adw_action_row_set_subtitle(d->review_row, wait != NULL ? wait : "");
+    g_free(wait);
+}
+
+static void on_ask_tags_changed(ApollonSettingsDialog *d)
+{
+    if (!d->updating && d->proposals != NULL)
+        apollon_proposals_set_ask(d->proposals, adw_switch_row_get_active(d->ask_tags_row));
+}
+
+static void on_keys(ApollonSettingsDialog *d, const protocol_response *ok, const char *error)
+{
+    (void)error;
+    const gboolean saved = ok != NULL && ok->has_user_key;
+    adw_action_row_set_subtitle(
+        d->key_state_row, ok == NULL ? ""
+                          : saved    ? _("Zapisany w magazynie haseł systemu.")
+                                     : _("Potrzebny do rozpoznawania po dźwięku. Jest bezpłatny."));
+    gtk_widget_set_visible(GTK_WIDGET(d->key_remove_button), saved);
+}
+
+static void load_keys(ApollonSettingsDialog *d)
+{
+    if (d->proposals == NULL)
+        return;
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_TAGGER_STATUS};
+    send(d, &cmd, on_keys);
+}
+
+static void on_key_reply(ApollonSettingsDialog *d, const protocol_response *ok, const char *error)
+{
+    if (ok == NULL)
+        apollon_settings_dialog_toast(d, error);
+    load_keys(d);
+}
+
+static void send_key(ApollonSettingsDialog *d, const char *key)
+{
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_TAGGER_SET_USER_KEY, .key = key};
+    send(d, &cmd, on_key_reply);
+}
+
+/* Klucz idzie prosto do demona, który trzyma go w magazynie haseł; pole zaraz pustoszeje. */
+static void on_key_apply(ApollonSettingsDialog *d)
+{
+    char *key = g_strstrip(g_strdup(gtk_editable_get_text(GTK_EDITABLE(d->key_row))));
+    if (key[0] != '\0')
+        send_key(d, key);
+    memset(key, 0, strlen(key));
+    g_free(key);
+    gtk_editable_set_text(GTK_EDITABLE(d->key_row), "");
+}
+
+static void on_key_remove(ApollonSettingsDialog *d)
+{
+    send_key(d, "");
+}
+
 static void on_add_folder(ApollonSettingsDialog *d)
 {
     g_signal_emit(d, signals[SIGNAL_ADD_FOLDER], 0);
@@ -840,6 +921,9 @@ void apollon_settings_dialog_set_connected(ApollonSettingsDialog *d, gboolean co
     load_settings(d);
     load_devices(d);
     load_folders(d);
+    load_keys(d);
+    gtk_widget_set_sensitive(GTK_WIDGET(d->key_row), connected);
+    gtk_widget_set_sensitive(GTK_WIDGET(d->key_remove_button), connected);
 }
 
 /* ---- Powiadomienia, Skróty, O programie ------------------------------------------- */
@@ -900,6 +984,8 @@ static void settings_dialog_dispose(GObject *object)
         g_signal_handlers_disconnect_by_data(d->themes, d);
     if (d->library != NULL)
         g_signal_handlers_disconnect_by_data(d->library, d);
+    if (d->proposals != NULL)
+        g_signal_handlers_disconnect_by_data(d->proposals, d);
     g_clear_handle_id(&d->preamp_timer, g_source_remove);
     g_clear_handle_id(&d->untagged_timer, g_source_remove);
     g_clear_handle_id(&d->interval_timer, g_source_remove);
@@ -909,6 +995,7 @@ static void settings_dialog_dispose(GObject *object)
     g_clear_object(&d->themes);
     g_clear_object(&d->cover_theme);
     g_clear_object(&d->library);
+    g_clear_object(&d->proposals);
     G_OBJECT_CLASS(apollon_settings_dialog_parent_class)->dispose(object);
 }
 
@@ -979,6 +1066,12 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, save_lrc_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, watch_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, interval_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, tagger_group);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, ask_tags_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, review_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, key_state_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, key_remove_button);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, key_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, gain_group);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, gain_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, preamp_row);
@@ -1021,6 +1114,9 @@ static void apollon_settings_dialog_init(ApollonSettingsDialog *d)
         {d->save_lrc_row, "notify::active", G_CALLBACK(on_save_lrc_changed)},
         {d->watch_row, "notify::selected", G_CALLBACK(on_watch_changed)},
         {d->interval_row, "notify::value", G_CALLBACK(on_interval_changed)},
+        {d->ask_tags_row, "notify::active", G_CALLBACK(on_ask_tags_changed)},
+        {d->key_row, "apply", G_CALLBACK(on_key_apply)},
+        {d->key_remove_button, "clicked", G_CALLBACK(on_key_remove)},
         {d->gain_row, "notify::selected", G_CALLBACK(on_gain_changed)},
         {d->preamp_row, "notify::value", G_CALLBACK(on_preamp_changed)},
         {d->untagged_row, "notify::value", G_CALLBACK(on_untagged_changed)},
@@ -1044,6 +1140,9 @@ ApollonSettingsDialog *apollon_settings_dialog_new(const settings_dialog_deps *d
     d->themes = g_object_ref(deps->themes);
     d->cover_theme = deps->cover_theme != NULL ? g_object_ref(deps->cover_theme) : NULL;
     d->library = deps->library != NULL ? g_object_ref(deps->library) : NULL;
+    d->proposals = deps->proposals != NULL ? g_object_ref(deps->proposals) : NULL;
+    gtk_widget_set_visible(GTK_WIDGET(d->tagger_group), d->proposals != NULL);
+    adw_preferences_group_set_description(d->tagger_group, ui_text_tagger_privacy());
 
     gui_settings s;
     gui_settings_load(d->settings_path, &s);
@@ -1067,6 +1166,10 @@ ApollonSettingsDialog *apollon_settings_dialog_new(const settings_dialog_deps *d
     g_signal_connect(d->themes, "error", G_CALLBACK(on_theme_error), d);
     if (d->library != NULL)
         g_signal_connect_swapped(d->library, "changed", G_CALLBACK(load_folders), d);
+    if (d->proposals != NULL) {
+        g_signal_connect_swapped(d->proposals, "changed", G_CALLBACK(update_tagger), d);
+        update_tagger(d);
+    }
 
     update_playback(d);
     update_library_buttons(d);

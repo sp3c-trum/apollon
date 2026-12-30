@@ -58,6 +58,11 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_SET_REPEAT] = "set_repeat",
     [PROTOCOL_CMD_SLEEP_SET] = "sleep_set",
     [PROTOCOL_CMD_SLEEP_CANCEL] = "sleep_cancel",
+    [PROTOCOL_CMD_TAGGER_IDENTIFY] = "tagger_identify",
+    [PROTOCOL_CMD_TAGGER_CANCEL] = "tagger_cancel",
+    [PROTOCOL_CMD_TAGGER_STATUS] = "tagger_status",
+    [PROTOCOL_CMD_TAGGER_DECIDE] = "tagger_decide",
+    [PROTOCOL_CMD_TAGGER_SET_USER_KEY] = "tagger_set_user_key",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -75,6 +80,10 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_LYRICS_CHANGED] = "lyrics_changed",
     [PROTOCOL_EVENT_MODES_CHANGED] = "modes_changed",
     [PROTOCOL_EVENT_SLEEP_CHANGED] = "sleep_changed",
+    [PROTOCOL_EVENT_UNTAGGED_FOUND] = "untagged_found",
+    [PROTOCOL_EVENT_TAGGER_PROGRESS] = "tagger_progress",
+    [PROTOCOL_EVENT_TAGGER_FINISHED] = "tagger_finished",
+    [PROTOCOL_EVENT_PROPOSALS_CHANGED] = "proposals_changed",
 };
 
 static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
@@ -161,6 +170,19 @@ static const char *const lyrics_search_names[PROTOCOL_LYRICS_SEARCH_COUNT] = {
     [PROTOCOL_LYRICS_SEARCH_FOUND] = "found",
     [PROTOCOL_LYRICS_SEARCH_NONE] = "none",
     [PROTOCOL_LYRICS_SEARCH_FAILED] = "failed",
+};
+
+static const char *const tagger_reason_names[PROTOCOL_TAGGER_REASON_COUNT] = {
+    [PROTOCOL_TAGGER_DONE] = "done",         [PROTOCOL_TAGGER_CANCELLED] = "cancelled",
+    [PROTOCOL_TAGGER_NETWORK] = "network",   [PROTOCOL_TAGGER_BUSY] = "busy",
+    [PROTOCOL_TAGGER_APP_KEY] = "app_key",   [PROTOCOL_TAGGER_USER_KEY] = "user_key",
+    [PROTOCOL_TAGGER_INTERNAL] = "internal",
+};
+
+static const char *const decision_names[PROTOCOL_DECISION_COUNT] = {
+    [PROTOCOL_DECISION_NONE] = "none",
+    [PROTOCOL_DECISION_ACCEPT] = "accept",
+    [PROTOCOL_DECISION_REJECT] = "reject",
 };
 
 static const char *name_of(const char *const *names, unsigned count, unsigned value)
@@ -260,6 +282,16 @@ const char *protocol_lyrics_source_name(protocol_lyrics_source source)
 const char *protocol_lyrics_search_name(protocol_lyrics_search status)
 {
     return name_of(lyrics_search_names, PROTOCOL_LYRICS_SEARCH_COUNT, (unsigned)status);
+}
+
+const char *protocol_tagger_reason_name(protocol_tagger_reason reason)
+{
+    return name_of(tagger_reason_names, PROTOCOL_TAGGER_REASON_COUNT, (unsigned)reason);
+}
+
+const char *protocol_decision_name(protocol_decision decision)
+{
+    return name_of(decision_names, PROTOCOL_DECISION_COUNT, (unsigned)decision);
 }
 
 protocol_error_code protocol_error_from_result(int result)
@@ -470,6 +502,23 @@ static bool sleep_valid(const protocol_sleep *s)
             in_range(s->remaining_ms, 0, PROTOCOL_MAX_ID));
 }
 
+static bool decisions_valid(const protocol_command *c)
+{
+    if (c->decisions == NULL || !in_range((int64_t)c->decision_count, 1, PROTOCOL_DECIDE_MAX))
+        return false;
+    for (size_t i = 0; i < c->decision_count; i++) {
+        const protocol_tag_decision *d = &c->decisions[i];
+        const int numbers[] = {d->track_no, d->track_total, d->disc_no, d->disc_total, d->year};
+        if (!protocol_uri_is_valid(d->uri) || (unsigned)d->decision >= PROTOCOL_DECISION_COUNT)
+            return false;
+        for (size_t k = 0; k < G_N_ELEMENTS(numbers); k++) {
+            if (!in_range(numbers[k], 0, PROTOCOL_TAG_NUMBER_MAX))
+                return false;
+        }
+    }
+    return true;
+}
+
 static bool command_valid(const protocol_command *c)
 {
     if (!in_range(c->id, 0, PROTOCOL_MAX_ID))
@@ -547,6 +596,14 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_LYRICS_GET:
     case PROTOCOL_CMD_LYRICS_SAVE:
         return protocol_uri_is_valid(c->uri);
+    case PROTOCOL_CMD_TAGGER_IDENTIFY:
+        return c->uri_count == 0 || uris_valid(c);
+    case PROTOCOL_CMD_TAGGER_DECIDE:
+        return decisions_valid(c);
+    case PROTOCOL_CMD_TAGGER_SET_USER_KEY:
+        return c->key != NULL;
+    case PROTOCOL_CMD_TAGGER_CANCEL:
+    case PROTOCOL_CMD_TAGGER_STATUS:
     case PROTOCOL_CMD_SETTINGS_GET:
     case PROTOCOL_CMD_AUDIO_DEVICES:
     case PROTOCOL_CMD_LIBRARY_FOLDERS:
@@ -655,6 +712,14 @@ static bool response_valid(const protocol_response *r)
                 return false;
         }
         return true;
+    case PROTOCOL_RESULT_TAGGER_IDENTIFY:
+        return in_range(r->tagger_total, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_RESULT_TAGGER_STATUS:
+        return in_range(r->tagger_done, 0, PROTOCOL_MAX_ID) &&
+               in_range(r->tagger_total, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_RESULT_TAGGER_DECIDE:
+        return in_range(r->decided, 0, PROTOCOL_MAX_ID) &&
+               in_range(r->decide_skipped, 0, PROTOCOL_MAX_ID);
     }
     return false;
 }
@@ -694,6 +759,18 @@ static bool event_valid(const protocol_event *e)
     case PROTOCOL_EVENT_LYRICS_CHANGED:
         return protocol_uri_is_valid(e->lyrics_uri) &&
                (unsigned)e->lyrics_status < PROTOCOL_LYRICS_SEARCH_COUNT;
+    case PROTOCOL_EVENT_UNTAGGED_FOUND:
+        return in_range(e->untagged_count, 1, PROTOCOL_MAX_ID);
+    case PROTOCOL_EVENT_TAGGER_PROGRESS:
+        return in_range(e->tagger_total, 1, PROTOCOL_MAX_ID) &&
+               in_range(e->tagger_done, 0, e->tagger_total);
+    case PROTOCOL_EVENT_TAGGER_FINISHED:
+        return in_range(e->tagger_identified, 0, PROTOCOL_MAX_ID) &&
+               in_range(e->tagger_unrecognized, 0, PROTOCOL_MAX_ID) &&
+               in_range(e->tagger_skipped, 0, PROTOCOL_MAX_ID) &&
+               (unsigned)e->tagger_reason < PROTOCOL_TAGGER_REASON_COUNT;
+    case PROTOCOL_EVENT_PROPOSALS_CHANGED:
+        return in_range(e->proposals_version, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -774,6 +851,20 @@ void protocol_message_free(protocol_message *msg)
         free_str(msg->u.command.name);
         free_str(msg->u.command.description);
         free_str(msg->u.command.setting.output_device);
+        if (msg->u.command.key != NULL) { /* sekret: nie zostaje w zwolnionej pamięci */
+            for (volatile char *p = (char *)msg->u.command.key; *p != '\0'; p++)
+                *p = '\0';
+            free_str(msg->u.command.key);
+        }
+        for (size_t i = 0; i < msg->u.command.decision_count; i++) {
+            const protocol_tag_decision *d = &msg->u.command.decisions[i];
+            free_str(d->uri);
+            free_str(d->artist);
+            free_str(d->title);
+            free_str(d->album);
+            free_str(d->album_artist);
+        }
+        g_free(msg->u.command.decisions);
         g_free(msg->u.command.item_ids);
         g_free(msg->u.command.indices);
         if (msg->u.command.uris != NULL) {
@@ -1095,6 +1186,66 @@ static int parse_setting(yyjson_val *args, protocol_command *c)
     }
 }
 
+/* Liczba albo null (0). */
+static bool json_opt_number(yyjson_val *obj, const char *key, int *out)
+{
+    yyjson_val *v = yyjson_obj_get(obj, key);
+    *out = 0;
+    return yyjson_is_null(v) || json_int(v, out);
+}
+
+static int parse_decision(yyjson_val *item, protocol_tag_decision *d)
+{
+    const int decision =
+        json_lookup(yyjson_obj_get(item, "decision"), decision_names, PROTOCOL_DECISION_COUNT);
+    if (decision < 0)
+        return PROTOCOL_ERR_ARGS;
+    d->decision = (protocol_decision)decision;
+    int rc = json_const_str(yyjson_obj_get(item, "uri"), &d->uri, PROTOCOL_ERR_ARGS);
+    yyjson_val *tags = yyjson_obj_get(item, "tags");
+    if (rc != PROTOCOL_OK || tags == NULL)
+        return rc;
+    if (!yyjson_is_obj(tags))
+        return PROTOCOL_ERR_ARGS;
+    d->has_tags = true;
+    rc = json_opt_str(yyjson_obj_get(tags, "artist"), &d->artist, PROTOCOL_ERR_ARGS);
+    if (rc == PROTOCOL_OK)
+        rc = json_opt_str(yyjson_obj_get(tags, "title"), &d->title, PROTOCOL_ERR_ARGS);
+    if (rc == PROTOCOL_OK)
+        rc = json_opt_str(yyjson_obj_get(tags, "album"), &d->album, PROTOCOL_ERR_ARGS);
+    if (rc == PROTOCOL_OK)
+        rc =
+            json_opt_str(yyjson_obj_get(tags, "album_artist"), &d->album_artist, PROTOCOL_ERR_ARGS);
+    if (rc == PROTOCOL_OK && !(json_opt_number(tags, "track_no", &d->track_no) &&
+                               json_opt_number(tags, "track_total", &d->track_total) &&
+                               json_opt_number(tags, "disc_no", &d->disc_no) &&
+                               json_opt_number(tags, "disc_total", &d->disc_total) &&
+                               json_opt_number(tags, "year", &d->year)))
+        rc = PROTOCOL_ERR_ARGS;
+    return rc;
+}
+
+static int parse_decisions(yyjson_val *args, protocol_command *c)
+{
+    yyjson_val *arr = yyjson_obj_get(args, "items");
+    const size_t count = yyjson_arr_size(arr);
+    if (count == 0 || count > PROTOCOL_DECIDE_MAX)
+        return PROTOCOL_ERR_ARGS;
+    c->decisions = g_try_malloc0_n(count, sizeof(*c->decisions));
+    if (c->decisions == NULL)
+        return PROTOCOL_ERR_NOMEM;
+    size_t idx, max;
+    yyjson_val *item;
+    yyjson_arr_foreach(arr, idx, max, item)
+    {
+        c->decision_count = idx + 1;
+        const int rc = parse_decision(item, &c->decisions[idx]);
+        if (rc != PROTOCOL_OK)
+            return rc;
+    }
+    return PROTOCOL_OK;
+}
+
 static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_info *info)
 {
     if (!json_id(yyjson_obj_get(root, "id"), &c->id))
@@ -1259,6 +1410,18 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
     }
     case PROTOCOL_CMD_LYRICS_SAVE:
         rc = json_const_str(yyjson_obj_get(args, "uri"), &c->uri, PROTOCOL_ERR_ARGS);
+        break;
+    case PROTOCOL_CMD_TAGGER_IDENTIFY:
+        if (yyjson_obj_get(args, "uris") != NULL)
+            rc = parse_queue_add(args, c);
+        if (rc == PROTOCOL_OK)
+            rc = parse_flag(args, "offline", &c->offline);
+        break;
+    case PROTOCOL_CMD_TAGGER_DECIDE:
+        rc = parse_decisions(args, c);
+        break;
+    case PROTOCOL_CMD_TAGGER_SET_USER_KEY:
+        rc = json_const_str(yyjson_obj_get(args, "key"), &c->key, PROTOCOL_ERR_ARGS);
         break;
     case PROTOCOL_CMD_PLAYLIST_CREATE:
         rc = json_const_str(yyjson_obj_get(args, "name"), &c->name, PROTOCOL_ERR_ARGS);
@@ -1594,6 +1757,35 @@ static int parse_result(yyjson_val *result, protocol_response *r)
         return parse_lyrics(result, r);
     }
 
+    if (yyjson_obj_get(result, "files") != NULL) {
+        r->result = PROTOCOL_RESULT_TAGGER_IDENTIFY;
+        return json_i64(yyjson_obj_get(result, "files"), &r->tagger_total) ? PROTOCOL_OK
+                                                                           : PROTOCOL_ERR_MESSAGE;
+    }
+
+    if (yyjson_obj_get(result, "tagger") != NULL) {
+        yyjson_val *t = yyjson_obj_get(result, "tagger");
+        yyjson_val *running = yyjson_obj_get(t, "running");
+        yyjson_val *app = yyjson_obj_get(t, "app_key"), *user = yyjson_obj_get(t, "user_key");
+        r->result = PROTOCOL_RESULT_TAGGER_STATUS;
+        if (!yyjson_is_bool(running) || !yyjson_is_bool(app) || !yyjson_is_bool(user) ||
+            !json_i64(yyjson_obj_get(t, "done"), &r->tagger_done) ||
+            !json_i64(yyjson_obj_get(t, "total"), &r->tagger_total))
+            return PROTOCOL_ERR_MESSAGE;
+        r->tagger_running = yyjson_get_bool(running);
+        r->has_app_key = yyjson_get_bool(app);
+        r->has_user_key = yyjson_get_bool(user);
+        return PROTOCOL_OK;
+    }
+
+    if (yyjson_obj_get(result, "decided") != NULL) {
+        r->result = PROTOCOL_RESULT_TAGGER_DECIDE;
+        return json_i64(yyjson_obj_get(result, "decided"), &r->decided) &&
+                       json_i64(yyjson_obj_get(result, "skipped"), &r->decide_skipped)
+                   ? PROTOCOL_OK
+                   : PROTOCOL_ERR_MESSAGE;
+    }
+
     r->result = PROTOCOL_RESULT_NONE;
     return PROTOCOL_OK;
 }
@@ -1752,6 +1944,29 @@ static int parse_event(yyjson_val *root, protocol_event *e)
         rc = json_const_str(yyjson_obj_get(root, "uri"), &e->lyrics_uri, PROTOCOL_ERR_MESSAGE);
         break;
     }
+    case PROTOCOL_EVENT_UNTAGGED_FOUND:
+        if (!json_i64(yyjson_obj_get(root, "count"), &e->untagged_count))
+            return PROTOCOL_ERR_MESSAGE;
+        break;
+    case PROTOCOL_EVENT_TAGGER_PROGRESS:
+        if (!json_i64(yyjson_obj_get(root, "done"), &e->tagger_done) ||
+            !json_i64(yyjson_obj_get(root, "total"), &e->tagger_total))
+            return PROTOCOL_ERR_MESSAGE;
+        break;
+    case PROTOCOL_EVENT_TAGGER_FINISHED: {
+        const int reason = json_lookup(yyjson_obj_get(root, "reason"), tagger_reason_names,
+                                       PROTOCOL_TAGGER_REASON_COUNT);
+        if (reason < 0 || !json_i64(yyjson_obj_get(root, "identified"), &e->tagger_identified) ||
+            !json_i64(yyjson_obj_get(root, "unrecognized"), &e->tagger_unrecognized) ||
+            !json_i64(yyjson_obj_get(root, "skipped"), &e->tagger_skipped))
+            return PROTOCOL_ERR_MESSAGE;
+        e->tagger_reason = (protocol_tagger_reason)reason;
+        break;
+    }
+    case PROTOCOL_EVENT_PROPOSALS_CHANGED:
+        if (!json_i64(yyjson_obj_get(root, "version"), &e->proposals_version))
+            return PROTOCOL_ERR_MESSAGE;
+        break;
     case PROTOCOL_EVENT_COUNT:
         break;
     }
@@ -1883,6 +2098,36 @@ static void add_opt_str(yyjson_mut_doc *doc, yyjson_mut_val *obj, const char *ke
         chk(ok, yyjson_mut_obj_add_str(doc, obj, key, value));
     else
         chk(ok, yyjson_mut_obj_add_null(doc, obj, key));
+}
+
+static void add_opt_number(yyjson_mut_doc *doc, yyjson_mut_val *obj, const char *key, int value,
+                           bool *ok)
+{
+    if (value > 0)
+        chk(ok, yyjson_mut_obj_add_int(doc, obj, key, value));
+    else
+        chk(ok, yyjson_mut_obj_add_null(doc, obj, key));
+}
+
+static yyjson_mut_val *build_decision(yyjson_mut_doc *doc, const protocol_tag_decision *d, bool *ok)
+{
+    yyjson_mut_val *obj = yyjson_mut_obj(doc);
+    chk(ok, yyjson_mut_obj_add_str(doc, obj, "uri", d->uri));
+    chk(ok, yyjson_mut_obj_add_str(doc, obj, "decision", decision_names[d->decision]));
+    if (d->has_tags) {
+        yyjson_mut_val *tags = yyjson_mut_obj(doc);
+        add_opt_str(doc, tags, "artist", d->artist, ok);
+        add_opt_str(doc, tags, "title", d->title, ok);
+        add_opt_str(doc, tags, "album", d->album, ok);
+        add_opt_str(doc, tags, "album_artist", d->album_artist, ok);
+        add_opt_number(doc, tags, "track_no", d->track_no, ok);
+        add_opt_number(doc, tags, "track_total", d->track_total, ok);
+        add_opt_number(doc, tags, "disc_no", d->disc_no, ok);
+        add_opt_number(doc, tags, "disc_total", d->disc_total, ok);
+        add_opt_number(doc, tags, "year", d->year, ok);
+        chk(ok, yyjson_mut_obj_add_val(doc, obj, "tags", tags));
+    }
+    return obj;
 }
 
 static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const protocol_command *c,
@@ -2017,6 +2262,26 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
         chk(ok, yyjson_mut_obj_add_str(doc, args, "uri", c->uri));
         if (c->cmd == PROTOCOL_CMD_LYRICS_GET && c->online)
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "online", true));
+        break;
+    case PROTOCOL_CMD_TAGGER_IDENTIFY:
+        if (c->uri_count > 0) {
+            yyjson_mut_val *uris = yyjson_mut_arr(doc);
+            for (size_t i = 0; i < c->uri_count; i++)
+                chk(ok, yyjson_mut_arr_add_str(doc, uris, c->uris[i]));
+            chk(ok, yyjson_mut_obj_add_val(doc, args, "uris", uris));
+        }
+        if (c->offline)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "offline", true));
+        break;
+    case PROTOCOL_CMD_TAGGER_DECIDE: {
+        yyjson_mut_val *items = yyjson_mut_arr(doc);
+        for (size_t i = 0; i < c->decision_count; i++)
+            chk(ok, yyjson_mut_arr_append(items, build_decision(doc, &c->decisions[i], ok)));
+        chk(ok, yyjson_mut_obj_add_val(doc, args, "items", items));
+        break;
+    }
+    case PROTOCOL_CMD_TAGGER_SET_USER_KEY:
+        chk(ok, yyjson_mut_obj_add_str(doc, args, "key", c->key));
         break;
     case PROTOCOL_CMD_SETTINGS_SET:
         chk(ok, yyjson_mut_obj_add_str(doc, args, "key", setting_names[c->setting_key]));
@@ -2199,6 +2464,23 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
         chk(ok, yyjson_mut_obj_add_val(doc, result, "lines", arr));
         break;
     }
+    case PROTOCOL_RESULT_TAGGER_IDENTIFY:
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "files", r->tagger_total));
+        break;
+    case PROTOCOL_RESULT_TAGGER_STATUS: {
+        yyjson_mut_val *t = yyjson_mut_obj(doc);
+        chk(ok, yyjson_mut_obj_add_bool(doc, t, "running", r->tagger_running));
+        chk(ok, yyjson_mut_obj_add_int(doc, t, "done", r->tagger_done));
+        chk(ok, yyjson_mut_obj_add_int(doc, t, "total", r->tagger_total));
+        chk(ok, yyjson_mut_obj_add_bool(doc, t, "app_key", r->has_app_key));
+        chk(ok, yyjson_mut_obj_add_bool(doc, t, "user_key", r->has_user_key));
+        chk(ok, yyjson_mut_obj_add_val(doc, result, "tagger", t));
+        break;
+    }
+    case PROTOCOL_RESULT_TAGGER_DECIDE:
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "decided", r->decided));
+        chk(ok, yyjson_mut_obj_add_int(doc, result, "skipped", r->decide_skipped));
+        break;
     case PROTOCOL_RESULT_NONE:
         break;
     }
@@ -2270,6 +2552,22 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
     case PROTOCOL_EVENT_LYRICS_CHANGED:
         chk(ok, yyjson_mut_obj_add_str(doc, root, "uri", e->lyrics_uri));
         chk(ok, yyjson_mut_obj_add_str(doc, root, "status", lyrics_search_names[e->lyrics_status]));
+        break;
+    case PROTOCOL_EVENT_UNTAGGED_FOUND:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "count", e->untagged_count));
+        break;
+    case PROTOCOL_EVENT_TAGGER_PROGRESS:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "done", e->tagger_done));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "total", e->tagger_total));
+        break;
+    case PROTOCOL_EVENT_TAGGER_FINISHED:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "identified", e->tagger_identified));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "unrecognized", e->tagger_unrecognized));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "skipped", e->tagger_skipped));
+        chk(ok, yyjson_mut_obj_add_str(doc, root, "reason", tagger_reason_names[e->tagger_reason]));
+        break;
+    case PROTOCOL_EVENT_PROPOSALS_CHANGED:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "version", e->proposals_version));
         break;
     case PROTOCOL_EVENT_COUNT:
         break;

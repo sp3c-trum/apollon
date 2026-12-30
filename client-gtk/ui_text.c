@@ -7,6 +7,7 @@
 
 #include "platform/locale.h"
 #include "platform/process.h"
+#include "proposal_read.h"
 
 char *ui_text_locale_dir(void)
 {
@@ -767,4 +768,122 @@ char *ui_text_theme_error(const char *name, int line)
 {
     return line > 0 ? g_strdup_printf(_("Błąd w motywie %s, linia %d"), name, line)
                     : g_strdup_printf(_("Nie można wczytać motywu %s"), name);
+}
+
+/* ---- pliki bez tagów ------------------------------------------------------------ */
+
+char *ui_text_files(int64_t n)
+{
+    /* Translators: liczba plików, %s to liczba z odstępami. */
+    return with_number(ngettext("%s plik", "%s plików", plural_of(n)), n);
+}
+
+char *ui_text_untagged_found(int64_t n)
+{
+    return with_number(
+        ngettext("Znaleziono %s plik bez tagów", "Znaleziono %s plików bez tagów", plural_of(n)),
+        n);
+}
+
+char *ui_text_identify_files(int64_t n)
+{
+    /* Translators: przycisk. */
+    return with_number(ngettext("Rozpoznaj %s plik", "Rozpoznaj %s plików", plural_of(n)), n);
+}
+
+char *ui_text_tagger_progress(int64_t done, int64_t total)
+{
+    char *d = ui_text_number(done), *t = ui_text_number(total);
+    /* Translators: postęp, np. "Rozpoznawanie plików: 5 z 12". */
+    char *text = g_strdup_printf(_("Rozpoznawanie plików: %s z %s"), d, t);
+    g_free(t);
+    g_free(d);
+    return text;
+}
+
+char *ui_text_proposals_ready(int64_t n)
+{
+    if (n <= 0)
+        return g_strdup(_("Nie udało się rozpoznać żadnego pliku"));
+    return with_number(ngettext("Propozycja tagów czeka na sprawdzenie: %s plik",
+                                "Propozycje tagów czekają na sprawdzenie: %s plików", plural_of(n)),
+                       n);
+}
+
+const char *ui_text_tagger_reason(protocol_tagger_reason reason)
+{
+    switch (reason) {
+    case PROTOCOL_TAGGER_NETWORK:
+        return _("Brak połączenia z siecią. Gotowe propozycje zostały zachowane.");
+    case PROTOCOL_TAGGER_BUSY:
+        return _("Serwer jest przeciążony. Spróbuj ponownie za kilka minut.");
+    case PROTOCOL_TAGGER_APP_KEY:
+        return _("AcoustID odrzucił klucz aplikacji.");
+    case PROTOCOL_TAGGER_USER_KEY:
+        return _("Rozpoznawanie wymaga poprawnego klucza AcoustID.");
+    case PROTOCOL_TAGGER_INTERNAL:
+        return _("Nie udało się zapisać propozycji w bibliotece.");
+    case PROTOCOL_TAGGER_CANCELLED:
+        return _("Rozpoznawanie przerwane.");
+    case PROTOCOL_TAGGER_DONE:
+    case PROTOCOL_TAGGER_REASON_COUNT:
+        break;
+    }
+    return _("Rozpoznawanie zakończone.");
+}
+
+const char *ui_text_tagger_privacy(void)
+{
+    return _("Do AcoustID trafia odcisk dźwięku i długość utworu, a do MusicBrainz i Cover Art "
+             "Archive identyfikatory z odpowiedzi. Nazwy plików zostają na tym komputerze.");
+}
+
+const char *ui_text_confidence(int confidence)
+{
+    /* Translators: pewność propozycji tagów. */
+    return confidence >= PROPOSAL_HIGH     ? _("●●● wysoka")
+           : confidence == PROPOSAL_MEDIUM ? _("●●○ średnia")
+                                           : _("●○○ niska");
+}
+
+char *ui_text_proposal_source(int source, bool edited, bool accepted)
+{
+    const char *from = source == PROPOSAL_SOURCE_ACOUSTID   ? "AcoustID"
+                       : source == PROPOSAL_SOURCE_FILENAME ? _("z nazwy pliku")
+                                                            : "";
+    const char *mark = edited ? _("poprawione") : accepted ? _("zapamiętano") : NULL;
+    if (mark == NULL)
+        return g_strdup(from);
+    return from[0] == '\0' ? g_strdup(mark) : g_strdup_printf("%s · %s", from, mark);
+}
+
+char *ui_text_proposals_applied(int64_t accepted, int64_t revoked, int64_t skipped)
+{
+    GString *out = g_string_new(NULL);
+    if (accepted > 0) {
+        char *t = with_number(ngettext("Zapamiętano decyzję dla %s pliku.",
+                                       "Zapamiętano decyzję dla %s plików.", plural_of(accepted)),
+                              accepted);
+        g_string_append(out, t);
+        g_free(t);
+    }
+    if (revoked > 0) {
+        char *t = with_number(ngettext("Cofnięto decyzję dla %s pliku.",
+                                       "Cofnięto decyzję dla %s plików.", plural_of(revoked)),
+                              revoked);
+        g_string_append_printf(out, "%s%s", out->len > 0 ? " " : "", t);
+        g_free(t);
+    }
+    if (skipped > 0) {
+        char *t = with_number(ngettext("Pominięto %s plik, bo zmienił się od rozpoznania.",
+                                       "Pominięto %s plików, bo zmieniły się od rozpoznania.",
+                                       plural_of(skipped)),
+                              skipped);
+        g_string_append_printf(out, "%s%s", out->len > 0 ? " " : "", t);
+        g_free(t);
+    }
+    if (out->len == 0)
+        g_string_append(out, _("Zapamiętano poprawki."));
+    g_string_append_printf(out, " %s", _("Pliki nie zostały zmienione."));
+    return g_string_free(out, FALSE);
 }

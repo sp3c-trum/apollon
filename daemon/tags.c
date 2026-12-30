@@ -34,6 +34,28 @@ static const char *const KEYS_TITLE[] = {"title", NULL};
 static const char *const KEYS_ARTIST[] = {"artist", NULL};
 static const char *const KEYS_ALBUM_ARTIST[] = {"album_artist", "albumartist", "album artist",
                                                 "TPE2", NULL};
+/* Każda nazwa, pod którą może stać tytuł albo wykonawca: jedna wystarczy, żeby pliku nie ruszać. */
+static const char *const KEYS_ANY_NAME[] = {"title",
+                                            "artist",
+                                            "artists",
+                                            "album_artist",
+                                            "albumartist",
+                                            "album artist",
+                                            "TPE1",
+                                            "TPE2",
+                                            "TPE3",
+                                            "TIT2",
+                                            "performer",
+                                            "band",
+                                            "ensemble",
+                                            "author",
+                                            "title-sort",
+                                            "titlesort",
+                                            "artist-sort",
+                                            "artistsort",
+                                            "album_artist-sort",
+                                            "albumartistsort",
+                                            NULL};
 static const char *const KEYS_ALBUM[] = {"album", NULL};
 static const char *const KEYS_GENRE[] = {"genre", NULL};
 static const char *const KEYS_MBID[] = {"MUSICBRAINZ_ALBUMID", "MusicBrainz Album Id", NULL};
@@ -528,6 +550,95 @@ static void read_metadata(const AVFormatContext *fmt, const AVStream *st, tags_i
     t->rg_album_peak = rg.album_peak;
 }
 
+/* ---- „bez tagów” -------------------------------------------------------- */
+
+/* Bajty tekstu w dowolnym kodowaniu: czy jest w nich coś poza zerami i odstępami. */
+static bool has_text(const uint8_t *p, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        if (p[i] > ' ')
+            return true;
+    }
+    return false;
+}
+
+static uint32_t read_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* Pozycje bloku APEv2; true także wtedy, gdy blok jest uszkodzony. */
+static bool ape_has_names(const uint8_t *p, size_t len)
+{
+    while (len > 8) {
+        const uint32_t size = read_le32(p);
+        const uint8_t *key = p + 8;
+        const uint8_t *end = memchr(key, 0, len - 8);
+        if (end == NULL)
+            return true;
+        const size_t head = (size_t)(end - p) + 1;
+        if (size > len - head)
+            return true;
+        const char *name = (const char *)key;
+        for (const char *const *k = KEYS_ANY_NAME; *k != NULL; k++) {
+            if (g_ascii_strcasecmp(name, *k) == 0 && has_text(p + head, size))
+                return true;
+        }
+        p += head + size;
+        len -= head + size;
+    }
+    return false;
+}
+
+bool tags_tail_has_names(const uint8_t *tail, size_t len)
+{
+    enum { ID3V1 = 128, APE_FOOTER = 32 };
+    if (len >= ID3V1 && memcmp(tail + len - ID3V1, "TAG", 3) == 0) {
+        const uint8_t *tag = tail + len - ID3V1;
+        if (has_text(tag + 3, 60)) /* tytuł i wykonawca po 30 bajtów */
+            return true;
+        len -= ID3V1;
+    }
+    if (len < APE_FOOTER || memcmp(tail + len - APE_FOOTER, "APETAGEX", 8) != 0)
+        return false;
+    /* Rozmiar w stopce obejmuje pozycje i stopkę, bez nagłówka. */
+    const uint32_t size = read_le32(tail + len - APE_FOOTER + 12);
+    if (size < APE_FOOTER || size > len)
+        return true; /* uszkodzony albo dłuższy niż bufor: wątpliwość */
+    return ape_has_names(tail + len - size, size - APE_FOOTER);
+}
+
+/* Koniec pliku i ID3v2 przed innym kontenerem; błąd odczytu = wątpliwość. */
+static bool hidden_names(const AVFormatContext *fmt, FILE *file)
+{
+    uint8_t head[3];
+    if (platform_file_seek(file, 0, SEEK_SET) != 0 || fread(head, 1, 3, file) != 3)
+        return true;
+    /* Poza MP3 libavformat porzuca ID3v2, gdy kontener ma własne tagi. */
+    if (memcmp(head, "ID3", 3) == 0 && strcmp(fmt->iformat->name, "mp3") != 0)
+        return true;
+    if (platform_file_seek(file, 0, SEEK_END) != 0)
+        return true;
+    const int64_t size = platform_file_tell(file);
+    const int64_t from = MAX(size - TAGS_TAIL_BYTES, 0);
+    if (size < 0 || platform_file_seek(file, from, SEEK_SET) != 0)
+        return true;
+    uint8_t *tail = g_malloc(TAGS_TAIL_BYTES);
+    const size_t want = (size_t)(size - from);
+    const bool found = fread(tail, 1, want, file) != want || tags_tail_has_names(tail, want);
+    g_free(tail);
+    return found;
+}
+
+/* Rusza pozycją pliku, więc dopiero po odczycie wszystkiego innego. */
+static bool is_untagged(const AVFormatContext *fmt, const AVStream *st, FILE *file)
+{
+    char *name = lookup(fmt, st, KEYS_ANY_NAME);
+    const bool named = name != NULL;
+    g_free(name);
+    return !named && !hidden_names(fmt, file);
+}
+
 /*
  * Czy nagłówek dał już wszystko, czego potrzebujemy: częstotliwość, kanały
  * i długość strumienia. FLAC (STREAMINFO) i MP3 z Xing/Info dają; MP3 bez
@@ -709,6 +820,7 @@ int tags_read(const char *path, const char *root, tags_info **out)
     const AVStream *st = fmt->streams[audio];
     read_metadata(fmt, st, t);
     read_technical(fmt, st, t);
+    t->untagged = is_untagged(fmt, st, m.file);
     tags_guess_from_path(t, path, root);
     *out = t;
 
@@ -721,7 +833,15 @@ int tags_read_replaygain(const char *path, replaygain_tags *out)
 {
     if (out == NULL)
         return TAGS_ERR_INVAL;
-    *out = REPLAYGAIN_TAGS_NONE;
+    return tags_read_retag(path, out, NULL);
+}
+
+int tags_read_retag(const char *path, replaygain_tags *rg, bool *untagged)
+{
+    if (rg != NULL)
+        *rg = REPLAYGAIN_TAGS_NONE;
+    if (untagged != NULL)
+        *untagged = false;
     if (path == NULL || path[0] == '\0')
         return TAGS_ERR_INVAL;
 
@@ -737,10 +857,12 @@ int tags_read_replaygain(const char *path, replaygain_tags *out)
             if (m.fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
                 audio = m.fmt->streams[i];
         }
-        if (audio != NULL)
-            *out = read_replaygain(m.fmt, audio);
-        else
+        if (audio == NULL)
             rc = TAGS_ERR_FORMAT;
+        else if (rg != NULL)
+            *rg = read_replaygain(m.fmt, audio);
+        if (audio != NULL && untagged != NULL)
+            *untagged = is_untagged(m.fmt, audio, m.file);
     }
     file_close(&m);
     return rc;

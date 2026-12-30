@@ -682,6 +682,26 @@ static const char *const doc_examples[] = {
     "1800000},\"fired\":false}",
     "{\"event\":\"sleep_changed\",\"sleep\":{\"mode\":\"end_of_track\"},\"fired\":false}",
     "{\"event\":\"sleep_changed\",\"sleep\":null,\"fired\":true}",
+    "{\"id\":80,\"cmd\":\"tagger_identify\"}",
+    "{\"id\":80,\"ok\":true,\"result\":{\"files\":12}}",
+    "{\"id\":81,\"cmd\":\"tagger_identify\",\"args\":{\"uris\":[\"local:C:/Muzyka/"
+    "track1.mp3\"],\"offline\":true}}",
+    "{\"id\":82,\"cmd\":\"tagger_cancel\"}",
+    "{\"id\":83,\"cmd\":\"tagger_status\"}",
+    "{\"id\":83,\"ok\":true,\"result\":{\"tagger\":{\"running\":true,\"done\":5,\"total\":12,\"app_"
+    "key\":true,\"user_key\":false}}}",
+    "{\"id\":84,\"cmd\":\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:C:/Muzyka/"
+    "track1.mp3\",\"decision\":\"accept\",\"tags\":{\"artist\":\"Zażółć\",\"title\":\"Gęśl\","
+    "\"album\":null,\"album_artist\":null,\"track_no\":3,\"track_total\":null,\"disc_no\":null,"
+    "\"disc_total\":null,\"year\":1997}},{\"uri\":\"local:C:/Muzyka/"
+    "b.mp3\",\"decision\":\"reject\"}]}}",
+    "{\"id\":84,\"ok\":true,\"result\":{\"decided\":2,\"skipped\":0}}",
+    "{\"id\":85,\"cmd\":\"tagger_set_user_key\",\"args\":{\"key\":\"\"}}",
+    "{\"event\":\"untagged_found\",\"count\":12}",
+    "{\"event\":\"tagger_progress\",\"done\":5,\"total\":12}",
+    "{\"event\":\"tagger_finished\",\"identified\":9,\"unrecognized\":2,\"skipped\":1,\"reason\":"
+    "\"done\"}",
+    "{\"event\":\"proposals_changed\",\"version\":3}",
     "{\"id\":7,\"cmd\":\"pause\"}",
     "{\"id\":8,\"cmd\":\"resume\"}",
     "{\"id\":9,\"cmd\":\"next\"}",
@@ -2138,6 +2158,80 @@ static int test_lyrics_messages(void)
     return 0;
 }
 
+/* Rozpoznawanie: opcjonalne pola, zakresy, nazwy przyczyn i decyzji. */
+static int test_tagger_messages(void)
+{
+    protocol_message *got = NULL;
+    char *line = NULL;
+    for (int i = 0; i < PROTOCOL_TAGGER_REASON_COUNT; i++)
+        CHECK(protocol_tagger_reason_name((protocol_tagger_reason)i) != NULL);
+    for (int i = 0; i < PROTOCOL_DECISION_COUNT; i++)
+        CHECK(protocol_decision_name((protocol_decision)i) != NULL);
+    CHECK(protocol_decision_name(PROTOCOL_DECISION_COUNT) == NULL);
+
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"tagger_identify\"}", &got) == PROTOCOL_OK);
+    CHECK(got->u.command.uri_count == 0 && !got->u.command.offline);
+    protocol_message_free(got);
+    /* `tags` niesie wszystkie pola: pominięte to błąd, a nie ciche wyczyszczenie. */
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"tagger_decide\",\"args\":{\"items\":[{\"uri\":"
+                    "\"local:a\",\"decision\":\"accept\",\"tags\":{\"title\":\"T\"}}]}}",
+                    &got) == PROTOCOL_ERR_ARGS);
+    protocol_message_free(got);
+    CHECK(parse_str("{\"id\":1,\"cmd\":\"tagger_decide\",\"args\":{\"items\":[{\"uri\":"
+                    "\"local:a\",\"decision\":\"accept\",\"tags\":{\"artist\":null,\"title\":\"T\","
+                    "\"album\":null,\"album_artist\":null,\"track_no\":null,\"track_total\":null,"
+                    "\"disc_no\":2,\"disc_total\":null,\"year\":null}}]}}",
+                    &got) == PROTOCOL_OK);
+    const protocol_tag_decision *d = &got->u.command.decisions[0];
+    CHECK(d->has_tags && strcmp(d->title, "T") == 0 && d->artist == NULL && d->disc_no == 2);
+    protocol_message_free(got);
+    got = NULL;
+
+    static const char *const bad[] = {
+        "\"tagger_identify\",\"args\":{\"uris\":[]}",
+        "\"tagger_identify\",\"args\":{\"uris\":[5]}",
+        "\"tagger_identify\",\"args\":{\"offline\":1}",
+        "\"tagger_decide\"",
+        "\"tagger_decide\",\"args\":{\"items\":[]}",
+        "\"tagger_decide\",\"args\":{\"items\":[5]}",
+        "\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:a\"}]}",
+        "\"tagger_decide\",\"args\":{\"items\":[{\"decision\":\"none\"}]}",
+        "\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:a\",\"decision\":\"tak\"}]}",
+        "\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:a\",\"decision\":\"none\","
+        "\"tags\":5}]}",
+        "\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:a\",\"decision\":\"none\","
+        "\"tags\":{\"year\":-1}}]}",
+        "\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:a\",\"decision\":\"none\","
+        "\"tags\":{\"year\":\"1997\"}}]}",
+        "\"tagger_set_user_key\"",
+        "\"tagger_set_user_key\",\"args\":{\"key\":null}",
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(bad); i++) {
+        char *text = g_strdup_printf("{\"id\":1,\"cmd\":%s}", bad[i]);
+        const int rc = parse_str(text, &got);
+        if (rc != PROTOCOL_ERR_ARGS)
+            fprintf(stderr, "%s → %d\n", text, rc);
+        g_free(text);
+        CHECK(rc == PROTOCOL_ERR_ARGS);
+        protocol_message_free(got);
+        got = NULL;
+    }
+
+    protocol_tag_decision many[PROTOCOL_DECIDE_MAX + 1];
+    for (size_t i = 0; i < G_N_ELEMENTS(many); i++)
+        many[i] = (protocol_tag_decision){.uri = "local:a"};
+    protocol_message m = {.kind = PROTOCOL_MSG_COMMAND};
+    m.u.command.id = 1;
+    m.u.command.cmd = PROTOCOL_CMD_TAGGER_DECIDE;
+    m.u.command.decisions = many;
+    m.u.command.decision_count = PROTOCOL_DECIDE_MAX + 1;
+    CHECK(protocol_serialize(&m, &line, NULL) == PROTOCOL_ERR_INVAL);
+    m.u.command.decision_count = PROTOCOL_DECIDE_MAX;
+    CHECK(roundtrip(&m, &got) == 0 && got->u.command.decision_count == PROTOCOL_DECIDE_MAX);
+    protocol_message_free(got);
+    return 0;
+}
+
 int main(void)
 {
     static int (*const tests[])(void) = {
@@ -2163,6 +2257,7 @@ int main(void)
         test_playlist_messages,
         test_queue_edit_messages,
         test_lyrics_messages,
+        test_tagger_messages,
     };
 
     for (size_t i = 0; i < G_N_ELEMENTS(tests); i++) {

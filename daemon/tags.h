@@ -26,10 +26,11 @@
 /*
  * Wersja reguł odczytu tagów, zapisywana przy każdym utworze (tracks.tags_version).
  * Podnieść, gdy zmienia się to, jak czytamy ReplayGain: następny skan przeczyta go
- * jeszcze raz w plikach bez zmian. 1 = przecinek dziesiętny, odrzucanie śmieci.
+ * jeszcze raz w plikach bez zmian. 1 = przecinek dziesiętny, odrzucanie śmieci;
+ * 2 = znacznik „bez tagów” (tags_read_retag).
  * Zmiana reguł innych pól wymaga też rozszerzenia db_track_retag().
  */
-#define TAGS_VERSION 1
+#define TAGS_VERSION 2
 
 enum {
     TAGS_OK = 0,
@@ -75,6 +76,7 @@ typedef struct {
 
     bool has_cover;   /* osadzony obrazek (okładka) */
     unsigned guessed; /* TAGS_GUESSED_* */
+    bool untagged;    /* ani wykonawcy, ani tytułu w tagach (tags_read_retag) */
 
     /*
      * Bajty osadzonej okładki (kopia; przy kilku obrazach — "Cover (front)",
@@ -108,6 +110,14 @@ int tags_read_lyrics(const char *path, char ***out);
  * Brak tagu: NAN. Przy błędzie w *out same NAN.
  */
 int tags_read_replaygain(const char *path, replaygain_tags *out);
+
+/*
+ * ReplayGain (może być NULL) i odpowiedź, czy plik jest „bez tagów”: nie ma w nim
+ * niepustego tytułu, wykonawcy ani wykonawcy albumu. Sprawdza też ID3v1 i APEv2 na
+ * końcu pliku, których libavformat może nie zgłosić. Wątpliwość rozstrzyga na korzyść
+ * pliku: nieczytelny blok tagów to false. Przy błędzie *untagged = false.
+ */
+int tags_read_retag(const char *path, replaygain_tags *rg, bool *untagged);
 
 /* NULL wolno. */
 void tags_free(tags_info *t);

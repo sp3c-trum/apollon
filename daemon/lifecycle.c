@@ -9,7 +9,7 @@ static void latch(lifecycle *l, lifecycle_exit reason)
 /* Zegar biegnie dokładnie wtedy, gdy nie ma połączeń, odtwarzania ani pracy w tle. */
 static void update_idle(lifecycle *l, int64_t now_us)
 {
-    if (l->connections > 0 || l->playback_active || l->busy)
+    if (l->connections > 0 || l->playback_active || l->busy > 0)
         l->idle_since_us = -1;
     else if (l->idle_since_us < 0)
         l->idle_since_us = now_us;
@@ -23,7 +23,7 @@ void lifecycle_init(lifecycle *l, int64_t idle_timeout_us, int64_t now_us)
     l->persistent = 0;
     l->ever_persistent = false;
     l->playback_active = false;
-    l->busy = false;
+    l->busy = 0;
     l->stop_deferred = false;
     l->grace_until_us = -1;
     l->exit = LIFECYCLE_RUNNING;
@@ -72,7 +72,7 @@ void lifecycle_quit(lifecycle *l)
 void lifecycle_playback_changed(lifecycle *l, bool active, int64_t now_us)
 {
     if (l->playback_active && !active && !l->ever_persistent) {
-        if (l->busy)
+        if (l->busy > 0)
             l->stop_deferred = true;
         else
             latch(l, LIFECYCLE_EXIT_PLAYBACK_STOPPED);
@@ -85,8 +85,11 @@ void lifecycle_playback_changed(lifecycle *l, bool active, int64_t now_us)
 
 void lifecycle_busy_changed(lifecycle *l, bool busy, int64_t now_us)
 {
-    l->busy = busy;
-    if (!busy && l->stop_deferred) {
+    if (busy)
+        l->busy++;
+    else if (l->busy > 0)
+        l->busy--;
+    if (l->busy == 0 && l->stop_deferred) {
         l->stop_deferred = false;
         /* Persistent, który dołączył w międzyczasie, wyłącza regułę 3. */
         if (!l->ever_persistent)

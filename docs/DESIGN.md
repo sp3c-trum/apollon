@@ -444,6 +444,23 @@ Plakietka ReplayGain pokazuje wzmocnienie zastosowane przez demona, po ogranicze
 szczytem, i jego źródło: „ReplayGain −6,5 dB · album”, „· utwór” albo „· bez tagów”.
 Nie ma jej, gdy wyrównywanie jest wyłączone i gdy utwór bez tagów gra bez zmiany (0 dB).
 
+### Pliki bez tagów (bez makiety, M12.7)
+
+- **Pasek** (`.untagged-bar`, pod paskiem tytułu, nad widokami; nie toast): „Znaleziono
+  12 plików bez tagów” z przyciskami „Rozpoznaj” (`.pill.primary`) i „Nie teraz”; w trakcie
+  „Rozpoznawanie plików: 5 z 12”, postęp i „Anuluj”; potem „Propozycje tagów czekają na
+  sprawdzenie: 8 plików” i „Przejrzyj” albo powód przerwania. „Nie teraz” chowa pasek do
+  wzrostu liczby. Ustawienie „Pytaj o rozpoznawanie plików bez tagów” wyłącza go całkiem.
+- **Zgoda**: pierwsze „Rozpoznaj” mówi, co i dokąd trafia. Bez klucza AcoustID okno daje
+  „Otwórz ustawienia” albo „Tylko z nazw plików” (bez sieci).
+- **Przegląd** (`ApollonProposalsDialog`): grupy po albumie (okładka 44 px, tytuł, wykonawca ·
+  rok · liczba plików), potem „Bez albumu” i „Nie rozpoznano” („Spróbuj ponownie”). Wiersz:
+  zaznaczenie, nazwa pliku, propozycja, pewność, źródło, edycja. Pewność to kropki i słowo
+  („●●○ średnia”), nigdy sam kolor. Zaznaczona jest na starcie tylko wysoka. Zaznaczenie
+  nagłówka dotyczy całej grupy, jego edycja wspólnych pól albumu.
+- „Zastosuj zaznaczone” zapamiętuje decyzję i mówi wprost: „Zapamiętano decyzję dla 8 plików.
+  Pliki nie zostały zmienione.” Odznaczenie i ponowne zastosowanie ją cofa.
+
 ### Panel tekstu (bez makiety, M8.2)
 W „Teraz odtwarzane” w miejscu panelu kolejki, na tym samym tle; przełącznik
 „Kolejka / Tekst” pokazuje najwyżej jeden z nich, ponowne kliknięcie chowa. Wybór

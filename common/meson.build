@@ -24,6 +24,7 @@ apollon_common = static_library(
   'paths.c',
   'protocol.c',
   'playlist_read.c',
+  'proposal_read.c',
   'search.c',
   'stats.c',
   'text_encoding.c',

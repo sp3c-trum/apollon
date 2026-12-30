@@ -745,7 +745,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   tags_version w settings). Zmiana innych pól wymaga rozszerzenia db_track_retag.
   av_find_best_stream bez avformat_find_stream_info nie widzi audio we FLAC z okładką.
 - Sieć (M8.4): daemon/http.c to jedyne miejsce z libcurl. curl_global_init idzie tam przez
-  g_once przy pierwszym zapytaniu, z wątku lrclib (jedyny użytkownik libcurl w demonie).
+  g_once przy pierwszym zapytaniu; każdy wątek (lrclib, tagger) ma własnego http_client.
   W M9 (Subsonic) inicjalizacja zostaje w tym jednym miejscu. Certyfikaty z magazynu Windows
   (CURLSSLOPT_NATIVE_CA); ścieżka CA wkompilowana w libcurl z MSYS2 u użytkownika nie istnieje.
 - LRCLIB (daemon/lrclib.c): własny wątek; kontroler i sesje nigdy nie czekają na sieć.
@@ -861,6 +861,27 @@ bieżącym krokiem i odhacz go po skończeniu.
   wyłącza to wszystko, więc build uruchomiony ręcznie bez nich przejmuje listę na swój exe.
 - --action=… (launch_action.c): pierwsza kopia trzyma akcję w `pending` do stanu z demona (album
   i playlista także do odczytu biblioteki), najwyżej 30 s. Test: mini-window-action.
+- Pliki bez tagów (M12.7 A): zasada nadrzędna użytkownika — plik z JAKIMKOLWIEK wykonawcą
+  (także albumu) lub tytułem nie jest ruszany w żaden sposób; w części A nie pisze się do
+  plików ani do `tracks` (poza flagą untagged). czytanie tagów sprawdza też ID3v1 i APEv2 na końcu
+  MP3 (tags_tail_has_names; FFmpeg ich nie zgłasza); niepewność = „ma tagi”. Warunek sprawdza skan, tagger tuż
+  przed rozpoznaniem i tagger_decide. Teksty pól propozycji porównuj przez identity_key.
+- daemon/tagger.c: jeden wątek, blokady `lock` i `db_lock` nigdy naraz, covers_lock przed
+  db_lock; reguły bez I/O w tagger_logic.c, zapytania w musicmeta.c, odcisk w fingerprint.c.
+  MusicBrainz najwyżej 1 zapytanie/1,1 s. W User-Agencie adres repo idzie TYLKO do MusicBrainz
+  i Cover Art Archive, nie do LRCLIB.
+- Klucze AcoustID: aplikacji w `<config>/keys.ini`, użytkownika tylko w platform/credentials.h
+  (nigdy keys.ini, settings, baza, dziennik). Testy podmieniają wpis zmienną
+  APOLLON_ACOUSTID_USER_ENTRY, serwery (APOLLON_ACOUSTID_URL, _MUSICBRAINZ_URL, _COVERART_URL)
+  i APOLLON_CONFIG_DIR; udawane odpowiedzi: tests/fake_http.c. Ręcznie uruchomiony program
+  testu bez tych zmiennych trafiłby do prawdziwych serwerów.
+- Plików SQLite nie usunie, więc okładki z %LOCALAPPDATA%\apollon\tagger kasuje sweep_covers
+  (po zmianie propozycji, po skanie, przy starcie) — wszystkie, których nie zna żadna propozycja.
+- GUI: ApollonProposals (proposals_model.c, jeden w app.c) → untagged_bar, proposals_dialog,
+  identify_flow (klucz → zgoda → tagger_identify), ustawienia. Decyzje idą „wolnym” połączeniem
+  (sender_send_slow w app.c: polecenie czeka jako linia protokołu, aż ono się otworzy).
+  tagger_finished bywa przed odpowiedzią na tagger_identify — stąd licznik `finished`.
+  Zrzuty: APOLLON_TEST_PROPOSALS_PNG=<katalog> ./build/tests/test_proposals.exe.
 - „Dodano N do Polubionych” liczy `added` z odpowiedzi demona (gui_send.c), nie długość listy.
 - gtk_accessible_announce na Windowsie PADA (GTK 4.18: GtkTestATContext nie ma tej funkcji,
   skok pod NULL) na widżecie z ustawioną rolą. W lyrics_view działa tylko dlatego, że

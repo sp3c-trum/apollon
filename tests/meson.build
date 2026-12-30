@@ -15,6 +15,14 @@ add_test_setup(
     'APOLLON_LYRICS_DIR': meson.current_build_dir() / 'lyrics-cache',
     'APOLLON_LRCLIB_URL': 'http://127.0.0.1:9',
     'NO_PROXY': '127.0.0.1',
+    # Rozpoznawanie: zamknięty port, własny katalog okładek i konfiguracji (keys.ini)
+    # oraz inna nazwa wpisu w magazynie poświadczeń niż klucz użytkownika.
+    'APOLLON_ACOUSTID_URL': 'http://127.0.0.1:9',
+    'APOLLON_MUSICBRAINZ_URL': 'http://127.0.0.1:9',
+    'APOLLON_COVERART_URL': 'http://127.0.0.1:9',
+    'APOLLON_CONFIG_DIR': meson.current_build_dir() / 'config',
+    'APOLLON_TAGGER_DIR': meson.current_build_dir() / 'tagger',
+    'APOLLON_ACOUSTID_USER_ENTRY': 'apollon-test/acoustid-user',
   },
   # Pomiary czasu tylko na żądanie (meson test --suite perf): domyślny przebieg
   # ma być deterministyczny, a równolegle ze skanerem czasy skaczą.
@@ -927,6 +935,15 @@ test('settings-dialog', test_settings_dialog, env: gui_test_env, timeout: 180, i
 test('settings-dialog-perf', test_settings_dialog, args: ['--perf'], env: gui_test_env,
   suite: 'perf', timeout: 120, is_parallel: false, depends: po_targets[0])
 
+# Pliki bez tagów (M12.7): pasek, zgoda, okno przeglądu, poprawki, decyzje.
+test_proposals = executable(
+  'test_proposals',
+  'test_proposals.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('proposals', test_proposals, env: gui_test_env, timeout: 180, is_parallel: false,
+  depends: po_targets[0])
+
 # Wyszukiwanie globalne (M6.6): „Wyniki”, Esc, szybkie pisanie, Enter od razu,
 # klawiatura, menu kontekstowe, brak wyników, „Pokaż wszystkie”, odświeżenie.
 test_search_view = executable(
@@ -1209,11 +1226,12 @@ if have_flac_files
     ] + tags_flac_args + ['@OUTPUT@'],
   )
 
-  tags_flac_files += custom_target(
+  tags_none_flac = custom_target(
     'tags_none.flac',
     output: 'tags_none.flac',
     command: ffmpeg_gen + tags_sine + ['-map_metadata', '-1'] + tags_flac_args + ['@OUTPUT@'],
   )
+  tags_flac_files += tags_none_flac
 
   tags_test_args = tags_flac_files + [tags_cover_flac, cover_jpg]
   if have_mp3_files
@@ -1290,6 +1308,39 @@ test_lrclib = executable(
   dependencies: [apollond_core_dep, gio_dep],
 )
 test('lrclib', test_lrclib, args: lrclib_test_args, is_parallel: false, timeout: 60)
+
+# Rozpoznawanie plików bez tagów (M12.7): logika bez I/O, odcisk, magazyn poświadczeń
+# (losowa nazwa wpisu) i cała droga na udawanych serwerach.
+test_tagger_logic = executable(
+  'test_tagger_logic',
+  'test_tagger_logic.c',
+  dependencies: apollond_core_dep,
+)
+test('tagger-logic', test_tagger_logic)
+test_credentials = executable(
+  'test_credentials',
+  'test_credentials.c',
+  dependencies: apollond_core_dep,
+)
+test('credentials', test_credentials)
+if have_flac_files
+  test_fingerprint = executable(
+    'test_fingerprint',
+    'test_fingerprint.c',
+    dependencies: apollond_core_dep,
+  )
+  test('fingerprint', test_fingerprint,
+    args: [history_long_flac, sine_long_flac, sine_mono_48_flac])
+  test_tagger = executable(
+    'test_tagger',
+    'test_tagger.c',
+    'fake_http.c',
+    dependencies: [apollond_core_dep, gio_dep, sqlite_dep],
+  )
+  test('tagger', test_tagger,
+    args: [history_long_flac, sine_long_flac, tags_none_flac, tags_pl_flac, cover_jpg],
+    is_parallel: false, timeout: 120)
+endif
 
 # Skaner biblioteki (daemon/scanner.h) i blokady daemon/library.h. Kopiuje
 # pliki z tagami (także 2000 kopii do pomiaru czasu), więc nie równolegle.
