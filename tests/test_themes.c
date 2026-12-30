@@ -429,6 +429,44 @@ int main(int argc, char **argv)
         g_free(example);
     }
 
+    /* Nowy katalog dostaje szablon, którego nie ma na liście; zmienionego nikt nie nadpisze. */
+    char *fresh = g_build_filename(root, "nowe", NULL);
+    char *template_path = g_build_filename(fresh, APOLLON_THEME_TEMPLATE, NULL);
+    ApollonThemeManager *first = apollon_theme_manager_new(fresh, NULL);
+    CHECK(g_file_test(template_path, G_FILE_TEST_EXISTS));
+    CHECK(apollon_theme_manager_get_n_themes(first) == 4);
+    /* Kopia szablonu działa od razu. */
+    char *copy_text = NULL, *copy_path = g_build_filename(fresh, "ocean.css", NULL);
+    CHECK(g_file_get_contents(template_path, &copy_text, NULL, NULL));
+    CHECK(copy_text != NULL && write_file(copy_path, copy_text));
+    apollon_theme_manager_rescan(first);
+    CHECK(apollon_theme_manager_get_n_themes(first) == 5);
+    CHECK(apollon_theme_manager_check(first, "ocean") == 0);
+    const theme_header *ocean = apollon_theme_manager_get_theme(first, 4);
+    CHECK(ocean != NULL && strcmp(ocean->name, "My theme") == 0 && ocean->warnings == 0 &&
+          strcmp(ocean->author, "Your name") == 0 && ocean->dynamic_accent);
+    g_free(copy_text);
+    copy_text = NULL;
+    CHECK(write_file(template_path, "moje"));
+    apollon_theme_manager_put_template(first);
+    CHECK(g_file_get_contents(template_path, &copy_text, NULL, NULL) &&
+          strcmp(copy_text, "moje") == 0);
+    g_object_unref(first);
+    /* Usunięty nie wraca sam, dopiero na prośbę. */
+    CHECK(g_remove(template_path) == 0);
+    first = apollon_theme_manager_new(fresh, NULL);
+    CHECK(!g_file_test(template_path, G_FILE_TEST_EXISTS));
+    apollon_theme_manager_put_template(first);
+    CHECK(g_file_test(template_path, G_FILE_TEST_EXISTS));
+    g_object_unref(first);
+    g_remove(template_path);
+    g_remove(copy_path);
+    g_rmdir(fresh);
+    g_free(copy_text);
+    g_free(copy_path);
+    g_free(template_path);
+    g_free(fresh);
+
     cover_cache *covers = cover_cache_new(covers_dir, COVER_CACHE_BUDGET_AUTO);
     ApollonCoverTheme *ct = apollon_cover_theme_new(NULL, covers, TRUE);
     ApollonThemeManager *m = apollon_theme_manager_new(themes_dir, ct);

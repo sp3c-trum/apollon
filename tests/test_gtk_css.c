@@ -603,6 +603,33 @@ static void check_builtin_theme(const char *id, GPtrArray *names)
     g_free(path);
 }
 
+/* Treść zasobu bez komentarzy i białych znaków. g_free(). */
+static char *bare_css(const char *path)
+{
+    GBytes *css = g_resources_lookup_data(path, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+    if (css == NULL)
+        return NULL;
+    GRegex *noise = g_regex_new("/\\*.*?\\*/|\\s+", G_REGEX_DOTALL, 0, NULL);
+    char *out = g_regex_replace_literal(noise, g_bytes_get_data(css, NULL), -1, 0, "", 0, NULL);
+    g_regex_unref(noise);
+    g_bytes_unref(css);
+    return out;
+}
+
+/* Szablon dla użytkowników: wszystkie tokeny z wartościami Ciemnego. */
+static void check_template(GPtrArray *names)
+{
+    check_builtin_theme("_template", names);
+    char *a = bare_css("/io/github/sp3c_trum/Apollon/themes/_template.css");
+    char *b = bare_css("/io/github/sp3c_trum/Apollon/themes/ciemny.css");
+    if (a == NULL || g_strcmp0(a, b) != 0) {
+        fprintf(stderr, "_template.css: inne wartości albo kolejność niż w ciemny.css\n");
+        failed = 1;
+    }
+    g_free(a);
+    g_free(b);
+}
+
 static void test_token_values(void)
 {
     GPtrArray *names = token_names();
@@ -660,6 +687,7 @@ static void test_token_values(void)
     static const char *const builtins[] = {"ciemny", "jasny", "oled"};
     for (size_t i = 0; i < G_N_ELEMENTS(builtins); i++)
         check_builtin_theme(builtins[i], names);
+    check_template(names);
     g_ptr_array_unref(names);
 }
 

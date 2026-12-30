@@ -25,6 +25,8 @@
     <file preprocess="xml-stripblanks">settings_dialog.ui</file>
     <file preprocess="xml-stripblanks">sleep_popover.ui</file>
     <file>style.css</file>
+    <!-- Szablon własnego motywu: kopiowany do katalogu motywów, poza listą. -->
+    <file>themes/_template.css</file>
     <file>themes/ciemny.css</file>
     <file>themes/jasny.css</file>
     <file>themes/oled.css</file>

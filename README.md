@@ -97,6 +97,7 @@ są wymyślone.</sub>
 - Klawisze multimedialne, nakładka z okładką i powiadomienia o zmianie utworu.
 - Przyciski i postęp utworu na pasku zadań, ostatnie albumy pod prawym klikiem.
 - Motywy: Ciemny, Jasny, Czarny OLED, zgodny z systemem albo [własny plik CSS](docs/THEMES.md).
+  Zacznij od [szablonu z opisem](client-gtk/data/themes/_template.css), który jest w folderze motywów.
 - Interfejs po polsku i angielsku, pełna obsługa z klawiatury.
 - `apollonctl`, czyli sterowanie wszystkim z terminala.
 

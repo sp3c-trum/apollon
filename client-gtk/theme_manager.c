@@ -147,6 +147,8 @@ void apollon_theme_manager_rescan(ApollonThemeManager *m)
     GDir *dir = m->dir != NULL ? g_dir_open(m->dir, 0, NULL) : NULL;
     const char *name;
     while (dir != NULL && (name = g_dir_read_name(dir)) != NULL) {
+        if (g_ascii_strcasecmp(name, APOLLON_THEME_TEMPLATE) == 0)
+            continue;
         char *id = theme_file_id(name);
         if (id == NULL)
             continue;
@@ -621,6 +623,30 @@ static void apollon_theme_manager_init(ApollonThemeManager *m)
     m->themes = g_ptr_array_new_with_free_func(entry_free);
 }
 
+void apollon_theme_manager_put_template(ApollonThemeManager *m)
+{
+    g_return_if_fail(APOLLON_IS_THEME_MANAGER(m));
+    if (m->dir == NULL)
+        return;
+    g_mkdir_with_parents(m->dir, 0700);
+    char *path = g_build_filename(m->dir, APOLLON_THEME_TEMPLATE, NULL);
+    GBytes *css = g_resources_lookup_data(RESOURCE_DIR APOLLON_THEME_TEMPLATE,
+                                          G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
+    if (css != NULL && !g_file_test(path, G_FILE_TEST_EXISTS)) {
+        gsize len = 0;
+        const char *text = g_bytes_get_data(css, &len);
+        FILE *f = g_fopen(path, "wb");
+        bool ok = f != NULL && fwrite(text, 1, len, f) == len;
+        if (f != NULL)
+            ok = fclose(f) == 0 && ok;
+        if (!ok)
+            g_message("nie zapisano szablonu motywu %s", path);
+    }
+    if (css != NULL)
+        g_bytes_unref(css);
+    g_free(path);
+}
+
 ApollonThemeManager *apollon_theme_manager_new(const char *themes_dir, ApollonCoverTheme *ct)
 {
     ApollonThemeManager *m = g_object_new(APOLLON_TYPE_THEME_MANAGER, NULL);
@@ -631,7 +657,8 @@ ApollonThemeManager *apollon_theme_manager_new(const char *themes_dir, ApollonCo
                          G_CALLBACK(on_system_dark), m);
     if (themes_dir != NULL) {
         m->dir = g_strdup(themes_dir);
-        g_mkdir_with_parents(m->dir, 0700);
+        if (!g_file_test(m->dir, G_FILE_TEST_IS_DIR))
+            apollon_theme_manager_put_template(m);
         GFile *dir = g_file_new_for_path(m->dir);
         m->monitor = g_file_monitor_directory(dir, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
         g_object_unref(dir);

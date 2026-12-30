@@ -4,6 +4,14 @@ Motyw to jeden plik CSS, który nadpisuje **tokeny** — nazwane kolory i krycia
 „tokeny” na górze `client-gtk/data/style.css`. Reszta wyglądu (układ, rozmiary,
 czcionki) zostaje z arkusza aplikacji.
 
+## Najszybciej: szablon
+
+Ustawienia (Ctrl+,) → Wygląd → „Otwórz folder motywów”. W folderze czeka `_template.css`:
+wszystkie tokeny z opisem po angielsku i instrukcją krok po kroku. Skopiuj go pod własną
+nazwą, zmień kolory i wybierz motyw z listy. Szablonu na liście nie ma. Apollon dokłada go, gdy
+zakłada folder i gdy go otwierasz, a pliku tam nie ma; istniejącego nigdy nie nadpisuje.
+Źródło: `client-gtk/data/themes/_template.css`.
+
 ## Gdzie leżą motywy
 
 - Wbudowane (w zasobach programu, `client-gtk/data/themes/`): **Ciemny** (`ciemny`,

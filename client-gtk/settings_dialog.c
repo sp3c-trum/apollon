@@ -426,8 +426,8 @@ static void on_themes_folder(ApollonSettingsDialog *d)
     const char *dir = apollon_theme_manager_get_dir(d->themes);
     if (dir == NULL)
         return;
-    /* Katalog mógł zniknąć po starcie. */
-    g_mkdir_with_parents(dir, 0700);
+    /* Katalog mógł zniknąć po starcie; szablon ma w nim czekać. */
+    apollon_theme_manager_put_template(d->themes);
     GFile *file = g_file_new_for_path(dir);
     GtkFileLauncher *launcher = gtk_file_launcher_new(file);
     GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(d));

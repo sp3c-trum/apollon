@@ -1,0 +1,130 @@
+/*
+ * name: My theme
+ * author: Your name
+ * base: dark
+ * dynamic_accent: yes
+ */
+
+/*
+ * APOLLON THEME TEMPLATE
+ *
+ * This file never shows up in apollon's theme list: it is only here to be copied.
+ *
+ * Quick start
+ *   1. Copy this file in the same folder (%APPDATA%\apollon\themes) and give the copy
+ *      its own name, for example "ocean.css". The file name identifies the theme, so the
+ *      names of the built-in ones (auto, ciemny, jasny, oled) are taken.
+ *   2. Change "name" and "author" at the very top of the copy.
+ *   3. In apollon, open Settings (Ctrl+,) > Appearance and pick your theme.
+ *   4. Change a color and save. apollon reloads the theme right away, no restart needed.
+ *      Try --window-bg or --play-bg first: you will see the change at once.
+ *
+ * The header (the first comment in the file)
+ *   name            what the theme list shows
+ *   author          you
+ *   base            dark or light. Use "light" for light backgrounds: it switches the menus,
+ *                   dialogs and other system-style parts to their light look.
+ *   dynamic_accent  yes: the accent and glow follow the cover of the playing track.
+ *                   (Settings > Appearance > "Colors from the cover" has to be on too.)
+ *                   no: your own accent below is always used.
+ *
+ * Writing values
+ *   Colors          #RRGGBB
+ *                   rgb(20 21 24 / 60%)    the same with opacity (0% = invisible)
+ *                   var(--surface)         reuse another color from this file
+ *   Opacities       a number from 0 (invisible) to 1 (solid); see the end of the file
+ *   End every line with a semicolon.
+ *
+ * Good to know
+ *   - Keep only the lines you change, if you like. Anything missing is taken from the
+ *     built-in dark theme, so a light theme should set all the colors.
+ *   - If there is a mistake, apollon shows its line number and keeps the last version
+ *     that worked. You cannot break the app.
+ *   - Aim for a contrast of at least 4.5:1 between the text colors and the backgrounds.
+ *   - Deleted or messed up this file? Delete it and click "Open themes folder" in
+ *     Settings > Appearance to get a fresh one.
+ *
+ * The values below are those of the built-in dark theme.
+ */
+
+:root {
+  /* ---- Backgrounds, from the back to the front ---- */
+
+  --window-bg: #0E0F11;                    /* the window itself */
+  --sidebar-bg: rgb(11 12 14 / 80%);       /* left panel; slightly see-through for the glow */
+  --surface: #141518;                      /* cards, panels, dialogs */
+  --surface-bar: rgb(20 21 24 / 90%);      /* player bar at the bottom */
+  --field-bg: #17191C;                     /* text fields, button groups, hovered rows */
+  --raised: #1E2024;                       /* selected rows, secondary buttons, menus */
+  --control: #2A2C31;                      /* slider tracks, the active button in a group */
+  --queue-panel-bg: rgb(20 21 24 / 60%);   /* queue panel in Now Playing */
+
+  /* ---- Lines, shadows and dimming ---- */
+
+  --border: #1D1F23;                       /* dividers and panel edges */
+  --border-subtle: rgb(255 255 255 / 7%);  /* faint outlines; light themes: black, not white */
+  --shadow: rgb(0 0 0 / 45%);              /* shadows under covers and slider knobs */
+  --shadow-strong: rgb(0 0 0 / 55%);       /* shadow under the big cover in Now Playing */
+  --scrim-cover: rgb(14 15 17 / 35%);      /* dims a cover on hover; keep it dark */
+  --scrim-view: rgb(14 15 17 / 35%);       /* over the blurred cover in Now Playing;
+                                              light themes: a light color */
+  --shade: rgb(0 0 6 / 25%);               /* shadows of menus and cards */
+  --shade-strong: rgb(0 0 6 / 36%);        /* the same, stronger */
+
+  /* ---- Text ---- */
+
+  --text: #ECECEF;                         /* main text */
+  --text-strong: #FFFFFF;                  /* titles and active items */
+  --text-2: #B4B6BD;                       /* secondary text, inactive sidebar items */
+  --text-muted: #8B8E96;                   /* captions, times, track numbers */
+
+  /* ---- Buttons, sliders and messages ---- */
+
+  --play-bg: #FFFFFF;                      /* the round Play button */
+  --play-bg-hover: #ECECEF;                /* the same under the pointer */
+  --on-play: #0E0F11;                      /* the icon on it */
+  --slider-knob: #FFFFFF;                  /* slider handles */
+  --volume-fill: #ECECEF;                  /* filled part of the volume slider */
+  --fill-disabled: #8B8E96;                /* progress bar when it cannot be used */
+  --on-cover: #FFFFFF;                     /* icons on top of a dimmed cover */
+  --focus-ring: #FFFFFF;                   /* outline for keyboard users; keep it visible */
+  --hover-mix: #FFFFFF;                    /* mixed into the accent on hover;
+                                              white lightens it, black darkens it */
+  --toast-bg: #505053;                     /* short messages at the bottom of the window */
+  --toast-fg: #FFFFFF;                     /* their text */
+
+  /* ---- Accent ----
+   * Used for main buttons, the progress bar and the playing track. With dynamic_accent: yes
+   * these colors give way to the cover colors around the playing track, and stay in the
+   * sidebar and wherever nothing is playing. Always set the names ending in -default.
+   */
+
+  --accent-default: #F5A524;               /* the accent */
+  --on-accent-default: #0E0F11;            /* text and icons on top of the accent */
+  --glow-2-default: #6D3FD1;               /* second color of the background glow;
+                                              the first one is the accent */
+
+  /* ---- Opacities: numbers from 0 to 1 ----
+   * Set the glow ones to 0 for a flat look. Light themes look best at about half.
+   */
+
+  --glow-opacity: 0.22;                    /* background glow in the main window */
+  --glow-2-opacity: 0.2;                   /* its second color */
+  --glow-opacity-strong: 0.34;             /* the same two in Now Playing */
+  --glow-2-opacity-strong: 0.3;
+  --mini-glow-opacity: 0.3;                /* glow in the mini player */
+  --halo-opacity: 1;                       /* light around the album that is playing */
+  --halo-opacity-paused: 0.5;              /* the same while paused */
+  --backdrop-opacity: 0.6;                 /* blurred cover behind Now Playing */
+
+  /* Listening heatmap in Statistics: from quiet to busy hours. The busiest ones use the
+   * full accent, so keep these three rising. */
+  --heat-1-opacity: 0.22;
+  --heat-2-opacity: 0.45;
+  --heat-3-opacity: 0.7;
+}
+
+/*
+ * You can add your own CSS rules below, but the names of apollon's widgets may change between
+ * versions. The colors above are the safe way.
+ */

@@ -230,6 +230,8 @@ bieżącym krokiem i odhacz go po skończeniu.
   Test theme-contrast czyta wartości z plików (theme_file_token_color: #hex, rgb(),
   var(); color-mix nie) uzupełnione style.css; tokeny z alfą składa na window_bg.
   Zmiana wartości motywu = sprawdź jego tabelę (stderr testu, od najmniejszego zapasu).
+- Szablon dla użytkowników: themes/_template.css (komentarze po angielsku). Nowy token albo zmiana
+  wartości Ciemnego = popraw też szablon z opisem (test gtk-css porównuje go z ciemny.css).
 - Arkusze zrzutów motywów (ręcznie, nie meson test; zwykle wystarczy jeden motyw):
   ./build-rel/tests/theme_shots.exe
   <katalog> [ciemny jasny oled] — PrintWindow (platform_native_capture) daje OSTATNI

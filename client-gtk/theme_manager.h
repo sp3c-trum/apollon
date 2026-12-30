@@ -38,6 +38,9 @@ G_BEGIN_DECLS
 
 #define APOLLON_THEME_BUILTIN_DEFAULT "ciemny"
 #define APOLLON_THEME_AUTO "auto"
+/* Szablon do kopiowania w katalogu motywów (po angielsku, z opisem tokenów); nie ma go na liście.
+ */
+#define APOLLON_THEME_TEMPLATE "_template.css"
 
 #define APOLLON_THEME_ERROR (apollon_theme_error_quark())
 GQuark apollon_theme_error_quark(void);
@@ -95,6 +98,13 @@ int apollon_theme_manager_check(ApollonThemeManager *m, const char *id);
 
 /* Katalog własnych motywów; NULL = tylko wbudowane. */
 const char *apollon_theme_manager_get_dir(ApollonThemeManager *m);
+
+/*
+ * Zakłada katalog własnych motywów, gdy go nie ma, i wkłada szablon, gdy go tam brakuje;
+ * istniejącego pliku nie rusza. _new() robi to tylko dla nowego katalogu (usunięty szablon
+ * nie wraca przy każdym starcie), ustawienia przy „Otwórz folder motywów”.
+ */
+void apollon_theme_manager_put_template(ApollonThemeManager *m);
 
 /* Skan katalogu od nowa (robi to też monitor). */
 void apollon_theme_manager_rescan(ApollonThemeManager *m);
