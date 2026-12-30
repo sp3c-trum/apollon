@@ -211,7 +211,25 @@ static bool settled_bounds(GtkWidget *w, GtkWidget *win, graphene_rect_t *box)
     return true;
 }
 
-static void check_ring(run *r, GtkWindow *win, GtkWidget *focus, const char *screen,
+static bool is_active(void *w)
+{
+    return gtk_window_is_active(GTK_WINDOW(w));
+}
+
+/* Aktywne okno albo koniec testu (pominięty). */
+static void activate(GtkWindow *win)
+{
+    if (!is_active(win)) {
+        gtk_window_present(win);
+        if (!spin_until(is_active, win, 3000)) {
+            printf("test_focus: okno nie jest aktywne — pominięty\n");
+            exit(failed ? 1 : 77);
+        }
+    }
+}
+
+/* false = okno straciło aktywność, więc wynik nic nie znaczy. */
+static bool check_ring(run *r, GtkWindow *win, GtkWidget *focus, const char *screen,
                        const char *sig)
 {
     /* Pole tekstowe: fokus ma wewnętrzny GtkText, a obwódkę całe pole. */
@@ -220,18 +238,31 @@ static void check_ring(run *r, GtkWindow *win, GtkWidget *focus, const char *scr
     graphene_rect_t box;
     if (!settled_bounds(w, GTK_WIDGET(win), &box)) {
         CHECK(!"element z fokusem poza oknem");
-        return;
+        return true;
     }
-    gtk_window_set_focus_visible(win, TRUE);
-    spin_for(40);
-    image on = render(GTK_WIDGET(win));
-    gtk_window_set_focus_visible(win, FALSE);
-    spin_for(40);
-    image off = render(GTK_WIDGET(win));
-    gtk_window_set_focus_visible(win, TRUE);
+    /* Klatka z ASan bywa dłuższa niż 40 ms: brak pierścienia dopiero po próbach. */
+    enum { TRIES = 5, WAIT_MS = 40 };
+    image on = {0}, off = {0};
     int n = -1;
-    if (on.data != NULL && off.data != NULL && on.w == off.w && on.h == off.h)
-        n = text ? new_pixels(&on, NULL, &box, &accent) : new_pixels(&on, &off, &box, &ring);
+    for (int i = 1; i <= TRIES && n < RING_PIXELS; i++) {
+        g_free(on.data);
+        g_free(off.data);
+        gtk_window_set_focus_visible(win, TRUE);
+        spin_for(WAIT_MS * i);
+        on = render(GTK_WIDGET(win));
+        gtk_window_set_focus_visible(win, FALSE);
+        spin_for(WAIT_MS * i);
+        off = render(GTK_WIDGET(win));
+        gtk_window_set_focus_visible(win, TRUE);
+        n = -1;
+        if (on.data != NULL && off.data != NULL && on.w == off.w && on.h == off.h)
+            n = text ? new_pixels(&on, NULL, &box, &accent) : new_pixels(&on, &off, &box, &ring);
+    }
+    if (n < RING_PIXELS && !is_active(win)) {
+        g_free(on.data);
+        g_free(off.data);
+        return false;
+    }
     if (n < RING_PIXELS) {
         fprintf(stderr, "BRAK PIERŚCIENIA: %s, %s: %s (%d pikseli, %.0f×%.0f)\n", r->theme, screen,
                 sig, n, box.size.width, box.size.height);
@@ -242,11 +273,7 @@ static void check_ring(run *r, GtkWindow *win, GtkWidget *focus, const char *scr
     r->rings++;
     g_free(on.data);
     g_free(off.data);
-}
-
-static bool is_active(void *w)
-{
-    return gtk_window_is_active(GTK_WINDOW(w));
+    return true;
 }
 
 /* Strefa paska odtwarzania (0 okładka, 1 sterowanie, 2 prawa strona); -1 = poza paskiem. */
@@ -264,15 +291,9 @@ static int bar_zone(GtkWidget *w)
 }
 
 /* Tab od początku okna, aż wróci do pierwszego elementu. Zwraca liczbę kroków. */
-static int walk(run *r, GtkWindow *win, const char *screen)
+static int walk_once(run *r, GtkWindow *win, const char *screen, bool *lost)
 {
-    if (!is_active(win)) {
-        gtk_window_present(win);
-        if (!spin_until(is_active, win, 3000)) {
-            printf("test_focus: okno nie jest aktywne — pominięty\n");
-            exit(failed ? 1 : 77);
-        }
-    }
+    activate(win);
     gtk_window_set_focus(win, NULL);
     gtk_window_set_focus_visible(win, TRUE);
     GtkWidget *first = NULL, *previous = NULL;
@@ -282,6 +303,10 @@ static int walk(run *r, GtkWindow *win, const char *screen)
     for (; steps < MAX_STEPS; steps++) {
         g_signal_emit_by_name(win, "move-focus", GTK_DIR_TAB_FORWARD);
         spin_for(5);
+        if (!is_active(win)) {
+            *lost = true;
+            return steps;
+        }
         GtkWidget *focus = gtk_window_get_focus(win);
         if (focus == NULL || (focus == first && steps > 0)) {
             back = true;
@@ -307,8 +332,14 @@ static int walk(run *r, GtkWindow *win, const char *screen)
         }
         zone = MAX(z, zone);
         previous = focus;
-        if (g_hash_table_add(r->seen, g_strdup(sig)))
-            check_ring(r, win, focus, screen, sig);
+        if (!g_hash_table_contains(r->seen, sig)) {
+            if (!check_ring(r, win, focus, screen, sig)) {
+                *lost = true;
+                g_free(sig);
+                return steps;
+            }
+            g_hash_table_add(r->seen, g_strdup(sig));
+        }
         g_free(sig);
     }
     if (!back) {
@@ -316,6 +347,21 @@ static int walk(run *r, GtkWindow *win, const char *screen)
         failed = 1;
     }
     return steps;
+}
+
+/* Inne okno zabrało aktywność w trakcie: przejście od nowa. */
+static int walk(run *r, GtkWindow *win, const char *screen)
+{
+    enum { TRIES = 5 };
+    for (int i = 0; i < TRIES; i++) {
+        bool lost = false;
+        const int steps = walk_once(r, win, screen, &lost);
+        if (!lost)
+            return steps;
+        fprintf(stderr, "%s, %s: okno straciło aktywność, od nowa\n", r->theme, screen);
+    }
+    printf("test_focus: inne okna zabierają aktywność — pominięty\n");
+    exit(failed ? 1 : 77);
 }
 
 /* ---- scena -------------------------------------------------------------------- */
@@ -391,7 +437,10 @@ static void test_theme(scene *sc, run *r)
     for (size_t i = 0; i < G_N_ELEMENTS(views); i++) {
         CHECK(apollon_window_set_view(win, views[i].view));
         spin_for(150);
-        CHECK(walk(r, w, views[i].label) >= 8);
+        const int steps = walk(r, w, views[i].label);
+        if (steps < 8)
+            fprintf(stderr, "%s, %s: tylko %d przystanków\n", r->theme, views[i].label, steps);
+        CHECK(steps >= 8);
         /* Tab przez panel boczny nie może przełączyć widoku. */
         CHECK(g_strcmp0(apollon_window_get_view(win), views[i].view) == 0);
     }

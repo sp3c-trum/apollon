@@ -5,10 +5,39 @@
 
 #include <glib.h>
 
+/* ASCII: NFKC nic nie zmienia, a casefold to małe litery. NULL = są inne znaki. */
+static char *ascii_key(const char *text)
+{
+    const size_t len = strlen(text);
+    char *key = g_malloc(len + 1);
+    size_t n = 0;
+    bool space = false;
+    for (size_t i = 0; i < len; i++) {
+        const guchar c = (guchar)text[i];
+        if (c >= 0x80) {
+            g_free(key);
+            return NULL;
+        }
+        if (g_unichar_isspace(c)) {
+            space = n > 0;
+            continue;
+        }
+        if (space)
+            key[n++] = ' ';
+        space = false;
+        key[n++] = g_ascii_tolower((gchar)c);
+    }
+    key[n] = '\0';
+    return key;
+}
+
 char *identity_key(const char *text)
 {
     if (text == NULL)
         return NULL;
+    char *ascii = ascii_key(text);
+    if (ascii != NULL)
+        return ascii;
 
     char *valid = g_utf8_make_valid(text, -1);
     char *compat = g_utf8_normalize(valid, -1, G_NORMALIZE_NFKC);

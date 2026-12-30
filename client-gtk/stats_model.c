@@ -83,15 +83,16 @@ static void item_update(ApollonStatsItem *it, const stats_item *d, guint rank)
 {
     stats_item *o = &it->data;
     if (it->rank == rank && o->plays == d->plays && o->listened_ms == d->listened_ms &&
-        o->library_id == d->library_id && g_strcmp0(o->title, d->title) == 0 &&
-        g_strcmp0(o->artist, d->artist) == 0 && g_strcmp0(o->uri, d->uri) == 0 &&
-        g_strcmp0(o->cover, d->cover) == 0)
+        o->library_id == d->library_id && o->first_day == d->first_day &&
+        g_strcmp0(o->title, d->title) == 0 && g_strcmp0(o->artist, d->artist) == 0 &&
+        g_strcmp0(o->uri, d->uri) == 0 && g_strcmp0(o->cover, d->cover) == 0)
         return;
     const stats_item copy = {.title = g_strdup(d->title),
                              .artist = g_strdup(d->artist),
                              .plays = d->plays,
                              .listened_ms = d->listened_ms,
                              .library_id = d->library_id,
+                             .first_day = d->first_day,
                              .uri = g_strdup(d->uri),
                              .cover = g_strdup(d->cover)};
     data_clear(o);
@@ -152,7 +153,8 @@ struct _ApollonStats {
     gboolean active;
     guint serial;
     gboolean pending;
-    gboolean reorder; /* najbliższy wynik ustala kolejność rankingów */
+    gboolean found_pending, found_reorder; /* odkrycia z raportu czekają na show_found */
+    gboolean reorder;                      /* najbliższy wynik ustala kolejność rankingów */
     int error;
     stats_report *report;
     stats_period query_period;
@@ -162,6 +164,7 @@ struct _ApollonStats {
     gint64 asked_at; /* µs: ostatnie zapytanie */
 
     GListStore *tracks, *albums, *artists;
+    GListStore *found_tracks, *found_artists;
 };
 
 enum { SIGNAL_RESULTS, N_SIGNALS };
@@ -357,6 +360,8 @@ void apollon_stats_deliver(ApollonStats *self, guint serial, stats_report *repor
          report != NULL ? report->album_count : 0, reorder);
     fill(self->artists, report != NULL ? report->artists : NULL,
          report != NULL ? report->artist_count : 0, reorder);
+    self->found_pending = TRUE;
+    self->found_reorder = self->found_reorder || reorder;
     g_signal_emit(self, signals[SIGNAL_RESULTS], 0, serial);
 }
 
@@ -516,6 +521,38 @@ GListModel *apollon_stats_get_artists(ApollonStats *self)
     return G_LIST_MODEL(self->artists);
 }
 
+gboolean apollon_stats_is_found_pending(ApollonStats *self)
+{
+    g_return_val_if_fail(APOLLON_IS_STATS(self), FALSE);
+    return self->found_pending;
+}
+
+void apollon_stats_show_found(ApollonStats *self)
+{
+    g_return_if_fail(APOLLON_IS_STATS(self));
+    if (!self->found_pending)
+        return;
+    const stats_report *r = apollon_stats_get_report(self);
+    const gboolean reorder = self->found_reorder;
+    self->found_pending = self->found_reorder = FALSE;
+    fill(self->found_tracks, r != NULL ? r->found_tracks : NULL,
+         r != NULL ? r->found_track_count : 0, reorder);
+    fill(self->found_artists, r != NULL ? r->found_artists : NULL,
+         r != NULL ? r->found_artist_count : 0, reorder);
+}
+
+GListModel *apollon_stats_get_found_tracks(ApollonStats *self)
+{
+    g_return_val_if_fail(APOLLON_IS_STATS(self), NULL);
+    return G_LIST_MODEL(self->found_tracks);
+}
+
+GListModel *apollon_stats_get_found_artists(ApollonStats *self)
+{
+    g_return_val_if_fail(APOLLON_IS_STATS(self), NULL);
+    return G_LIST_MODEL(self->found_artists);
+}
+
 void apollon_stats_set_runner(ApollonStats *self, apollon_stats_start_fn start, gpointer user)
 {
     g_return_if_fail(APOLLON_IS_STATS(self));
@@ -560,6 +597,8 @@ static void apollon_stats_finalize(GObject *object)
     g_object_unref(self->tracks);
     g_object_unref(self->albums);
     g_object_unref(self->artists);
+    g_object_unref(self->found_tracks);
+    g_object_unref(self->found_artists);
     G_OBJECT_CLASS(apollon_stats_parent_class)->finalize(object);
 }
 
@@ -583,6 +622,8 @@ static void apollon_stats_init(ApollonStats *self)
     self->tracks = g_list_store_new(APOLLON_TYPE_STATS_ITEM);
     self->albums = g_list_store_new(APOLLON_TYPE_STATS_ITEM);
     self->artists = g_list_store_new(APOLLON_TYPE_STATS_ITEM);
+    self->found_tracks = g_list_store_new(APOLLON_TYPE_STATS_ITEM);
+    self->found_artists = g_list_store_new(APOLLON_TYPE_STATS_ITEM);
     update_range(self);
 }
 

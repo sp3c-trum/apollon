@@ -107,8 +107,8 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
 - [x] 1. Moduł zapytań statystycznych z testami na wygenerowanej historii: łączny czas słuchania, top utwory, albumy i wykonawcy, w dowolnym okresie (tydzień, miesiąc, rok, cały czas). (common/stats, `apollonctl stats`, tests/gen_plays; definicje: DATABASE.md „Statystyki”.)
 - [x] 2. Widok „Statystyki” w GUI: wybór okresu, liczniki, rankingi z okładkami, wykres czasu słuchania w kolejnych dniach. (client-gtk/stats_view, stats_model, stats_logic, bar_chart; DESIGN.md §7 „Statystyki”.)
-- [ ] 3. Mapa nawyków: w które dni tygodnia i o których godzinach słuchasz najwięcej.
-- [ ] 4. Odkrycia: utwory i wykonawcy słuchani po raz pierwszy w danym okresie, najdłuższa seria dni ze słuchaniem.
+- [x] 3. Mapa nawyków: w które dni tygodnia i o których godzinach słuchasz najwięcej. (common/stats, client-gtk/heatmap; DESIGN.md §6 „Mapa nawyków”.)
+- [x] 4. Odkrycia: utwory i wykonawcy słuchani po raz pierwszy w danym okresie, najdłuższa seria dni ze słuchaniem. (Definicje: DATABASE.md „Statystyki”.)
 - [ ] 5. Podsumowanie roku: animowany ciąg kart w stylu Wrapped, z możliwością zapisania kart jako obrazów PNG.
 - [ ] 6. Eksport statystyk i historii do JSON i CSV z okna ustawień.
 - [ ] 7. Opcjonalnie: import historii ze Spotify (plik „Extended streaming history” z ustawień prywatności Spotify), dopasowanie do utworów z biblioteki po tytule i wykonawcy; wiersze bez dopasowania zostają z samymi tagami.

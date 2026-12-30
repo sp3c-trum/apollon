@@ -11,7 +11,8 @@
  *  5. odświeżenie po końcu utworu: nowe liczby, ta sama kolejność rankingu;
  *     po powrocie do widoku kolejność nowa; niewidoczny widok nie pyta;
  *  6. wykres: słupki w granicach, dymek całej kolumny, klawiatura;
- *  7. wąski widok (< 760 px).
+ *  7. mapa nawyków (granice, dymek, klawiatura, poziomy), serie i odkrycia;
+ *  8. wąski widok (< 760 px).
  * APOLLON_TEST_STATS_PNG=<plik>: zrzut wąskiego widoku.
  * Z --perf (suite „perf”) tylko czas zmiany okresu. Bez ekranu: SKIP.
  */
@@ -124,7 +125,13 @@ static bool library_idle(void *lib)
 static bool settled(void *data)
 {
     ctx *c = data;
-    return !apollon_stats_is_pending(c->model);
+    return !apollon_stats_is_pending(c->model) && !apollon_stats_is_found_pending(c->model);
+}
+
+/* Odkrycia wchodzą klatkę po reszcie. */
+static bool found_shown(void *model)
+{
+    return !apollon_stats_is_found_pending(model);
 }
 
 static bool wait_results(ctx *c)
@@ -201,6 +208,42 @@ static bool ranking_is(GListModel *m, const stats_item *items, size_t n)
     return ok;
 }
 
+/* Mapa, serie i odkrycia = raport. */
+static bool extras_are(ctx *c, const stats_report *r)
+{
+    bool ok = false;
+    CHECK(spin_until(found_shown, c->model, 5000));
+    ApollonHeatmap *map = apollon_stats_view_get_heatmap(c->view);
+    int64_t max = 0;
+    for (int i = 0; i < 7 * 24; i++)
+        max = MAX(max, r->hours[i / 24][i % 24]);
+    for (int i = 0; i < 7 * 24; i++)
+        CHECK(apollon_heatmap_get_level(map, (guint)i) ==
+              stats_logic_heat_level(r->hours[i / 24][i % 24], max));
+    const stats_streak *const streaks[] = {[APOLLON_STREAK_PERIOD] = &r->longest,
+                                           [APOLLON_STREAK_EVER] = &r->longest_ever,
+                                           [APOLLON_STREAK_CURRENT] = &r->current_streak};
+    for (int i = 0; i < APOLLON_N_STREAKS; i++) {
+        char *want = stats_text_streak_days(streaks[i]);
+        const bool hidden = i == APOLLON_STREAK_PERIOD && r->range.all;
+        const bool same = text_is(apollon_stats_view_get_streak(c->view, (apollon_stats_streak)i),
+                                  hidden ? NULL : want);
+        g_free(want);
+        CHECK(same);
+    }
+    char *found = r->range.all ? NULL : stats_text_found(r, apollon_stats_get_today(c->model));
+    const bool same = text_is(apollon_stats_view_get_found_text(c->view), found);
+    g_free(found);
+    CHECK(same);
+    CHECK(ranking_is(apollon_stats_get_found_tracks(c->model), r->found_tracks,
+                     r->found_track_count));
+    CHECK(ranking_is(apollon_stats_get_found_artists(c->model), r->found_artists,
+                     r->found_artist_count));
+    ok = true;
+out:
+    return ok;
+}
+
 /* Wszystko w widoku = osobne stats_query dla zakresu okresu z dniem `at`. */
 static bool shows(ctx *c, stats_period p, int64_t at, guint bars)
 {
@@ -232,6 +275,7 @@ static bool shows(ctx *c, stats_period p, int64_t at, guint bars)
     CHECK(ranking_is(apollon_stats_get_tracks(c->model), r->tracks, r->track_count));
     CHECK(ranking_is(apollon_stats_get_albums(c->model), r->albums, r->album_count));
     CHECK(ranking_is(apollon_stats_get_artists(c->model), r->artists, r->artist_count));
+    CHECK(extras_are(c, r));
     ok = true;
 out:
     stats_report_free(r);
@@ -671,7 +715,114 @@ out:
     return;
 }
 
-/* ---- 7. wąski widok ---- */
+/* ---- 7. mapa nawyków i odkrycia ---- */
+
+static void test_habits(ctx *c)
+{
+    fprintf(stderr, "mapa nawyków i odkrycia\n");
+    ApollonHeatmap *map = apollon_stats_view_get_heatmap(c->view);
+    pick(c, STATS_ALL);
+    pick(c, STATS_MONTH);
+    GtkWidget *next = apollon_stats_view_get_arrow(c->view, 1);
+    for (int i = 0; i < 60 && gtk_widget_get_sensitive(next); i++)
+        click(next);
+    CHECK(wait_results(c));
+    CHECK(period_is(c, "grudzień 2026"));
+    spin_for(100);
+    const float w = (float)gtk_widget_get_width(GTK_WIDGET(map));
+    const float h = (float)gtk_widget_get_height(GTK_WIDGET(map));
+
+    /* Pola w granicach, bez nakładania; punkt w środku pola trafia w to pole. */
+    graphene_rect_t before = {0};
+    for (guint i = 0; i < 7 * 24; i++) {
+        graphene_rect_t r;
+        CHECK(apollon_heatmap_get_cell(map, i, &r));
+        CHECK(r.origin.x > 0 && r.origin.x + r.size.width <= w && r.origin.y + r.size.height < h);
+        CHECK(r.size.width >= 8 && r.size.height >= 8);
+        CHECK(i % 24 == 0 || r.origin.x >= before.origin.x + before.size.width + 1);
+        CHECK(apollon_heatmap_index_at(map, r.origin.x + r.size.width / 2,
+                                       r.origin.y + r.size.height / 2) == (int)i);
+        before = r;
+    }
+    CHECK(apollon_heatmap_index_at(map, 0, 5) == -1 &&
+          apollon_heatmap_index_at(map, w - 5, h) == -1);
+
+    /*
+     * Grudzień z poprzednich testów, czas UTC od 1:00 co 5 minut: poniedziałek 21. 9 ×,
+     * wtorek 22. 5 ×, środa 23. 10 × po 200 s, wszystko w godzinie 1.
+     */
+    CHECK(apollon_heatmap_get_level(map, 1) == 4 && apollon_heatmap_get_level(map, 24 + 1) == 2);
+    CHECK(apollon_heatmap_get_level(map, 48 + 1) == 4 && apollon_heatmap_get_level(map, 2) == 0);
+    CHECK(
+        text_is(apollon_heatmap_get_text(map, 48 + 1), "środa, 1:00–2:00 · 33 min w tym miesiącu"));
+    const char *whole = "Najczęściej słuchasz w środy w nocy · szczyt: środa, 1:00–2:00 (33 min)";
+    CHECK(text_is(apollon_stats_view_get_habits_text(c->view), whole));
+    /* Klawiatura: pierwszy klawisz wchodzi w siatkę, dalej strzałki, brzegi zatrzymują. */
+    apollon_heatmap_move(map, 0, 1);
+    CHECK(apollon_heatmap_get_active(map) == 0);
+    apollon_heatmap_move(map, 2, 1);
+    CHECK(apollon_heatmap_get_active(map) == 49);
+    CHECK(text_is(apollon_stats_view_get_habits_text(c->view),
+                  "środa, 1:00–2:00 · 33 min w tym miesiącu"));
+    apollon_heatmap_move(map, 99, 99);
+    CHECK(apollon_heatmap_get_active(map) == 7 * 24 - 1);
+
+    /* Trzy dni z rzędu do dzisiaj. */
+    CHECK(text_is(apollon_stats_view_get_streak(c->view, APOLLON_STREAK_PERIOD), "3 dni"));
+    CHECK(text_is(apollon_stats_view_get_streak(c->view, APOLLON_STREAK_CURRENT), "3 dni"));
+
+    /* „Usunięty” jest odkryciem grudnia, wyszarzonym i bez akcji. */
+    GtkListView *found = apollon_stats_view_get_found(c->view);
+    GListModel *model = apollon_stats_get_found_tracks(c->model);
+    ApollonStatsItem *it = g_list_model_get_item(model, 0);
+    CHECK(it != NULL);
+    const bool gone = g_strcmp0(apollon_stats_item_get(it)->title, "Usunięty") == 0;
+    g_object_unref(it);
+    CHECK(gone);
+    GtkWidget *row = row_at(found, 0);
+    CHECK(row != NULL && gtk_widget_has_css_class(gtk_widget_get_parent(row), "unavailable"));
+    CHECK(!context_menu_open(row, row, 1, 1));
+    g_clear_pointer(&c->played_uri, g_free);
+    g_signal_emit_by_name(found, "activate", 0u);
+    CHECK(c->played_uri == NULL);
+
+    /* Pierwszy rok historii: odkrycia z biblioteki grają i mają menu. */
+    pick(c, STATS_YEAR);
+    GtkWidget *prev = apollon_stats_view_get_arrow(c->view, -1);
+    CHECK(wait_results(c));
+    for (int i = 0; i < 10; i++)
+        click(prev);
+    CHECK(wait_results(c));
+    CHECK(strstr(apollon_stats_view_get_found_text(c->view), "historia zaczyna się") != NULL);
+    guint at = 0;
+    for (; at < g_list_model_get_n_items(model); at++) {
+        it = g_list_model_get_item(model, at);
+        const bool in = apollon_stats_item_get(it)->library_id > 0;
+        g_object_unref(it);
+        if (in)
+            break;
+    }
+    CHECK(at < g_list_model_get_n_items(model));
+    g_signal_emit_by_name(found, "activate", at);
+    CHECK(c->played_uri != NULL);
+    spin_for(100);
+    row = row_at(found, at);
+    CHECK(row != NULL && context_menu_open(row, row, 1, 1));
+    {
+        ApollonTrackActions *a = apollon_window_get_track_actions(c->win);
+        const track_target *t = apollon_track_actions_get_target(a);
+        CHECK(t != NULL && t->uris != NULL && g_strcmp0(t->uris[0], c->played_uri) == 0);
+        spin_for(100);
+        GtkPopover *pop = apollon_track_actions_get_popover(a);
+        if (pop != NULL)
+            gtk_popover_popdown(pop);
+        spin_for(200);
+    }
+out:
+    return;
+}
+
+/* ---- 8. wąski widok ---- */
 
 /* Sam widok w wąskim oknie (węższy niż próg 760 px): liczniki w dwóch kolumnach,
  * 365 słupków po ≥ 1 px, wszystko w granicach. */
@@ -706,6 +857,20 @@ static void test_narrow(ctx *c, ApollonLibrary *lib, cover_cache *covers, Apollo
         CHECK(r.size.width >= 1 && r.origin.x >= 0 && r.origin.x + r.size.width <= w);
     }
     CHECK(drawn > 100);
+    /* Tytuł w rankingu ma miejsce (jedna kolumna liczb). */
+    GtkWidget *row = row_at(apollon_stats_view_get_tracks(view), 0);
+    GPtrArray *texts = g_ptr_array_new();
+    if (row != NULL)
+        collect(row, GTK_TYPE_INSCRIPTION, texts);
+    const int title_width = texts->len > 0 ? gtk_widget_get_width(g_ptr_array_index(texts, 0)) : 0;
+    g_ptr_array_free(texts, TRUE);
+    CHECK(title_width >= 90);
+    ApollonHeatmap *map = apollon_stats_view_get_heatmap(view);
+    for (guint i = 0; i < 7 * 24; i++) {
+        graphene_rect_t r;
+        CHECK(apollon_heatmap_get_cell(map, i, &r));
+        CHECK(r.size.width >= 5 && r.origin.x + r.size.width <= w);
+    }
     if (g_getenv("APOLLON_TEST_STATS_PNG") != NULL) { /* do obejrzenia */
         GdkPaintable *p = gtk_widget_paintable_new(win);
         GtkSnapshot *s = gtk_snapshot_new();
@@ -850,8 +1015,8 @@ int main(int argc, char **argv)
     if (perf) {
         test_perf(&c);
     } else {
-        void (*const tests[])(ctx *) = {test_empty,   test_periods, test_fast,
-                                        test_outside, test_refresh, test_chart};
+        void (*const tests[])(ctx *) = {test_empty,   test_periods, test_fast,  test_outside,
+                                        test_refresh, test_chart,   test_habits};
         for (size_t i = 0; i < G_N_ELEMENTS(tests) && !failed; i++)
             tests[i](&c);
         if (!failed)

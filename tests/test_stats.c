@@ -265,6 +265,22 @@ static int test_artists(void)
         CHECK(ok);
     }
     CHECK(identity_primary_artist(NULL) == NULL && identity_key(NULL) == NULL);
+    /* Skrót dla ASCII daje to samo co pełna droga, którą wymusza „ą” na końcu. */
+    for (int c = 1; c < 128; c++) {
+        char *text = g_strdup_printf("  Ab %c%c  Z%cq", c, c, c);
+        char *longer = g_strconcat(text, "ą", NULL);
+        char *key = identity_key(text), *full = identity_key(longer);
+        char *expected = g_strconcat(key, "ą", NULL);
+        const bool same = strcmp(full, expected) == 0;
+        if (!same)
+            fprintf(stderr, "znak %d: \"%s\" / \"%s\"\n", c, expected, full);
+        g_free(text);
+        g_free(longer);
+        g_free(key);
+        g_free(full);
+        g_free(expected);
+        CHECK(same);
+    }
 out:
     return failed;
 }
@@ -543,6 +559,247 @@ out:
     return failed;
 }
 
+/* ---- mapa godzin --------------------------------------------------------- */
+
+static int64_t hours_sum(const stats_report *r)
+{
+    int64_t sum = 0;
+    for (int d = 0; d < 7; d++)
+        for (int h = 0; h < 24; h++)
+            sum += r->hours[d][h];
+    return sum;
+}
+
+/* Każdy wpis ma inny czas, więc suma w polu mówi, które do niego trafiły. */
+static int test_hours(void)
+{
+    int failed = 0;
+    char *path = NULL;
+    int64_t folder;
+    stats_report *r = NULL;
+    db *d = new_db("godziny.db", &path, &folder);
+    CHECK(d != NULL);
+#define H(off, mo, da, h, mi, s, ms)                                                               \
+    {                                                                                              \
+        at(off, 2026, mo, da, h, mi, s), off, "a", 0, "a", "x", NULL, NULL, ms, true               \
+    }
+    const entry rows[] = {
+        /* Środa 11.03: granice godziny 21; utwór z 21:59:59 należy w całości do 21. */
+        H(WINTER, 3, 11, 20, 59, 59, 1),
+        H(WINTER, 3, 11, 21, 0, 0, 2),
+        H(WINTER, 3, 11, 21, 59, 59, 4),
+        H(WINTER, 3, 11, 22, 0, 0, 8),
+        /* Przez północ: środa 23, nie czwartek 0. */
+        H(WINTER, 3, 11, 23, 59, 59, 16),
+        H(WINTER, 3, 12, 0, 0, 0, 32),
+        /* Ta sama środa 21:30 na zegarze w Tokio, w Nowym Jorku i w Indiach (+5:30). */
+        H(32400, 3, 11, 21, 30, 0, 64),
+        H(-18000, 3, 11, 21, 30, 0, 128),
+        H(19800, 3, 11, 21, 30, 0, 256),
+        /* Niedziela 29.03 nie ma godziny 2: po 1:59:59 zimą jest 3:00 latem. */
+        H(WINTER, 3, 29, 1, 59, 59, 512),
+        H(SUMMER, 3, 29, 3, 0, 0, 1024),
+        /* Niedziela 25.10: 2:30 latem i drugi raz 2:30 zimą, obie w godzinie 2. */
+        H(SUMMER, 10, 25, 2, 30, 0, 2048),
+        H(WINTER, 10, 25, 2, 30, 0, 4096),
+    };
+#undef H
+    for (size_t i = 0; i < G_N_ELEMENTS(rows); i++)
+        CHECK(play(d, &rows[i]));
+    /* Pominięty też jest czasem słuchania. */
+    CHECK(play(d, &(entry){at(WINTER, 2026, 3, 11, 21, 10, 0), WINTER, "a", 0, "a", "x", NULL, NULL,
+                           8192, false}));
+    r = query_period(path, STATS_YEAR, day(2026, 6, 1), STATS_NO_DAY);
+    CHECK(r != NULL);
+    CHECK(r->hours[2][20] == 1 && r->hours[2][21] == 2 + 4 + 64 + 128 + 256 + 8192);
+    CHECK(r->hours[2][22] == 8 && r->hours[2][23] == 16 && r->hours[3][0] == 32);
+    CHECK(r->hours[6][1] == 512 && r->hours[6][2] == 2048 + 4096 && r->hours[6][3] == 1024);
+    CHECK(hours_sum(r) == r->total.listened_ms);
+    stats_report_free(r);
+    /* Tylko okres: w marcu nie ma października. */
+    r = query_period(path, STATS_MONTH, day(2026, 3, 1), STATS_NO_DAY);
+    CHECK(r != NULL && r->hours[6][2] == 0 && hours_sum(r) == r->total.listened_ms);
+out:
+    stats_report_free(r);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
+/* ---- odkrycia ------------------------------------------------------------ */
+
+static const stats_item *found(const stats_item *items, size_t n, const char *title,
+                               const char *artist)
+{
+    for (size_t i = 0; i < n; i++)
+        if (g_strcmp0(items[i].title, title) == 0 && g_strcmp0(items[i].artist, artist) == 0)
+            return &items[i];
+    return NULL;
+}
+
+static int test_discoveries(void)
+{
+    int failed = 0;
+    char *path = NULL;
+    int64_t folder;
+    stats_report *r = NULL;
+    db *d = new_db("odkrycia.db", &path, &folder);
+    CHECK(d != NULL);
+    const int64_t moved = put(d, folder, &(lib){"nowe/m", "Żółw", "Ławka", "P", NULL, NULL, 0});
+    const int64_t tagged = put(d, folder, &(lib){"t", "Nowy tytuł", "Nowa", "T", NULL, NULL, 0});
+    const int64_t same = put(d, folder, &(lib){"s", "Stały", "Dawny", "S", NULL, NULL, 0});
+    const int64_t fresh = put(d, folder, &(lib){"f", "Świeży", "Dawny", "F", NULL, NULL, 0});
+    const int64_t debut = put(d, folder, &(lib){"d", "Debiut", "Debiutant", "D", NULL, NULL, 0});
+    CHECK(moved > 0 && tagged > 0 && same > 0 && fresh > 0 && debut > 0);
+#define P(mo, da, name, id, title, artist, ok)                                                     \
+    {                                                                                              \
+        at(WINTER, 2026, mo, da, 12, 0, 0), WINTER, name, id, title, artist, NULL, NULL, 60000, ok \
+    }
+    const entry rows[] = {
+        /* Styczeń, dwa miesiące przed badanym marcem (poza poprzednim okresem). */
+        P(1, 5, "stare/m", 0, "ŻÓŁW", "ławka", true),       /* plik przeniesiony, wielkość liter */
+        P(1, 5, "t", tagged, "Stary tytuł", "Stara", true), /* potem zmienione tagi */
+        P(1, 5, "s", same, "Stały", "Dawny", true),
+        P(1, 5, "d", debut, "Debiut", "Debiutant", false), /* tylko pominięty: to nie słuchanie */
+        P(1, 6, "x", 0, "Poza", "Obcy feat. Ktoś", true),
+        /* Luty: poprzedni okres. */
+        P(2, 20, "l", 0, "Lutowy", "Luty", true),
+        /* Marzec. */
+        P(3, 2, "nowe/m", moved, "Żółw", "Ławka", true),
+        P(3, 2, "t", tagged, "Nowy tytuł", "Nowa", true),
+        P(3, 2, "s", same, "Stały", "Dawny", true),
+        P(3, 9, "f", fresh, "Świeży", "Dawny", true),
+        P(3, 4, "f", fresh, "Świeży", "Dawny", true),
+        P(3, 7, "d", debut, "Debiut", "Debiutant", true),
+        P(3, 8, "x2", 0, "Inna", "OBCY", true), /* wykonawca znany, utwór nowy */
+        P(3, 8, "l", 0, "Lutowy", "Luty", true),
+        P(3, 8, "z", 0, "Zerwany", "Nikt", false), /* w okresie też tylko pominięty */
+        /* Kwiecień: późniejsze słuchanie nie odbiera marcowi odkrycia. */
+        P(4, 1, "f", fresh, "Świeży", "Dawny", true),
+    };
+    for (size_t i = 0; i < G_N_ELEMENTS(rows); i++)
+        CHECK(play(d, &rows[i]));
+#undef P
+    r = query_period(path, STATS_MONTH, day(2026, 3, 1), STATS_NO_DAY);
+    CHECK(r != NULL && r->track_count == 7);
+    CHECK(r->new_tracks == 3 && r->found_track_count == 3);
+    const stats_item *it = found(r->found_tracks, 3, "Świeży", "Dawny");
+    CHECK(it == &r->found_tracks[0] && it->plays == 2 && it->library_id == fresh);
+    CHECK(it->first_day == day(2026, 3, 4)); /* pierwszy dzień, nie pierwszy wpis w bazie */
+    CHECK(found(r->found_tracks, 3, "Debiut", "Debiutant") != NULL);
+    CHECK(found(r->found_tracks, 3, "Inna", "OBCY") != NULL);
+    /* „Nowa” to przemianowana „Stara” (ten sam plik), „OBCY” był w styczniu z gościem. */
+    CHECK(r->new_artists == 1 && r->found_artist_count == 1);
+    CHECK(g_strcmp0(r->found_artists[0].artist, "Debiutant") == 0);
+    stats_report_free(r);
+
+    /* W kwietniu „Świeży” jest pierwszy raz w okresie, ale nie w historii. */
+    r = query_period(path, STATS_MONTH, day(2026, 4, 1), STATS_NO_DAY);
+    CHECK(r != NULL && r->total.tracks == 1 && r->new_tracks == 0 && r->new_artists == 0);
+    stats_report_free(r);
+    /* Limit skraca listę, nie liczbę. */
+    r = query(path, (stats_range){day(2026, 3, 1), day(2026, 4, 1), false}, STATS_NO_DAY, 1);
+    CHECK(r != NULL && r->new_tracks == 3 && r->found_track_count == 1);
+    stats_report_free(r);
+    /* Rok z początkiem historii: nowe jest wszystko; „cały czas”: nie ma „przedtem”. */
+    r = query_period(path, STATS_YEAR, day(2026, 3, 1), STATS_NO_DAY);
+    CHECK(r != NULL && r->new_tracks == r->total.tracks && r->new_artists == r->total.artists);
+    stats_report_free(r);
+    r = query_period(path, STATS_ALL, 0, STATS_NO_DAY);
+    CHECK(r != NULL && r->new_tracks == 0 && r->found_track_count == 0 && r->found_tracks == NULL);
+    stats_report_free(r);
+
+    /* Usunięty z biblioteki po styczniu: dalej ten sam utwór, tym razem po tagach. */
+    CHECK(db_track_remove(d, "local:C:/M/s.flac") == DB_OK);
+    r = query_period(path, STATS_MONTH, day(2026, 3, 1), STATS_NO_DAY);
+    CHECK(r != NULL && r->new_tracks == 3 && found(r->found_tracks, 3, "Stały", "Dawny") == NULL);
+out:
+    stats_report_free(r);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
+/* ---- serie --------------------------------------------------------------- */
+
+static bool streak_is(const stats_streak *s, int64_t from, int64_t to, const char *what)
+{
+    if (s->from_day == from && s->to_day == to)
+        return true;
+    fprintf(stderr, "seria %s: [%lld, %lld), oczekiwano [%lld, %lld)\n", what,
+            (long long)s->from_day, (long long)s->to_day, (long long)from, (long long)to);
+    return false;
+}
+
+static bool play_at(db *d, int offset, int y, int mo, int da, int h, bool counted)
+{
+    return play(d, &(entry){at(offset, y, mo, da, h, 50, 0), offset, "a", 0, "a", "x", NULL, NULL,
+                            1200000, counted});
+}
+
+static int test_streaks(void)
+{
+    int failed = 0;
+    char *path = NULL;
+    int64_t folder;
+    stats_report *r = NULL;
+    db *d = new_db("serie.db", &path, &folder);
+    CHECK(d != NULL);
+    r = query_period(path, STATS_YEAR, day(2026, 1, 1), day(2026, 1, 5));
+    CHECK(r != NULL && streak_is(&r->longest, 0, 0, "pusta") &&
+          streak_is(&r->longest_ever, 0, 0, "pusta") &&
+          streak_is(&r->current_streak, 0, 0, "pusta"));
+    stats_report_free(r);
+    r = NULL;
+
+    /* 28.12.2025 – 3.01.2026 (7 dni przez nowy rok); w środku różne pory dnia. */
+    for (int i = 0; i < 4; i++)
+        CHECK(play_at(d, WINTER, 2025, 12, 28 + i, 8 + i, true));
+    for (int i = 0; i < 3; i++)
+        CHECK(play_at(d, WINTER, 2026, 1, 1 + i, 20, true));
+    /* 4.01: tylko pominięcie, więc przerwa; 5–6.01 i 23:50 trwające przez północ na 7.01. */
+    CHECK(play_at(d, WINTER, 2026, 1, 4, 12, false));
+    CHECK(play_at(d, WINTER, 2026, 1, 5, 12, true) && play_at(d, WINTER, 2026, 1, 6, 23, true));
+    /* 27–30.03: przez zmianę czasu (29.03 ma 23 h), z wpisem tuż po północy latem. */
+    CHECK(play_at(d, WINTER, 2026, 3, 27, 23, true) && play_at(d, WINTER, 2026, 3, 28, 23, true));
+    CHECK(play_at(d, SUMMER, 2026, 3, 29, 23, true) && play_at(d, SUMMER, 2026, 3, 30, 0, true));
+
+    r = query_period(path, STATS_YEAR, day(2026, 2, 1), day(2026, 3, 30));
+    CHECK(r != NULL && r->total.days == 3 + 2 + 4);
+    CHECK(streak_is(&r->longest, day(2026, 3, 27), day(2026, 3, 31), "w roku"));
+    CHECK(streak_is(&r->longest_ever, day(2025, 12, 28), day(2026, 1, 4), "ogółem"));
+    CHECK(streak_is(&r->current_streak, day(2026, 3, 27), day(2026, 3, 31), "do dziś"));
+    stats_report_free(r);
+    /* Wczoraj ostatni dzień: seria trwa. Przedwczoraj: już nie. */
+    r = query_period(path, STATS_MONTH, day(2026, 1, 1), day(2026, 3, 31));
+    CHECK(r != NULL &&
+          streak_is(&r->current_streak, day(2026, 3, 27), day(2026, 3, 31), "wczoraj"));
+    /* Okres ucina serię: ze stycznia zostają 1–3. */
+    CHECK(streak_is(&r->longest, day(2026, 1, 1), day(2026, 1, 4), "w styczniu"));
+    stats_report_free(r);
+    r = query_period(path, STATS_MONTH, day(2026, 1, 1), day(2026, 4, 1));
+    CHECK(r != NULL && streak_is(&r->current_streak, 0, 0, "przerwana"));
+    stats_report_free(r);
+    /* Po północy z 6 na 7.01 nic się nie zaczęło: 7.01 to nadal „wczoraj”, 8.01 koniec. */
+    r = query_period(path, STATS_WEEK, day(2026, 1, 7), day(2026, 1, 7));
+    CHECK(r != NULL && streak_is(&r->current_streak, day(2026, 1, 5), day(2026, 1, 7), "7.01"));
+    CHECK(streak_is(&r->longest, day(2026, 1, 5), day(2026, 1, 7), "w tygodniu"));
+    stats_report_free(r);
+    r = query_period(path, STATS_WEEK, day(2026, 1, 7), day(2026, 1, 8));
+    CHECK(r != NULL && streak_is(&r->current_streak, 0, 0, "8.01"));
+    stats_report_free(r);
+    /* Remis (po 2 dni): późniejsza. */
+    CHECK(play_at(d, WINTER, 2026, 1, 10, 9, true) && play_at(d, WINTER, 2026, 1, 11, 9, true));
+    r = query(path, (stats_range){day(2026, 1, 4), day(2026, 2, 1), false}, STATS_NO_DAY, 0);
+    CHECK(r != NULL && streak_is(&r->longest, day(2026, 1, 10), day(2026, 1, 12), "remis"));
+    CHECK(streak_is(&r->current_streak, 0, 0, "bez dzisiaj"));
+out:
+    stats_report_free(r);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
 static int test_empty(void)
 {
     int failed = 0;
@@ -648,7 +905,7 @@ static bool totals_are(db *d, int64_t from, int64_t to, const stats_summary *s)
         {"COUNT(DISTINCT CASE WHEN counted THEN uri END)", s->tracks},
         {"COUNT(DISTINCT CASE WHEN counted THEN lower(artist) || album END)", s->albums},
         {"COUNT(DISTINCT CASE WHEN counted THEN lower(artist) END)", s->artists},
-        {"COUNT(DISTINCT (started_at + utc_offset_s) / 86400)", s->days},
+        {"COUNT(DISTINCT CASE WHEN counted THEN (started_at + utc_offset_s) / 86400 END)", s->days},
     };
     for (size_t i = 0; i < G_N_ELEMENTS(sums); i++) {
         char *sql = g_strdup_printf("SELECT %s FROM plays"
@@ -664,6 +921,64 @@ static bool totals_are(db *d, int64_t from, int64_t to, const stats_summary *s)
         }
     }
     return true;
+}
+
+static int64_t q_range(db *d, const char *format, const stats_range *r)
+{
+    char *from = g_strdup_printf("%lld", (long long)r->from_day);
+    char *to = g_strdup_printf("%lld", (long long)r->to_day);
+    GString *sql = g_string_new(format);
+    g_string_replace(sql, "$from", from, 0);
+    g_string_replace(sql, "$to", to, 0);
+    const int64_t value = q_int(d, sql->str);
+    g_string_free(sql, TRUE);
+    g_free(from);
+    g_free(to);
+    return value;
+}
+
+#define DAY_SQL "(started_at + utc_offset_s) / 86400"
+#define STREAK_SQL(where)                                                                          \
+    "SELECT COALESCE(MAX(n), 0) FROM (SELECT COUNT(*) n FROM (SELECT day,"                         \
+    " day - ROW_NUMBER() OVER (ORDER BY day) run FROM (SELECT DISTINCT " DAY_SQL                   \
+    " day FROM plays WHERE counted) " where ") GROUP BY run)"
+
+/* Godziny, odkrycia i serie wobec osobnego SQL. */
+static bool extras_are(db *d, const stats_report *r)
+{
+    for (int i = 0; i < 7 * 24; i += 5) {
+        char *sql = g_strdup_printf("SELECT COALESCE(SUM(listened_ms), 0) FROM plays WHERE " DAY_SQL
+                                    " >= $from AND " DAY_SQL " < $to AND strftime('%%w %%H',"
+                                    " started_at + utc_offset_s, 'unixepoch') = '%d %02d'",
+                                    (i / 24 + 1) % 7, i % 24);
+        const int64_t want = q_range(d, sql, &r->range);
+        g_free(sql);
+        if (want != r->hours[i / 24][i % 24]) {
+            fprintf(stderr, "dzień %d, godzina %d: %lld, SQL %lld\n", i / 24, i % 24,
+                    (long long)r->hours[i / 24][i % 24], (long long)want);
+            return false;
+        }
+    }
+    const int64_t tracks = q_range(d,
+                                   "SELECT COUNT(*) FROM (SELECT MIN(" DAY_SQL ") first FROM plays"
+                                   " WHERE counted GROUP BY uri) WHERE first >= $from"
+                                   " AND first < $to",
+                                   &r->range);
+    const int64_t artists = q_range(d,
+                                    "SELECT COUNT(*) FROM (SELECT MIN(" DAY_SQL ") first FROM plays"
+                                    " WHERE counted GROUP BY lower(artist)) WHERE first >= $from"
+                                    " AND first < $to",
+                                    &r->range);
+    const int64_t streak = q_range(d, STREAK_SQL("WHERE day >= $from AND day < $to"), &r->range);
+    const int64_t ever = q_int(d, STREAK_SQL(""));
+    const bool ok = (r->range.all || (tracks == r->new_tracks && artists == r->new_artists)) &&
+                    streak == r->longest.to_day - r->longest.from_day &&
+                    ever == r->longest_ever.to_day - r->longest_ever.from_day && ever > 1;
+    if (!ok)
+        fprintf(stderr, "SQL: nowe %lld/%lld (jest %lld/%lld), serie %lld/%lld\n",
+                (long long)tracks, (long long)artists, (long long)r->new_tracks,
+                (long long)r->new_artists, (long long)streak, (long long)ever);
+    return ok;
 }
 
 static int test_sql(void)
@@ -710,6 +1025,7 @@ static int test_sql(void)
             plays += r->days[i].plays;
         }
         CHECK(ms == r->total.listened_ms && plays == r->total.plays);
+        CHECK(extras_are(d, r));
         if (r->has_previous) {
             const int64_t length = r->range.to_day - r->range.from_day;
             const int64_t from = r->range.from_day;
@@ -821,8 +1137,9 @@ int main(int argc, char **argv)
     } tests[] = {
         {"daty i okresy", test_dates},         {"pierwszy wykonawca", test_artists},
         {"granice dni", test_boundaries},      {"ręczna historia", test_history},
-        {"tożsamość i remisy", test_identity}, {"pusto i błędy", test_empty},
-        {"zgodność z SQL", test_sql},
+        {"tożsamość i remisy", test_identity}, {"mapa godzin", test_hours},
+        {"odkrycia", test_discoveries},        {"serie", test_streaks},
+        {"pusto i błędy", test_empty},         {"zgodność z SQL", test_sql},
     };
     int failed = perf ? test_perf() : 0;
     for (size_t i = 0; !perf && failed == 0 && i < G_N_ELEMENTS(tests); i++) {

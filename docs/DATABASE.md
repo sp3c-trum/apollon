@@ -389,10 +389,10 @@ NULL` przeglądałby całą tabelę przy każdym usunięciu utworu) i `plays(cou
 po samym indeksie — GUI liczy z niej kolejność „Najczęściej słuchani” przy każdym
 odczycie biblioteki.
 
-### Statystyki (`common/stats.h`, M11.1)
+### Statystyki (`common/stats.h`, M11.1 i M11.3)
 
-Czytane z `plays` jednym przebiegiem w jednej migawce, bez własnych tabel i indeksów
-(wystarcza `plays(started_at)`). Definicje:
+Czytane z `plays` jednym przebiegiem **całej** tabeli w jednej migawce, bez własnych tabel
+i indeksów: odkrycia i serie i tak potrzebują całej historii. Definicje:
 
 - **Odsłuchanie** (`plays` w wynikach): wpis z `counted = 1`.
 - **Czas słuchania**: suma `listened_ms` **wszystkich** wpisów, także pominiętych i za
@@ -400,8 +400,9 @@ Czytane z `plays` jednym przebiegiem w jednej migawce, bez własnych tabel i ind
   dniach i rankingach.
 - **Rankingi** i liczby różnych utworów, albumów i wykonawców: tylko pozycje z co najmniej
   jednym odsłuchaniem. Kolejność: odsłuchania, czas, nazwa (po `search_fold()`).
-- **Dzień ze słuchaniem**: dzień z jakimkolwiek wpisem, także pominiętym (niezerowy słupek
-  na wykresie dni).
+- **Dzień ze słuchaniem**: dzień z co najmniej jednym odsłuchaniem (`counted = 1`). Dzień
+  z samymi pominiętymi utworami ma słupek na wykresie dni, ale nie liczy się ani do liczby
+  dni, ani do serii. (W M11.1 wystarczał dowolny wpis.)
 - **Dzień** wpisu to `(started_at + utc_offset_s) / 86400`, czyli data na zegarze w chwili
   początku. Odtworzenie przez północ należy w całości do dnia, w którym się zaczęło.
 - **Okresy** są kalendarzowe: tydzień od poniedziałku do niedzieli, miesiąc, rok; „cały
@@ -410,6 +411,22 @@ Czytane z `plays` jednym przebiegiem w jednej migawce, bez własnych tabel i ind
   przed 1 marca, nie luty). Gdy okres trwa, po obu stronach liczą się tylko dni do
   dzisiejszego włącznie: w środę porównywane są poniedziałek–środa z obu tygodni. „Cały
   czas” nie ma porównania.
+- **Godzina** (mapa nawyków, 7 dni × 24 godziny) to godzina na tym samym zegarze: strefa
+  i czas letni z chwili odtworzenia, nie dzisiejsze. Cały wpis należy do godziny, w której
+  się zaczął, więc suma pól = czas słuchania okresu. Przy cofnięciu zegara obie godziny 2:00
+  trafiają do jednego pola, a pominięta przy zmianie na letni zostaje pusta.
+- **Odkrycie**: utwór albo wykonawca, którego **pierwsze odsłuchanie w całej historii** wypada
+  w okresie. Samo pominięcie wcześniej się nie liczy. Tożsamość jest ta sama co w rankingach,
+  więc zmiana tagów albo przeniesienie pliku nie robi z utworu odkrycia (obie naraz — tak,
+  bo nic go już nie łączy ze starymi wpisami). Wykonawca nie jest odkryciem także wtedy, gdy
+  któryś jego utwór z okresu był już słuchany pod innym wykonawcą (poprawiony tag). „Cały
+  czas” nie ma odkryć.
+- **Seria**: kolejne dni ze słuchaniem bez przerwy; jeden dzień przerwy ją kończy. Liczą się
+  daty, nie doby, więc zmiana czasu i przełom roku niczego nie zmieniają, a odtworzenie przez
+  północ daje tylko dzień początku. Lot przez linię zmiany daty może pominąć datę i przerwać
+  serię. Z równie długich wybierana jest późniejsza. Seria w okresie jest przycięta do
+  okresu, najdłuższa w historii i bieżąca nie. **Bieżąca** kończy się dziś albo wczoraj
+  (dzisiaj jeszcze można jej nie przerwać); inaczej jej nie ma.
 - Wszystkie wartości `source` liczą się razem.
 
 Tożsamość:
@@ -432,9 +449,14 @@ Kontrola ręczna (ten sam wynik co `apollonctl stats year`):
 
 ```sql
 SELECT SUM(listened_ms), SUM(counted), COUNT(*),
-       COUNT(DISTINCT (started_at + utc_offset_s) / 86400)
+       COUNT(DISTINCT CASE WHEN counted THEN (started_at + utc_offset_s) / 86400 END)
 FROM plays WHERE strftime('%Y', started_at + utc_offset_s, 'unixepoch') = '2026';
 ```
+
+**Dlaczego bez indeksu i tabeli „pierwszych odtworzeń”** (zmierzone w M11.3 na 150 000
+wpisów): sam odczyt całej tabeli to ok. 35 ms, z indeksem pokrywającym ok. 19 ms. Indeksy
+kosztowałyby 4,3–6,9 MB bazy i 10–40 % wolniejszy zapis odsłuchań, a tabela pomocnicza
+musiałaby odtwarzać w demonie reguły tożsamości, które zależą od bieżącej biblioteki.
 
 ### `playlists` — playlisty
 

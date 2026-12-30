@@ -55,7 +55,7 @@ role każdego tokenu: docs/DESIGN.md §2 (tabela). Najważniejsze grupy:
 | tekst | `--text`, `--text-strong`, `--text-2`, `--text-muted` |
 | sterowanie | `--play-bg`, `--play-bg-hover`, `--on-play`, `--slider-knob`, `--volume-fill`, `--fill-disabled`, `--on-cover`, `--focus-ring`, `--hover-mix`, `--toast-bg`, `--toast-fg` |
 | akcent | `--accent-default`, `--on-accent-default`, `--glow-2-default` |
-| krycia (liczby 0–1) | `--glow-opacity`, `--glow-2-opacity`, `--glow-opacity-strong`, `--glow-2-opacity-strong`, `--mini-glow-opacity`, `--halo-opacity`, `--halo-opacity-paused`, `--backdrop-opacity` |
+| krycia (liczby 0–1) | `--glow-opacity`, `--glow-2-opacity`, `--glow-opacity-strong`, `--glow-2-opacity-strong`, `--mini-glow-opacity`, `--halo-opacity`, `--halo-opacity-paused`, `--backdrop-opacity`, `--heat-1-opacity`, `--heat-2-opacity`, `--heat-3-opacity` |
 
 Akcent motywu ustawia się przez `--accent-default` (i `--on-accent-default`,
 `--glow-2-default`), nie `--accent`: `--accent` przy grającym utworze nadpisują kolory

@@ -1,8 +1,14 @@
 /*
- * Jeden przebieg po plays w zakresie dat. Wiersze o tych samych tagach
- * i utworze wpadają do jednego wariantu (tablica mieszająca), więc klucze
- * tożsamości, kosztowne dla Unicode, liczone są raz na wariant, nie na wiersz.
- * Potem warianty sumują się do utworów, albumów i wykonawców.
+ * Jeden przebieg po całej tabeli plays. Wiersze okresu i poprzedniego okresu
+ * o tych samych tagach i utworze wpadają do jednego wariantu (tablica
+ * mieszająca), więc klucze tożsamości, kosztowne dla Unicode, liczone są raz na
+ * wariant, nie na wiersz. Potem warianty sumują się do utworów, albumów
+ * i wykonawców.
+ *
+ * Z pozostałych wierszy potrzeba niewiele: dni ze słuchaniem (serie) i tego, co
+ * było słuchane przed okresem (odkrycia) — track_id i napis wykonawcy. Czytanie
+ * całej tabeli po kolei kosztuje ok. 0,2 µs na taki wiersz; indeks pokrywający
+ * byłby najwyżej 2× szybszy, a powiększałby bazę i każdy zapis.
  */
 #include "stats.h"
 
@@ -22,6 +28,9 @@ _Static_assert(STATS_OK == DB_READ_OK && STATS_ERR_INVAL == DB_READ_ERR_INVAL &&
 
 #define DAY_S INT64_C(86400)
 #define MAX_DAY INT64_C(2932897) /* 10000-01-01 */
+
+/* Mniejsze tracks.id mają bajt w tablicy zamiast wpisu w tablicy mieszającej. */
+#define SMALL_ID INT64_C(1000000)
 
 struct stats {
     sqlite3 *conn;
@@ -118,14 +127,16 @@ bool stats_change(int64_t now, int64_t before, double *percent)
 
 /* ---- zbieranie ----------------------------------------------------------- */
 
-/* Okres, jego część do porównania, poprzedni okres. */
-enum { CUR, CUT, PREV, BUCKETS };
+/* Okres, jego część do porównania, poprzedni okres, reszta historii przed okresem. */
+enum { CUR, CUT, PREV, OLD, BUCKETS };
 
 typedef struct {
     int64_t entries, plays, ms;
 } tally;
 
 enum { TITLE, ARTIST, ALBUM, ALBUM_ARTIST, URI, TEXTS };
+
+typedef struct entity entity;
 
 /* Wpisy o tym samym utworze biblioteki i tych samych tagach. */
 typedef struct {
@@ -134,7 +145,9 @@ typedef struct {
     int len[TEXTS];          /* -1 = NULL */
     guint hash;
     tally sum[BUCKETS];
-    int64_t last; /* najnowszy started_at w okresie */
+    int64_t last;      /* najnowszy started_at w okresie */
+    int64_t first_day; /* pierwsze odsłuchanie w okresie; STATS_NO_DAY = brak */
+    entity *track, *artist;
 } variant;
 
 typedef struct {
@@ -143,37 +156,56 @@ typedef struct {
 } spelling;
 
 /* Utwór, album albo wykonawca. */
-typedef struct {
-    char *key;
+struct entity {
+    const char *key; /* id_text albo owned_key */
+    char *owned_key; /* NULL dla utworu biblioteki */
+    char id_text[18];
     tally sum[BUCKETS];
-    GArray *spellings;   /* spelling; tylko z okresu */
+    /* Pisownie z okresu; prawie zawsze jest jedna, więc pierwsza leży w miejscu. */
+    spelling one;
+    guint spelling_count;
+    GArray *more;        /* spelling od drugiej; NULL = nie ma */
     int64_t track_id;    /* utwór: tracks.id; album i wykonawca: przykładowy utwór */
     int64_t track_plays; /* odsłuchania przykładowego utworu */
     const char *uri;     /* uri z historii (tytuł z nazwy pliku) */
     const spelling *name;
     char *fold; /* nazwa do sortowania, liczona dopiero przy remisie */
-} entity;
+    int64_t first_day;
+    bool fresh; /* odkrycie: przed okresem bez odsłuchania */
+};
 
 typedef struct {
     int64_t id;
-    char *title_key, *album_key;
+    char *title_key, *album; /* klucz albumu liczony tylko przy zgodnym tytule */
 } library_track;
 
 typedef struct {
     sqlite3 *conn;
     int rc;
     GStringChunk *strings;
-    GHashTable *variants;                  /* variant* → on sam */
-    GPtrArray *order;                      /* variant*, właściciel */
-    GHashTable *keys;                      /* napis z puli (po adresie) → klucz tożsamości */
-    GHashTable *primary;                   /* napis z puli → pierwszy wykonawca (z puli) */
-    GHashTable *tracks, *albums, *artists; /* klucz → entity* */
-    GHashTable *library;                   /* klucz wykonawcy → GArray library_track */
+    GHashTable *variants; /* variant* → on sam */
+    GPtrArray *order;     /* variant*, właściciel */
+    GPtrArray *latest;    /* [tracks.id] → ostatni wariant tego utworu; id poniżej SMALL_ID */
+    GHashTable *keys;     /* napis z puli (po adresie) → klucz tożsamości */
+    GHashTable *primary;  /* napis z puli → pierwszy wykonawca (z puli) */
+    GHashTable *tracks, *albums, *artists; /* zbiory entity*, właściciele */
+    /* Skróty do tych pozycji: */
+    GHashTable *names[3];     /* klucz tekstowy → entity* (utwory, albumy, wykonawcy) */
+    GHashTable *by_id;        /* tracks.id → entity* */
+    GHashTable *album_pairs;  /* text_pair */
+    GHashTable *artist_texts; /* napis z puli → entity* */
+    GHashTable *library;      /* klucz wykonawcy → GArray library_track */
     sqlite3_stmt *by_uri, *by_artist;
 
     int64_t base_day; /* dzień days[0] */
     size_t day_count;
     stats_day *days;
+
+    /* Sprzed okresu, spoza wariantów: tracks.id i napisy wykonawców (z puli). */
+    GHashTable *old_tracks, *old_artists; /* old_tracks: tylko id od SMALL_ID */
+    GByteArray *old_small;                /* [tracks.id] = 1, id poniżej SMALL_ID */
+    GByteArray *heard;                    /* [dzień] = 1: było odsłuchanie; cała historia */
+    int64_t hours[7][24];
 } collector;
 
 static guint hash_bytes(guint64 h, const char *p, int len)
@@ -190,6 +222,42 @@ static guint hash_bytes(guint64 h, const char *p, int len)
         memcpy(&w, p, (size_t)n);
     h = (h ^ w ^ ((guint64)(guint)len << 56)) * G_GUINT64_CONSTANT(0x9E3779B97F4A7C15);
     return (guint)(h ^ (h >> 32));
+}
+
+/* Napis z gotowym skrótem; tekst nie musi kończyć się zerem. */
+typedef struct {
+    const char *text;
+    int len;
+    guint hash;
+} text_key;
+
+static guint text_hash(gconstpointer p)
+{
+    return ((const text_key *)p)->hash;
+}
+
+static gboolean text_equal(gconstpointer a, gconstpointer b)
+{
+    const text_key *x = a, *y = b;
+    return x->len == y->len && memcmp(x->text, y->text, (size_t)x->len) == 0;
+}
+
+/* Dwa napisy z puli, porównywane po adresie. */
+typedef struct {
+    const char *owner, *album;
+    entity *e;
+} text_pair;
+
+static guint pair_hash(gconstpointer p)
+{
+    const text_pair *x = p;
+    return g_direct_hash(x->owner) * 31 + g_direct_hash(x->album);
+}
+
+static gboolean pair_equal(gconstpointer a, gconstpointer b)
+{
+    const text_pair *x = a, *y = b;
+    return x->owner == y->owner && x->album == y->album;
 }
 
 static guint variant_hash(gconstpointer p)
@@ -212,9 +280,10 @@ static gboolean variant_equal(gconstpointer a, gconstpointer b)
 static void entity_free(gpointer p)
 {
     entity *e = p;
-    g_free(e->key);
+    g_free(e->owned_key);
     g_free(e->fold);
-    g_array_unref(e->spellings);
+    if (e->more != NULL)
+        g_array_unref(e->more);
     g_free(e);
 }
 
@@ -222,7 +291,7 @@ static void library_track_clear(gpointer p)
 {
     library_track *t = p;
     g_free(t->title_key);
-    g_free(t->album_key);
+    g_free(t->album);
 }
 
 static void library_list_free(gpointer p)
@@ -237,12 +306,22 @@ static void collector_init(collector *c, sqlite3 *conn)
     c->strings = g_string_chunk_new(64 * 1024);
     c->variants = g_hash_table_new(variant_hash, variant_equal);
     c->order = g_ptr_array_new_with_free_func(g_free);
+    c->latest = g_ptr_array_new();
     c->keys = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
     c->primary = g_hash_table_new(g_direct_hash, g_direct_equal);
-    c->tracks = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, entity_free);
-    c->albums = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, entity_free);
-    c->artists = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, entity_free);
+    c->tracks = g_hash_table_new_full(g_direct_hash, g_direct_equal, entity_free, NULL);
+    c->albums = g_hash_table_new_full(g_direct_hash, g_direct_equal, entity_free, NULL);
+    c->artists = g_hash_table_new_full(g_direct_hash, g_direct_equal, entity_free, NULL);
+    for (size_t i = 0; i < G_N_ELEMENTS(c->names); i++)
+        c->names[i] = g_hash_table_new(g_str_hash, g_str_equal);
+    c->by_id = g_hash_table_new(g_direct_hash, g_direct_equal);
+    c->album_pairs = g_hash_table_new_full(pair_hash, pair_equal, g_free, NULL);
+    c->artist_texts = g_hash_table_new(g_direct_hash, g_direct_equal);
     c->library = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, library_list_free);
+    c->old_tracks = g_hash_table_new(g_direct_hash, g_direct_equal);
+    c->old_artists = g_hash_table_new_full(text_hash, text_equal, g_free, NULL);
+    c->old_small = g_byte_array_new();
+    c->heard = g_byte_array_new();
 }
 
 static void collector_clear(collector *c)
@@ -252,11 +331,21 @@ static void collector_clear(collector *c)
     g_hash_table_unref(c->variants);
     g_hash_table_unref(c->keys);
     g_hash_table_unref(c->primary);
+    for (size_t i = 0; i < G_N_ELEMENTS(c->names); i++)
+        g_hash_table_unref(c->names[i]);
+    g_hash_table_unref(c->by_id);
+    g_hash_table_unref(c->album_pairs);
+    g_hash_table_unref(c->artist_texts);
     g_hash_table_unref(c->tracks);
     g_hash_table_unref(c->albums);
     g_hash_table_unref(c->artists);
     g_hash_table_unref(c->library);
+    g_hash_table_unref(c->old_tracks);
+    g_hash_table_unref(c->old_artists);
+    g_byte_array_unref(c->old_small);
+    g_byte_array_unref(c->heard);
     g_ptr_array_unref(c->order);
+    g_ptr_array_unref(c->latest);
     g_string_chunk_free(c->strings);
     g_free(c->days);
 }
@@ -273,51 +362,82 @@ static bool in_range(const stats_range *r, int64_t day)
     return day >= r->from_day && day < r->to_day;
 }
 
-#define PLAYS_COLUMNS                                                                              \
-    "SELECT started_at, utc_offset_s, listened_ms, counted, track_id, title, artist, album,"       \
-    " album_artist, uri FROM plays"
+/* Potrzebna jest cała tabela, a przez indeks każdy wiersz byłby osobnym wyszukaniem. */
+static const char SQL_PLAYS[] =
+    "SELECT started_at, utc_offset_s, listened_ms, counted, track_id, title, artist, album,"
+    " album_artist, uri FROM plays NOT INDEXED";
+enum { COL_ARTIST = 6 };
 
-/* Zapas na przesunięcie strefy (−12 … +14 h): dokładną granicę daje dzień lokalny. */
-static const char SQL_PLAYS[] = PLAYS_COLUMNS " WHERE started_at >= ?1 AND started_at < ?2";
-static const char SQL_PLAYS_ALL[] = PLAYS_COLUMNS;
-
-static void add_row(collector *c, sqlite3_stmt *st, const stats_range ranges[BUCKETS])
+static void set_byte(GByteArray *bytes, int64_t i)
 {
-    const int64_t started = sqlite3_column_int64(st, 0);
-    const int64_t local = started + sqlite3_column_int(st, 1);
-    if (local < 0 || local / DAY_S >= MAX_DAY)
-        return; /* zegar komputera był zupełnie zły */
-    const int64_t day = local / DAY_S;
-    bool in[BUCKETS];
-    for (int i = 0; i < BUCKETS; i++)
-        in[i] = in_range(&ranges[i], day);
-    if (!in[CUR] && !in[PREV])
+    if (i >= bytes->len) {
+        const guint old = bytes->len;
+        const guint len = MAX((guint)i + 1, old * 2);
+        g_byte_array_set_size(bytes, len);
+        memset(bytes->data + old, 0, len - old);
+    }
+    bytes->data[i] = 1;
+}
+
+static bool has_byte(const GByteArray *bytes, int64_t i)
+{
+    return i >= 0 && i < bytes->len && bytes->data[i] != 0;
+}
+
+/* Odsłuchanie sprzed okresu, którego utwór wskazuje track_id. */
+static void mark_old(collector *c, sqlite3_stmt *st, int64_t track_id)
+{
+    if (track_id > 0 && track_id < SMALL_ID)
+        set_byte(c->old_small, track_id);
+    else
+        g_hash_table_add(c->old_tracks, GSIZE_TO_POINTER((gsize)track_id));
+    const char *artist = (const char *)sqlite3_column_text(st, COL_ARTIST);
+    if (artist == NULL)
         return;
+    text_key probe = {artist, sqlite3_column_bytes(st, COL_ARTIST), 0};
+    probe.hash = hash_bytes(0, artist, probe.len);
+    if (g_hash_table_contains(c->old_artists, &probe))
+        return;
+    text_key *key = g_memdup2(&probe, sizeof(probe));
+    key->text = g_string_chunk_insert_const(c->strings, artist);
+    g_hash_table_add(c->old_artists, key);
+}
 
-    const int64_t ms = sqlite3_column_int64(st, 2);
-    const tally one = {.entries = 1, .plays = sqlite3_column_int(st, 3) != 0, .ms = ms};
+static bool was_old(const collector *c, int64_t track_id)
+{
+    return has_byte(c->old_small, track_id) ||
+           g_hash_table_contains(c->old_tracks, GSIZE_TO_POINTER((gsize)track_id));
+}
 
-    stats_day *d = &c->days[day - c->base_day];
-    d->listened_ms += ms;
-    d->plays += one.plays;
-
+static variant *find_variant(collector *c, sqlite3_stmt *st, int64_t track_id)
+{
     variant probe;
     memset(&probe, 0, sizeof(probe));
-    probe.track_id = sqlite3_column_int64(st, 4);
-    guint64 h = (guint64)probe.track_id * G_GUINT64_CONSTANT(0xD6E8FEB86659FD93);
+    probe.first_day = STATS_NO_DAY;
+    probe.track_id = track_id;
     for (int i = 0; i < TEXTS; i++) {
         probe.len[i] = -1;
-        if (i == URI && probe.track_id != 0)
+        if (i == URI && track_id != 0)
             break;
         const char *t = (const char *)sqlite3_column_text(st, 5 + i);
         if (t != NULL) {
             probe.text[i] = t;
             probe.len[i] = sqlite3_column_bytes(st, 5 + i);
         }
-        h = (h << 7) ^ hash_bytes(h, t, probe.len[i]);
     }
-    probe.hash = (guint)(h ^ (h >> 32));
 
+    /* Tagi utworu rzadko się zmieniają: zwykle to ten sam wariant co ostatnio. */
+    const bool small = track_id > 0 && track_id < SMALL_ID;
+    if (small && track_id < c->latest->len) {
+        variant *last = g_ptr_array_index(c->latest, track_id);
+        if (last != NULL && variant_equal(last, &probe))
+            return last;
+    }
+
+    guint64 h = (guint64)track_id * G_GUINT64_CONSTANT(0xD6E8FEB86659FD93);
+    for (int i = 0; i < TEXTS; i++)
+        h = (h << 7) ^ hash_bytes(h, probe.text[i], probe.len[i]);
+    probe.hash = (guint)(h ^ (h >> 32));
     variant *v = g_hash_table_lookup(c->variants, &probe);
     if (v == NULL) {
         v = g_memdup2(&probe, sizeof(probe));
@@ -329,11 +449,55 @@ static void add_row(collector *c, sqlite3_stmt *st, const stats_range ranges[BUC
         g_ptr_array_add(c->order, v);
         g_hash_table_add(c->variants, v);
     }
+    if (small) {
+        if (track_id >= c->latest->len)
+            g_ptr_array_set_size(c->latest, MAX((int)track_id + 1, (int)c->latest->len * 2));
+        g_ptr_array_index(c->latest, track_id) = v;
+    }
+    return v;
+}
+
+static void add_row(collector *c, sqlite3_stmt *st, const stats_range ranges[BUCKETS])
+{
+    const int64_t started = sqlite3_column_int64(st, 0);
+    const int64_t local = started + sqlite3_column_int(st, 1);
+    if (local < 0 || local / DAY_S >= MAX_DAY)
+        return; /* zegar komputera był zupełnie zły */
+    const int64_t day = local / DAY_S;
+    const bool counted = sqlite3_column_int(st, 3) != 0;
+    if (counted)
+        set_byte(c->heard, day);
+    bool in[BUCKETS] = {false};
+    for (int i = CUR; i <= PREV; i++)
+        in[i] = in_range(&ranges[i], day);
+    in[OLD] = !in[PREV] && counted && day < ranges[CUR].from_day;
+    if (!in[CUR] && !in[PREV] && !in[OLD])
+        return;
+
+    const int64_t track_id = sqlite3_column_int64(st, 4);
+    if (in[OLD] && track_id != 0) {
+        mark_old(c, st, track_id);
+        return;
+    }
+
+    const int64_t ms = sqlite3_column_int64(st, 2);
+    const tally one = {.entries = 1, .plays = counted, .ms = ms};
+    if (!in[OLD]) {
+        stats_day *d = &c->days[day - c->base_day];
+        d->listened_ms += ms;
+        d->plays += one.plays;
+    }
+    if (in[CUR])
+        c->hours[stats_weekday(day)][local % DAY_S / 3600] += ms;
+
+    variant *v = find_variant(c, st, track_id);
     for (int i = 0; i < BUCKETS; i++)
         if (in[i])
             tally_add(&v->sum[i], &one);
     if (in[CUR])
         v->last = MAX(v->last, started);
+    if (in[CUR] && counted && (v->first_day == STATS_NO_DAY || day < v->first_day))
+        v->first_day = day;
 }
 
 static int prepare(sqlite3 *conn, const char *sql, sqlite3_stmt **st)
@@ -341,8 +505,8 @@ static int prepare(sqlite3 *conn, const char *sql, sqlite3_stmt **st)
     return db_read_map(sqlite3_prepare_v2(conn, sql, -1, st, NULL));
 }
 
-/* Czyta wpisy zakresu; ranges[CUR] obejmuje całość, ranges[PREV] bywa pusty. */
-static int read_plays(collector *c, const stats_range ranges[BUCKETS], bool all)
+/* ranges[PREV] bywa pusty. */
+static int read_plays(collector *c, const stats_range ranges[BUCKETS])
 {
     const bool prev = ranges[PREV].to_day > ranges[PREV].from_day;
     c->base_day = prev ? ranges[PREV].from_day : ranges[CUR].from_day;
@@ -352,11 +516,7 @@ static int read_plays(collector *c, const stats_range ranges[BUCKETS], bool all)
         c->days[i].day = c->base_day + (int64_t)i;
 
     sqlite3_stmt *st = NULL;
-    int rc = prepare(c->conn, all ? SQL_PLAYS_ALL : SQL_PLAYS, &st);
-    if (rc == STATS_OK && !all) {
-        sqlite3_bind_int64(st, 1, (c->base_day - 1) * DAY_S);
-        sqlite3_bind_int64(st, 2, (ranges[CUR].to_day + 1) * DAY_S);
-    }
+    int rc = prepare(c->conn, SQL_PLAYS, &st);
     int step = SQLITE_DONE;
     while (rc == STATS_OK && (step = sqlite3_step(st)) == SQLITE_ROW)
         add_row(c, st, ranges);
@@ -366,28 +526,51 @@ static int read_plays(collector *c, const stats_range ranges[BUCKETS], bool all)
     return rc;
 }
 
-/* Pierwszy i ostatni dzień lokalny z wpisem; pusty zakres, gdy ich nie ma. */
-static int find_extent(sqlite3 *conn, stats_range *range)
+/* Skrajny czas lokalny wpisu; -1 = brak wpisów o dobrym czasie. */
+static int extreme(sqlite3 *conn, const char *sql, int64_t *local)
 {
     sqlite3_stmt *st = NULL;
-    int rc = prepare(conn,
-                     "SELECT MIN(started_at + utc_offset_s), MAX(started_at + utc_offset_s)"
-                     " FROM plays WHERE started_at + utc_offset_s BETWEEN 0 AND ?1",
-                     &st);
-    range->from_day = range->to_day = 0;
+    int rc = prepare(conn, sql, &st);
+    *local = -1;
     if (rc == STATS_OK) {
         sqlite3_bind_int64(st, 1, MAX_DAY * DAY_S - 1);
         const int step = sqlite3_step(st);
-        if (step != SQLITE_ROW) {
+        if (step != SQLITE_ROW)
             rc = STATS_ERR_SQL;
-        } else if (sqlite3_column_type(st, 0) != SQLITE_NULL) {
-            range->from_day = sqlite3_column_int64(st, 0) / DAY_S;
-            range->to_day = sqlite3_column_int64(st, 1) / DAY_S + 1;
-        }
+        else if (sqlite3_column_type(st, 0) != SQLITE_NULL)
+            *local = sqlite3_column_int64(st, 0);
     }
     sqlite3_finalize(st);
     return rc;
 }
+
+/*
+ * Pierwszy i ostatni dzień lokalny z wpisem; pusty zakres, gdy ich nie ma. Strefy
+ * różnią się najwyżej o 26 h, więc wystarczą 2 dni przy końcach indeksu.
+ */
+#define LOCAL "started_at + utc_offset_s"
+static int find_extent(sqlite3 *conn, stats_range *range)
+{
+    int64_t first, last;
+    int rc = extreme(conn,
+                     "SELECT MIN(" LOCAL ") FROM plays WHERE " LOCAL " BETWEEN 0 AND ?1"
+                     " AND started_at <= 172800 + (SELECT started_at FROM plays"
+                     "  WHERE " LOCAL " BETWEEN 0 AND ?1 ORDER BY started_at LIMIT 1)",
+                     &first);
+    if (rc == STATS_OK)
+        rc = extreme(conn,
+                     "SELECT MAX(" LOCAL ") FROM plays WHERE " LOCAL " BETWEEN 0 AND ?1"
+                     " AND started_at >= -172800 + (SELECT started_at FROM plays"
+                     "  WHERE " LOCAL " BETWEEN 0 AND ?1 ORDER BY started_at DESC LIMIT 1)",
+                     &last);
+    range->from_day = range->to_day = 0;
+    if (rc == STATS_OK && first >= 0) {
+        range->from_day = first / DAY_S;
+        range->to_day = last / DAY_S + 1;
+    }
+    return rc;
+}
+#undef LOCAL
 
 /* Dzień najstarszego wpisu: sam indeks po started_at, bez przeglądu tabeli. */
 static int find_first(sqlite3 *conn, int64_t *day)
@@ -477,7 +660,7 @@ static GArray *library_of(collector *c, const char *artist)
         const library_track t = {
             .id = sqlite3_column_int64(c->by_artist, 0),
             .title_key = identity_key((const char *)sqlite3_column_text(c->by_artist, 1)),
-            .album_key = identity_key((const char *)sqlite3_column_text(c->by_artist, 2)),
+            .album = g_strdup((const char *)sqlite3_column_text(c->by_artist, 2)),
         };
         g_array_append_val(list, t);
     }
@@ -502,55 +685,111 @@ static int64_t track_by_tags(collector *c, const char *artist, const char *title
             continue;
         any = t->id;
         n_any++;
-        if (strcmp(t->album_key != NULL ? t->album_key : "", album) == 0) {
+        char *album_key = identity_key(t->album);
+        if (strcmp(album_key != NULL ? album_key : "", album) == 0) {
             exact = t->id;
             n_exact++;
         }
+        g_free(album_key);
     }
     return n_any == 1 ? any : n_exact == 1 ? exact : 0;
 }
 
-/* "t" i id szesnastkowo; ręcznie, bo printf na każdy utwór było widać w pomiarze. */
-static char *id_key(int64_t id)
+static entity *entity_new(GHashTable *table)
 {
-    char *key = g_malloc(18);
-    key[0] = 't';
-    for (int i = 0; i < 16; i++)
-        key[1 + i] = "0123456789abcdef"[((guint64)id >> (60 - 4 * i)) & 15];
-    key[17] = '\0';
-    return key;
+    entity *e = g_new0(entity, 1);
+    e->first_day = STATS_NO_DAY;
+    g_hash_table_add(table, e);
+    return e;
 }
 
-/* Wariant do pozycji o danym kluczu (przejmuje `key`). */
-static entity *entity_add(GHashTable *table, char *key, const variant *v, const char *title,
-                          const char *artist)
+/* Pozycja o kluczu tekstowym (przejmuje `key`). */
+static entity *entity_named(GHashTable *names, GHashTable *table, char *key)
 {
-    entity *e = g_hash_table_lookup(table, key);
-    if (e == NULL) {
-        e = g_new0(entity, 1);
-        e->key = key;
-        e->spellings = g_array_new(FALSE, FALSE, sizeof(spelling));
-        g_hash_table_insert(table, key, e);
-    } else {
+    entity *e = g_hash_table_lookup(names, key);
+    if (e != NULL) {
         g_free(key);
+        return e;
     }
+    e = entity_new(table);
+    e->key = e->owned_key = key;
+    g_hash_table_insert(names, key, e);
+    return e;
+}
+
+/* Utwór biblioteki; klucz to "t" i id szesnastkowo (kolejność przy pełnym remisie). */
+static entity *entity_track(collector *c, int64_t id)
+{
+    entity *e = g_hash_table_lookup(c->by_id, GSIZE_TO_POINTER((gsize)id));
+    if (e != NULL)
+        return e;
+    e = entity_new(c->tracks);
+    e->id_text[0] = 't';
+    for (int i = 0; i < 16; i++)
+        e->id_text[1 + i] = "0123456789abcdef"[((guint64)id >> (60 - 4 * i)) & 15];
+    e->key = e->id_text;
+    g_hash_table_insert(c->by_id, GSIZE_TO_POINTER((gsize)id), e);
+    return e;
+}
+
+/* Album: ta sama para napisów z puli to ta sama pozycja, bez składania klucza. */
+static entity *entity_album(collector *c, const char *owner, const char *album)
+{
+    const text_pair probe = {owner, album, NULL};
+    const text_pair *known = g_hash_table_lookup(c->album_pairs, &probe);
+    if (known != NULL)
+        return known->e;
+    text_pair *pair = g_memdup2(&probe, sizeof(probe));
+    pair->e = entity_named(c->names[1], c->albums,
+                           identity_album_key(key_of(c, owner), key_of(c, album)));
+    g_hash_table_add(c->album_pairs, pair);
+    return pair->e;
+}
+
+/* `first`: pierwszy wykonawca, napis z puli. */
+static entity *entity_artist(collector *c, const char *first)
+{
+    entity *e = g_hash_table_lookup(c->artist_texts, first);
+    if (e == NULL) {
+        e = entity_named(c->names[2], c->artists, g_strdup(key_of(c, first)));
+        g_hash_table_insert(c->artist_texts, (gpointer)first, e);
+    }
+    return e;
+}
+
+static spelling *nth_spelling(entity *e, guint i)
+{
+    return i == 0 ? &e->one : &g_array_index(e->more, spelling, i - 1);
+}
+
+/* Dolicza wariant do pozycji. */
+static void entity_add(entity *e, const variant *v, const char *title, const char *artist)
+{
     for (int i = 0; i < BUCKETS; i++)
         tally_add(&e->sum[i], &v->sum[i]);
     if (v->sum[CUR].entries == 0)
-        return e;
+        return;
+    if (v->first_day != STATS_NO_DAY &&
+        (e->first_day == STATS_NO_DAY || v->first_day < e->first_day))
+        e->first_day = v->first_day;
 
     /* Napisy są z puli, więc ta sama pisownia to ten sam adres. */
-    for (guint i = 0; i < e->spellings->len; i++) {
-        spelling *s = &g_array_index(e->spellings, spelling, i);
-        if (s->title == title && s->artist == artist) {
-            s->count += v->sum[CUR].entries;
-            s->last = MAX(s->last, v->last);
-            return e;
+    for (guint i = 0; i < e->spelling_count; i++) {
+        spelling *known = nth_spelling(e, i);
+        if (known->title == title && known->artist == artist) {
+            known->count += v->sum[CUR].entries;
+            known->last = MAX(known->last, v->last);
+            return;
         }
     }
-    const spelling s = {title, artist, v->sum[CUR].entries, v->last};
-    g_array_append_val(e->spellings, s);
-    return e;
+    const spelling added = {title, artist, v->sum[CUR].entries, v->last};
+    if (e->spelling_count++ == 0) {
+        e->one = added;
+        return;
+    }
+    if (e->more == NULL)
+        e->more = g_array_new(FALSE, FALSE, sizeof(spelling));
+    g_array_append_val(e->more, added);
 }
 
 /* Utwór, z którego album albo wykonawca weźmie okładkę: najczęściej słuchany. */
@@ -562,7 +801,7 @@ static void entity_sample(entity *e, int64_t track_id, int64_t plays)
     }
 }
 
-static void resolve(collector *c, const variant *v)
+static void resolve(collector *c, variant *v)
 {
     const char *artist_key = key_of(c, v->text[ARTIST]);
     const char *album_key = key_of(c, v->text[ALBUM]);
@@ -576,30 +815,101 @@ static void resolve(collector *c, const variant *v)
             id = track_by_tags(c, artist_key, title_key, album_key);
     }
 
-    char *key;
+    entity *e;
     if (id > 0)
-        key = id_key(id);
+        e = entity_track(c, id);
     else if (artist_key[0] != '\0' && title_key[0] != '\0')
-        key = g_strconcat("k", artist_key, "\x1f", title_key, NULL);
-    else
-        key = g_strconcat("u", v->text[URI], NULL); /* bez tagów łączy tylko plik */
-    entity *e = entity_add(c->tracks, key, v, v->text[TITLE], v->text[ARTIST]);
+        e = entity_named(c->names[0], c->tracks,
+                         g_strconcat("k", artist_key, "\x1f", title_key, NULL));
+    else /* bez tagów łączy tylko plik */
+        e = entity_named(c->names[0], c->tracks, g_strconcat("u", v->text[URI], NULL));
+    entity_add(e, v, v->text[TITLE], v->text[ARTIST]);
     e->track_id = id;
     e->uri = v->text[URI];
+    v->track = e;
 
     if (album_key[0] != '\0') {
         const char *owner = v->text[ALBUM_ARTIST];
         if (key_of(c, owner)[0] == '\0')
             owner = v->text[ARTIST];
-        e = entity_add(c->albums, identity_album_key(key_of(c, owner), album_key), v,
-                       v->text[ALBUM], owner);
+        e = entity_album(c, owner, v->text[ALBUM]);
+        entity_add(e, v, v->text[ALBUM], owner);
         entity_sample(e, id, v->sum[CUR].plays);
     }
     if (artist_key[0] != '\0') {
         const char *first = primary_of(c, v->text[ARTIST]);
-        e = entity_add(c->artists, g_strdup(key_of(c, first)), v, NULL, first);
+        e = entity_artist(c, first);
+        entity_add(e, v, NULL, first);
         entity_sample(e, id, v->sum[CUR].plays);
+        v->artist = e;
     }
+}
+
+/* ---- odkrycia i serie ---------------------------------------------------- */
+
+static bool before_period(const entity *e)
+{
+    return e->sum[PREV].plays > 0 || e->sum[OLD].plays > 0;
+}
+
+/*
+ * Wykonawca słuchany wcześniej pod inną pisownią tagu nie jest odkryciem, jeśli
+ * którykolwiek jego utwór z okresu był już słuchany.
+ */
+static void find_new(collector *c)
+{
+    GHashTable *old_keys = g_hash_table_new(g_str_hash, g_str_equal);
+    GHashTableIter it;
+    gpointer p;
+    g_hash_table_iter_init(&it, c->old_artists);
+    while (g_hash_table_iter_next(&it, &p, NULL))
+        g_hash_table_add(old_keys, (gpointer)key_of(c, primary_of(c, ((const text_key *)p)->text)));
+
+    g_hash_table_iter_init(&it, c->tracks);
+    while (g_hash_table_iter_next(&it, &p, NULL)) {
+        entity *e = p;
+        e->fresh = !before_period(e) && !was_old(c, e->track_id);
+    }
+    g_hash_table_iter_init(&it, c->artists);
+    while (g_hash_table_iter_next(&it, &p, NULL)) {
+        entity *e = p;
+        e->fresh = !before_period(e) && !g_hash_table_contains(old_keys, e->key);
+    }
+    for (guint i = 0; i < c->order->len; i++) {
+        const variant *v = g_ptr_array_index(c->order, i);
+        if (v->sum[CUR].plays > 0 && v->artist != NULL && !v->track->fresh)
+            v->artist->fresh = false;
+    }
+    g_hash_table_unref(old_keys);
+}
+
+/* Najdłuższa seria w dniach [from, to). */
+static stats_streak longest_streak(const collector *c, int64_t from, int64_t to)
+{
+    stats_streak best = {0};
+    to = MIN(to, (int64_t)c->heard->len);
+    for (int64_t day = from; day < to; day++) {
+        if (!has_byte(c->heard, day))
+            continue;
+        const int64_t start = day;
+        while (day < to && has_byte(c->heard, day))
+            day++;
+        if (day - start >= best.to_day - best.from_day)
+            best = (stats_streak){start, day};
+    }
+    return best;
+}
+
+/* Dzisiaj jeszcze może nie być czego liczyć: seria do wczoraj też trwa. */
+static stats_streak current_streak(const collector *c, int64_t today)
+{
+    if (today == STATS_NO_DAY)
+        return (stats_streak){0};
+    const int64_t to = has_byte(c->heard, today) ? today + 1 : today;
+    int64_t from = to;
+    while (has_byte(c->heard, from - 1))
+        from--;
+    return from < to ? (stats_streak){from, to} : (stats_streak){0};
 }
 
 /* ---- wynik --------------------------------------------------------------- */
@@ -619,19 +929,19 @@ static void summarize(const collector *c, int bucket, const stats_range *range, 
         GHashTableIter it;
         gpointer e;
         g_hash_table_iter_init(&it, tables[i]);
-        while (g_hash_table_iter_next(&it, NULL, &e))
+        while (g_hash_table_iter_next(&it, &e, NULL))
             *counts[i] += ((const entity *)e)->sum[bucket].plays > 0;
     }
     for (int64_t day = range->from_day; day < range->to_day; day++)
-        out->days += c->days[day - c->base_day].listened_ms > 0;
+        out->days += c->days[day - c->base_day].plays > 0;
 }
 
 /* Najczęstsza pisownia; remis: najnowsza, potem stała kolejność. */
-static const spelling *best_spelling(const entity *e)
+static const spelling *best_spelling(entity *e)
 {
     const spelling *best = NULL;
-    for (guint i = 0; i < e->spellings->len; i++) {
-        const spelling *s = &g_array_index(e->spellings, spelling, i);
+    for (guint i = 0; i < e->spelling_count; i++) {
+        const spelling *s = nth_spelling(e, i);
         int cmp = 1;
         if (best != NULL) {
             cmp = (s->count > best->count) - (s->count < best->count);
@@ -766,16 +1076,17 @@ static void artist_item(collector *c, const entity *e, stats_item *item, sqlite3
     item->cover = col_text(st, 1);
 }
 
-static void rank(collector *c, GHashTable *table, size_t limit, const char *sql, library_fn fill,
-                 stats_item **out, size_t *count)
+/* fresh: tylko odkrycia. Zwraca liczbę pozycji przed limitem. */
+static int64_t rank(collector *c, GHashTable *table, bool fresh, size_t limit, const char *sql,
+                    library_fn fill, stats_item **out, size_t *count)
 {
     GPtrArray *list = g_ptr_array_new();
     GHashTableIter it;
     gpointer p;
     g_hash_table_iter_init(&it, table);
-    while (g_hash_table_iter_next(&it, NULL, &p)) {
+    while (g_hash_table_iter_next(&it, &p, NULL)) {
         entity *e = p;
-        if (e->sum[CUR].plays == 0)
+        if (e->sum[CUR].plays == 0 || (fresh && !e->fresh))
             continue;
         g_ptr_array_add(list, e);
     }
@@ -807,13 +1118,16 @@ static void rank(collector *c, GHashTable *table, size_t limit, const char *sql,
         items[i].artist = g_strdup(e->name->artist);
         items[i].plays = e->sum[CUR].plays;
         items[i].listened_ms = e->sum[CUR].ms;
+        items[i].first_day = e->first_day;
         fill(c, e, &items[i], st);
         sqlite3_reset(st);
     }
     sqlite3_finalize(st);
+    const int64_t all = list->len;
     g_ptr_array_unref(list);
     *out = items;
     *count = n;
+    return all;
 }
 
 static int build(collector *c, const stats_options *o, stats_report *r)
@@ -840,7 +1154,7 @@ static int build(collector *c, const stats_options *o, stats_report *r)
         ranges[PREV].to_day = ranges[PREV].from_day + r->compared_days;
     }
 
-    c->rc = read_plays(c, ranges, o->range.all);
+    c->rc = read_plays(c, ranges);
     for (guint i = 0; i < c->order->len && c->rc == STATS_OK; i++)
         resolve(c, g_ptr_array_index(c->order, i));
     if (c->rc != STATS_OK)
@@ -854,9 +1168,22 @@ static int build(collector *c, const stats_options *o, stats_report *r)
     r->day_count = (size_t)(r->range.to_day - r->range.from_day);
     r->days =
         g_memdup2(c->days + (r->range.from_day - c->base_day), r->day_count * sizeof(stats_day));
-    rank(c, c->tracks, o->limit, SQL_TRACK, track_item, &r->tracks, &r->track_count);
-    rank(c, c->albums, o->limit, SQL_ALBUM, album_item, &r->albums, &r->album_count);
-    rank(c, c->artists, o->limit, SQL_ARTIST, artist_item, &r->artists, &r->artist_count);
+    memcpy(r->hours, c->hours, sizeof(r->hours));
+    r->longest = longest_streak(c, r->range.from_day, r->range.to_day);
+    r->longest_ever = longest_streak(c, 0, c->heard->len);
+    r->current_streak = current_streak(c, o->today);
+
+    const size_t n = o->limit;
+    rank(c, c->tracks, false, n, SQL_TRACK, track_item, &r->tracks, &r->track_count);
+    rank(c, c->albums, false, n, SQL_ALBUM, album_item, &r->albums, &r->album_count);
+    rank(c, c->artists, false, n, SQL_ARTIST, artist_item, &r->artists, &r->artist_count);
+    if (!o->range.all) {
+        find_new(c);
+        r->new_tracks = rank(c, c->tracks, true, n, SQL_TRACK, track_item, &r->found_tracks,
+                             &r->found_track_count);
+        r->new_artists = rank(c, c->artists, true, n, SQL_ARTIST, artist_item, &r->found_artists,
+                              &r->found_artist_count);
+    }
     return c->rc;
 }
 
@@ -866,9 +1193,11 @@ int stats_open(const char *db_path, stats **out)
         return STATS_ERR_INVAL;
     *out = NULL;
     sqlite3 *conn = NULL;
-    const int rc = db_read_open(db_path, &conn);
+    const int rc = db_read_open_exclusive(db_path, &conn);
     if (rc != DB_READ_OK)
         return rc;
+    /* Cały przebieg tabeli przy każdym zapytaniu: strony zostają w pamięci (do 32 MB). */
+    sqlite3_exec(conn, "PRAGMA cache_size=-32768", NULL, NULL, NULL);
     stats *s = g_new0(stats, 1);
     s->conn = conn;
     *out = s;
@@ -930,6 +1259,8 @@ void stats_report_free(stats_report *r)
     items_free(r->tracks, r->track_count);
     items_free(r->albums, r->album_count);
     items_free(r->artists, r->artist_count);
+    items_free(r->found_tracks, r->found_track_count);
+    items_free(r->found_artists, r->found_artist_count);
     g_free(r->days);
     g_free(r);
 }

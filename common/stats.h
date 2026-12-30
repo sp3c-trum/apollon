@@ -1,8 +1,8 @@
 /*
  * stats — statystyki słuchania z tabeli plays, tylko do odczytu (definicje:
  * docs/DATABASE.md, „Statystyki”). Jedno stats_query() to jedna migawka bazy
- * i jeden przebieg po wpisach okresu: podsumowanie, rankingi, dni i porównanie
- * z poprzednim okresem zawsze pasują do siebie.
+ * i jeden przebieg po całej historii: podsumowanie, rankingi, dni, porównanie
+ * z poprzednim okresem, mapa godzin, odkrycia i serie zawsze pasują do siebie.
  *
  * Dni to numery dni lokalnych od 1970-01-01. Dzień odtworzenia wyznacza jego
  * początek: (started_at + utc_offset_s) / 86400, czyli zegar z chwili słuchania,
@@ -63,7 +63,7 @@ typedef struct {
     int64_t entries;     /* wszystkie wpisy (odsłuchania i krótsze odtworzenia) */
     /* Różne utwory, albumy i wykonawcy z co najmniej jednym odsłuchaniem. */
     int64_t tracks, albums, artists;
-    int64_t days; /* dni z jakimkolwiek słuchaniem */
+    int64_t days; /* dni ze słuchaniem: co najmniej jedno odsłuchanie */
 } stats_summary;
 
 /*
@@ -80,6 +80,7 @@ typedef struct {
     int64_t library_id; /* tracks.id, albums.id albo artists.id */
     char *uri;          /* tylko utwór */
     char *cover;        /* covers.hash */
+    int64_t first_day;  /* dzień pierwszego odsłuchania w okresie */
 } stats_item;
 
 typedef struct {
@@ -87,6 +88,11 @@ typedef struct {
     int64_t listened_ms;
     int64_t plays;
 } stats_day;
+
+/* Kolejne dni ze słuchaniem [from_day, to_day); from_day == to_day: nie ma serii. */
+typedef struct {
+    int64_t from_day, to_day;
+} stats_streak;
 
 typedef struct {
     stats_range range; /* rzeczywisty zakres (dla STATS_ALL: znaleziony; pusty = brak wpisów) */
@@ -107,6 +113,26 @@ typedef struct {
     size_t track_count, album_count, artist_count;
     stats_day *days; /* każdy dzień zakresu po kolei, także zerowe */
     size_t day_count;
+
+    /*
+     * Czas słuchania w okresie według dnia tygodnia (0 = poniedziałek) i godziny
+     * na zegarze z chwili początku; odtworzenie należy w całości do tej godziny.
+     */
+    int64_t hours[7][24];
+
+    /*
+     * Odkrycia: pierwsze odsłuchanie w całej historii wypada w okresie (definicja:
+     * DATABASE.md). Liczby bez limitu, listy w kolejności rankingów. Dla STATS_ALL
+     * puste: nie ma historii sprzed okresu, więc nowe byłoby wszystko.
+     */
+    int64_t new_tracks, new_artists;
+    stats_item *found_tracks, *found_artists;
+    size_t found_track_count, found_artist_count;
+
+    /* Najdłuższa seria w okresie (ucięta do niego) i w całej historii; remis: późniejsza. */
+    stats_streak longest, longest_ever;
+    /* Seria trwająca: kończy się dzisiaj albo wczoraj. Pusta bez `today`. */
+    stats_streak current_streak;
 } stats_report;
 
 typedef struct {

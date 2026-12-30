@@ -193,6 +193,72 @@ static void test_texts(void)
     expect(stats_text_chart(&none_bar, 1, STATS_BARS_DAYS, 1), "bez słuchania");
 }
 
+static void test_habits(void)
+{
+    CHECK(stats_logic_heat_level(0, 100) == 0 && stats_logic_heat_level(5, 0) == 0);
+    CHECK(stats_logic_heat_level(1, 100) == 1 && stats_logic_heat_level(25, 100) == 1);
+    CHECK(stats_logic_heat_level(26, 100) == 2 && stats_logic_heat_level(75, 100) == 3);
+    CHECK(stats_logic_heat_level(76, 100) == 4 && stats_logic_heat_level(100, 100) == 4);
+
+    const int64_t h = 3600000;
+    expect(stats_text_hour(2, 21, 6 * h, STATS_YEAR, true),
+           "środa, 21:00–22:00 · 6 godz. w tym roku");
+    expect(stats_text_hour(6, 23, h, STATS_MONTH, true),
+           "niedziela, 23:00–0:00 · 1 godz. w tym miesiącu");
+    expect(stats_text_hour(0, 0, h, STATS_WEEK, true),
+           "poniedziałek, 0:00–1:00 · 1 godz. w tym tygodniu");
+    expect(stats_text_hour(0, 0, h, STATS_YEAR, false), "poniedziałek, 0:00–1:00 · 1 godz.");
+    expect(stats_text_hour(0, 0, h, STATS_ALL, true), "poniedziałek, 0:00–1:00 · 1 godz.");
+    expect(stats_text_hour(1, 9, 0, STATS_YEAR, true), "wtorek, 9:00–10:00 · bez słuchania");
+
+    int64_t hours[7][24] = {0};
+    expect(stats_text_habits(hours, STATS_YEAR, true), "bez słuchania");
+    /* Co wieczór po godzinie: żaden dzień nie wystaje. */
+    for (int d = 0; d < 7; d++)
+        hours[d][20] = h;
+    hours[0][20]++;
+    expect(stats_text_habits(hours, STATS_YEAR, true),
+           "Najczęściej słuchasz wieczorem · szczyt: poniedziałek, 20:00–21:00 (1 godz.)");
+    /* W środę dwie godziny więcej, a sama najmocniejsza godzina jest w sobotę rano. */
+    hours[2][19] = hours[2][21] = h;
+    hours[5][8] = 2 * h;
+    expect(stats_text_habits(hours, STATS_YEAR, true),
+           "Najczęściej słuchasz w środy wieczorem · szczyt: sobota, 8:00–9:00 (2 godz.)");
+    expect(stats_text_habits(hours, STATS_ALL, false),
+           "Najczęściej słuchasz w środy wieczorem · szczyt: sobota, 8:00–9:00 (2 godz.)");
+    expect(stats_text_habits(hours, STATS_MONTH, false),
+           "Najwięcej słuchania: w środy wieczorem · szczyt: sobota, 8:00–9:00 (2 godz.)");
+    expect(stats_text_habits(hours, STATS_WEEK, true),
+           "Najwięcej słuchania: środa wieczorem · szczyt: sobota, 8:00–9:00 (2 godz.)");
+}
+
+static void test_streaks_and_found(void)
+{
+    const int64_t today = stats_day_from_date(2026, 1, 20);
+    const int64_t d = stats_day_from_date(2025, 12, 28);
+    const stats_streak week = {d, d + 7}, one = {d + 7, d + 8}, none = {0, 0}, old = {d, d + 2};
+    expect(stats_text_streak_days(&week), "7 dni");
+    expect(stats_text_streak_dates(&week, today), "28 grudnia – 3 stycznia");
+    expect(stats_text_streak_days(&one), "1 dzień");
+    expect(stats_text_streak_dates(&one, today), "4 stycznia");
+    expect(stats_text_streak_days(&none), "0 dni");
+    expect(stats_text_streak_dates(&none, today), "brak");
+    expect(stats_text_streak_dates(&old, today), "28–29 grudnia 2025");
+    expect(stats_text_first_day(d, today), "28 grudnia 2025");
+
+    stats_report r = {.range = {d, d + 31, false}, .first_day = d - 1};
+    expect(stats_text_found(&r, today), "W tym okresie wszystko było już wcześniej słuchane.");
+    r.new_tracks = 12;
+    r.new_artists = 1;
+    expect(stats_text_found(&r, today), "12 nowych utworów · 1 nowy wykonawca");
+    r.new_tracks = 2;
+    r.new_artists = 0;
+    expect(stats_text_found(&r, today), "2 nowe utwory · 0 nowych wykonawców");
+    r.first_day = d + 5;
+    expect(stats_text_found(&r, today), "2 nowe utwory · 0 nowych wykonawców · historia zaczyna się"
+                                        " 2 stycznia, więc nowe jest wszystko");
+}
+
 int main(int argc, char **argv)
 {
     platform_console_init();
@@ -211,6 +277,8 @@ int main(int argc, char **argv)
     test_bars();
     test_axis();
     test_texts();
+    test_habits();
+    test_streaks_and_found();
     if (!failed)
         printf("test_stats_logic: OK\n");
     return failed;

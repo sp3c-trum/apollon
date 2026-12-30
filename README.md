@@ -58,6 +58,11 @@ własny motyw.
 - **Teksty** przewijane w rytm utworu: z pliku `.lrc` obok utworu albo z tagu,
   a gdy ich nie ma — z [LRCLIB](https://lrclib.net) (domyślnie wyłączone, patrz
   „Prywatność”). **ReplayGain** w trybie utworu i albumu.
+- **Statystyki** słuchania za tydzień, miesiąc, rok albo cały czas: liczniki
+  z porównaniem do poprzedniego okresu, wykres dzień po dniu, mapa godzin i dni
+  tygodnia, serie dni, najczęściej słuchane utwory, albumy i wykonawcy oraz
+  odkrycia. Liczone lokalnie, z historii na Twoim dysku; w terminalu
+  `apollonctl stats`.
 - **apollonctl** — pełne sterowanie z terminala.
 
 ## Prywatność
@@ -157,6 +162,7 @@ apollonctl seek +30                   # przewiń o 30 s
 apollonctl volume 40
 apollonctl shuffle on                 # odtwarzanie losowe
 apollonctl repeat one                 # powtarzaj: off, all albo one
+apollonctl stats month                # statystyki: week, month, year albo all
 apollonctl status
 apollonctl watch                      # zdarzenia demona na żywo
 ```
@@ -170,7 +176,7 @@ Pełna lista: `apollonctl` bez argumentów.
 | `daemon/` | apollond: dekodery, player, kolejka, kontroler, skaner, okładki, historia, baza |
 | `client-gtk/` | apollon — GUI (GTK 4 + libadwaita), style w `data/style.css` |
 | `client-cli/` | apollonctl |
-| `common/` | protokół IPC, klient IPC, odczyt biblioteki i playlist, wyszukiwanie, M3U |
+| `common/` | protokół IPC, klient IPC, odczyt biblioteki i playlist, wyszukiwanie, statystyki, M3U |
 | `platform/` | jedyne miejsce na kod zależny od systemu (IPC, okna, nakładka multimediów, powiadomienia) |
 | `tools/` | ikona aplikacji, próby ręczne nakładki i powiadomień |
 | `po/` | tłumaczenia (gettext, polski z trzema formami liczebników) |
@@ -185,8 +191,9 @@ startem, nakładka multimediów Windows, klawisze multimedialne, miniodtwarzacz,
 powiadomienia, playlisty z własnymi okładkami oraz importem i eksportem M3U,
 przestawialna kolejka z pamięcią po restarcie, globalne wyszukiwanie, motywy
 z kolorami z okładki, okno ustawień, teksty utworów, ReplayGain, tryby losowo
-i powtarzaj. Dalej: serwer
-Subsonic (M9), instalator (M10), statystyki i podsumowanie roku (M11).
+i powtarzaj. Z **M11** gotowe są statystyki, mapa nawyków i odkrycia. Dalej:
+podsumowanie roku i eksport statystyk (M11), serwer Subsonic (M9),
+instalator (M10).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
 raport cyklu M6: [docs/M6 cycle.md](docs/M6%20cycle.md).

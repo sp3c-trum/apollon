@@ -449,6 +449,18 @@ static void append_ranking(GString *out, const char *title, const stats_item *it
     }
 }
 
+static void append_streak(GString *out, const char *name, const stats_streak *s)
+{
+    g_string_append_printf(out, "%s%" G_GINT64_FORMAT, name, s->to_day - s->from_day);
+    if (s->to_day > s->from_day) {
+        int y1, m1, d1, y2, m2, d2;
+        stats_date_from_day(s->from_day, &y1, &m1, &d1);
+        stats_date_from_day(s->to_day - 1, &y2, &m2, &d2);
+        g_string_append_printf(out, " (%04d-%02d-%02d – %04d-%02d-%02d)", y1, m1, d1, y2, m2, d2);
+    }
+    g_string_append_c(out, '\n');
+}
+
 char *ctl_format_stats(const stats_report *r, const char *label)
 {
     GString *out = g_string_new(label);
@@ -477,6 +489,13 @@ char *ctl_format_stats(const stats_report *r, const char *label)
         append_change(out, "odsłuchania", r->current.plays, r->previous.plays);
         g_string_append_printf(out, " (porównane dni: %" G_GINT64_FORMAT ")\n", r->compared_days);
     }
+    if (!r->range.all)
+        g_string_append_printf(
+            out, "pierwszy raz:   utwory %" G_GINT64_FORMAT ", wykonawcy %" G_GINT64_FORMAT "\n",
+            r->new_tracks, r->new_artists);
+    append_streak(out, "dni z rzędu, w okresie:  ", &r->longest);
+    append_streak(out, "dni z rzędu, w historii: ", &r->longest_ever);
+    append_streak(out, "dni z rzędu, trwa teraz: ", &r->current_streak);
     append_ranking(out, "Utwory", r->tracks, r->track_count);
     append_ranking(out, "Albumy", r->albums, r->album_count);
     append_ranking(out, "Wykonawcy", r->artists, r->artist_count);

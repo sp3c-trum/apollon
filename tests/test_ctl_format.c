@@ -460,6 +460,10 @@ static int test_stats_text(void)
         .artists = &artist,
         .artist_count = 1,
         .day_count = 7,
+        .new_tracks = 2,
+        .new_artists = 1,
+        .longest = {monday, monday + 2},
+        .longest_ever = {monday - 9, monday + 2},
     };
     char *text = ctl_format_stats(&r, "Ten tydzień");
     const bool ok = strcmp(text, "Ten tydzień (2026-06-08 – 2026-06-14)\n"
@@ -469,6 +473,10 @@ static int test_stats_text(void)
                                  "dni z muzyką:   4\n"
                                  "wobec poprzedniego okresu: czas +12 %, odsłuchania –"
                                  " (porównane dni: 7)\n"
+                                 "pierwszy raz:   utwory 2, wykonawcy 1\n"
+                                 "dni z rzędu, w okresie:  2 (2026-06-08 – 2026-06-09)\n"
+                                 "dni z rzędu, w historii: 11 (2026-05-30 – 2026-06-09)\n"
+                                 "dni z rzędu, trwa teraz: 0\n"
                                  "\nUtwory\n"
                                  "  1. Noc — Łona  (3×, 8 min)\n"
                                  "\nWykonawcy\n"

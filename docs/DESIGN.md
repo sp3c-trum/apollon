@@ -83,6 +83,7 @@ móc je rozdzielić). Wartości dla trzech wbudowanych motywów (M7.5).
 | `mini_glow_opacity` | 0,3 | 0,15 | 0,18 | poświata miniodtwarzacza |
 | `halo_opacity`, `halo_opacity_paused` | 1 / 0,5 | 0,7 / 0,35 | 0,8 / 0,4 | halo grającej karty / na pauzie |
 | `backdrop_opacity` | 0,6 | 0,45 | 0,4 | rozmyta okładka w „Teraz odtwarzane” |
+| `heat_1_opacity`, `heat_2_opacity`, `heat_3_opacity` | 0,22 / 0,45 / 0,7 | 0,2 / 0,42 / 0,68 | 0,24 / 0,46 / 0,7 | krycie akcentu w mapie nawyków, poziomy 1–3 |
 
 Procent = krycie koloru. Pliki: `client-gtk/data/themes/{ciemny,jasny,oled}.css`
 (Ciemny = wartości z `style.css`). Motyw Automatyczny nie ma własnych wartości: bierze
@@ -216,6 +217,17 @@ podświetla całą kolumnę (`raised`) i pokazuje dymek „wt. 23 grudnia · 2 g
 Klawiatura: Tab na wykres, ←/→, Home/End; opis słupka zastępuje opis pod tytułem i jest
 opisem dostępności. Wygląd w węzłach-wzorcach `.chart-bar`, `.chart-column`, `.chart-line`,
 `.chart-axis`, `.chart-tick`.
+
+### Mapa nawyków (M11.3)
+`ApollonHeatmap` (węzeł `heatmap`): siatka 7 × 24, pola wysokości 20 px, promień 4,
+odstęp 2 px, bez animacji. Jeden odcień — akcent motywu: poziom 0 (cisza) to `raised`, 1–3
+akcent z kryciem `heat_1…3_opacity`, 4 pełny akcent; poziom to ćwiartka najmocniejszego pola
+okresu. Podpisy 12 px `text-muted`: dni z lewej, godziny co trzy pod siatką; pod nią
+legenda „mniej ▢▢▢▢▢ więcej”. Najechanie albo klawiatura (strzałki, Home/End) obwodzi pole
+ramką 2 px `text-strong`; dymek „środa, 21:00–22:00 · 6 godz. w tym roku”. Opis wybranego
+pola, a bez niego wniosek z całości, jest podpisem i opisem dostępności. Wygląd w węzłach
+`.heat-cell.heat-0…4`, `.heat-mark`, `.chart-axis`, `.chart-tick`; rysowanie wspólne
+z wykresem (`chart_style`).
 
 ### Menu kontekstowe (M6.4)
 Jedno menu utworu we wszystkich listach (widok albumu, Utwory, strona playlisty, kolejka
@@ -391,7 +403,7 @@ i playlisty na stosach zostają. Klik widoku w panelu zamyka wyniki, tekst zosta
   fokus na karcie pokazuje przycisk Odtwórz. Menu kontekstowe i przeciąganie jak
   w siatkach i listach.
 
-### Statystyki (bez makiety, M11.2)
+### Statystyki (bez makiety, M11.2–M11.3)
 ```
  Statystyki                         ( Tydzień | Miesiąc | Rok | Cały czas )
  Porównanie z poprzednimi 28 dniami            ‹   grudzień 2026   ›
@@ -399,9 +411,12 @@ i playlisty na stosach zostają. Klik widoku w panelu zamyka wyniki, tekst zosta
  [ CZAS SŁUCHANIA ]  [ ODSŁUCHANIA ]  [ DNI ZE SŁUCHANIEM ]
  [ UTWORY         ]  [ WYKONAWCY   ]  [ ALBUMY            ]
  Dzień po dniu       wykres słupkowy, pod tytułem średnia i najlepszy dzień
+ Kiedy słuchasz      wniosek, mapa nawyków, legenda
+ Dni z rzędu         [ NAJDŁUŻEJ W OKRESIE ] [ NAJDŁUŻEJ W HISTORII ] [ TRWA TERAZ ]
  Najczęściej słuchane utwory      10 wierszy
  Najczęściej słuchane albumy      rząd kart
  Najczęściej słuchani wykonawcy   rząd okrągłych kart
+ Odkrycia            liczby, 10 utworów, rząd okrągłych kart
 ```
 - Nagłówek stoi, przewija się reszta. Okres: `.segmented`; strzałki ‹ › zmieniają go na
   poprzedni i następny, wstecz do pierwszego wpisu historii, naprzód do dzisiaj; przy „Cały
@@ -414,6 +429,13 @@ i playlisty na stosach zostają. Klik widoku w panelu zamyka wyniki, tekst zosta
   poprzedniego (podtytuł mówi z iloma). „Cały czas” nie ma porównania.
 - Wykres (`ApollonBarChart`, §6): słupek na dzień; „Cały czas” — na tydzień, a po dwóch
   latach historii na miesiąc. Średnia liczy dni od początku historii do dzisiaj.
+- „Kiedy słuchasz” (§6): „Najczęściej słuchasz w środy wieczorem · szczyt: środa,
+  21:00–22:00 (6 godz.)”. Dzień pada tylko, gdy wyraźnie wystaje (≥ 1,2 średniej tej pory);
+  dla tygodnia i minionych okresów „Najwięcej słuchania: …”.
+- „Dni z rzędu”: trzy karty jak liczniki, z datami; „Cały czas” bez pierwszej.
+- „Odkrycia”: „12 nowych utworów · 3 nowych wykonawców”; w wierszu zamiast czasu dzień
+  pierwszego odsłuchania, na karcie „4 marca · 5 odsłuchań”. W okresie, w którym zaczyna się
+  historia, podpis mówi, że nowe jest wszystko. Przy „Całym czasie” sekcji nie ma.
 - Utwory: miejsce, miniatura, tytuł i wykonawca, odsłuchania, czas, „…”. Karty jak
   w siatkach, tyle, ile się mieści, z podpisem „1 · 24 odsłuchania”. Klik albumu i wykonawcy
   otwiera stronę na stosie Statystyk; utwór gra po dwukliku, Enterze albo z miniatury.
@@ -421,7 +443,8 @@ i playlisty na stosach zostają. Klik widoku w panelu zamyka wyniki, tekst zosta
 - W trakcie oglądania liczby odświeżają się najwyżej co 30 s, a kolejność rankingów stoi;
   nowa przychodzi przy wejściu do widoku, zmianie okresu i po skanie.
 - Pusto: „Za mało słuchania w tym okresie”. Poniżej 760 px szerokości treści okres jest pod
-  tytułem, a liczniki w dwóch kolumnach.
+  tytułem, a liczniki w dwóch kolumnach, serie jedna pod drugą;
+  poniżej 520 px wiersz utworu ma jedną kolumnę: odsłuchania, a w odkryciach dzień.
 
 ### Pusta biblioteka i skan (`start.png`)
 Na środku: koło 88 px z ikoną folderu w akcencie, „Twoja biblioteka jest pusta”, opis,

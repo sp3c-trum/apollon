@@ -2,6 +2,8 @@
 
 #include <math.h>
 
+#include "chart_style.h"
+
 typedef struct {
     double value;
     char *tick, *text;
@@ -43,58 +45,33 @@ typedef struct {
     int line;               /* grubość linii podziałki */
 } layout;
 
-static int min_size(GtkWidget *style, GtkOrientation o)
-{
-    int min = 0;
-    gtk_widget_measure(style, o, -1, &min, NULL, NULL, NULL);
-    return min;
-}
-
-static void text_size(GtkWidget *style, const char *text, int *w, int *h)
-{
-    PangoLayout *l = gtk_widget_create_pango_layout(style, text);
-    pango_layout_get_pixel_size(l, w, h);
-    g_object_unref(l);
-}
-
-/* Marginesy węzła: różnica między miarą etykiety a samym tekstem. */
-static int label_space(GtkWidget *style, GtkOrientation o)
-{
-    int w = 0, h = 0;
-    text_size(style, gtk_label_get_text(GTK_LABEL(style)), &w, &h);
-    return MAX(min_size(style, o) - (o == GTK_ORIENTATION_HORIZONTAL ? w : h), 0);
-}
-
 static layout measure_layout(ApollonBarChart *c)
 {
     layout l = {0};
     int axis_w = 0, axis_h = 0, tick_h = 0;
     for (guint i = 0; i < c->axis_count; i++) {
         int w = 0;
-        text_size(c->axis_style, c->axis[i], &w, &axis_h);
+        chart_style_text_size(c->axis_style, c->axis[i], &w, &axis_h);
         axis_w = MAX(axis_w, w);
     }
-    text_size(c->tick_style, "0", NULL, &tick_h);
-    l.left = axis_w + label_space(c->axis_style, GTK_ORIENTATION_HORIZONTAL);
+    chart_style_text_size(c->tick_style, "0", NULL, &tick_h);
+    l.left = axis_w + chart_style_label_space(c->axis_style, GTK_ORIENTATION_HORIZONTAL);
     l.top = (axis_h + 1) / 2;
     l.bottom = gtk_widget_get_height(GTK_WIDGET(c)) - tick_h -
-               label_space(c->tick_style, GTK_ORIENTATION_VERTICAL);
-    l.line = MAX(min_size(c->line_style, GTK_ORIENTATION_VERTICAL), 1);
+               chart_style_label_space(c->tick_style, GTK_ORIENTATION_VERTICAL);
+    l.line = MAX(chart_style_size(c->line_style, GTK_ORIENTATION_VERTICAL), 1);
     const int width = gtk_widget_get_width(GTK_WIDGET(c)) - l.left;
     if (c->bars->len > 0 && width > 0)
         l.column = (double)width / c->bars->len;
 
-    GtkBorder margin = {0};
-    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    gtk_style_context_get_margin(gtk_widget_get_style_context(c->bar_style), &margin);
-    G_GNUC_END_IGNORE_DEPRECATIONS
+    const GtkBorder margin = chart_style_margin(c->bar_style);
     const int gap = margin.left + margin.right;
-    const int widest = min_size(c->bar_style, GTK_ORIENTATION_HORIZONTAL) - gap;
+    const int widest = chart_style_size(c->bar_style, GTK_ORIENTATION_HORIZONTAL) - gap;
     /* Gęsty wykres (rok): odstęp ustępuje słupkom, ale ich nie skleja. */
     const int room = (int)floor(l.column - fmin(gap, l.column / 3));
     l.bar_width = CLAMP(room, 1, MAX(widest, 1));
-    l.bar_low =
-        MAX(min_size(c->bar_style, GTK_ORIENTATION_VERTICAL) - margin.top - margin.bottom, 1);
+    l.bar_low = MAX(
+        chart_style_size(c->bar_style, GTK_ORIENTATION_VERTICAL) - margin.top - margin.bottom, 1);
     return l;
 }
 
@@ -113,38 +90,19 @@ static gboolean bar_rect(ApollonBarChart *c, const layout *l, guint i, graphene_
 
 /* ---- rysowanie ------------------------------------------------------------------ */
 
-static void draw_box(GtkSnapshot *s, GtkWidget *style, double x, double y, double w, double h)
-{
-    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
-    gtk_snapshot_render_background(s, gtk_widget_get_style_context(style), x, y, w, h);
-    G_GNUC_END_IGNORE_DEPRECATIONS
-}
-
-static void draw_text(GtkSnapshot *s, GtkWidget *style, const char *text, double x, double y)
-{
-    PangoLayout *l = gtk_widget_create_pango_layout(style, text);
-    GdkRGBA color;
-    gtk_widget_get_color(style, &color);
-    gtk_snapshot_save(s);
-    gtk_snapshot_translate(s, &GRAPHENE_POINT_INIT((float)x, (float)y));
-    gtk_snapshot_append_layout(s, l, &color);
-    gtk_snapshot_restore(s);
-    g_object_unref(l);
-}
-
 static void draw_axis(ApollonBarChart *c, GtkSnapshot *s, const layout *l)
 {
     const int width = gtk_widget_get_width(GTK_WIDGET(c)) - l->left;
-    const int labels = l->left - label_space(c->axis_style, GTK_ORIENTATION_HORIZONTAL);
+    const int labels = l->left - chart_style_label_space(c->axis_style, GTK_ORIENTATION_HORIZONTAL);
     for (guint i = 0; i <= c->axis_count; i++) {
         const double at = c->axis_count > 0 ? (double)i / c->axis_count * (l->bottom - l->top) : 0;
         const double y = l->bottom - round(at);
-        draw_box(s, c->line_style, l->left, y, width, l->line);
+        chart_style_draw_box(s, c->line_style, l->left, y, width, l->line);
         if (i == 0)
             continue;
         int w = 0, h = 0;
-        text_size(c->axis_style, c->axis[i - 1], &w, &h);
-        draw_text(s, c->axis_style, c->axis[i - 1], labels - w, y - floor(h / 2.0));
+        chart_style_text_size(c->axis_style, c->axis[i - 1], &w, &h);
+        chart_style_draw_text(s, c->axis_style, c->axis[i - 1], labels - w, y - floor(h / 2.0));
     }
 }
 
@@ -152,14 +110,14 @@ static void draw_axis(ApollonBarChart *c, GtkSnapshot *s, const layout *l)
 static void draw_ticks(ApollonBarChart *c, GtkSnapshot *s, const layout *l)
 {
     const int width = gtk_widget_get_width(GTK_WIDGET(c));
-    const int gap = label_space(c->tick_style, GTK_ORIENTATION_VERTICAL);
+    const int gap = chart_style_label_space(c->tick_style, GTK_ORIENTATION_VERTICAL);
     double free_from = 0;
     for (guint i = 0; i < c->bars->len; i++) {
         const char *text = nth(c, i)->tick;
         if (text == NULL)
             continue;
         int w = 0, h = 0;
-        text_size(c->tick_style, text, &w, &h);
+        chart_style_text_size(c->tick_style, text, &w, &h);
         double x = l->left + i * l->column;
         if (w <= l->column || c->bars->len <= 31)
             x += (l->column - w) / 2;
@@ -167,7 +125,7 @@ static void draw_ticks(ApollonBarChart *c, GtkSnapshot *s, const layout *l)
         if (x < free_from)
             continue;
         free_from = x + w + gap;
-        draw_text(s, c->tick_style, text, x, l->bottom + gap);
+        chart_style_draw_text(s, c->tick_style, text, x, l->bottom + gap);
     }
 }
 
@@ -181,13 +139,15 @@ static void chart_snapshot(GtkWidget *widget, GtkSnapshot *s)
     if (marked >= 0) {
         const double x = floor(marked * l.column);
         const double end = floor((marked + 1) * l.column);
-        draw_box(s, c->column_style, l.left + x, l.top, fmax(end - x, 1), l.bottom - l.top);
+        chart_style_draw_box(s, c->column_style, l.left + x, l.top, fmax(end - x, 1),
+                             l.bottom - l.top);
     }
     draw_axis(c, s, &l);
     for (guint i = 0; i < c->bars->len; i++) {
         graphene_rect_t r;
         if (bar_rect(c, &l, i, &r))
-            draw_box(s, c->bar_style, r.origin.x, r.origin.y, r.size.width, r.size.height);
+            chart_style_draw_box(s, c->bar_style, r.origin.x, r.origin.y, r.size.width,
+                                 r.size.height);
     }
     draw_ticks(c, s, &l);
 }
@@ -402,26 +362,17 @@ static void apollon_bar_chart_class_init(ApollonBarChartClass *klass)
                      NULL, G_TYPE_NONE, 0);
 }
 
-/* Węzeł-wzorzec: ma styl i wymiary, ale GTK go nie rozmieszcza ani nie rysuje. */
-static GtkWidget *add_style(ApollonBarChart *c, GtkWidget *style, const char *css_class)
-{
-    gtk_widget_add_css_class(style, css_class);
-    gtk_widget_set_parent(style, GTK_WIDGET(c));
-    gtk_widget_set_child_visible(style, FALSE);
-    return style;
-}
-
 static void apollon_bar_chart_init(ApollonBarChart *c)
 {
     GtkWidget *w = GTK_WIDGET(c);
     c->bars = g_array_new(FALSE, TRUE, sizeof(bar));
     g_array_set_clear_func(c->bars, bar_clear);
     c->active = c->hover = -1;
-    c->bar_style = add_style(c, gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), "chart-bar");
-    c->column_style = add_style(c, gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), "chart-column");
-    c->line_style = add_style(c, gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), "chart-line");
-    c->axis_style = add_style(c, gtk_label_new("0"), "chart-axis");
-    c->tick_style = add_style(c, gtk_label_new("0"), "chart-tick");
+    c->bar_style = chart_style_add(w, gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), "chart-bar");
+    c->column_style = chart_style_add(w, gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), "chart-column");
+    c->line_style = chart_style_add(w, gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), "chart-line");
+    c->axis_style = chart_style_add(w, gtk_label_new("0"), "chart-axis");
+    c->tick_style = chart_style_add(w, gtk_label_new("0"), "chart-tick");
     gtk_widget_set_focusable(w, TRUE);
     gtk_widget_set_has_tooltip(w, TRUE);
 

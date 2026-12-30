@@ -457,6 +457,9 @@ static const token_value dark_values[] = {
     {"halo-opacity", 0xFFFFFF, 1.0},
     {"halo-opacity-paused", 0xFFFFFF, 0.5},
     {"backdrop-opacity", 0xFFFFFF, 0.6},
+    {"heat-1-opacity", 0xFFFFFF, 0.22},
+    {"heat-2-opacity", 0xFFFFFF, 0.45},
+    {"heat-3-opacity", 0xFFFFFF, 0.7},
 };
 
 /* Nazwy tokenów z bloku w style.css (bez „--”). */

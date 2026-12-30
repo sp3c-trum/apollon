@@ -87,6 +87,8 @@ apollon_gui_core = static_library(
   'artists_view.c',
   'backdrop.c',
   'bar_chart.c',
+  'chart_style.c',
+  'heatmap.c',
   'card_row.c',
   'context_menu.c',
   'cover_cache.c',

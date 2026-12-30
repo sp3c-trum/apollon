@@ -43,6 +43,12 @@ stats_bar *stats_logic_bars(const stats_report *r, stats_bar_unit *unit, size_t 
 /* Podziałka osi dla największego słupka: krok w ms i liczba kroków (1–4). */
 int stats_logic_axis(int64_t max_ms, int64_t *step_ms);
 
+/* ---- nawyki --------------------------------------------------------------- */
+
+#define STATS_HEAT_LEVELS 5
+/* Poziom pola mapy: 0 = nic, 1–4 co ćwierć największego pola. */
+int stats_logic_heat_level(int64_t ms, int64_t max_ms);
+
 /* ---- napisy ------------------------------------------------------------- */
 
 /* Czas jak na albumie ("2 godz. 14 min"); 1 ms – 29 s: "poniżej minuty". */
@@ -70,6 +76,29 @@ char *stats_text_change(int64_t now, int64_t before, bool time);
 char *stats_text_bar(const stats_bar *bar, stats_bar_unit unit);
 /* Podpis pod słupkiem i albo NULL. */
 char *stats_text_tick(stats_period period, const stats_bar *bars, size_t i, stats_bar_unit unit);
+
+/* Podpis wiersza mapy: "pon."; 0 = poniedziałek. */
+const char *stats_text_weekday(int weekday);
+/*
+ * Pole mapy: "środa, 21:00–22:00 · 6 godz. w tym roku"; current: okres zawiera dzisiaj
+ * (inaczej, i dla całego czasu, bez "w tym…").
+ */
+char *stats_text_hour(int weekday, int hour, int64_t ms, stats_period period, bool current);
+/*
+ * Wniosek i najmocniejsze pole: "Najczęściej słuchasz w środy wieczorem · szczyt:
+ * środa, 21:00–22:00 (6 godz.)". Dzień jest we wniosku tylko, gdy wyraźnie wystaje ponad
+ * tę samą porę w pozostałe dni (o 20 % ponad średnią); inaczej sama pora.
+ */
+char *stats_text_habits(const int64_t hours[7][24], stats_period period, bool current);
+
+/* "12 dni" i "28 grudnia – 3 stycznia" (rok, gdy inny niż dzisiaj); pusta: "brak". */
+char *stats_text_streak_days(const stats_streak *s);
+char *stats_text_streak_dates(const stats_streak *s, int64_t today);
+/* "4 marca": pierwszy raz odkrytej pozycji. */
+char *stats_text_first_day(int64_t day, int64_t today);
+/* "12 nowych utworów · 3 nowych wykonawców"; gdy historia zaczyna się
+ * w tym okresie, z dopiskiem, że nowe jest wszystko. */
+char *stats_text_found(const stats_report *r, int64_t today);
 
 /* Opis błędu STATS_* dla ekranu błędu. */
 const char *stats_text_error(int rc);

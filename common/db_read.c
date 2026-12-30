@@ -30,7 +30,7 @@ static int schema_version(sqlite3 *conn, int *version)
     return result;
 }
 
-int db_read_open(const char *path, sqlite3 **out)
+static int open_with(const char *path, int flags, sqlite3 **out)
 {
     if (out == NULL)
         return DB_READ_ERR_INVAL;
@@ -42,7 +42,7 @@ int db_read_open(const char *path, sqlite3 **out)
         return DB_READ_ERR_NO_DB;
 
     sqlite3 *conn = NULL;
-    int rc = sqlite3_open_v2(path, &conn, SQLITE_OPEN_READONLY, NULL);
+    int rc = sqlite3_open_v2(path, &conn, SQLITE_OPEN_READONLY | flags, NULL);
     if (rc != SQLITE_OK) {
         rc = rc == SQLITE_CANTOPEN && !g_file_test(path, G_FILE_TEST_EXISTS) ? DB_READ_ERR_NO_DB
                                                                              : db_read_map(rc);
@@ -63,4 +63,14 @@ int db_read_open(const char *path, sqlite3 **out)
     }
     *out = conn;
     return DB_READ_OK;
+}
+
+int db_read_open(const char *path, sqlite3 **out)
+{
+    return open_with(path, 0, out);
+}
+
+int db_read_open_exclusive(const char *path, sqlite3 **out)
+{
+    return open_with(path, SQLITE_OPEN_NOMUTEX, out);
 }

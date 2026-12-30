@@ -97,6 +97,15 @@ int stats_logic_axis(int64_t max_ms, int64_t *step_ms)
     }
 }
 
+int stats_logic_heat_level(int64_t ms, int64_t max_ms)
+{
+    if (ms <= 0 || max_ms <= 0)
+        return 0;
+    const int64_t top = STATS_HEAT_LEVELS - 1;
+    const int64_t level = (ms * top + max_ms - 1) / max_ms;
+    return (int)MIN(level, top);
+}
+
 /* ---- daty -------------------------------------------------------------------- */
 
 /* Translators: miesiąc z rokiem w widoku Statystyki ("grudzień 2026"). */
@@ -119,6 +128,25 @@ static const char *const month_short[] = {
 static const char *const day_short[] = {
     N_("pon."), N_("wt."), N_("śr."), N_("czw."), N_("pt."), N_("sob."), N_("niedz."),
 };
+
+/* Translators: dzień tygodnia w dymku mapy nawyków ("środa, 21:00–22:00"). */
+static const char *const day_names[] = {
+    N_("poniedziałek"), N_("wtorek"), N_("środa"),     N_("czwartek"),
+    N_("piątek"),       N_("sobota"), N_("niedziela"),
+};
+/* Translators: „Najczęściej słuchasz w środy wieczorem”. */
+static const char *const on_days[] = {
+    N_("w poniedziałki"), N_("we wtorki"), N_("w środy"),     N_("w czwartki"),
+    N_("w piątki"),       N_("w soboty"),  N_("w niedziele"),
+};
+/* Translators: pory dnia po 6 godzin od północy, po dniu albo same. */
+static const char *const day_parts[] = {
+    N_("w nocy"),
+    N_("rano"),
+    N_("po południu"),
+    N_("wieczorem"),
+};
+enum { PART_HOURS = 6, PARTS = 24 / PART_HOURS };
 
 /* "23 grudnia" albo "23 grudnia 2026". */
 static char *date_text(int64_t day, bool with_year)
@@ -285,6 +313,146 @@ char *stats_text_tick(stats_period period, const stats_bar *bars, size_t i, stat
     default:
         return d == 1 || d % 5 == 0 ? g_strdup_printf("%d", d) : NULL;
     }
+}
+
+const char *stats_text_weekday(int weekday)
+{
+    return _(day_short[weekday]);
+}
+
+/* "środa, 21:00–22:00". */
+static char *hour_name(int weekday, int hour)
+{
+    return g_strdup_printf("%s, %d:00–%d:00", _(day_names[weekday]), hour, (hour + 1) % 24);
+}
+
+char *stats_text_hour(int weekday, int hour, int64_t ms, stats_period period, bool current)
+{
+    char *name = hour_name(weekday, hour);
+    char *time = ms > 0 ? stats_text_time(ms) : g_strdup(_("bez słuchania"));
+    if (ms > 0 && current && period != STATS_ALL) {
+        /* Translators: %s to czas słuchania, np. "6 godz. w tym roku". */
+        const char *format = period == STATS_WEEK    ? _("%s w tym tygodniu")
+                             : period == STATS_MONTH ? _("%s w tym miesiącu")
+                                                     : _("%s w tym roku");
+        char *longer = g_strdup_printf(format, time);
+        g_free(time);
+        time = longer;
+    }
+    char *text = g_strdup_printf("%s · %s", name, time);
+    g_free(time);
+    g_free(name);
+    return text;
+}
+
+char *stats_text_habits(const int64_t hours[7][24], stats_period period, bool current)
+{
+    int64_t blocks[7][PARTS] = {0}, parts[PARTS] = {0}, max = 0;
+    int top = 0, day = 0, part = 0, best_part = 0;
+    for (int i = 0; i < 7 * 24; i++) {
+        const int64_t ms = hours[i / 24][i % 24];
+        blocks[i / 24][i % 24 / PART_HOURS] += ms;
+        parts[i % 24 / PART_HOURS] += ms;
+        if (ms > max) {
+            max = ms;
+            top = i;
+        }
+    }
+    if (max == 0)
+        return g_strdup(_("bez słuchania"));
+    for (int d = 0; d < 7; d++) {
+        for (int p = 0; p < PARTS; p++) {
+            if (blocks[d][p] > blocks[day][part]) {
+                day = d;
+                part = p;
+            }
+        }
+    }
+    for (int p = 1; p < PARTS; p++) {
+        if (parts[p] > parts[best_part])
+            best_part = p;
+    }
+
+    /* blocks > 1,2 · parts / 7, w liczbach całkowitych. */
+    const bool day_stands_out = blocks[day][part] * 35 > parts[part] * 6;
+    char *when;
+    if (!day_stands_out)
+        when = g_strdup(_(day_parts[best_part]));
+    else /* jeden tydzień ma każdy dzień raz: "środa wieczorem", nie "w środy" */
+        when = g_strdup_printf("%s %s", period == STATS_WEEK ? _(day_names[day]) : _(on_days[day]),
+                               _(day_parts[part]));
+    const bool habit = period == STATS_ALL || (current && period != STATS_WEEK);
+    /* Translators: %s to pora, np. "w środy wieczorem" albo "wieczorem". */
+    char *verdict =
+        g_strdup_printf(habit ? _("Najczęściej słuchasz %s") : _("Najwięcej słuchania: %s"), when);
+    char *name = hour_name(top / 24, top % 24);
+    char *time = stats_text_time(max);
+    /* Translators: wniosek, najmocniejsza godzina i jej czas. */
+    char *text = g_strdup_printf(_("%s · szczyt: %s (%s)"), verdict, name, time);
+    g_free(time);
+    g_free(name);
+    g_free(verdict);
+    g_free(when);
+    return text;
+}
+
+char *stats_text_streak_days(const stats_streak *s)
+{
+    const int64_t days = s->to_day - s->from_day;
+    char *num = ui_text_number(days);
+    /* Translators: długość serii dni ze słuchaniem. */
+    char *text = g_strdup_printf(ngettext("%s dzień", "%s dni", (unsigned long)days), num);
+    g_free(num);
+    return text;
+}
+
+static bool other_year(int64_t day, int64_t today)
+{
+    int y1, y2, m, d;
+    stats_date_from_day(day, &y1, &m, &d);
+    stats_date_from_day(MAX(today, 0), &y2, &m, &d);
+    return y1 != y2;
+}
+
+char *stats_text_streak_dates(const stats_streak *s, int64_t today)
+{
+    if (s->to_day <= s->from_day)
+        /* Translators: nie ma żadnej serii dni ze słuchaniem. */
+        return g_strdup(_("brak"));
+    const bool year = other_year(s->to_day - 1, today);
+    if (s->to_day - s->from_day == 1)
+        return date_text(s->from_day, year);
+    return week_text(s->from_day, s->to_day, year);
+}
+
+char *stats_text_first_day(int64_t day, int64_t today)
+{
+    return date_text(day, other_year(day, today));
+}
+
+char *stats_text_found(const stats_report *r, int64_t today)
+{
+    if (r->new_tracks == 0 && r->new_artists == 0)
+        return g_strdup(_("W tym okresie wszystko było już wcześniej słuchane."));
+    char *tracks = ui_text_number(r->new_tracks), *artists = ui_text_number(r->new_artists);
+    GString *out = g_string_new(NULL);
+    /* Translators: utwory słuchane w tym okresie pierwszy raz w historii. */
+    g_string_append_printf(
+        out, ngettext("%s nowy utwór", "%s nowych utworów", (unsigned long)r->new_tracks), tracks);
+    g_string_append(out, " · ");
+    g_string_append_printf(
+        out, ngettext("%s nowy wykonawca", "%s nowych wykonawców", (unsigned long)r->new_artists),
+        artists);
+    if (r->first_day >= r->range.from_day) {
+        char *date = stats_text_first_day(r->first_day, today);
+        g_string_append(out, " · ");
+        /* Translators: %s to data najstarszego wpisu historii. */
+        g_string_append_printf(out, _("historia zaczyna się %s, więc nowe jest wszystko"), date);
+        g_free(date);
+    }
+    g_free(artists);
+    g_free(tracks);
+    return g_string_free(out, FALSE);
 }
 
 const char *stats_text_error(int rc)

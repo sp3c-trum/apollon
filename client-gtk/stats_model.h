@@ -74,6 +74,15 @@ guint apollon_stats_get_serial(ApollonStats *self);
 GListModel *apollon_stats_get_tracks(ApollonStats *self);
 GListModel *apollon_stats_get_albums(ApollonStats *self);
 GListModel *apollon_stats_get_artists(ApollonStats *self);
+/*
+ * Odkrycia, w tej samej postaci, ale wypełnia je dopiero apollon_stats_show_found():
+ * leżą na samym dole strony, a ich wiersze i karty kosztują tyle co reszta widoku,
+ * więc widok robi to klatkę po wyniku.
+ */
+void apollon_stats_show_found(ApollonStats *self);
+gboolean apollon_stats_is_found_pending(ApollonStats *self);
+GListModel *apollon_stats_get_found_tracks(ApollonStats *self);
+GListModel *apollon_stats_get_found_artists(ApollonStats *self);
 
 /* ---- testy ------------------------------------------------------------------- */
 

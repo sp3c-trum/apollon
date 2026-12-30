@@ -754,18 +754,23 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Statystyki (M11.1): common/stats.c, definicje w DATABASE.md „Statystyki” (zmieniasz
   jedno, zmień drugie i test stats). Jeden przebieg po plays: wiersze składają się w warianty
   (utwór + tagi), a klucze tożsamości, drogie dla Unicode, liczone są raz na wariant — nie
-  przenoś ich do pętli po wierszach. Zakres SQL ma dzień zapasu z obu stron na strefy;
-  dokładną granicę daje dzień lokalny wpisu. Klucz tożsamości: common/identity.c, wspólny
-  z demonem. stats-perf (release): rok 35 000 + 35 000 wpisów poprzedniego ok. 90 ms, cały
-  czas 150 000 ok. 170 ms.
-- Widok statystyk (M11.2): stats_logic.c (słupki, napisy dat, bez GTK; test stats-logic),
+  przenoś ich do pętli po wierszach. Przebieg idzie po CAŁEJ tabeli (odkrycia i serie),
+  z `plays NOT INDEXED` — bez tego planer bierze plays_counted_track i jest ~10× wolniej —
+  na połączeniu NOMUTEX (db_read_open_exclusive: jeden wątek naraz) i z cache_size 32 MB.
+  Dzień ze słuchaniem = ≥ 1 counted. Klucz tożsamości: common/identity.c, wspólny
+  z demonem. stats-perf (release, 150 000 wpisów): tydzień ok. 50, rok ok. 95, cały czas
+  ok. 105 ms; na baterii o 20–40 % wolniej (próg roku 100 ms wtedy pada).
+- Widok statystyk (M11.2–M11.3): stats_logic.c (słupki, napisy dat, bez GTK; test stats-logic),
   stats_model.c (GTask, numer zlecenia, szturchnięcie z app.c po track_changed i STOPPED najwyżej
   co 30 s, tylko przy widocznym widoku), bar_chart.c, stats_view.c (test stats-view).
   Zmiana okresu wpisuje nową treść w TE SAME obiekty na pozycjach: wymiana obiektów
   przebudowuje wiersze GtkListView (+20 ms stylów, rok 160 zamiast 118 ms przy progu 150).
   Rankingi trzymają kolejność przy odświeżeniu, nowa przy map, zmianie okresu i skanie.
-  bar_chart rysuje słupki przestarzałym gtk_snapshot_render_background z węzłów-wzorców
-  (child-visible FALSE), bo tylko tak kolor, promień i odstęp zostają w CSS.
+  bar_chart i heatmap rysują przez chart_style.c: przestarzały gtk_snapshot_render_background
+  z węzłów-wzorców (child-visible FALSE), bo tylko tak kolor, promień i odstęp zostają w CSS.
+  Odkrycia (dół strony) wypełnia dopiero apollon_stats_show_found klatkę po wyniku: razem
+  z resztą dokładały ok. 35 ms do zmiany okresu. Testy czekają na found_pending.
+  Czas zmiany okresu porównuj ze starym kodem na przemian, nie z liczbami z innego dnia.
 - gtk_accessible_announce na Windowsie PADA (GTK 4.18: GtkTestATContext nie ma tej funkcji,
   skok pod NULL) na widżecie z ustawioną rolą. W lyrics_view działa tylko dlatego, że
   widok ma rolę domyślną, więc wywołanie nic nie robi — nie dawaj mu roli. Zamiast tego

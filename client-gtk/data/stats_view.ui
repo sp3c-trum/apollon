@@ -22,6 +22,14 @@
             <setter object="controls" property="halign">start</setter>
           </object>
         </child>
+        <child>
+          <!-- Najwęziej: działa tylko ostatni pasujący próg, więc powtarza układ „narrow”. -->
+          <object class="AdwBreakpoint" id="tiny">
+            <condition>max-width: 520px</condition>
+            <setter object="header" property="orientation">vertical</setter>
+            <setter object="controls" property="halign">start</setter>
+          </object>
+        </child>
         <property name="child">
           <object class="GtkBox">
             <property name="orientation">vertical</property>
@@ -207,6 +215,55 @@
                               </object>
                             </child>
                             <child>
+                              <object class="GtkBox" id="habits_box">
+                                <property name="orientation">vertical</property>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Kiedy słuchasz</property>
+                                    <property name="xalign">0</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="habits_label">
+                                    <property name="xalign">0</property>
+                                    <property name="wrap">True</property>
+                                    <style>
+                                      <class name="secondary"/>
+                                      <class name="stats-chart-text"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="orientation">vertical</property>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Dni z rzędu</property>
+                                    <property name="xalign">0</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                      <class name="search-section-title"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkGrid" id="streaks">
+                                    <property name="column-homogeneous">True</property>
+                                    <style>
+                                      <class name="stats-tiles"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
                               <!-- Rankingi ukryte do wyniku: pusty cardrow (margines −12 px) ma ujemną szerokość. -->
                               <object class="GtkBox" id="tracks_section">
                                 <property name="visible">False</property>
@@ -277,6 +334,58 @@
                                 </child>
                                 <child>
                                   <object class="ApollonCardRow" id="artists_row"/>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox" id="found_section">
+                                <property name="visible">False</property>
+                                <property name="orientation">vertical</property>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Odkrycia</property>
+                                    <property name="xalign">0</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="found_label">
+                                    <property name="xalign">0</property>
+                                    <property name="wrap">True</property>
+                                    <style>
+                                      <class name="secondary"/>
+                                      <class name="stats-chart-text"/>
+                                      <class name="stats-found-text"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkListView" id="found_list">
+                                    <property name="tab-behavior">item</property>
+                                    <accessibility>
+                                      <property name="label" translatable="yes">Utwory słuchane pierwszy raz</property>
+                                    </accessibility>
+                                    <style>
+                                      <class name="track-list"/>
+                                      <class name="search-tracks"/>
+                                      <class name="stats-tracks"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkBox" id="found_artists_section">
+                                    <property name="visible">False</property>
+                                    <property name="orientation">vertical</property>
+                                    <style>
+                                      <class name="stats-found-artists"/>
+                                    </style>
+                                    <child>
+                                      <object class="ApollonCardRow" id="found_artists_row"/>
+                                    </child>
+                                  </object>
                                 </child>
                               </object>
                             </child>

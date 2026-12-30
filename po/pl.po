@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-29 23:19+0100\n"
+"POT-Creation-Date: 2026-12-30 00:16+0100\n"
 "Language: pl\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -33,7 +33,7 @@ msgstr "Teraz gra"
 msgid "Odtwórz album"
 msgstr "Odtwórz album"
 
-#: client-gtk/album_grid.c:284 client-gtk/stats_view.c:119
+#: client-gtk/album_grid.c:284 client-gtk/stats_view.c:183
 #: client-gtk/data/album_view.ui:43 client-gtk/data/albums_view.ui:37
 #: client-gtk/data/search_view.ui:196 client-gtk/data/window.ui:147
 #: client-gtk/data/window.ui:463 client-gtk/data/window.ui:468
@@ -48,7 +48,7 @@ msgstr "Bez tytułu"
 
 #: client-gtk/album_view.c:109 client-gtk/artist_card.c:68
 #: client-gtk/artist_card.c:109 client-gtk/artist_page.c:37
-#: client-gtk/stats_view.c:566 client-gtk/ui_text.c:299 client-gtk/window.c:541
+#: client-gtk/stats_view.c:796 client-gtk/ui_text.c:299 client-gtk/window.c:541
 msgid "Nieznany wykonawca"
 msgstr "Nieznany wykonawca"
 
@@ -119,7 +119,7 @@ msgstr "Tytuł utworu"
 msgid "Wykonawca · Album"
 msgstr "Wykonawca · Album"
 
-#: client-gtk/artist_page.c:294 client-gtk/stats_view.c:119
+#: client-gtk/artist_page.c:294 client-gtk/stats_view.c:183
 #: client-gtk/data/artists_view.ui:26 client-gtk/data/artists_view.ui:93
 #: client-gtk/data/search_view.ui:218 client-gtk/data/window.ui:171
 #: client-gtk/data/window.ui:482 client-gtk/data/window.ui:487
@@ -282,8 +282,8 @@ msgstr "Szukaj playlisty"
 
 #
 #. Translators: kolumna Album pozycji playlisty, której pliku nie ma w bibliotece.
-#: client-gtk/playlist_row.c:52 client-gtk/stats_view.c:387
-#: client-gtk/stats_view.c:392 client-gtk/stats_view.c:563
+#: client-gtk/playlist_row.c:52 client-gtk/stats_view.c:592
+#: client-gtk/stats_view.c:597 client-gtk/stats_view.c:793
 msgid "Poza biblioteką"
 msgstr "Poza biblioteką"
 
@@ -551,181 +551,253 @@ msgstr "Listy utworów"
 msgid "Spacja"
 msgstr "Spacja"
 
-#: client-gtk/stats_logic.c:104
+#: client-gtk/stats_logic.c:113
 msgid "styczeń"
 msgstr "styczeń"
 
-#: client-gtk/stats_logic.c:104
+#: client-gtk/stats_logic.c:113
 msgid "luty"
 msgstr "luty"
 
-#: client-gtk/stats_logic.c:104
+#: client-gtk/stats_logic.c:113
 msgid "marzec"
 msgstr "marzec"
 
-#: client-gtk/stats_logic.c:104
+#: client-gtk/stats_logic.c:113
 msgid "kwiecień"
 msgstr "kwiecień"
 
-#: client-gtk/stats_logic.c:105 client-gtk/stats_logic.c:115
+#: client-gtk/stats_logic.c:114 client-gtk/stats_logic.c:124
 #: client-gtk/ui_text.c:706
 msgid "maj"
 msgstr "maj"
 
-#: client-gtk/stats_logic.c:105
+#: client-gtk/stats_logic.c:114
 msgid "czerwiec"
 msgstr "czerwiec"
 
-#: client-gtk/stats_logic.c:105
+#: client-gtk/stats_logic.c:114
 msgid "lipiec"
 msgstr "lipiec"
 
-#: client-gtk/stats_logic.c:105
+#: client-gtk/stats_logic.c:114
 msgid "sierpień"
 msgstr "sierpień"
 
-#: client-gtk/stats_logic.c:106
+#: client-gtk/stats_logic.c:115
 msgid "wrzesień"
 msgstr "wrzesień"
 
-#: client-gtk/stats_logic.c:106
+#: client-gtk/stats_logic.c:115
 msgid "październik"
 msgstr "październik"
 
-#: client-gtk/stats_logic.c:106
+#: client-gtk/stats_logic.c:115
 msgid "listopad"
 msgstr "listopad"
 
-#: client-gtk/stats_logic.c:106
+#: client-gtk/stats_logic.c:115
 msgid "grudzień"
 msgstr "grudzień"
 
-#: client-gtk/stats_logic.c:110
+#: client-gtk/stats_logic.c:119
 msgid "stycznia"
 msgstr "stycznia"
 
-#: client-gtk/stats_logic.c:110
+#: client-gtk/stats_logic.c:119
 msgid "lutego"
 msgstr "lutego"
 
-#: client-gtk/stats_logic.c:110
+#: client-gtk/stats_logic.c:119
 msgid "marca"
 msgstr "marca"
 
-#: client-gtk/stats_logic.c:110
+#: client-gtk/stats_logic.c:119
 msgid "kwietnia"
 msgstr "kwietnia"
 
-#: client-gtk/stats_logic.c:111
+#: client-gtk/stats_logic.c:120
 msgid "maja"
 msgstr "maja"
 
-#: client-gtk/stats_logic.c:111
+#: client-gtk/stats_logic.c:120
 msgid "czerwca"
 msgstr "czerwca"
 
-#: client-gtk/stats_logic.c:111
+#: client-gtk/stats_logic.c:120
 msgid "lipca"
 msgstr "lipca"
 
-#: client-gtk/stats_logic.c:111
+#: client-gtk/stats_logic.c:120
 msgid "sierpnia"
 msgstr "sierpnia"
 
-#: client-gtk/stats_logic.c:112
+#: client-gtk/stats_logic.c:121
 msgid "września"
 msgstr "września"
 
-#: client-gtk/stats_logic.c:112
+#: client-gtk/stats_logic.c:121
 msgid "października"
 msgstr "października"
 
-#: client-gtk/stats_logic.c:112
+#: client-gtk/stats_logic.c:121
 msgid "listopada"
 msgstr "listopada"
 
-#: client-gtk/stats_logic.c:112
+#: client-gtk/stats_logic.c:121
 msgid "grudnia"
 msgstr "grudnia"
 
 #. Translators: skróty miesięcy w kolumnie „Dodano” (12 sty, 3 lut…).
-#: client-gtk/stats_logic.c:115 client-gtk/ui_text.c:706
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:706
 msgid "sty"
 msgstr "sty"
 
-#: client-gtk/stats_logic.c:115 client-gtk/ui_text.c:706
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:706
 msgid "lut"
 msgstr "lut"
 
-#: client-gtk/stats_logic.c:115 client-gtk/ui_text.c:706
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:706
 msgid "mar"
 msgstr "mar"
 
-#: client-gtk/stats_logic.c:115 client-gtk/ui_text.c:706
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:706
 msgid "kwi"
 msgstr "kwi"
 
-#: client-gtk/stats_logic.c:115 client-gtk/ui_text.c:706
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:706
 msgid "cze"
 msgstr "cze"
 
-#: client-gtk/stats_logic.c:116 client-gtk/ui_text.c:707
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:707
 msgid "lip"
 msgstr "lip"
 
-#: client-gtk/stats_logic.c:116 client-gtk/ui_text.c:707
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:707
 msgid "sie"
 msgstr "sie"
 
-#: client-gtk/stats_logic.c:116 client-gtk/ui_text.c:707
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:707
 msgid "wrz"
 msgstr "wrz"
 
-#: client-gtk/stats_logic.c:116 client-gtk/ui_text.c:707
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:707
 msgid "paź"
 msgstr "paź"
 
-#: client-gtk/stats_logic.c:116 client-gtk/ui_text.c:707
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:707
 msgid "lis"
 msgstr "lis"
 
-#: client-gtk/stats_logic.c:116 client-gtk/ui_text.c:707
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:707
 msgid "gru"
 msgstr "gru"
 
-#: client-gtk/stats_logic.c:120
+#: client-gtk/stats_logic.c:129
 msgid "pon."
 msgstr "pon."
 
-#: client-gtk/stats_logic.c:120
+#: client-gtk/stats_logic.c:129
 msgid "wt."
 msgstr "wt."
 
-#: client-gtk/stats_logic.c:120
+#: client-gtk/stats_logic.c:129
 msgid "śr."
 msgstr "śr."
 
-#: client-gtk/stats_logic.c:120
+#: client-gtk/stats_logic.c:129
 msgid "czw."
 msgstr "czw."
 
-#: client-gtk/stats_logic.c:120
+#: client-gtk/stats_logic.c:129
 msgid "pt."
 msgstr "pt."
 
-#: client-gtk/stats_logic.c:120
+#: client-gtk/stats_logic.c:129
 msgid "sob."
 msgstr "sob."
 
-#: client-gtk/stats_logic.c:120
+#: client-gtk/stats_logic.c:129
 msgid "niedz."
 msgstr "niedz."
 
-#: client-gtk/stats_logic.c:165
+#: client-gtk/stats_logic.c:134
+msgid "poniedziałek"
+msgstr "poniedziałek"
+
+#: client-gtk/stats_logic.c:134
+msgid "wtorek"
+msgstr "wtorek"
+
+#: client-gtk/stats_logic.c:134
+msgid "środa"
+msgstr "środa"
+
+#: client-gtk/stats_logic.c:134
+msgid "czwartek"
+msgstr "czwartek"
+
+#: client-gtk/stats_logic.c:135
+msgid "piątek"
+msgstr "piątek"
+
+#: client-gtk/stats_logic.c:135
+msgid "sobota"
+msgstr "sobota"
+
+#: client-gtk/stats_logic.c:135
+msgid "niedziela"
+msgstr "niedziela"
+
+#: client-gtk/stats_logic.c:139
+msgid "w poniedziałki"
+msgstr "w poniedziałki"
+
+#: client-gtk/stats_logic.c:139
+msgid "we wtorki"
+msgstr "we wtorki"
+
+#: client-gtk/stats_logic.c:139
+msgid "w środy"
+msgstr "w środy"
+
+#: client-gtk/stats_logic.c:139
+msgid "w czwartki"
+msgstr "w czwartki"
+
+#: client-gtk/stats_logic.c:140
+msgid "w piątki"
+msgstr "w piątki"
+
+#: client-gtk/stats_logic.c:140
+msgid "w soboty"
+msgstr "w soboty"
+
+#: client-gtk/stats_logic.c:140
+msgid "w niedziele"
+msgstr "w niedziele"
+
+#: client-gtk/stats_logic.c:144
+msgid "w nocy"
+msgstr "w nocy"
+
+#: client-gtk/stats_logic.c:145
+msgid "rano"
+msgstr "rano"
+
+#: client-gtk/stats_logic.c:146
+msgid "po południu"
+msgstr "po południu"
+
+#: client-gtk/stats_logic.c:147
+msgid "wieczorem"
+msgstr "wieczorem"
+
+#: client-gtk/stats_logic.c:193
 msgid "poniżej minuty"
 msgstr "poniżej minuty"
 
-#: client-gtk/stats_logic.c:174
+#: client-gtk/stats_logic.c:202
 #, c-format
 msgid "%s odsłuchanie"
 msgid_plural "%s odsłuchań"
@@ -733,23 +805,23 @@ msgstr[0] "%s odsłuchanie"
 msgstr[1] "%s odsłuchania"
 msgstr[2] "%s odsłuchań"
 
-#: client-gtk/stats_logic.c:183
+#: client-gtk/stats_logic.c:211
 msgid "cały czas"
 msgstr "cały czas"
 
 #. Translators: okres „Cały czas”, %s to data pierwszego odtworzenia.
-#: client-gtk/stats_logic.c:186
+#: client-gtk/stats_logic.c:214
 #, c-format
 msgid "od %s"
 msgstr "od %s"
 
 #. Translators: wybrany tydzień, np. "tydzień 21–27 grudnia".
-#: client-gtk/stats_logic.c:201
+#: client-gtk/stats_logic.c:229
 #, c-format
 msgid "tydzień %s"
 msgstr "tydzień %s"
 
-#: client-gtk/stats_logic.c:211
+#: client-gtk/stats_logic.c:239
 #, c-format
 msgid "Porównanie z poprzednim %s dniem"
 msgid_plural "Porównanie z poprzednimi %s dniami"
@@ -758,100 +830,199 @@ msgstr[1] "Porównanie z poprzednimi %s dniami"
 msgstr[2] "Porównanie z poprzednimi %s dniami"
 
 #. Translators: w poprzednim okresie nie było niczego (nie ma procentu zmiany).
-#: client-gtk/stats_logic.c:223 client-gtk/stats_logic.c:226
+#: client-gtk/stats_logic.c:251 client-gtk/stats_logic.c:254
 msgid "bez zmian"
 msgstr "bez zmian"
 
-#: client-gtk/stats_logic.c:223
+#: client-gtk/stats_logic.c:251
 msgid "poprzednio 0"
 msgstr "poprzednio 0"
 
 #. Translators: zmiana w procentach ("+12 %") i wartość z poprzedniego okresu.
-#: client-gtk/stats_logic.c:231
+#: client-gtk/stats_logic.c:259
 #, c-format
 msgid "%s · było %s"
 msgstr "%s · było %s"
 
-#: client-gtk/stats_logic.c:256 client-gtk/stats_logic.c:319
+#: client-gtk/stats_logic.c:284 client-gtk/stats_logic.c:332
+#: client-gtk/stats_logic.c:362 client-gtk/stats_logic.c:487
 msgid "bez słuchania"
 msgstr "bez słuchania"
 
-#: client-gtk/stats_logic.c:293
+#. Translators: %s to czas słuchania, np. "6 godz. w tym roku".
+#: client-gtk/stats_logic.c:335
+#, c-format
+msgid "%s w tym tygodniu"
+msgstr "%s w tym tygodniu"
+
+#: client-gtk/stats_logic.c:336
+#, c-format
+msgid "%s w tym miesiącu"
+msgstr "%s w tym miesiącu"
+
+#: client-gtk/stats_logic.c:337
+#, c-format
+msgid "%s w tym roku"
+msgstr "%s w tym roku"
+
+#: client-gtk/stats_logic.c:387
+#, c-format
+msgid "Najczęściej słuchasz %s"
+msgstr "Najczęściej słuchasz %s"
+
+#: client-gtk/stats_logic.c:387
+#, c-format
+msgid "Najwięcej słuchania: %s"
+msgstr "Najwięcej słuchania: %s"
+
+#. Translators: wniosek, najmocniejsza godzina i jej czas.
+#: client-gtk/stats_logic.c:391
+#, c-format
+msgid "%s · szczyt: %s (%s)"
+msgstr "%s · szczyt: %s (%s)"
+
+#. Translators: długość serii dni ze słuchaniem.
+#: client-gtk/stats_logic.c:404
+#, c-format
+msgid "%s dzień"
+msgid_plural "%s dni"
+msgstr[0] "%s dzień"
+msgstr[1] "%s dni"
+msgstr[2] "%s dni"
+
+#. Translators: nie ma żadnej serii dni ze słuchaniem.
+#: client-gtk/stats_logic.c:421
+msgid "brak"
+msgstr "brak"
+
+#: client-gtk/stats_logic.c:436
+msgid "W tym okresie wszystko było już wcześniej słuchane."
+msgstr "W tym okresie wszystko było już wcześniej słuchane."
+
+#: client-gtk/stats_logic.c:441
+#, c-format
+msgid "%s nowy utwór"
+msgid_plural "%s nowych utworów"
+msgstr[0] "%s nowy utwór"
+msgstr[1] "%s nowe utwory"
+msgstr[2] "%s nowych utworów"
+
+#: client-gtk/stats_logic.c:444
+#, c-format
+msgid "%s nowy wykonawca"
+msgid_plural "%s nowych wykonawców"
+msgstr[0] "%s nowy wykonawca"
+msgstr[1] "%s nowych wykonawców"
+msgstr[2] "%s nowych wykonawców"
+
+#. Translators: %s to data najstarszego wpisu historii.
+#: client-gtk/stats_logic.c:450
+#, c-format
+msgid "historia zaczyna się %s, więc nowe jest wszystko"
+msgstr "historia zaczyna się %s, więc nowe jest wszystko"
+
+#: client-gtk/stats_logic.c:461
 msgid "Baza biblioteki jest w innej wersji niż ten program."
 msgstr "Baza biblioteki jest w innej wersji niż ten program."
 
-#: client-gtk/stats_logic.c:294
+#: client-gtk/stats_logic.c:462
 msgid "Błąd odczytu bazy biblioteki."
 msgstr "Błąd odczytu bazy biblioteki."
 
-#: client-gtk/stats_logic.c:301
+#: client-gtk/stats_logic.c:469
 msgid "Tydzień po tygodniu"
 msgstr "Tydzień po tygodniu"
 
-#: client-gtk/stats_logic.c:303
+#: client-gtk/stats_logic.c:471
 msgid "Miesiąc po miesiącu"
 msgstr "Miesiąc po miesiącu"
 
-#: client-gtk/stats_logic.c:305
+#: client-gtk/stats_logic.c:473
 msgid "Dzień po dniu"
 msgstr "Dzień po dniu"
 
 #. Translators: średni czas, najlepszy dzień (tydzień, miesiąc) i czas tego dnia.
-#: client-gtk/stats_logic.c:324
+#: client-gtk/stats_logic.c:492
 #, c-format
 msgid "Średnio %s dziennie · najwięcej %s (%s)"
 msgstr "Średnio %s dziennie · najwięcej %s (%s)"
 
-#: client-gtk/stats_logic.c:326
+#: client-gtk/stats_logic.c:494
 #, c-format
 msgid "Średnio %s tygodniowo · najwięcej %s (%s)"
 msgstr "Średnio %s tygodniowo · najwięcej %s (%s)"
 
-#: client-gtk/stats_logic.c:327
+#: client-gtk/stats_logic.c:495
 #, c-format
 msgid "Średnio %s miesięcznie · najwięcej %s (%s)"
 msgstr "Średnio %s miesięcznie · najwięcej %s (%s)"
 
-#: client-gtk/stats_view.c:117
+#: client-gtk/stats_view.c:168
+msgid "Najdłużej w okresie"
+msgstr "Najdłużej w okresie"
+
+#: client-gtk/stats_view.c:169
+msgid "Najdłużej w historii"
+msgstr "Najdłużej w historii"
+
+#: client-gtk/stats_view.c:170
+msgid "Trwa teraz"
+msgstr "Trwa teraz"
+
+#: client-gtk/stats_view.c:181
 msgid "Czas słuchania"
 msgstr "Czas słuchania"
 
-#: client-gtk/stats_view.c:117
+#: client-gtk/stats_view.c:181
 msgid "Odsłuchania"
 msgstr "Odsłuchania"
 
-#: client-gtk/stats_view.c:118
+#: client-gtk/stats_view.c:182
 msgid "Dni ze słuchaniem"
 msgstr "Dni ze słuchaniem"
 
-#: client-gtk/stats_view.c:118 client-gtk/data/search_view.ui:150
+#: client-gtk/stats_view.c:182 client-gtk/data/search_view.ui:150
 #: client-gtk/data/search_view.ui:176 client-gtk/data/search_view.ui:303
 #: client-gtk/data/tracks_view.ui:26 client-gtk/data/tracks_view.ui:74
 #: client-gtk/data/window.ui:195 client-gtk/data/window.ui:501
 msgid "Utwory"
 msgstr "Utwory"
 
-#: client-gtk/stats_view.c:364
+#. Translators: legenda mapy nawyków, przed polami od najsłabszego do najmocniejszego.
+#: client-gtk/stats_view.c:338
+msgid "mniej"
+msgstr "mniej"
+
+#. Translators: koniec legendy mapy nawyków.
+#: client-gtk/stats_view.c:351
+msgid "więcej"
+msgstr "więcej"
+
+#: client-gtk/stats_view.c:567
 msgid "Nieznany utwór"
 msgstr "Nieznany utwór"
 
 #. Translators: miejsce w rankingu i liczba odsłuchań, np. "1 · 24 odsłuchania".
-#: client-gtk/stats_view.c:560
+#: client-gtk/stats_view.c:789
 #, c-format
 msgid "%u · %s"
 msgstr "%u · %s"
 
-#: client-gtk/stats_view.c:637
+#: client-gtk/stats_view.c:911
 msgid "Cała historia słuchania"
 msgstr "Cała historia słuchania"
 
-#: client-gtk/stats_view.c:709
+#: client-gtk/stats_view.c:985
 msgid "Wybierz inny okres albo posłuchaj czegoś i wróć tutaj."
 msgstr "Wybierz inny okres albo posłuchaj czegoś i wróć tutaj."
 
-#: client-gtk/stats_view.c:710
+#: client-gtk/stats_view.c:986
 msgid "Posłuchaj czegoś — statystyki uzupełniają się same."
 msgstr "Posłuchaj czegoś — statystyki uzupełniają się same."
+
+#: client-gtk/stats_view.c:1325 client-gtk/data/stats_view.ui:222
+msgid "Kiedy słuchasz"
+msgstr "Kiedy słuchasz"
 
 #: client-gtk/theme_manager.c:31 client-gtk/data/settings_dialog.ui:155
 msgid "Automatyczny"
@@ -966,7 +1137,7 @@ msgid "Album"
 msgstr "Album"
 
 #: client-gtk/tracks_view.c:627 client-gtk/data/albums_view.ui:80
-#: client-gtk/data/stats_view.ui:86
+#: client-gtk/data/stats_view.ui:94
 msgid "Rok"
 msgstr "Rok"
 
@@ -1995,52 +2166,64 @@ msgstr "Wersja"
 msgid "Autor, kod źródłowy i licencje"
 msgstr "Autor, kod źródłowy i licencje"
 
-#: client-gtk/data/stats_view.ui:40 client-gtk/data/window.ui:243
+#: client-gtk/data/stats_view.ui:48 client-gtk/data/window.ui:243
 #: client-gtk/data/window.ui:539 client-gtk/data/window.ui:544
 msgid "Statystyki"
 msgstr "Statystyki"
 
-#: client-gtk/data/stats_view.ui:67
+#: client-gtk/data/stats_view.ui:75
 msgid "Okres statystyk"
 msgstr "Okres statystyk"
 
-#: client-gtk/data/stats_view.ui:74
+#: client-gtk/data/stats_view.ui:82
 msgid "Tydzień"
 msgstr "Tydzień"
 
-#: client-gtk/data/stats_view.ui:80
+#: client-gtk/data/stats_view.ui:88
 msgid "Miesiąc"
 msgstr "Miesiąc"
 
-#: client-gtk/data/stats_view.ui:92
+#: client-gtk/data/stats_view.ui:100
 msgid "Cały czas"
 msgstr "Cały czas"
 
-#: client-gtk/data/stats_view.ui:106 client-gtk/data/stats_view.ui:110
+#: client-gtk/data/stats_view.ui:114 client-gtk/data/stats_view.ui:118
 msgid "Poprzedni okres"
 msgstr "Poprzedni okres"
 
-#: client-gtk/data/stats_view.ui:130 client-gtk/data/stats_view.ui:134
+#: client-gtk/data/stats_view.ui:138 client-gtk/data/stats_view.ui:142
 msgid "Następny okres"
 msgstr "Następny okres"
 
-#: client-gtk/data/stats_view.ui:214 client-gtk/data/stats_view.ui:228
+#: client-gtk/data/stats_view.ui:247
+msgid "Dni z rzędu"
+msgstr "Dni z rzędu"
+
+#: client-gtk/data/stats_view.ui:273 client-gtk/data/stats_view.ui:287
 msgid "Najczęściej słuchane utwory"
 msgstr "Najczęściej słuchane utwory"
 
-#: client-gtk/data/stats_view.ui:244
+#: client-gtk/data/stats_view.ui:304
 msgid "Najczęściej słuchane albumy"
 msgstr "Najczęściej słuchane albumy"
 
-#: client-gtk/data/stats_view.ui:264
+#: client-gtk/data/stats_view.ui:325
 msgid "Najczęściej słuchani wykonawcy"
 msgstr "Najczęściej słuchani wykonawcy"
 
-#: client-gtk/data/stats_view.ui:295
+#: client-gtk/data/stats_view.ui:346
+msgid "Odkrycia"
+msgstr "Odkrycia"
+
+#: client-gtk/data/stats_view.ui:369
+msgid "Utwory słuchane pierwszy raz"
+msgstr "Utwory słuchane pierwszy raz"
+
+#: client-gtk/data/stats_view.ui:408
 msgid "Za mało słuchania w tym okresie"
 msgstr "Za mało słuchania w tym okresie"
 
-#: client-gtk/data/stats_view.ui:312
+#: client-gtk/data/stats_view.ui:425
 msgid "Nie udało się odczytać statystyk"
 msgstr "Nie udało się odczytać statystyk"
 

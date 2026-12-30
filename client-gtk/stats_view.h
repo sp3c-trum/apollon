@@ -15,6 +15,7 @@
 
 #include "bar_chart.h"
 #include "cover_cache.h"
+#include "heatmap.h"
 #include "library_model.h"
 #include "now_playing.h"
 #include "stats_model.h"
@@ -40,8 +41,16 @@ typedef enum {
     APOLLON_N_TILES
 } apollon_stats_tile;
 
+typedef enum {
+    APOLLON_STREAK_PERIOD,
+    APOLLON_STREAK_EVER,
+    APOLLON_STREAK_CURRENT,
+    APOLLON_N_STREAKS
+} apollon_stats_streak;
+
 ApollonStats *apollon_stats_view_get_stats(ApollonStatsView *view);
-const char *apollon_stats_view_get_state(ApollonStatsView *view); /* loading, content, empty, error */
+const char *
+apollon_stats_view_get_state(ApollonStatsView *view); /* loading, content, empty, error */
 const char *apollon_stats_view_get_tile(ApollonStatsView *view, apollon_stats_tile tile);
 const char *apollon_stats_view_get_change(ApollonStatsView *view, apollon_stats_tile tile);
 const char *apollon_stats_view_get_period_text(ApollonStatsView *view);
@@ -50,6 +59,13 @@ ApollonBarChart *apollon_stats_view_get_chart(ApollonStatsView *view);
 GtkWidget *apollon_stats_view_get_arrow(ApollonStatsView *view, int direction);
 GtkWidget *apollon_stats_view_get_period_button(ApollonStatsView *view, stats_period period);
 GtkListView *apollon_stats_view_get_tracks(ApollonStatsView *view);
+ApollonHeatmap *apollon_stats_view_get_heatmap(ApollonStatsView *view);
+const char *apollon_stats_view_get_habits_text(ApollonStatsView *view);
+/* Długość serii; NULL = kafelek ukryty (okres w „Całym czasie”). */
+const char *apollon_stats_view_get_streak(ApollonStatsView *view, apollon_stats_streak streak);
+/* NULL = sekcja ukryta („Cały czas”). */
+const char *apollon_stats_view_get_found_text(ApollonStatsView *view);
+GtkListView *apollon_stats_view_get_found(ApollonStatsView *view);
 /* Przycisk z kartą albo NULL. */
 GtkWidget *apollon_stats_view_get_card(ApollonStatsView *view, gboolean artist, guint i);
 

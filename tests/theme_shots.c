@@ -522,7 +522,13 @@ static void shoot_theme(scene *sc)
     GtkWidget *page_sw = gtk_widget_get_ancestor(
         GTK_WIDGET(apollon_stats_view_get_chart(stats_view)), GTK_TYPE_SCROLLED_WINDOW);
     GtkAdjustment *down = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(page_sw));
-    gtk_adjustment_set_value(down, 560);
+    graphene_rect_t map;
+    GtkWidget *content = gtk_widget_get_first_child(page_sw); /* GtkViewport */
+    if (gtk_widget_compute_bounds(GTK_WIDGET(apollon_stats_view_get_heatmap(stats_view)), content,
+                                  &map))
+        gtk_adjustment_set_value(down, map.origin.y - 120);
+    take(w, NULL, "Statystyki - nawyki");
+    gtk_adjustment_set_value(down, gtk_adjustment_get_value(down) + 420);
     take(w, NULL, "Statystyki - utwory");
     gtk_adjustment_set_value(down, gtk_adjustment_get_upper(down));
     take(w, NULL, "Statystyki - karty");

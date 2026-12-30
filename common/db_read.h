@@ -26,6 +26,11 @@ enum {
 
 /* Otwiera bazę i sprawdza wersję; *out zamknąć sqlite3_close(). */
 int db_read_open(const char *path, sqlite3 **out);
+/*
+ * To samo bez wewnętrznych blokad SQLite (przy pełnym przebiegu tabeli to ok. 15 %
+ * czasu): połączenia używa najwyżej jeden wątek naraz, o co dba wywołujący.
+ */
+int db_read_open_exclusive(const char *path, sqlite3 **out);
 
 /* Kod SQLite → DB_READ_*. */
 int db_read_map(int sqlite_rc);
