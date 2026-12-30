@@ -405,5 +405,5 @@ apollon's code: [MIT](LICENSE) © 2026 Mikołaj Koper. The Inter font: SIL Open 
 
 The installer and the ZIP also contain libraries by other authors. The FFmpeg in them includes GPL parts,
 so the ready-made packages are as a whole subject to **GPL-3.0**. The libraries, their licenses and
-websites are listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md); the license texts are in the package in
-`share/licenses`.
+websites are listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md); the license texts and the
+addresses of the libraries' source code are in the package in `share/licenses`.

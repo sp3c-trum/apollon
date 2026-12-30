@@ -14,8 +14,9 @@ Git Bash, `C:\msys64\clang64\bin` na początku PATH. Potrzebny
 [Inno Setup](https://jrsoftware.org/isdl.php) 6.7 albo nowszy (sprawdzone na 7.1.1); skrypt
 sam znajduje `ISCC.exe` w rejestrze i Program Files.
 
-1. **Licencje.** Paczka z FFmpeg z MSYS2 podlega jako całość GPL-3.0: przed pierwszym
-   publicznym wydaniem trzeba to rozstrzygnąć (ROADMAP M10.1b, [THIRD_PARTY](THIRD_PARTY.pl.md)).
+1. **Licencje.** Paczka z FFmpeg z MSYS2 podlega jako całość GPL-3.0
+   ([THIRD_PARTY](THIRD_PARTY.pl.md)). Nowa biblioteka bez tekstu licencji zatrzymuje `make_dist.py`:
+   dodaj tekst do `third_party/licenses/<pakiet>`. Sprawdź, czy adresy źródeł w `PACKAGES.txt` działają.
 2. **Wersja**: `version` w `meson.build` i nowy rozdział w `CHANGELOG.md` (po polsku, z krótkim
    streszczeniem po angielsku). Nazwy plików i zrzuty w README.
 3. **Build** (raz, potem katalog zostaje): `meson setup build-dist --buildtype=release
@@ -81,7 +82,8 @@ python tools/make_dist.py --acoustid-keys "$APPDATA/apollon/keys.ini"
   tylko z nazw. Klucz w `%APPDATA%\apollon\keys.ini` ma pierwszeństwo.
 - `dlls.txt` w paczce to lista DLL z pakietami. Nowa pozycja względem poprzedniej paczki
   jest ostrzeżeniem: sprawdź, skąd się wzięła i jaką ma licencję.
-- `share/licenses`: teksty licencji pakietów, spis `PACKAGES.txt` i wspólne teksty w `texts/`.
+- `share/licenses`: teksty licencji pakietów, spis `PACKAGES.txt` z adresami źródeł,
+  `SOURCES.txt` i wspólne teksty w `texts/`.
 
 ## Co jest w paczce
 

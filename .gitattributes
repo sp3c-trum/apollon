@@ -1,5 +1,8 @@
 # Pliki z sumami SHA-256 w README: bez konwersji końców linii.
 third_party/inter/** -text
 
+# Teksty licencji bez zmian względem oryginałów.
+third_party/licenses/*/* -text
+
 # Ikona generowana przez tools/make_icon.py: plik binarny.
 *.ico binary

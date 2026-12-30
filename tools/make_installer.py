@@ -93,13 +93,26 @@ def make_portable(dist, version):
           % (target, mb(os.path.getsize(target)), count, digest))
 
 
+LICENSE_NOTE = """Kod apollona jest na licencji MIT (niżej). Instalator zawiera też biblioteki innych autorów,
+w tym FFmpeg z częściami GPL, więc jako całość podlega GNU GPL w wersji 3. Teksty licencji
+i adresy kodu źródłowego są po instalacji w folderze share\\licenses.
+
+apollon's own code is under the MIT license (below). The installer also contains libraries by other
+authors, including FFmpeg with GPL parts, so as a whole it is distributed under the GNU GPL, version 3.
+The license texts and the source code addresses are in the share\\licenses folder after installation.
+
+----------------------------------------------------------------------
+
+"""
+
+
 def write_generated(folder, version, dist, name, test):
     """Wersja, ścieżki i (dla próby) inne nazwy: installer/apollon.iss dołącza ten plik."""
     os.makedirs(folder, exist_ok=True)
     # Inno czyta tekst licencji jako UTF-8 na pewno tylko z BOM.
     license_file = os.path.join(folder, "LICENSE.txt")
     with open(os.path.join(ROOT, "LICENSE"), encoding="utf-8") as f:
-        text = f.read()
+        text = LICENSE_NOTE + f.read()
     with open(license_file, "w", encoding="utf-8-sig", newline="\r\n") as f:
         f.write(text)
     values = {

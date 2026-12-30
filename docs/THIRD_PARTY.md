@@ -25,15 +25,16 @@ files (the settings-dialog test checks that nothing has gone missing).
 | yyjson | © 2020 YaoYuan | MIT | https://github.com/ibireme/yyjson | IPC protocol |
 | Inter | © 2016 The Inter Project Authors | OFL-1.1 | https://rsms.me/inter/ | typeface |
 
-## To be settled before release (M10)
+## Ready-made packages (installer and ZIP)
 
-- **FFmpeg from MSYS2 is GPL-3.0-or-later.** FFmpeg itself is licensed under LGPL-2.1, but the MSYS2
-  package enables GPL parts, so an installer with its DLLs would as a whole be subject to GPL-3.0. To
-  release apollon under MIT and LGPL alone, the installer has to get an FFmpeg built without
-  `--enable-gpl` and `--enable-version3`. apollon uses only libavformat, libavcodec, libavutil and
-  libswscale. After changing the package, correct the row in the table.
-- The full license texts, including those of the libraries that come with GTK and FFmpeg, are collected
-  by `tools/make_dist.py` into `share/licenses` (list: `PACKAGES.txt`). The MSYS2 packages libtheora,
-  libvorbis, libvpx and p11-kit don't contain the text of their license (BSD): it has to be added before
-  release. All four come in through FFmpeg, so they will disappear once it is replaced with a trimmed one.
+- **As a whole they are subject to GPL-3.0.** apollon's code is under MIT, but FFmpeg from MSYS2 is built
+  with GPL parts (x264, x265 and Xvid among others). MIT is compatible with GPL-3.0, so you can still take
+  apollon's own code under MIT. A package under MIT and LGPL alone would need our own FFmpeg built without
+  `--enable-gpl` and `--enable-version3`.
+- **License texts** of all the libraries, including those that come with GTK and FFmpeg, are in
+  `share/licenses` (list: `PACKAGES.txt`). `tools/make_dist.py` collects them; the four missing from the
+  MSYS2 packages come from `third_party/licenses`. Without a complete set the package isn't built.
+- **Source code**: for apollon it is this repository at the release tag. The sources of every library, in
+  exactly that version and with patches, are listed in the last column of `PACKAGES.txt` (MSYS2 archives,
+  https://repo.msys2.org/mingw/sources/). If a link stops working, report it in Issues.
 - LGPL libraries are linked dynamically (DLLs next to the program), so they can be replaced.

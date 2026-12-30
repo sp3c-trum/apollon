@@ -16,11 +16,8 @@
 
 #define LRCLIB_URL "https://lrclib.net"
 
-/*
- * LRCLIB prosi o nazwę, wersję i adres projektu. Adres dopisać tutaj, gdy
- * repozytorium będzie publiczne: " (https://github.com/sp3c-trum/apollon)".
- */
-#define USER_AGENT_HOMEPAGE ""
+/* LRCLIB prosi o nazwę, wersję i adres projektu. */
+#define USER_AGENT_HOMEPAGE " (https://github.com/sp3c-trum/apollon)"
 #define USER_AGENT "apollon v" APOLLON_VERSION USER_AGENT_HOMEPAGE
 
 #define CONNECT_MS 5000

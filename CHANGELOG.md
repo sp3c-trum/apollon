@@ -74,6 +74,7 @@ Instalator albo wersja przenośna w ZIP, bez uprawnień administratora.
 - W plikach Opus apollon nie zapisuje tagów: rozpoznane trafiają tylko do biblioteki.
 - Między utworami o różnej częstotliwości próbkowania albo liczbie kanałów jest krótka przerwa.
 - Nie ma automatycznych aktualizacji.
+- Gotowe paczki podlegają jako całość GPL-3.0, bo zawierają FFmpeg z częściami GPL. Kod apollona jest na MIT.
 - Na później zostają m.in. scrobbling Last.fm, Discord Rich Presence, podsumowanie roku, eksport
   statystyk, automatyczna kopia bazy i zasobnik systemowy. Całość: [plan](docs/ROADMAP.pl.md#po-09).
 

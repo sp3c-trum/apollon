@@ -244,7 +244,8 @@ static int test_replies(void)
     CHECK(g_str_has_prefix(last, "GET /api/get?artist_name=Za%C5%BC%C3%B3%C5%82%C4%87"
                                  "&track_name=G%C4%99%C5%9Bl%20%26%20ja%C5%BA%C5%84"
                                  "&album_name=%C5%81%C4%85ka&duration=200 HTTP/1.1\r\n"));
-    CHECK(strstr(last, "User-Agent: apollon v" APOLLON_VERSION "\r\n") != NULL);
+    CHECK(strstr(last, "User-Agent: apollon v" APOLLON_VERSION
+                       " (https://github.com/sp3c-trum/apollon)\r\n") != NULL);
     CHECK(cached_is(&f, "[00:01.00] Idzie żółw\n[00:02.00] dalej"));
     forget(&f);
 

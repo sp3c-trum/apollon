@@ -106,7 +106,8 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 1a. Katalogi tłumaczeń GTK 4 i libadwaita dla polskiego: `share/locale/pl/LC_MESSAGES/gtk40.mo` i `libadwaita.mo` obok `apollon.mo` (dla `en` nic: angielski jest wbudowany). Bez nich okna wyboru plików i przyciski GTK są po angielsku także w polskim apollonie. Sprawdzone w M12.8: GTK szuka katalogu względem swojej DLL i w buildzie wczytuje go z MSYS2; libadwaita ma na sztywno `/clang64/share/locale`, więc apollon kieruje ją do katalogu GTK (`platform_bind_library_catalogs`, test settings-dialog).
 - [x] 3a. Klucz aplikacji AcoustID (M12.7): paczka ma go w `share/apollon/keys.ini` (`make_dist.py --acoustid-keys`, M10.1), więc instalator tylko kopiuje plik. Deinstalator pyta o usunięcie wpisu `apollon/acoustid-user` z Menedżera poświadczeń. (M10.3: razem z resztą danych, jednym pytaniem.)
 - [x] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3 (usuwa je potem deinstalator: `installer/apollon.iss`). (M10.4: `apollon <plik, folder, playlista>…`, upuszczanie audio na okno, „Otwórz za pomocą” bez przejmowania domyślnej aplikacji, `portable.ini` i `common/paths.c`, `tools/check_portable.ps1`; docs/RELEASE.md.)
-- [x] 5. Wydanie 0.9.0: `CHANGELOG.md`, pełny przebieg z docs/RELEASE.md, README z instalacją i zrzutami w obu motywach. (M10.5. Punkt 1b, licencja FFmpeg, przeszedł do „Po 0.9”.)
+- [x] 5. Wydanie 0.9.0: `CHANGELOG.md`, pełny przebieg z docs/RELEASE.md, README z instalacją i zrzutami w obu motywach. (M10.5.)
+- [x] 1b. Licencje przed publicznym wydaniem: FFmpeg z MSYS2 zostaje, więc paczki podlegają jako całość GPL-3.0; komplet tekstów licencji i adresy źródeł w `share/licenses`. (docs/THIRD_PARTY.pl.md.)
 
 ## M11 — Statystyki i podsumowanie roku
 
@@ -134,10 +135,6 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
 ## Po 0.9
 
-Przed pierwszym publicznym wydaniem:
-
-- [ ] M10.1b. FFmpeg z MSYS2 (GPL-3.0) albo okrojony własny (LGPL), brakujące teksty licencji (docs/THIRD_PARTY.pl.md).
-
 ### Pomysły na 1.0
 
 Propozycje, jeszcze bez decyzji:
@@ -147,6 +144,7 @@ Propozycje, jeszcze bez decyzji:
 - [ ] Informacja o nowej wersji, tylko za zgodą, bo to kolejne połączenie z siecią.
 - [ ] Automatyczna kopia bazy i zrzuty pamięci przy awarii (niżej), zanim z programu skorzysta więcej osób.
 - [ ] Szybsze wczytanie długiej kolejki: 3000 utworów to 780 ms, w M4.8 było 172 ms (docs/RELEASE.pl.md „Pomiary”).
+- [ ] Okrojony własny FFmpeg (LGPL): mniejsza paczka i bez GPL.
 - [ ] Próba na czystym Windowsie 10 i 11 oraz z czytnikiem ekranu.
 
 ### Później

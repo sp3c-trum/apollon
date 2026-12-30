@@ -12,8 +12,9 @@ it goes to VERSIONINFO, "About", `hello`, `--version` and the installer.
 Git Bash, `C:\msys64\clang64\bin` first in PATH. You need [Inno Setup](https://jrsoftware.org/isdl.php)
 6.7 or newer (checked with 7.1.1); the script finds `ISCC.exe` in the registry and Program Files itself.
 
-1. **Licenses.** A package with FFmpeg from MSYS2 is as a whole subject to GPL-3.0: this has to be settled
-   before the first public release (ROADMAP M10.1b, [THIRD_PARTY](THIRD_PARTY.md)).
+1. **Licenses.** A package with FFmpeg from MSYS2 is as a whole subject to GPL-3.0
+   ([THIRD_PARTY](THIRD_PARTY.md)). A new library without a license text stops `make_dist.py`: add the text
+   to `third_party/licenses/<package>`. Check that the source addresses in `PACKAGES.txt` work.
 2. **Version**: `version` in `meson.build` and a new section in `CHANGELOG.md` (in Polish, with a short
    summary in English). File names and screenshots in the README.
 3. **Build** (once, the directory then stays): `meson setup build-dist --buildtype=release
@@ -79,8 +80,8 @@ python tools/make_dist.py --acoustid-keys "$APPDATA/apollon/keys.ini"
   `%APPDATA%\apollon\keys.ini` takes precedence.
 - `dlls.txt` in the package lists the DLLs with their packages. A new entry compared with the previous
   package is a warning: check where it came from and what license it has.
-- `share/licenses`: license texts of the packages, the `PACKAGES.txt` list and the common texts in
-  `texts/`.
+- `share/licenses`: license texts of the packages, the `PACKAGES.txt` list with source addresses, `SOURCES.txt` and
+  the common texts in `texts/`.
 
 ## What is in the package
 

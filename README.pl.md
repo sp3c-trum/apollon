@@ -401,5 +401,5 @@ Kod apollona: [MIT](LICENSE) © 2026 Mikołaj Koper. Font Inter: SIL Open Font L
 
 Instalator i ZIP zawierają też biblioteki innych autorów. FFmpeg jest w nich w wersji
 z częściami GPL, więc gotowe paczki podlegają jako całość **GPL-3.0**. Spis bibliotek, ich licencje
-i strony: [docs/THIRD_PARTY.pl.md](docs/THIRD_PARTY.pl.md); teksty licencji są w paczce
-w `share/licenses`.
+i strony: [docs/THIRD_PARTY.pl.md](docs/THIRD_PARTY.pl.md); teksty licencji i adresy kodu
+źródłowego bibliotek są w paczce w `share/licenses`.

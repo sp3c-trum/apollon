@@ -106,7 +106,8 @@ Before you start: mockups of the main window in `docs/mockups/`.
 - [x] 1a. GTK 4 and libadwaita translation catalogs for Polish: `share/locale/pl/LC_MESSAGES/gtk40.mo` and `libadwaita.mo` next to `apollon.mo` (nothing for `en`: English is built in). Without them, file choosers and GTK buttons are in English even in a Polish apollon. Checked in M12.8: GTK looks for the catalog relative to its DLL and in the build loads it from MSYS2; libadwaita has `/clang64/share/locale` hard-coded, so apollon points it at GTK's directory (`platform_bind_library_catalogs`, the settings-dialog test).
 - [x] 3a. AcoustID application key (M12.7): the package has it in `share/apollon/keys.ini` (`make_dist.py --acoustid-keys`, M10.1), so the installer just copies the file. The uninstaller asks whether to remove the `apollon/acoustid-user` entry from Credential Manager. (M10.3: together with the other data, in one question.)
 - [x] 4. Optional: a portable ZIP version and file associations for .flac and .mp3 (the uninstaller then removes them: `installer/apollon.iss`). (M10.4: `apollon <file, folder, playlist>…`, dropping audio on the window, "Open with" without taking over the default application, `portable.ini` and `common/paths.c`, `tools/check_portable.ps1`; docs/RELEASE.md.)
-- [x] 5. Release 0.9.0: `CHANGELOG.md`, the full run from docs/RELEASE.md, a README with installation and screenshots in both themes. (M10.5. Item 1b, the FFmpeg license, moved to "After 0.9".)
+- [x] 5. Release 0.9.0: `CHANGELOG.md`, the full run from docs/RELEASE.md, a README with installation and screenshots in both themes. (M10.5.)
+- [x] 1b. Licenses before the public release: FFmpeg from MSYS2 stays, so the packages are as a whole subject to GPL-3.0; a complete set of license texts and source addresses in `share/licenses`. (docs/THIRD_PARTY.md.)
 
 ## M11 — Stats and year in review
 
@@ -134,10 +135,6 @@ Before you start: mockups of the main window in `docs/mockups/`.
 
 ## After 0.9
 
-Before the first public release:
-
-- [ ] M10.1b. FFmpeg from MSYS2 (GPL-3.0) or our own trimmed one (LGPL), the missing license texts (docs/THIRD_PARTY.md).
-
 ### Ideas for 1.0
 
 Suggestions, not decided yet:
@@ -147,6 +144,7 @@ Suggestions, not decided yet:
 - [ ] A notice about a new version, only with consent, because it is one more network connection.
 - [ ] Automatic database backup and crash dumps (below) before more people use the program.
 - [ ] Faster loading of a long queue: 3000 tracks take 780 ms, in M4.8 it was 172 ms (docs/RELEASE.md "Measurements").
+- [ ] Our own trimmed FFmpeg (LGPL): a smaller package without GPL.
 - [ ] A trial on a clean Windows 10 and 11 and with a screen reader.
 
 ### Later

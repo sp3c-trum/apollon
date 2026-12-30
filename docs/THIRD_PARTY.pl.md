@@ -24,15 +24,16 @@ nowy wiersz (test settings-dialog sprawdza, że nic nie zniknęło).
 | yyjson | © 2020 YaoYuan | MIT | https://github.com/ibireme/yyjson | protokół IPC |
 | Inter | © 2016 The Inter Project Authors | OFL-1.1 | https://rsms.me/inter/ | krój pisma |
 
-## Do rozstrzygnięcia przed wydaniem (M10)
+## Gotowe paczki (instalator i ZIP)
 
-- **FFmpeg z MSYS2 jest na GPL-3.0-or-later.** Sam FFmpeg ma licencję LGPL-2.1, ale
-  paczka MSYS2 włącza części GPL, więc instalator z jej bibliotekami DLL podlegałby jako
-  całość GPL-3.0. Żeby wydać apollona na samym MIT i LGPL, instalator musi dostać FFmpeg
-  zbudowany bez `--enable-gpl` i `--enable-version3`. apollon używa tylko libavformat,
-  libavcodec, libavutil i libswscale. Po zmianie paczki popraw wiersz w tabeli.
-- Pełne teksty licencji, także bibliotek z GTK i FFmpeg, zbiera `tools/make_dist.py`
-  do `share/licenses` (spis: `PACKAGES.txt`). Pakiety MSYS2 libtheora, libvorbis, libvpx
-  i p11-kit nie zawierają tekstu swojej licencji (BSD): trzeba go dołączyć przed wydaniem.
-  Wszystkie cztery przychodzą z FFmpeg, więc znikną razem z jego zmianą na okrojony.
+- **Jako całość podlegają GPL-3.0.** Kod apollona jest na MIT, ale FFmpeg z MSYS2 jest zbudowany
+  z częściami GPL (m.in. x264, x265, Xvid). MIT jest zgodna z GPL-3.0, więc sam kod apollona możesz
+  dalej brać na MIT. Paczka na samym MIT i LGPL wymagałaby własnego FFmpeg bez `--enable-gpl`
+  i `--enable-version3`.
+- **Teksty licencji** wszystkich bibliotek, także tych z GTK i FFmpeg, są w `share/licenses`
+  (spis: `PACKAGES.txt`). Zbiera je `tools/make_dist.py`; czterech, których nie ma w pakietach MSYS2,
+  dostarcza `third_party/licenses`. Bez kompletu tekstów paczka nie powstanie.
+- **Kod źródłowy**: apollon to to repozytorium z tagiem wydania. Źródła każdej biblioteki, w dokładnie
+  tej wersji i z łatkami, wskazuje ostatnia kolumna `PACKAGES.txt` (archiwa MSYS2,
+  https://repo.msys2.org/mingw/sources/). Gdy odnośnik przestanie działać, zgłoś to w Issues.
 - Biblioteki LGPL są linkowane dynamicznie (DLL obok programu), więc można je podmienić.

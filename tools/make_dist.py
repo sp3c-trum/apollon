@@ -47,7 +47,21 @@ VAGUE_LICENSES = {
     "x265": "GPL-2.0",
     "xvidcore": "GPL-2.0",
 }
-GPL_PACKAGES = {"ffmpeg", "libx264", "x265", "xvidcore"}
+# Źródła pakietów MSYS2 (PKGBUILD, łatki i archiwum autorów) w wersji z paczki: wymaga ich GPL i LGPL.
+SOURCES = "https://repo.msys2.org/mingw/sources/%s-%s.src.tar.zst"
+SOURCES_TEXT = """apollon: https://github.com/sp3c-trum/apollon (MIT)
+
+The programs in this package are combined with FFmpeg built with GPL parts, so the package as a whole
+is distributed under the GNU General Public License, version 3 (texts/GPL-3.0.txt). apollon's own code
+stays under the MIT license (apollon/LICENSE).
+
+Complete source code of apollon %(v)s, with the build and packaging scripts:
+https://github.com/sp3c-trum/apollon/tree/v%(v)s
+
+Source code of every library, in the exact version used here, with the build scripts and patches:
+the last column of PACKAGES.txt. miniaudio and yyjson: subprojects/*.wrap in apollon's sources.
+If a link stops working, please report it in the Issues of the repository above.
+"""
 warnings = []
 
 
@@ -235,7 +249,7 @@ def find_lgpl3(licenses):
     return None
 
 
-def collect_licenses(prefix, packages, used, out):
+def collect_licenses(prefix, packages, used, out, app_version):
     base = os.path.join(prefix, "share", "licenses")
     for name, rel in STANDARD_TEXTS.items():
         src = os.path.join(base, rel) if rel else find_lgpl3(base)
@@ -262,8 +276,12 @@ def collect_licenses(prefix, packages, used, out):
             src = os.path.join(prefix, f)
             if os.path.isfile(src):
                 copy(src, os.path.join(out, name, os.path.basename(f)))
+        # Kilka pakietów MSYS2 nie ma tekstu swojej licencji: leży w repozytorium.
+        for src in sorted(glob.glob(os.path.join(ROOT, "third_party", "licenses", name, "*"))):
+            if not files:
+                copy(src, os.path.join(out, name, os.path.basename(src)))
         text = name + "/"
-        if not files:
+        if not files and not os.path.isdir(os.path.join(out, name)):
             covered = [t for t in STANDARD_TEXTS if any(t in s for s in spdx)]
             text = ", ".join("texts/%s.txt" % t for t in covered)
             if not covered:
@@ -271,15 +289,15 @@ def collect_licenses(prefix, packages, used, out):
                 lacking.append(name)
         version = packages.field(d, "VERSION")[0]
         lines.append("\t".join([name, version, " + ".join(spdx), text,
-                                (packages.field(d, "URL") or [""])[0]]))
+                                (packages.field(d, "URL") or [""])[0],
+                                SOURCES % (packages.field(d, "BASE")[0], version)]))
     with open(os.path.join(out, "PACKAGES.txt"), "w", encoding="utf-8", newline="\n") as f:
-        f.write("pakiet MSYS2\twersja\tlicencja\ttekst\tstrona\n" + "\n".join(lines) + "\n")
+        f.write("pakiet MSYS2\twersja\tlicencja\ttekst\tstrona\tźródła\n" + "\n".join(lines) + "\n")
     if lacking:
-        warn("pakiety bez tekstu licencji (do uzupełnienia przed wydaniem): " + ", ".join(lacking))
-    gpl = sorted(GPL_PACKAGES & {packages.name(d) for d in used})
-    if gpl:
-        warn("paczka zawiera części GPL (%s): jako całość podlega GPL-3.0, "
-             "patrz docs/THIRD_PARTY.md" % ", ".join(gpl))
+        fail("pakiety bez tekstu licencji (dodaj go do third_party/licenses/<pakiet>): "
+             + ", ".join(lacking))
+    with open(os.path.join(out, "SOURCES.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(SOURCES_TEXT % {"v": app_version})
 
 
 # --- zasoby --------------------------------------------------------------------------
@@ -382,7 +400,7 @@ def copy_key(source, out):
 # --- całość --------------------------------------------------------------------------
 
 
-def assemble(prefix, build, out, key_source):
+def assemble(prefix, build, out, key_source, version):
     bindir = os.path.join(out, "bin")
     for exe, d in PROGRAMS.items():
         copy(os.path.join(build, d, exe), os.path.join(bindir, exe))
@@ -422,7 +440,7 @@ def assemble(prefix, build, out, key_source):
     if orphans:
         fail("DLL spoza pakietów MSYS2: " + ", ".join(orphans))
     used = set(owners.values()) | {packages.by_name[n] for n in DATA_PACKAGES}
-    collect_licenses(prefix, packages, used, os.path.join(out, "share", "licenses"))
+    collect_licenses(prefix, packages, used, os.path.join(out, "share", "licenses"), version)
     with open(os.path.join(out, "dlls.txt"), "w", encoding="utf-8", newline="\n") as f:
         for name in sorted(dlls, key=str.lower):
             f.write("%s\t%s\n" % (name, packages.name(owners[name])))
@@ -477,7 +495,7 @@ def main():
     # Składanie obok: nieudana próba nie psuje poprzedniej paczki.
     part = target + ".part"
     shutil.rmtree(part, ignore_errors=True)
-    dlls = assemble(prefix, build, part, args.acoustid_keys)
+    dlls = assemble(prefix, build, part, args.acoustid_keys, version)
     if os.path.exists(target):
         old = target + ".old"
         shutil.rmtree(old, ignore_errors=True)

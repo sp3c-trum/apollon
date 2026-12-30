@@ -744,7 +744,8 @@ bieżącym krokiem i odhacz go po skończeniu.
   (na starcie i gdy okno staje się aktywne). Własny ruch w ticku pyta
   gui_animations_enabled.
 - Licencje: docs/THIRD_PARTY.pl.md jest zasobem apollon.exe (legal.c czyta tabelę) —
-  zmiana kolumn psuje „O programie”. FFmpeg z MSYS2 to GPL-3.0: do rozstrzygnięcia w M10.
+  zmiana kolumn psuje „O programie”. FFmpeg z MSYS2 to GPL-3.0, więc paczka też;
+  pakiet bez tekstu licencji zatrzymuje make_dist.py (third_party/licenses).
 - Urządzenie wyjściowe (M7.6): miniaudio samo podąża za zmianą domyślnego
   urządzenia tylko bez pDeviceID. Wybrane urządzenie po zniknięciu zmienia się
   na stałe na domyślne systemu (settings_changed z device_lost), bez powrotu.
@@ -800,7 +801,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   lyrics_get odpowiada `pending`, koniec przychodzi w lyrics_changed — w GUI głównym
   połączeniem, więc bywa PRZED odpowiedzią z wolnego (lyrics_fetch.c to pamięta). Anulowanie
   (zmiana utworu, wyłączenie) nie wysyła zdarzenia. Adres repo w User-Agent: stała
-  USER_AGENT_HOMEPAGE, pusta, dopóki repozytorium jest prywatne.
+  USER_AGENT_HOMEPAGE.
 - Tekst pobiera sam DEMON (lyrics_online domyślnie true): daemon/lyrics_auto.c liczy 2 s
   grania bez pauz i we własnym wątku woła zwykłe lyrics_get() — nigdy z wątku kontrolera
   (dysk). Zdarzenia dostaje z on_event w main.c. lyrics_save_lrc: zapis .lrc w wątku lrclib
@@ -916,8 +917,8 @@ bieżącym krokiem i odhacz go po skończeniu.
   przed rozpoznaniem i tagger_decide. Teksty pól propozycji porównuj przez identity_key.
 - daemon/tagger.c: jeden wątek, blokady `lock` i `db_lock` nigdy naraz, covers_lock przed
   db_lock; reguły bez I/O w tagger_logic.c, zapytania w musicmeta.c, odcisk w fingerprint.c.
-  MusicBrainz najwyżej 1 zapytanie/1,1 s. W User-Agencie adres repo idzie TYLKO do MusicBrainz
-  i Cover Art Archive, nie do LRCLIB.
+  MusicBrainz najwyżej 1 zapytanie/1,1 s. W User-Agencie adres repo dostają MusicBrainz,
+  Cover Art Archive i LRCLIB; AcoustID nie.
 - Klucze AcoustID: aplikacji w `<config>/keys.ini`, użytkownika tylko w platform/credentials.h
   (nigdy keys.ini, settings, baza, dziennik). Testy podmieniają wpis zmienną
   APOLLON_ACOUSTID_USER_ENTRY, serwery (APOLLON_ACOUSTID_URL, _MUSICBRAINZ_URL, _COVERART_URL)
