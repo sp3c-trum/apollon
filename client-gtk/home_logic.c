@@ -7,7 +7,10 @@
 
 const char *home_logic_greeting(int hour)
 {
-    return hour >= 5 && hour < 18 ? _("Dzień dobry") : _("Dobry wieczór");
+    if (hour < 5 || hour >= 18)
+        return _("Dobry wieczór");
+    /* Translators: powitanie do południa i po południu; po polsku to samo. */
+    return hour < 12 ? C_("przed południem", "Dzień dobry") : C_("po południu", "Dzień dobry");
 }
 
 int home_logic_hour(void)

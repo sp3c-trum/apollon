@@ -89,9 +89,19 @@ static void response_clear(protocol_response *r)
     protocol_response_clear(r);
 }
 
+/* Klient pokazuje własny napis (common/error_text.h), więc szczegóły są tylko tutaj. */
+static void log_rejected(const session *se, const char *cmd, protocol_error_code code,
+                         const char *message)
+{
+    logfile_write(LOGFILE_INFO, "odmowa dla %s: %s%s%s: %s", se->greeted ? se->client : "?", cmd,
+                  cmd[0] != '\0' ? ", " : "", protocol_error_name(code),
+                  message != NULL ? message : "");
+}
+
 static void send_error(session *se, bool has_id, int64_t id, protocol_error_code code,
                        const char *message)
 {
+    log_rejected(se, "", code, message);
     char *line = NULL;
     size_t len = 0;
     if (protocol_error_response(has_id, id, code, message, &line, &len) == PROTOCOL_OK)
@@ -195,11 +205,26 @@ static void handle_command(session *se, const protocol_command *cmd)
         return;
     }
 
+    if (cmd->cmd == PROTOCOL_CMD_CLIENT_HANDOVER) {
+        if (se->role != PROTOCOL_ROLE_PERSISTENT) {
+            send_error(se, true, cmd->id, PROTOCOL_ERROR_BAD_STATE,
+                       "client_handover jest dla klienta persistent");
+            return;
+        }
+        g_mutex_lock(&s->lock);
+        lifecycle_handover(&s->life, g_get_monotonic_time());
+        g_mutex_unlock(&s->lock);
+        send_response(se, &resp);
+        return;
+    }
+
     if (s->handler == NULL || s->handler(s->user, cmd, &resp) < 0) {
         response_clear(&resp);
         send_error(se, true, cmd->id, PROTOCOL_ERROR_INTERNAL, "polecenia nie udało się wykonać");
         return;
     }
+    if (!resp.ok)
+        log_rejected(se, protocol_cmd_name(cmd->cmd), resp.error, resp.error_message);
     resp.has_id = true;
     resp.id = cmd->id;
     send_response(se, &resp);
@@ -453,7 +478,7 @@ int ipc_server_run(ipc_server *s)
         g_mutex_lock(&s->lock);
         const gint64 now = g_get_monotonic_time();
         const bool should_exit = lifecycle_should_exit(&s->life, now);
-        const gint64 deadline = lifecycle_idle_deadline(&s->life);
+        const gint64 deadline = lifecycle_deadline(&s->life);
         g_mutex_unlock(&s->lock);
         if (should_exit)
             break;

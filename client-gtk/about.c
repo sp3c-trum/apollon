@@ -10,6 +10,17 @@
 #define THIRD_PARTY "/io/github/sp3c_trum/Apollon/THIRD_PARTY.md"
 #define WEBSITE "https://github.com/sp3c-trum/apollon"
 
+/* Polskie słowa z kolumny „Prawa autorskie” w THIRD_PARTY.md: dla xgettext. */
+G_GNUC_UNUSED static const char *const copyright_texts[] = {
+    N_("© Purism SPC i autorzy libadwaita"),
+    N_("© Autorzy GLib"),
+    N_("© Michael Hipp i autorzy mpg123"),
+    N_("© Autorzy FFmpeg"),
+    N_("domena publiczna"),
+    N_("© Daniel Stenberg i autorzy curl"),
+    N_("© Scott Wheeler i autorzy TagLib"),
+};
+
 GPtrArray *apollon_about_get_legal(void)
 {
     GBytes *bytes = g_resources_lookup_data(THIRD_PARTY, G_RESOURCE_LOOKUP_FLAGS_NONE, NULL);
@@ -62,7 +73,7 @@ AdwDialog *apollon_about_dialog_new(void)
             type == GTK_LICENSE_CUSTOM
                 ? g_markup_printf_escaped("%s\n<a href=\"%s\">%s</a>", e->license, e->url, e->url)
                 : NULL;
-        adw_about_dialog_add_legal_section(about, e->name, e->copyright, type, text);
+        adw_about_dialog_add_legal_section(about, e->name, _(e->copyright), type, text);
         g_free(text);
     }
     g_ptr_array_unref(legal);

@@ -29,7 +29,9 @@
 
 #include "about.h"
 #include "gui_settings.h"
+#include "language.h"
 #include "legal.h"
+#include "platform/locale.h"
 #include "platform/startup.h"
 #include "platform/window.h"
 #include "scan_card.h"
@@ -452,6 +454,81 @@ out:
 }
 
 /* ---- 2. Biblioteka --------------------------------------------------------------------------- */
+
+static char *saved_language(ctx *c)
+{
+    gui_settings s;
+    gui_settings_load(c->ini, &s);
+    char *language = g_strdup(s.language);
+    gui_settings_clear(&s);
+    return language;
+}
+
+static bool language_is(ctx *c, const char *want)
+{
+    char *got = saved_language(c);
+    const bool same = g_strcmp0(got, want) == 0;
+    g_free(got);
+    return same;
+}
+
+static void count_restart(gpointer count)
+{
+    ++*(int *)count;
+}
+
+static bool no_restart_dialog(void *data)
+{
+    return apollon_settings_dialog_get_restart_dialog(((ctx *)data)->dlg) == NULL;
+}
+
+/* Test działa po polsku (LANGUAGE=pl): pytanie tylko, gdy wynik byłby inny. */
+static void test_language(ctx *c)
+{
+    char *before = NULL;
+    int restarts = 0;
+    /*
+     * Napisy samego GTK i libadwaita, z katalogów obok ich DLL. Instalator (M10) musi je
+     * zabrać: bez nich polskie okno ma angielskie przyciski w oknach wyboru plików.
+     */
+    const bool polish = strcmp(language_current(), "pl") == 0;
+    CHECK((strcmp(g_dgettext("gtk40", "_Cancel"), "_Anuluj") == 0) == polish);
+    CHECK((strcmp(g_dgettext("libadwaita", "Acknowledgements"), "Podziękowania") == 0) == polish);
+
+    AdwComboRow *row = child(c, "language_row");
+    GListModel *names = adw_combo_row_get_model(row);
+    before = g_strdup(adw_action_row_get_subtitle(ADW_ACTION_ROW(row)));
+    CHECK(g_list_model_get_n_items(names) == 3);
+    CHECK(strcmp(gtk_string_list_get_string(GTK_STRING_LIST(names), 1), "Polski") == 0);
+    CHECK(strcmp(gtk_string_list_get_string(GTK_STRING_LIST(names), 2), "English") == 0);
+    CHECK(adw_combo_row_get_selected(row) == 0 && language_is(c, NULL));
+    g_signal_connect_swapped(c->dlg, "restart", G_CALLBACK(count_restart), &restarts);
+
+    adw_combo_row_set_selected(row, 1); /* ten sam język co teraz */
+    CHECK(language_is(c, "pl") && no_restart_dialog(c));
+    adw_combo_row_set_selected(row, 2);
+    CHECK(language_is(c, "en") && !no_restart_dialog(c));
+    CHECK(strcmp(adw_action_row_get_subtitle(ADW_ACTION_ROW(row)), before) != 0);
+    adw_dialog_close(apollon_settings_dialog_get_restart_dialog(c->dlg)); /* Esc = „Później” */
+    CHECK(spin_until(no_restart_dialog, c, 5000) && restarts == 0);
+    CHECK(language_is(c, "en"));
+
+    adw_combo_row_set_selected(row, 0);
+    CHECK(language_is(c, NULL) && no_restart_dialog(c));
+    CHECK(strcmp(adw_action_row_get_subtitle(ADW_ACTION_ROW(row)), before) == 0);
+    adw_combo_row_set_selected(row, 2);
+    CHECK(!no_restart_dialog(c));
+    AdwDialog *ask = apollon_settings_dialog_get_restart_dialog(c->dlg);
+    g_signal_emit_by_name(ask, "response", "restart");
+    CHECK(restarts == 1);
+    adw_dialog_force_close(ask);
+    CHECK(spin_until(no_restart_dialog, c, 5000));
+    adw_combo_row_set_selected(row, 0);
+    CHECK(language_is(c, NULL));
+out:
+    g_free(before);
+    g_signal_handlers_disconnect_by_data(c->dlg, &restarts);
+}
 
 static bool has_path(GtkWidget *w, const void *path)
 {
@@ -965,6 +1042,7 @@ static void run(GtkApplication *app, ctx *c, bool perf)
         goto out;
     }
     test_appearance(c);
+    test_language(c);
     test_library(c);
     test_tagger(c);
     test_playback(c);
@@ -1015,6 +1093,8 @@ int main(int argc, char **argv)
     }
     g_log_set_always_fatal(G_LOG_FATAL_MASK | G_LOG_LEVEL_WARNING | G_LOG_LEVEL_CRITICAL);
     adw_init();
+    platform_bind_library_catalogs();
+    platform_numeric_locale(language_current());
     AdwApplication *app =
         adw_application_new("io.github.sp3c_trum.Apollon", G_APPLICATION_NON_UNIQUE);
     GError *error = NULL;

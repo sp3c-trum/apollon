@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <glib.h>
+#include <glib/gi18n.h>
 
 /* Narzut polecenia queue_add poza samymi URI: {"id":..,"cmd":"queue_add","args":{"uris":[]}} */
 int ctl_parse_time(const char *text, bool *relative, int64_t *ms)
@@ -164,11 +165,11 @@ static const char *state_text(protocol_state state)
 {
     switch (state) {
     case PROTOCOL_STATE_PLAYING:
-        return "gra";
+        return _("gra");
     case PROTOCOL_STATE_PAUSED:
-        return "pauza";
+        return _("pauza");
     default:
-        return "zatrzymany";
+        return _("zatrzymany");
     }
 }
 
@@ -176,11 +177,11 @@ const char *ctl_repeat_text(protocol_repeat mode)
 {
     switch (mode) {
     case PROTOCOL_REPEAT_ALL:
-        return "wszystko";
+        return _("wszystko");
     case PROTOCOL_REPEAT_ONE:
-        return "jeden utwór";
+        return _("jeden utwór");
     default:
-        return "wyłączone";
+        return _("wyłączone");
     }
 }
 
@@ -188,16 +189,15 @@ char *ctl_sleep_text(const protocol_sleep *sleep)
 {
     switch (sleep->mode) {
     case PROTOCOL_SLEEP_MINUTES:
-        return g_strdup_printf("za %" G_GINT64_FORMAT " min",
-                               (sleep->remaining_ms + 59999) / 60000);
+        return g_strdup_printf(_("za %lld min"), (long long)(sleep->remaining_ms + 59999) / 60000);
     case PROTOCOL_SLEEP_END_OF_TRACK:
-        return g_strdup("po tym utworze");
+        return g_strdup(_("po tym utworze"));
     case PROTOCOL_SLEEP_END_OF_ALBUM:
-        return g_strdup("po tym albumie");
+        return g_strdup(_("po tym albumie"));
     case PROTOCOL_SLEEP_END_OF_QUEUE:
-        return g_strdup("na końcu kolejki");
+        return g_strdup(_("na końcu kolejki"));
     default:
-        return g_strdup("nieustawiony");
+        return g_strdup(_("nieustawiony"));
     }
 }
 
@@ -208,11 +208,15 @@ static char *replaygain_text(const protocol_replaygain *g)
         return NULL;
     char value[G_ASCII_DTOSTR_BUF_SIZE];
     g_ascii_formatd(value, sizeof(value), "%+.2f", g->db);
-    g_strdelimit(value, ".", ',');
-    const char *mode = g->mode == PROTOCOL_REPLAYGAIN_USED_ALBUM   ? "album"
-                       : g->mode == PROTOCOL_REPLAYGAIN_USED_TRACK ? "utwór"
-                                                                   : "bez tagów";
-    return g_strdup_printf("%s dB (%s)", value, mode);
+    char **parts = g_strsplit(value, ".", 2);
+    char *number = g_strjoinv(C_("separator dziesiętny", ","), parts);
+    g_strfreev(parts);
+    const char *mode = g->mode == PROTOCOL_REPLAYGAIN_USED_ALBUM   ? _("album")
+                       : g->mode == PROTOCOL_REPLAYGAIN_USED_TRACK ? _("utwór")
+                                                                   : _("bez tagów");
+    char *text = g_strdup_printf("%s dB (%s)", number, mode);
+    g_free(number);
+    return text;
 }
 
 /* "flac, 44100 Hz, 2 kan., 16 bit"; NULL, gdy format nie jest znany. */
@@ -224,9 +228,9 @@ static char *track_format(const protocol_track *t)
     if (t->sample_rate > 0)
         g_string_append_printf(s, ", %d Hz", t->sample_rate);
     if (t->channels > 0)
-        g_string_append_printf(s, ", %d kan.", t->channels);
+        g_string_append_printf(s, _(", %d kan."), t->channels);
     if (t->bits_per_sample > 0)
-        g_string_append_printf(s, ", %d bit", t->bits_per_sample);
+        g_string_append_printf(s, _(", %d bit"), t->bits_per_sample);
     return g_string_free(s, FALSE);
 }
 
@@ -236,35 +240,35 @@ char *ctl_format_status(const protocol_response *r)
         return g_strdup("");
 
     GString *s = g_string_new(NULL);
-    g_string_append_printf(s, "stan:      %s\n", state_text(r->state));
+    g_string_append_printf(s, _("stan:      %s\n"), state_text(r->state));
     if (r->queue_index >= 0)
-        g_string_append_printf(s, "kolejka:   %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT "\n",
-                               r->queue_index + 1, r->queue_length);
+        g_string_append_printf(s, _("kolejka:   %lld/%lld\n"), (long long)r->queue_index + 1,
+                               (long long)r->queue_length);
     else
-        g_string_append_printf(s, "kolejka:   -/%" G_GINT64_FORMAT "\n", r->queue_length);
+        g_string_append_printf(s, _("kolejka:   -/%lld\n"), (long long)r->queue_length);
 
     if (r->has_track) {
         char *path = ctl_display_uri(r->track.uri);
         char *pos = ctl_format_time(r->position_ms);
         char *dur = ctl_format_time(r->track.duration_ms);
-        g_string_append_printf(s, "utwór:     %s\n", path);
-        g_string_append_printf(s, "pozycja:   %s / %s\n", pos, dur);
+        g_string_append_printf(s, _("utwór:     %s\n"), path);
+        g_string_append_printf(s, _("pozycja:   %s / %s\n"), pos, dur);
         g_free(path);
         g_free(pos);
         g_free(dur);
     }
-    g_string_append_printf(s, "głośność:  %d\n", r->volume);
-    g_string_append_printf(s, "losowo:    %s\n", r->shuffle ? "włączone" : "wyłączone");
-    g_string_append_printf(s, "powtarzaj: %s\n", ctl_repeat_text(r->repeat));
+    g_string_append_printf(s, _("głośność:  %d\n"), r->volume);
+    g_string_append_printf(s, _("losowo:    %s\n"), r->shuffle ? _("włączone") : _("wyłączone"));
+    g_string_append_printf(s, _("powtarzaj: %s\n"), ctl_repeat_text(r->repeat));
     if (r->sleep.mode != PROTOCOL_SLEEP_NONE) {
         char *sleep = ctl_sleep_text(&r->sleep);
-        g_string_append_printf(s, "wyłącznik: %s\n", sleep);
+        g_string_append_printf(s, _("wyłącznik: %s\n"), sleep);
         g_free(sleep);
     }
     if (r->has_track) {
         char *format = track_format(&r->track);
         if (format != NULL)
-            g_string_append_printf(s, "format:    %s\n", format);
+            g_string_append_printf(s, _("format:    %s\n"), format);
         g_free(format);
         char *gain = replaygain_text(&r->track.replaygain);
         if (gain != NULL)
@@ -281,19 +285,19 @@ char *ctl_format_event(const protocol_event *e)
 
     switch (e->type) {
     case PROTOCOL_EVENT_STATE_CHANGED:
-        return g_strdup_printf("stan: %s", state_text(e->state));
+        return g_strdup_printf(_("stan: %s"), state_text(e->state));
     case PROTOCOL_EVENT_TRACK_CHANGED: {
         if (!e->has_track)
-            return g_strdup("utwór: brak");
+            return g_strdup(_("utwór: brak"));
         char *path = ctl_display_uri(e->track.uri);
         char *line = NULL;
         if (e->track.duration_ms >= 0) {
             char *dur = ctl_format_time(e->track.duration_ms);
-            line = g_strdup_printf("utwór %" G_GINT64_FORMAT ": %s (%s)", e->queue_index + 1, path,
-                                   dur);
+            line =
+                g_strdup_printf(_("utwór %lld: %s (%s)"), (long long)e->queue_index + 1, path, dur);
             g_free(dur);
         } else {
-            line = g_strdup_printf("utwór %" G_GINT64_FORMAT ": %s", e->queue_index + 1, path);
+            line = g_strdup_printf(_("utwór %lld: %s"), (long long)e->queue_index + 1, path);
         }
         g_free(path);
         return line;
@@ -301,60 +305,61 @@ char *ctl_format_event(const protocol_event *e)
     case PROTOCOL_EVENT_POSITION: {
         char *pos = ctl_format_time(e->position_ms);
         char *dur = ctl_format_time(e->duration_ms);
-        char *line = g_strdup_printf("pozycja: %s / %s", pos, dur);
+        char *line = g_strdup_printf(_("pozycja: %s / %s"), pos, dur);
         g_free(pos);
         g_free(dur);
         return line;
     }
     case PROTOCOL_EVENT_VOLUME_CHANGED:
-        return g_strdup_printf("głośność: %d", e->volume);
+        return g_strdup_printf(_("głośność: %d"), e->volume);
     case PROTOCOL_EVENT_MODES_CHANGED:
-        return g_strdup_printf("losowo: %s, powtarzaj: %s", e->shuffle ? "włączone" : "wyłączone",
+        return g_strdup_printf(_("losowo: %s, powtarzaj: %s"),
+                               e->shuffle ? _("włączone") : _("wyłączone"),
                                ctl_repeat_text(e->repeat));
     case PROTOCOL_EVENT_SLEEP_CHANGED: {
         if (e->sleep_fired)
-            return g_strdup("wyłącznik: zatrzymał muzykę");
+            return g_strdup(_("wyłącznik: zatrzymał muzykę"));
         char *sleep = ctl_sleep_text(&e->sleep);
-        char *line = g_strdup_printf("wyłącznik: %s", sleep);
+        char *line = g_strdup_printf(_("wyłącznik: %s"), sleep);
         g_free(sleep);
         return line;
     }
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
-        return g_strdup_printf("skan %" G_GINT64_FORMAT ": %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT
-                               ", zmienionych %" G_GINT64_FORMAT ", usuniętych %" G_GINT64_FORMAT,
-                               e->scan.scan_id, e->scan.scanned, e->scan.total, e->scan.changed,
-                               e->scan.removed);
+        return g_strdup_printf(_("skan %lld: %lld/%lld, zmienionych %lld, usuniętych %lld"),
+                               (long long)e->scan.scan_id, (long long)e->scan.scanned,
+                               (long long)e->scan.total, (long long)e->scan.changed,
+                               (long long)e->scan.removed);
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED: {
         char *summary = ctl_format_scan_summary(&e->scan);
-        char *line = g_strdup_printf("skan %" G_GINT64_FORMAT ": %s", e->scan.scan_id, summary);
+        char *line = g_strdup_printf(_("skan %lld: %s"), (long long)e->scan.scan_id, summary);
         g_free(summary);
         return line;
     }
     case PROTOCOL_EVENT_QUEUE_CHANGED:
-        return g_strdup_printf("kolejka zmieniona: długość %" G_GINT64_FORMAT, e->queue_length);
+        return g_strdup_printf(_("kolejka zmieniona: długość %lld"), (long long)e->queue_length);
     case PROTOCOL_EVENT_PLAYLISTS_CHANGED:
         if (e->playlist_id > 0)
-            return g_strdup_printf("playlista %" G_GINT64_FORMAT " zmieniona", e->playlist_id);
-        return g_strdup("lista playlist zmieniona");
+            return g_strdup_printf(_("playlista %lld zmieniona"), (long long)e->playlist_id);
+        return g_strdup(_("lista playlist zmieniona"));
     case PROTOCOL_EVENT_LIKES_CHANGED:
-        return g_strdup("polubione zmienione");
+        return g_strdup(_("polubione zmienione"));
     case PROTOCOL_EVENT_SETTINGS_CHANGED:
-        return g_strdup(e->device_lost ? "urządzenie wyjściowe zniknęło, gra domyślne systemu"
-                                       : "ustawienia zmienione");
+        return g_strdup(e->device_lost ? _("urządzenie wyjściowe zniknęło, gra domyślne systemu")
+                                       : _("ustawienia zmienione"));
     case PROTOCOL_EVENT_REPLAYGAIN_CHANGED: {
         char *gain = replaygain_text(&e->replaygain);
-        char *line = g_strdup_printf("ReplayGain: %s", gain != NULL ? gain : "wyłączony");
+        char *line = g_strdup_printf("ReplayGain: %s", gain != NULL ? gain : _("wyłączony"));
         g_free(gain);
         return line;
     }
     case PROTOCOL_EVENT_LYRICS_CHANGED: {
         static const char *const texts[PROTOCOL_LYRICS_SEARCH_COUNT] = {
-            [PROTOCOL_LYRICS_SEARCH_FOUND] = "pobrany",
-            [PROTOCOL_LYRICS_SEARCH_NONE] = "nie ma go",
-            [PROTOCOL_LYRICS_SEARCH_FAILED] = "nie udało się pobrać",
+            [PROTOCOL_LYRICS_SEARCH_FOUND] = N_("pobrany"),
+            [PROTOCOL_LYRICS_SEARCH_NONE] = N_("nie ma go"),
+            [PROTOCOL_LYRICS_SEARCH_FAILED] = N_("nie udało się pobrać"),
         };
         char *path = ctl_display_uri(e->lyrics_uri);
-        char *line = g_strdup_printf("tekst z LRCLIB: %s: %s", texts[e->lyrics_status], path);
+        char *line = g_strdup_printf(_("tekst z LRCLIB: %s: %s"), _(texts[e->lyrics_status]), path);
         g_free(path);
         return line;
     }
@@ -368,7 +373,7 @@ char *ctl_format_scan_progress(const protocol_scan *s)
     if (s == NULL)
         return NULL;
     if (s->total <= 0)
-        return g_strdup("szukam plików…");
+        return g_strdup(_("szukam plików…"));
 
     const int64_t done = MIN(s->scanned, s->total);
     const int percent = (int)(done * 100 / s->total);
@@ -377,19 +382,20 @@ char *ctl_format_scan_progress(const protocol_scan *s)
     for (int i = 0; i < CTL_SCAN_BAR_WIDTH; i++)
         bar[i] = i < filled ? '#' : '-';
     bar[CTL_SCAN_BAR_WIDTH] = '\0';
-    return g_strdup_printf("[%s] %3d%%  %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT
-                           "  zmienionych %" G_GINT64_FORMAT "  usuniętych %" G_GINT64_FORMAT,
-                           bar, percent, s->scanned, s->total, s->changed, s->removed);
+    return g_strdup_printf(_("[%s] %3d%%  %lld/%lld  zmienionych %lld  usuniętych %lld"), bar,
+                           percent, (long long)s->scanned, (long long)s->total,
+                           (long long)s->changed, (long long)s->removed);
 }
 
 char *ctl_format_scan_summary(const protocol_scan *s)
 {
     if (s == NULL)
         return NULL;
-    return g_strdup_printf("skan %s: plików %" G_GINT64_FORMAT ", zmienionych %" G_GINT64_FORMAT
-                           ", usuniętych %" G_GINT64_FORMAT ", błędów odczytu %" G_GINT64_FORMAT,
-                           s->cancelled ? "przerwany" : "zakończony", s->total, s->changed,
-                           s->removed, s->failed);
+    /* Translators: %s to „zakończony” albo „przerwany”. */
+    return g_strdup_printf(
+        _("skan %s: plików %lld, zmienionych %lld, usuniętych %lld, błędów odczytu %lld"),
+        s->cancelled ? _("przerwany") : _("zakończony"), (long long)s->total, (long long)s->changed,
+        (long long)s->removed, (long long)s->failed);
 }
 
 char *ctl_format_folder(const protocol_folder *f)
@@ -402,8 +408,8 @@ char *ctl_format_folder(const protocol_folder *f)
         when = g_date_time_format(dt, "%Y-%m-%d %H:%M");
         g_date_time_unref(dt);
     }
-    char *line = g_strdup_printf("%s  (utworów: %" G_GINT64_FORMAT ", ostatni skan: %s)", f->path,
-                                 f->tracks, when != NULL ? when : "nigdy");
+    char *line = g_strdup_printf(_("%s  (utworów: %lld, ostatni skan: %s)"), f->path,
+                                 (long long)f->tracks, when != NULL ? when : _("nigdy"));
     g_free(when);
     return line;
 }
@@ -428,13 +434,13 @@ char *ctl_format_lyrics(const protocol_response *lyrics)
 char *ctl_format_lyrics_source(const protocol_response *lyrics)
 {
     static const char *const names[PROTOCOL_LYRICS_SOURCE_COUNT] = {
-        [PROTOCOL_LYRICS_NONE] = "brak",
-        [PROTOCOL_LYRICS_LRC] = "plik .lrc",
+        [PROTOCOL_LYRICS_NONE] = N_("brak"),
+        [PROTOCOL_LYRICS_LRC] = N_("plik .lrc"),
         [PROTOCOL_LYRICS_TAG] = "tag",
         [PROTOCOL_LYRICS_LRCLIB] = "LRCLIB",
     };
-    GString *out = g_string_new(names[lyrics->lyrics_source]);
-    g_string_append(out, lyrics->synced ? ", synchronizowany" : ", niesynchronizowany");
+    GString *out = g_string_new(_(names[lyrics->lyrics_source]));
+    g_string_append(out, lyrics->synced ? _(", synchronizowany") : _(", niesynchronizowany"));
     if (lyrics->lyrics_offset_ms != 0)
         g_string_append_printf(out, ", offset %+" G_GINT64_FORMAT " ms",
                                (gint64)lyrics->lyrics_offset_ms);
@@ -456,7 +462,7 @@ static void append_change(GString *out, const char *name, int64_t now, int64_t b
 {
     double percent = 0;
     if (stats_change(now, before, &percent))
-        g_string_append_printf(out, " %s %+.0f %%", name, percent);
+        g_string_append_printf(out, C_("procent", " %s %+.0f %%"), name, percent);
     else
         g_string_append_printf(out, " %s –", name);
 }
@@ -504,32 +510,29 @@ char *ctl_format_stats(const stats_report *r, const char *label)
     }
     g_string_append_c(out, '\n');
     char *time = ctl_format_duration(r->total.listened_ms);
-    g_string_append_printf(out,
-                           "czas słuchania: %s\n"
-                           "odsłuchania:    %" G_GINT64_FORMAT
-                           " (wpisów w historii: %" G_GINT64_FORMAT ")\n"
-                           "różne:          utwory %" G_GINT64_FORMAT ", albumy %" G_GINT64_FORMAT
-                           ", wykonawcy %" G_GINT64_FORMAT "\n"
-                           "dni z muzyką:   %" G_GINT64_FORMAT "\n",
-                           time, r->total.plays, r->total.entries, r->total.tracks, r->total.albums,
-                           r->total.artists, r->total.days);
+    g_string_append_printf(out, _("czas słuchania: %s\n"), time);
+    g_string_append_printf(out, _("odsłuchania:    %lld (wpisów w historii: %lld)\n"),
+                           (long long)r->total.plays, (long long)r->total.entries);
+    g_string_append_printf(out, _("różne:          utwory %lld, albumy %lld, wykonawcy %lld\n"),
+                           (long long)r->total.tracks, (long long)r->total.albums,
+                           (long long)r->total.artists);
+    g_string_append_printf(out, _("dni z muzyką:   %lld\n"), (long long)r->total.days);
     g_free(time);
     if (r->has_previous) {
-        g_string_append(out, "wobec poprzedniego okresu:");
-        append_change(out, "czas", r->current.listened_ms, r->previous.listened_ms);
+        g_string_append(out, _("wobec poprzedniego okresu:"));
+        append_change(out, _("czas"), r->current.listened_ms, r->previous.listened_ms);
         g_string_append_c(out, ',');
-        append_change(out, "odsłuchania", r->current.plays, r->previous.plays);
-        g_string_append_printf(out, " (porównane dni: %" G_GINT64_FORMAT ")\n", r->compared_days);
+        append_change(out, _("odsłuchania"), r->current.plays, r->previous.plays);
+        g_string_append_printf(out, _(" (porównane dni: %lld)\n"), (long long)r->compared_days);
     }
     if (!r->range.all)
-        g_string_append_printf(
-            out, "pierwszy raz:   utwory %" G_GINT64_FORMAT ", wykonawcy %" G_GINT64_FORMAT "\n",
-            r->new_tracks, r->new_artists);
-    append_streak(out, "dni z rzędu, w okresie:  ", &r->longest);
-    append_streak(out, "dni z rzędu, w historii: ", &r->longest_ever);
-    append_streak(out, "dni z rzędu, trwa teraz: ", &r->current_streak);
-    append_ranking(out, "Utwory", r->tracks, r->track_count);
-    append_ranking(out, "Albumy", r->albums, r->album_count);
-    append_ranking(out, "Wykonawcy", r->artists, r->artist_count);
+        g_string_append_printf(out, _("pierwszy raz:   utwory %lld, wykonawcy %lld\n"),
+                               (long long)r->new_tracks, (long long)r->new_artists);
+    append_streak(out, _("dni z rzędu, w okresie:  "), &r->longest);
+    append_streak(out, _("dni z rzędu, w historii: "), &r->longest_ever);
+    append_streak(out, _("dni z rzędu, trwa teraz: "), &r->current_streak);
+    append_ranking(out, _("Utwory"), r->tracks, r->track_count);
+    append_ranking(out, _("Albumy"), r->albums, r->album_count);
+    append_ranking(out, _("Wykonawcy"), r->artists, r->artist_count);
     return g_string_free(out, FALSE);
 }

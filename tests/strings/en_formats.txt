@@ -1,0 +1,1793 @@
+number: 0
+number: 1
+number: 2
+number: 5
+number: 12
+number: 22
+number: 25
+number: 101
+number: 1,000
+number: 3,104
+number: 1,234,567
+tracks: 0 tracks
+tracks: 1 track
+tracks: 2 tracks
+tracks: 5 tracks
+tracks: 12 tracks
+tracks: 22 tracks
+tracks: 25 tracks
+tracks: 101 tracks
+tracks: 1,000 tracks
+tracks: 3,104 tracks
+tracks: 1,234,567 tracks
+albums: 0 albums
+albums: 1 album
+albums: 2 albums
+albums: 5 albums
+albums: 12 albums
+albums: 22 albums
+albums: 25 albums
+albums: 101 albums
+albums: 1,000 albums
+albums: 3,104 albums
+albums: 1,234,567 albums
+folders: 0 folders
+folders: 1 folder
+folders: 2 folders
+folders: 5 folders
+folders: 12 folders
+folders: 22 folders
+folders: 25 folders
+folders: 101 folders
+folders: 1,000 folders
+folders: 3,104 folders
+folders: 1,234,567 folders
+artists: 0 artists
+artists: 1 artist
+artists: 2 artists
+artists: 5 artists
+artists: 12 artists
+artists: 22 artists
+artists: 25 artists
+artists: 101 artists
+artists: 1,000 artists
+artists: 3,104 artists
+artists: 1,234,567 artists
+artists_summary: 0 artists · album and track artists
+artists_summary: 1 artist · album and track artists
+artists_summary: 2 artists · album and track artists
+artists_summary: 5 artists · album and track artists
+artists_summary: 12 artists · album and track artists
+artists_summary: 22 artists · album and track artists
+artists_summary: 25 artists · album and track artists
+artists_summary: 101 artists · album and track artists
+artists_summary: 1,000 artists · album and track artists
+artists_summary: 3,104 artists · album and track artists
+artists_summary: 1,234,567 artists · album and track artists
+playlists: 0 playlists
+playlists: 1 playlist
+playlists: 2 playlists
+playlists: 5 playlists
+playlists: 12 playlists
+playlists: 22 playlists
+playlists: 25 playlists
+playlists: 101 playlists
+playlists: 1,000 playlists
+playlists: 3,104 playlists
+playlists: 1,234,567 playlists
+added_to_queue: Added 0 tracks to the queue
+added_to_queue: Added 1 track to the queue
+added_to_queue: Added 2 tracks to the queue
+added_to_queue: Added 5 tracks to the queue
+added_to_queue: Added 12 tracks to the queue
+added_to_queue: Added 22 tracks to the queue
+added_to_queue: Added 25 tracks to the queue
+added_to_queue: Added 101 tracks to the queue
+added_to_queue: Added 1,000 tracks to the queue
+added_to_queue: Added 3,104 tracks to the queue
+added_to_queue: Added 1,234,567 tracks to the queue
+liked: These tracks are already in Liked songs
+liked: Added 1 track to Liked songs
+liked: Added 2 tracks to Liked songs
+liked: Added 5 tracks to Liked songs
+liked: Added 12 tracks to Liked songs
+liked: Added 22 tracks to Liked songs
+liked: Added 25 tracks to Liked songs
+liked: Added 101 tracks to Liked songs
+liked: Added 1,000 tracks to Liked songs
+liked: Added 3,104 tracks to Liked songs
+liked: Added 1,234,567 tracks to Liked songs
+unliked: Removed 0 tracks from Liked songs
+unliked: Removed 1 track from Liked songs
+unliked: Removed 2 tracks from Liked songs
+unliked: Removed 5 tracks from Liked songs
+unliked: Removed 12 tracks from Liked songs
+unliked: Removed 22 tracks from Liked songs
+unliked: Removed 25 tracks from Liked songs
+unliked: Removed 101 tracks from Liked songs
+unliked: Removed 1,000 tracks from Liked songs
+unliked: Removed 3,104 tracks from Liked songs
+unliked: Removed 1,234,567 tracks from Liked songs
+removed_from_queue: Removed 0 tracks from the queue
+removed_from_queue: Removed 1 track from the queue
+removed_from_queue: Removed 2 tracks from the queue
+removed_from_queue: Removed 5 tracks from the queue
+removed_from_queue: Removed 12 tracks from the queue
+removed_from_queue: Removed 22 tracks from the queue
+removed_from_queue: Removed 25 tracks from the queue
+removed_from_queue: Removed 101 tracks from the queue
+removed_from_queue: Removed 1,000 tracks from the queue
+removed_from_queue: Removed 3,104 tracks from the queue
+removed_from_queue: Removed 1,234,567 tracks from the queue
+play_next: 0 tracks will play next
+play_next: 1 track will play next
+play_next: 2 tracks will play next
+play_next: 5 tracks will play next
+play_next: 12 tracks will play next
+play_next: 22 tracks will play next
+play_next: 25 tracks will play next
+play_next: 101 tracks will play next
+play_next: 1,000 tracks will play next
+play_next: 3,104 tracks will play next
+play_next: 1,234,567 tracks will play next
+lyrics_truncated: The lyrics are longer. Only the first 0 lines are shown.
+lyrics_truncated: The lyrics are longer. Only 1 line is shown.
+lyrics_truncated: The lyrics are longer. Only the first 2 lines are shown.
+lyrics_truncated: The lyrics are longer. Only the first 5 lines are shown.
+lyrics_truncated: The lyrics are longer. Only the first 12 lines are shown.
+lyrics_truncated: The lyrics are longer. Only the first 22 lines are shown.
+lyrics_truncated: The lyrics are longer. Only the first 25 lines are shown.
+lyrics_truncated: The lyrics are longer. Only the first 101 lines are shown.
+lyrics_truncated: The lyrics are longer. Only the first 1,000 lines are shown.
+lyrics_truncated: The lyrics are longer. Only the first 3,104 lines are shown.
+lyrics_truncated: The lyrics are longer. Only the first 1,234,567 lines are shown.
+queue_next: UP NEXT · 0 TRACKS
+queue_next: UP NEXT · 1 TRACK
+queue_next: UP NEXT · 2 TRACKS
+queue_next: UP NEXT · 5 TRACKS
+queue_next: UP NEXT · 12 TRACKS
+queue_next: UP NEXT · 22 TRACKS
+queue_next: UP NEXT · 25 TRACKS
+queue_next: UP NEXT · 101 TRACKS
+queue_next: UP NEXT · 1,000 TRACKS
+queue_next: UP NEXT · 3,104 TRACKS
+queue_next: UP NEXT · 1,234,567 TRACKS
+search_playlist: Playlist · 0 tracks
+search_playlist: Playlist · 1 track
+search_playlist: Playlist · 2 tracks
+search_playlist: Playlist · 5 tracks
+search_playlist: Playlist · 12 tracks
+search_playlist: Playlist · 22 tracks
+search_playlist: Playlist · 25 tracks
+search_playlist: Playlist · 101 tracks
+search_playlist: Playlist · 1,000 tracks
+search_playlist: Playlist · 3,104 tracks
+search_playlist: Playlist · 1,234,567 tracks
+files: 0 files
+files: 1 file
+files: 2 files
+files: 5 files
+files: 12 files
+files: 22 files
+files: 25 files
+files: 101 files
+files: 1,000 files
+files: 3,104 files
+files: 1,234,567 files
+untagged_found: Found 0 files without tags
+untagged_found: Found 1 file without tags
+untagged_found: Found 2 files without tags
+untagged_found: Found 5 files without tags
+untagged_found: Found 12 files without tags
+untagged_found: Found 22 files without tags
+untagged_found: Found 25 files without tags
+untagged_found: Found 101 files without tags
+untagged_found: Found 1,000 files without tags
+untagged_found: Found 3,104 files without tags
+untagged_found: Found 1,234,567 files without tags
+identify_files: Identify 0 files
+identify_files: Identify 1 file
+identify_files: Identify 2 files
+identify_files: Identify 5 files
+identify_files: Identify 12 files
+identify_files: Identify 22 files
+identify_files: Identify 25 files
+identify_files: Identify 101 files
+identify_files: Identify 1,000 files
+identify_files: Identify 3,104 files
+identify_files: Identify 1,234,567 files
+proposals_ready: No files could be identified
+proposals_ready: Suggested tags are ready for review: 1 file
+proposals_ready: Suggested tags are ready for review: 2 files
+proposals_ready: Suggested tags are ready for review: 5 files
+proposals_ready: Suggested tags are ready for review: 12 files
+proposals_ready: Suggested tags are ready for review: 22 files
+proposals_ready: Suggested tags are ready for review: 25 files
+proposals_ready: Suggested tags are ready for review: 101 files
+proposals_ready: Suggested tags are ready for review: 1,000 files
+proposals_ready: Suggested tags are ready for review: 3,104 files
+proposals_ready: Suggested tags are ready for review: 1,234,567 files
+plays: 0 plays
+plays: 1 play
+plays: 2 plays
+plays: 5 plays
+plays: 12 plays
+plays: 22 plays
+plays: 25 plays
+plays: 101 plays
+plays: 1,000 plays
+plays: 3,104 plays
+plays: 1,234,567 plays
+compared: Compared with the previous 0 days
+compared: Compared with the previous 1 day
+compared: Compared with the previous 2 days
+compared: Compared with the previous 5 days
+compared: Compared with the previous 12 days
+compared: Compared with the previous 22 days
+compared: Compared with the previous 25 days
+compared: Compared with the previous 101 days
+compared: Compared with the previous 1,000 days
+compared: Compared with the previous 3,104 days
+compared: Compared with the previous 1,234,567 days
+added_to_playlist: Added 0 tracks to “Lato”
+removed_from_playlist: Removed 0 tracks from “Lato”
+duplicates: 0 tracks are already on the playlist “Lato”.
+export_done: Saved 0 tracks to “a.m3u8”
+partial: Added 0 of 0 tracks — powód
+import_summary: Imported 0 tracks
+import_summary: Imported 1 of 0 tracks (-1 not found)
+scan_progress: Looking for files… · 0 new · albums appear as they are found
+artist_counts: 0 tracks
+tagger_progress: Identifying files: 1 of 0
+write_plan: Tags will be written to 0 files.
+write_plan: Tags for 0 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 0
+write_progress: Undoing tags: 1 of 0
+playlist_meta: 0 tracks · 0 min
+proposals_applied: Changes saved.
+album_meta: 1987 · 0 tracks on 2 discs · 0 min
+channels: (null)
+write_undo: 0 files · 2026-03-09, 12:05
+write_result: Writing tags stopped.
+write_result: Withdrew the files that were waiting to be written.
+added_to_playlist: Added 1 track to “Lato”
+removed_from_playlist: Removed 1 track from “Lato”
+duplicates: 1 track is already on the playlist “Lato”.
+export_done: Saved 1 track to “a.m3u8”
+partial: Added 0 of 1 track — powód
+import_summary: Imported 1 track
+import_summary: Imported 1 track, skipped 1 web address
+scan_progress: 1 of 1 file · 1 new · albums appear as they are found
+artist_counts: 1 album · 1 track
+tagger_progress: Identifying files: 1 of 1
+write_plan: Tags will be written to 1 file.
+write_plan: Tags for 1 file will go to the library only; the file won't change.
+write_progress: Writing tags: 1 of 1
+write_progress: Undoing tags: 1 of 1
+playlist_meta: 1 track (1 unavailable) · 1 min
+proposals_applied: Undid the decision for 1 file. Skipped 1 file because it changed since it was identified or is only in the cloud.
+album_meta: 1987 · 1 track on 2 discs · 1 min
+channels: Mono
+write_undo: 1 file · 2026-03-09, 12:05
+write_result: Wrote tags to 1 file. Tags for 1 file are in the library only. 1 file is in use and will wait until it's free. Skipped 1 file: the file already has tags.
+write_result: Undid tagging of 1 file. Tags for 1 file are in the library only. 1 file is in use and will wait until it's free. Skipped 1 file: the file already has tags.
+added_to_playlist: Added 2 tracks to “Lato”
+removed_from_playlist: Removed 2 tracks from “Lato”
+duplicates: 2 tracks are already on the playlist “Lato”.
+export_done: Saved 2 tracks to “a.m3u8”
+partial: Added 0 of 2 tracks — powód
+import_summary: Imported 2 tracks
+import_summary: Imported 1 of 2 tracks (1 not found), skipped 2 web addresses
+scan_progress: 1 of 2 files · 2 new · albums appear as they are found
+artist_counts: 2 albums · 2 tracks
+tagger_progress: Identifying files: 1 of 2
+write_plan: Tags will be written to 2 files.
+write_plan: Tags for 2 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 2
+write_progress: Undoing tags: 1 of 2
+playlist_meta: 2 tracks (2 unavailable) · 2 min
+proposals_applied: Undid the decision for 2 files. Skipped 2 files because they changed since they were identified or are only in the cloud.
+album_meta: 1987 · 2 tracks on 2 discs · 2 min
+channels: Stereo
+write_undo: 2 files · 2026-03-09, 12:05
+write_result: Wrote tags to 2 files. Tags for 2 files are in the library only. 2 files are in use and will wait until they're free. Skipped 2 files, most often because: the file already has tags.
+write_result: Undid tagging of 2 files. Tags for 2 files are in the library only. 2 files are in use and will wait until they're free. Skipped 2 files, most often because: the file already has tags.
+added_to_playlist: Added 5 tracks to “Lato”
+removed_from_playlist: Removed 5 tracks from “Lato”
+duplicates: 5 tracks are already on the playlist “Lato”.
+export_done: Saved 5 tracks to “a.m3u8”
+partial: Added 0 of 5 tracks — powód
+import_summary: Imported 5 tracks
+import_summary: Imported 1 of 5 tracks (4 not found), skipped 5 web addresses
+scan_progress: 1 of 5 files · 5 new · albums appear as they are found
+artist_counts: 5 albums · 5 tracks
+tagger_progress: Identifying files: 1 of 5
+write_plan: Tags will be written to 5 files.
+write_plan: Tags for 5 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 5
+write_progress: Undoing tags: 1 of 5
+playlist_meta: 5 tracks (5 unavailable) · 5 min
+proposals_applied: Undid the decision for 5 files. Skipped 5 files because they changed since they were identified or are only in the cloud.
+album_meta: 1987 · 5 tracks on 2 discs · 5 min
+channels: 5 channels
+write_undo: 5 files · 2026-03-09, 12:05
+write_result: Wrote tags to 5 files. Tags for 5 files are in the library only. 5 files are in use and will wait until they're free. Skipped 5 files, most often because: the file already has tags.
+write_result: Undid tagging of 5 files. Tags for 5 files are in the library only. 5 files are in use and will wait until they're free. Skipped 5 files, most often because: the file already has tags.
+added_to_playlist: Added 12 tracks to “Lato”
+removed_from_playlist: Removed 12 tracks from “Lato”
+duplicates: 12 tracks are already on the playlist “Lato”.
+export_done: Saved 12 tracks to “a.m3u8”
+partial: Added 0 of 12 tracks — powód
+import_summary: Imported 12 tracks
+import_summary: Imported 1 of 12 tracks (11 not found), skipped 12 web addresses
+scan_progress: 1 of 12 files · 12 new · albums appear as they are found
+artist_counts: 12 albums · 12 tracks
+tagger_progress: Identifying files: 1 of 12
+write_plan: Tags will be written to 12 files.
+write_plan: Tags for 12 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 12
+write_progress: Undoing tags: 1 of 12
+playlist_meta: 12 tracks (12 unavailable) · 12 min
+proposals_applied: Undid the decision for 12 files. Skipped 12 files because they changed since they were identified or are only in the cloud.
+album_meta: 1987 · 12 tracks on 2 discs · 12 min
+channels: 12 channels
+write_undo: 12 files · 2026-03-09, 12:05
+write_result: Wrote tags to 12 files. Tags for 12 files are in the library only. 12 files are in use and will wait until they're free. Skipped 12 files, most often because: the file already has tags.
+write_result: Undid tagging of 12 files. Tags for 12 files are in the library only. 12 files are in use and will wait until they're free. Skipped 12 files, most often because: the file already has tags.
+added_to_playlist: Added 22 tracks to “Lato”
+removed_from_playlist: Removed 22 tracks from “Lato”
+duplicates: 22 tracks are already on the playlist “Lato”.
+export_done: Saved 22 tracks to “a.m3u8”
+partial: Added 0 of 22 tracks — powód
+import_summary: Imported 22 tracks
+import_summary: Imported 1 of 22 tracks (21 not found), skipped 22 web addresses
+scan_progress: 1 of 22 files · 22 new · albums appear as they are found
+artist_counts: 22 albums · 22 tracks
+tagger_progress: Identifying files: 1 of 22
+write_plan: Tags will be written to 22 files.
+write_plan: Tags for 22 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 22
+write_progress: Undoing tags: 1 of 22
+playlist_meta: 22 tracks (22 unavailable) · 22 min
+proposals_applied: Undid the decision for 22 files. Skipped 22 files because they changed since they were identified or are only in the cloud.
+album_meta: 1987 · 22 tracks on 2 discs · 22 min
+channels: 22 channels
+write_undo: 22 files · 2026-03-09, 12:05
+write_result: Wrote tags to 22 files. Tags for 22 files are in the library only. 22 files are in use and will wait until they're free. Skipped 22 files, most often because: the file already has tags.
+write_result: Undid tagging of 22 files. Tags for 22 files are in the library only. 22 files are in use and will wait until they're free. Skipped 22 files, most often because: the file already has tags.
+added_to_playlist: Added 25 tracks to “Lato”
+removed_from_playlist: Removed 25 tracks from “Lato”
+duplicates: 25 tracks are already on the playlist “Lato”.
+export_done: Saved 25 tracks to “a.m3u8”
+partial: Added 0 of 25 tracks — powód
+import_summary: Imported 25 tracks
+import_summary: Imported 1 of 25 tracks (24 not found), skipped 25 web addresses
+scan_progress: 1 of 25 files · 25 new · albums appear as they are found
+artist_counts: 25 albums · 25 tracks
+tagger_progress: Identifying files: 1 of 25
+write_plan: Tags will be written to 25 files.
+write_plan: Tags for 25 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 25
+write_progress: Undoing tags: 1 of 25
+playlist_meta: 25 tracks (25 unavailable) · 25 min
+proposals_applied: Undid the decision for 25 files. Skipped 25 files because they changed since they were identified or are only in the cloud.
+album_meta: 1987 · 25 tracks on 2 discs · 25 min
+channels: 25 channels
+write_undo: 25 files · 2026-03-09, 12:05
+write_result: Wrote tags to 25 files. Tags for 25 files are in the library only. 25 files are in use and will wait until they're free. Skipped 25 files, most often because: the file already has tags.
+write_result: Undid tagging of 25 files. Tags for 25 files are in the library only. 25 files are in use and will wait until they're free. Skipped 25 files, most often because: the file already has tags.
+added_to_playlist: Added 101 tracks to “Lato”
+removed_from_playlist: Removed 101 tracks from “Lato”
+duplicates: 101 tracks are already on the playlist “Lato”.
+export_done: Saved 101 tracks to “a.m3u8”
+partial: Added 0 of 101 tracks — powód
+import_summary: Imported 101 tracks
+import_summary: Imported 1 of 101 tracks (100 not found), skipped 101 web addresses
+scan_progress: 1 of 101 files · 101 new · albums appear as they are found
+artist_counts: 101 albums · 101 tracks
+tagger_progress: Identifying files: 1 of 101
+write_plan: Tags will be written to 101 files.
+write_plan: Tags for 101 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 101
+write_progress: Undoing tags: 1 of 101
+playlist_meta: 101 tracks (101 unavailable) · 1 hr 41 min
+proposals_applied: Undid the decision for 101 files. Skipped 101 files because they changed since they were identified or are only in the cloud.
+album_meta: 1987 · 101 tracks on 2 discs · 1 hr 41 min
+channels: 101 channels
+write_undo: 101 files · 2026-03-09, 12:05
+write_result: Wrote tags to 101 files. Tags for 101 files are in the library only. 101 files are in use and will wait until they're free. Skipped 101 files, most often because: the file already has tags.
+write_result: Undid tagging of 101 files. Tags for 101 files are in the library only. 101 files are in use and will wait until they're free. Skipped 101 files, most often because: the file already has tags.
+added_to_playlist: Added 1,000 tracks to “Lato”
+removed_from_playlist: Removed 1,000 tracks from “Lato”
+duplicates: 1,000 tracks are already on the playlist “Lato”.
+export_done: Saved 1,000 tracks to “a.m3u8”
+partial: Added 0 of 1,000 tracks — powód
+import_summary: Imported 1,000 tracks
+import_summary: Imported 1 of 1,000 tracks (999 not found), skipped 1,000 web addresses
+scan_progress: 1 of 1,000 files · 1,000 new · albums appear as they are found
+artist_counts: 1,000 albums · 1,000 tracks
+tagger_progress: Identifying files: 1 of 1,000
+write_plan: Tags will be written to 1,000 files.
+write_plan: Tags for 1,000 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 1,000
+write_progress: Undoing tags: 1 of 1,000
+playlist_meta: 1,000 tracks (1,000 unavailable) · 16 hr 40 min
+proposals_applied: Undid the decision for 1,000 files. Skipped 1,000 files because they changed since they were identified or are only in the cloud.
+album_meta: 1987 · 1,000 tracks on 2 discs · 16 hr 40 min
+channels: 1000 channels
+write_undo: 1,000 files · 2026-03-09, 12:05
+write_result: Wrote tags to 1,000 files. Tags for 1,000 files are in the library only. 1,000 files are in use and will wait until they're free. Skipped 1,000 files, most often because: the file already has tags.
+write_result: Undid tagging of 1,000 files. Tags for 1,000 files are in the library only. 1,000 files are in use and will wait until they're free. Skipped 1,000 files, most often because: the file already has tags.
+added_to_playlist: Added 3,104 tracks to “Lato”
+removed_from_playlist: Removed 3,104 tracks from “Lato”
+duplicates: 3,104 tracks are already on the playlist “Lato”.
+export_done: Saved 3,104 tracks to “a.m3u8”
+partial: Added 0 of 3,104 tracks — powód
+import_summary: Imported 3,104 tracks
+import_summary: Imported 1 of 3,104 tracks (3,103 not found), skipped 3,104 web addresses
+scan_progress: 1 of 3,104 files · 3,104 new · albums appear as they are found
+artist_counts: 3,104 albums · 3,104 tracks
+tagger_progress: Identifying files: 1 of 3,104
+write_plan: Tags will be written to 3,104 files.
+write_plan: Tags for 3,104 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 3,104
+write_progress: Undoing tags: 1 of 3,104
+playlist_meta: 3,104 tracks (3,104 unavailable) · 51 hr 44 min
+proposals_applied: Undid the decision for 3,104 files. Skipped 3,104 files because they changed since they were identified or are only in the cloud.
+album_meta: 1987 · 3,104 tracks on 2 discs · 51 hr 44 min
+channels: 3104 channels
+write_undo: 3,104 files · 2026-03-09, 12:05
+write_result: Wrote tags to 3,104 files. Tags for 3,104 files are in the library only. 3,104 files are in use and will wait until they're free. Skipped 3,104 files, most often because: the file already has tags.
+write_result: Undid tagging of 3,104 files. Tags for 3,104 files are in the library only. 3,104 files are in use and will wait until they're free. Skipped 3,104 files, most often because: the file already has tags.
+added_to_playlist: Added 1,234,567 tracks to “Lato”
+removed_from_playlist: Removed 1,234,567 tracks from “Lato”
+duplicates: 1,234,567 tracks are already on the playlist “Lato”.
+export_done: Saved 1,234,567 tracks to “a.m3u8”
+partial: Added 0 of 1,234,567 tracks — powód
+import_summary: Imported 1,234,567 tracks
+import_summary: Imported 1 of 1,234,567 tracks (1,234,566 not found), skipped 1,234,567 web addresses
+scan_progress: 1 of 1,234,567 files · 1,234,567 new · albums appear as they are found
+artist_counts: 1,234,567 albums · 1,234,567 tracks
+tagger_progress: Identifying files: 1 of 1,234,567
+write_plan: Tags will be written to 1,234,567 files.
+write_plan: Tags for 1,234,567 files will go to the library only; the files won't change.
+write_progress: Writing tags: 1 of 1,234,567
+write_progress: Undoing tags: 1 of 1,234,567
+playlist_meta: 1,234,567 tracks (1,234,567 unavailable) · 20576 hr 7 min
+proposals_applied: Undid the decision for 1,234,567 files. Skipped 1,234,567 files because they changed since they were identified or are only in the cloud.
+album_meta: 1987 · 1,234,567 tracks on 2 discs · 20576 hr 7 min
+channels: 1234567 channels
+write_undo: 1,234,567 files · 2026-03-09, 12:05
+write_result: Wrote tags to 1,234,567 files. Tags for 1,234,567 files are in the library only. 1,234,567 files are in use and will wait until they're free. Skipped 1,234,567 files, most often because: the file already has tags.
+write_result: Undid tagging of 1,234,567 files. Tags for 1,234,567 files are in the library only. 1,234,567 files are in use and will wait until they're free. Skipped 1,234,567 files, most often because: the file already has tags.
+time: 0:00
+duration: –:––
+remaining: –:––
+position: 1:01 of –:––
+total: 0 min
+music_length: 0 minutes of music
+length: 0 minutes
+tracks_summary: 22 tracks · 0 minutes
+albums_summary: 5 albums · 22 tracks · 0 minutes of music
+stats_time: 0 min
+sleep_long: The music will stop in 0 seconds
+sleep_short: 0 s
+lyrics_shift: −0.0 s
+lyrics_shift: +0.0 s
+time: 0:00
+duration: 0:00
+remaining: −0:00
+position: 1:01 of 0:00
+total: 0 min
+music_length: 0 minutes of music
+length: 0 minutes
+tracks_summary: 22 tracks · 0 minutes
+albums_summary: 5 albums · 22 tracks · 0 minutes of music
+stats_time: 0 min
+sleep_long: The music will stop in 0 seconds
+sleep_short: 0 s
+lyrics_shift: 0.0 s
+lyrics_shift: 0.0 s
+time: 0:00
+duration: 0:00
+remaining: −0:00
+position: 1:01 of 0:00
+total: 0 min
+music_length: 0 minutes of music
+length: 0 minutes
+tracks_summary: 22 tracks · 0 minutes
+albums_summary: 5 albums · 22 tracks · 0 minutes of music
+stats_time: under a minute
+sleep_long: The music will stop in 1 second
+sleep_short: 1 s
+lyrics_shift: +1.0 s
+lyrics_shift: −1.0 s
+time: 0:29
+duration: 0:29
+remaining: −0:28
+position: 1:01 of 0:29
+total: 0 min
+music_length: 0 minutes of music
+length: 0 minutes
+tracks_summary: 22 tracks · 0 minutes
+albums_summary: 5 albums · 22 tracks · 0 minutes of music
+stats_time: under a minute
+sleep_long: The music will stop in 29 seconds
+sleep_short: 29 s
+lyrics_shift: +29.0 s
+lyrics_shift: −29.0 s
+time: 0:31
+duration: 0:31
+remaining: −0:30
+position: 1:01 of 0:31
+total: 1 min
+music_length: 1 minute of music
+length: 1 minute
+tracks_summary: 22 tracks · 1 minute
+albums_summary: 5 albums · 22 tracks · 1 minute of music
+stats_time: 1 min
+sleep_long: The music will stop in 31 seconds
+sleep_short: 31 s
+lyrics_shift: +31.0 s
+lyrics_shift: −31.0 s
+time: 1:00
+duration: 1:00
+remaining: −0:59
+position: 1:01 of 1:00
+total: 1 min
+music_length: 1 minute of music
+length: 1 minute
+tracks_summary: 22 tracks · 1 minute
+albums_summary: 5 albums · 22 tracks · 1 minute of music
+stats_time: 1 min
+sleep_long: The music will stop in 60 seconds
+sleep_short: 60 s
+lyrics_shift: +60.0 s
+lyrics_shift: −60.0 s
+time: 4:38
+duration: 4:38
+remaining: −4:37
+position: 1:01 of 4:38
+total: 5 min
+music_length: 5 minutes of music
+length: 5 minutes
+tracks_summary: 22 tracks · 5 minutes
+albums_summary: 5 albums · 22 tracks · 5 minutes of music
+stats_time: 5 min
+sleep_long: The music will stop in 5 minutes
+sleep_short: 5 min
+lyrics_shift: +278.0 s
+lyrics_shift: −278.0 s
+time: 59:59
+duration: 59:59
+remaining: −59:58
+position: 1:01 of 59:59
+total: 1 hr
+music_length: 1 hour of music
+length: 1 hour
+tracks_summary: 22 tracks · 1 hour
+albums_summary: 5 albums · 22 tracks · 1 hour of music
+stats_time: 1 hr
+sleep_long: The music will stop in 60 minutes
+sleep_short: 60 min
+lyrics_shift: +3599.0 s
+lyrics_shift: −3599.0 s
+time: 1:00:00
+duration: 1:00:00
+remaining: −59:59
+position: 1:01 of 1:00:00
+total: 1 hr
+music_length: 1 hour of music
+length: 1 hour
+tracks_summary: 22 tracks · 1 hour
+albums_summary: 5 albums · 22 tracks · 1 hour of music
+stats_time: 1 hr
+sleep_long: The music will stop in 60 minutes
+sleep_short: 60 min
+lyrics_shift: +3600.0 s
+lyrics_shift: −3600.0 s
+time: 1:12:00
+duration: 1:12:00
+remaining: −1:11:59
+position: 1:01 of 1:12:00
+total: 1 hr 12 min
+music_length: 1 hour of music
+length: 1 hour
+tracks_summary: 22 tracks · 1 hour
+albums_summary: 5 albums · 22 tracks · 1 hour of music
+stats_time: 1 hr 12 min
+sleep_long: The music will stop in 72 minutes
+sleep_short: 72 min
+lyrics_shift: +4320.0 s
+lyrics_shift: −4320.0 s
+time: 2:00:00
+duration: 2:00:00
+remaining: −1:59:59
+position: 1:01 of 2:00:00
+total: 2 hr
+music_length: 2 hours of music
+length: 2 hours
+tracks_summary: 22 tracks · 2 hours
+albums_summary: 5 albums · 22 tracks · 2 hours of music
+stats_time: 2 hr
+sleep_long: The music will stop in 120 minutes
+sleep_short: 120 min
+lyrics_shift: +7200.0 s
+lyrics_shift: −7200.0 s
+time: 2:13:00
+duration: 2:13:00
+remaining: −2:12:59
+position: 1:01 of 2:13:00
+total: 2 hr 13 min
+music_length: 2 hours of music
+length: 2 hours
+tracks_summary: 22 tracks · 2 hours
+albums_summary: 5 albums · 22 tracks · 2 hours of music
+stats_time: 2 hr 13 min
+sleep_long: The music will stop in 133 minutes
+sleep_short: 133 min
+lyrics_shift: +7980.0 s
+lyrics_shift: −7980.0 s
+time: 2:30:00
+duration: 2:30:00
+remaining: −2:29:59
+position: 1:01 of 2:30:00
+total: 2 hr 30 min
+music_length: 3 hours of music
+length: 3 hours
+tracks_summary: 22 tracks · 3 hours
+albums_summary: 5 albums · 22 tracks · 3 hours of music
+stats_time: 2 hr 30 min
+sleep_long: The music will stop in 150 minutes
+sleep_short: 150 min
+lyrics_shift: +9000.0 s
+lyrics_shift: −9000.0 s
+time: 1:30:00
+duration: 1:30:00
+remaining: −1:29:59
+position: 1:01 of 1:30:00
+total: 1 hr 30 min
+music_length: 2 hours of music
+length: 2 hours
+tracks_summary: 22 tracks · 2 hours
+albums_summary: 5 albums · 22 tracks · 2 hours of music
+stats_time: 1 hr 30 min
+sleep_long: The music will stop in 90 minutes
+sleep_short: 90 min
+lyrics_shift: +5400.0 s
+lyrics_shift: −5400.0 s
+time: 10:00:00
+duration: 10:00:00
+remaining: −9:59:59
+position: 1:01 of 10:00:00
+total: 10 hr
+music_length: 10 hours of music
+length: 10 hours
+tracks_summary: 22 tracks · 10 hours
+albums_summary: 5 albums · 22 tracks · 10 hours of music
+stats_time: 10 hr
+sleep_long: The music will stop in 600 minutes
+sleep_short: 600 min
+lyrics_shift: +36000.0 s
+lyrics_shift: −36000.0 s
+time: 25:00:00
+duration: 25:00:00
+remaining: −24:59:59
+position: 1:01 of 25:00:00
+total: 25 hr
+music_length: 25 hours of music
+length: 25 hours
+tracks_summary: 22 tracks · 25 hours
+albums_summary: 5 albums · 22 tracks · 25 hours of music
+stats_time: 25 hr
+sleep_long: The music will stop in 1500 minutes
+sleep_short: 1500 min
+lyrics_shift: +90000.0 s
+lyrics_shift: −90000.0 s
+time: 214:00:00
+duration: 214:00:00
+remaining: −213:59:59
+position: 1:01 of 214:00:00
+total: 214 hr
+music_length: 214 hours of music
+length: 214 hours
+tracks_summary: 22 tracks · 214 hours
+albums_summary: 5 albums · 22 tracks · 214 hours of music
+stats_time: 214 hr
+sleep_long: The music will stop in 12840 minutes
+sleep_short: 12840 min
+lyrics_shift: +770400.0 s
+lyrics_shift: −770400.0 s
+time: 1234:00:00
+duration: 1234:00:00
+remaining: −1233:59:59
+position: 1:01 of 1234:00:00
+total: 1234 hr
+music_length: 1,234 hours of music
+length: 1,234 hours
+tracks_summary: 22 tracks · 1,234 hours
+albums_summary: 5 albums · 22 tracks · 1,234 hours of music
+stats_time: 1234 hr
+sleep_long: The music will stop in 74040 minutes
+sleep_short: 74040 min
+lyrics_shift: +4442400.0 s
+lyrics_shift: −4442400.0 s
+format: 24-bit / 96 kHz
+format: 16-bit / 44.1 kHz
+format: 320 kbps / 44.1 kHz
+format: 48 kHz
+replaygain: ReplayGain −6.5 dB · no tags
+replaygain: ReplayGain −6.5 dB · track
+replaygain: ReplayGain −6.5 dB · album
+replaygain: (null)
+replaygain: ReplayGain 0.0 dB · track
+replaygain: ReplayGain 0.0 dB · album
+replaygain: ReplayGain 0.0 dB · no tags
+replaygain: ReplayGain 0.0 dB · track
+replaygain: ReplayGain 0.0 dB · album
+replaygain: ReplayGain +3.0 dB · no tags
+replaygain: ReplayGain +3.0 dB · track
+replaygain: ReplayGain +3.0 dB · album
+replaygain: ReplayGain +11.2 dB · no tags
+replaygain: ReplayGain +11.2 dB · track
+replaygain: ReplayGain +11.2 dB · album
+added: Jan 1
+added: Jan 28, 2025
+last_played: last played in January 2025
+week: week of December 29 – January 4
+week: week of December 29, 2025 – January 4, 2026
+bar: December 29, 2025 – January 4, 2026 · 2 hr 13 min
+streak: December 29 – January 4
+streak: December 29, 2025 – January 4, 2026
+week: week of January 19–25
+week: week of January 19–25, 2026
+bar: January 19–25, 2026 · 2 hr 13 min
+streak: January 19–25
+streak: January 19–25, 2026
+month: January 2026
+year: 2026
+all: since January 1, 2026
+first_day: January 1
+first_day: January 1, 2026
+bar: Sat, January 3 · 1 min
+bar: Thu, January 1 · no listening
+bar: January 2026 · no listening
+chart: 1 min a day on average · most on Sat, January 3 (1 min)
+tick: Thu 1
+tick: 1
+tick: Jan
+tick: 1
+chart: 1 min a week on average · most in the week of January 3–3, 2026 (1 min)
+tick: Jan 2026
+tick: Jan 2026
+tick: Jan 2026
+tick: Jan 2026
+chart: 1 min a month on average · most in January 2026 (1 min)
+tick: 2026
+tick: 2026
+tick: 2026
+tick: 2026
+added: Feb 2
+added: Feb 28, 2025
+last_played: last played in February 2025
+week: week of January 26 – February 1
+week: week of January 26 – February 1, 2026
+bar: January 26 – February 1, 2026 · 2 hr 13 min
+streak: January 26 – February 1
+streak: January 26 – February 1, 2026
+week: week of February 23 – March 1
+week: week of February 23 – March 1, 2026
+bar: February 23 – March 1, 2026 · 2 hr 13 min
+streak: February 23 – March 1
+streak: February 23 – March 1, 2026
+month: February 2026
+year: 2026
+all: since February 1, 2026
+first_day: February 1
+first_day: February 1, 2026
+bar: Tue, February 3 · 1 min
+bar: Sun, February 1 · no listening
+bar: February 2026 · no listening
+chart: 1 min a day on average · most on Tue, February 3 (1 min)
+tick: Sun 1
+tick: 1
+tick: Feb
+tick: 1
+chart: 1 min a week on average · most in the week of February 3–3, 2026 (1 min)
+tick: Feb 2026
+tick: Feb 2026
+tick: Feb 2026
+tick: Feb 2026
+chart: 1 min a month on average · most in February 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: Mar 3
+added: Mar 28, 2025
+last_played: last played in March 2025
+week: week of February 23 – March 1
+week: week of February 23 – March 1, 2026
+bar: February 23 – March 1, 2026 · 2 hr 13 min
+streak: February 23 – March 1
+streak: February 23 – March 1, 2026
+week: week of March 23–29
+week: week of March 23–29, 2026
+bar: March 23–29, 2026 · 2 hr 13 min
+streak: March 23–29
+streak: March 23–29, 2026
+month: March 2026
+year: 2026
+all: since March 1, 2026
+first_day: March 1
+first_day: March 1, 2026
+bar: Tue, March 3 · 1 min
+bar: Sun, March 1 · no listening
+bar: March 2026 · no listening
+chart: 1 min a day on average · most on Tue, March 3 (1 min)
+tick: Sun 1
+tick: 1
+tick: Mar
+tick: 1
+chart: 1 min a week on average · most in the week of March 3–3, 2026 (1 min)
+tick: Mar 2026
+tick: Mar 2026
+tick: Mar 2026
+tick: Mar 2026
+chart: 1 min a month on average · most in March 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: Apr 4
+added: Apr 28, 2025
+last_played: last played in April 2025
+week: week of March 30 – April 5
+week: week of March 30 – April 5, 2026
+bar: March 30 – April 5, 2026 · 2 hr 13 min
+streak: March 30 – April 5
+streak: March 30 – April 5, 2026
+week: week of April 20–26
+week: week of April 20–26, 2026
+bar: April 20–26, 2026 · 2 hr 13 min
+streak: April 20–26
+streak: April 20–26, 2026
+month: April 2026
+year: 2026
+all: since April 1, 2026
+first_day: April 1
+first_day: April 1, 2026
+bar: Fri, April 3 · 1 min
+bar: Wed, April 1 · no listening
+bar: April 2026 · no listening
+chart: 1 min a day on average · most on Fri, April 3 (1 min)
+tick: Wed 1
+tick: 1
+tick: Apr
+tick: 1
+chart: 1 min a week on average · most in the week of April 3–3, 2026 (1 min)
+tick: Apr 2026
+tick: Apr 2026
+tick: Apr 2026
+tick: Apr 2026
+chart: 1 min a month on average · most in April 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: May 5
+added: May 28, 2025
+last_played: last played in May 2025
+week: week of April 27 – May 3
+week: week of April 27 – May 3, 2026
+bar: April 27 – May 3, 2026 · 2 hr 13 min
+streak: April 27 – May 3
+streak: April 27 – May 3, 2026
+week: week of May 18–24
+week: week of May 18–24, 2026
+bar: May 18–24, 2026 · 2 hr 13 min
+streak: May 18–24
+streak: May 18–24, 2026
+month: May 2026
+year: 2026
+all: since May 1, 2026
+first_day: May 1
+first_day: May 1, 2026
+bar: Sun, May 3 · 1 min
+bar: Fri, May 1 · no listening
+bar: May 2026 · no listening
+chart: 1 min a day on average · most on Sun, May 3 (1 min)
+tick: Fri 1
+tick: 1
+tick: May
+tick: 1
+chart: 1 min a week on average · most in the week of May 3–3, 2026 (1 min)
+tick: May 2026
+tick: May 2026
+tick: May 2026
+tick: May 2026
+chart: 1 min a month on average · most in May 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: Jun 6
+added: Jun 28, 2025
+last_played: last played in June 2025
+week: week of June 1–7
+week: week of June 1–7, 2026
+bar: June 1–7, 2026 · 2 hr 13 min
+streak: June 1–7
+streak: June 1–7, 2026
+week: week of June 22–28
+week: week of June 22–28, 2026
+bar: June 22–28, 2026 · 2 hr 13 min
+streak: June 22–28
+streak: June 22–28, 2026
+month: June 2026
+year: 2026
+all: since June 1, 2026
+first_day: June 1
+first_day: June 1, 2026
+bar: Wed, June 3 · 1 min
+bar: Mon, June 1 · no listening
+bar: June 2026 · no listening
+chart: 1 min a day on average · most on Wed, June 3 (1 min)
+tick: Mon 1
+tick: 1
+tick: Jun
+tick: 1
+chart: 1 min a week on average · most in the week of June 3–3, 2026 (1 min)
+tick: Jun 2026
+tick: Jun 2026
+tick: Jun 2026
+tick: Jun 2026
+chart: 1 min a month on average · most in June 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: Jul 7
+added: Jul 28, 2025
+last_played: last played in July 2025
+week: week of June 29 – July 5
+week: week of June 29 – July 5, 2026
+bar: June 29 – July 5, 2026 · 2 hr 13 min
+streak: June 29 – July 5
+streak: June 29 – July 5, 2026
+week: week of July 20–26
+week: week of July 20–26, 2026
+bar: July 20–26, 2026 · 2 hr 13 min
+streak: July 20–26
+streak: July 20–26, 2026
+month: July 2026
+year: 2026
+all: since July 1, 2026
+first_day: July 1
+first_day: July 1, 2026
+bar: Fri, July 3 · 1 min
+bar: Wed, July 1 · no listening
+bar: July 2026 · no listening
+chart: 1 min a day on average · most on Fri, July 3 (1 min)
+tick: Wed 1
+tick: 1
+tick: Jul
+tick: 1
+chart: 1 min a week on average · most in the week of July 3–3, 2026 (1 min)
+tick: Jul 2026
+tick: Jul 2026
+tick: Jul 2026
+tick: Jul 2026
+chart: 1 min a month on average · most in July 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: Aug 8
+added: Aug 28, 2025
+last_played: last played in August 2025
+week: week of July 27 – August 2
+week: week of July 27 – August 2, 2026
+bar: July 27 – August 2, 2026 · 2 hr 13 min
+streak: July 27 – August 2
+streak: July 27 – August 2, 2026
+week: week of August 17–23
+week: week of August 17–23, 2026
+bar: August 17–23, 2026 · 2 hr 13 min
+streak: August 17–23
+streak: August 17–23, 2026
+month: August 2026
+year: 2026
+all: since August 1, 2026
+first_day: August 1
+first_day: August 1, 2026
+bar: Mon, August 3 · 1 min
+bar: Sat, August 1 · no listening
+bar: August 2026 · no listening
+chart: 1 min a day on average · most on Mon, August 3 (1 min)
+tick: Sat 1
+tick: 1
+tick: Aug
+tick: 1
+chart: 1 min a week on average · most in the week of August 3–3, 2026 (1 min)
+tick: Aug 2026
+tick: Aug 2026
+tick: Aug 2026
+tick: Aug 2026
+chart: 1 min a month on average · most in August 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: Sep 9
+added: Sep 28, 2025
+last_played: last played in September 2025
+week: week of August 31 – September 6
+week: week of August 31 – September 6, 2026
+bar: August 31 – September 6, 2026 · 2 hr 13 min
+streak: August 31 – September 6
+streak: August 31 – September 6, 2026
+week: week of September 21–27
+week: week of September 21–27, 2026
+bar: September 21–27, 2026 · 2 hr 13 min
+streak: September 21–27
+streak: September 21–27, 2026
+month: September 2026
+year: 2026
+all: since September 1, 2026
+first_day: September 1
+first_day: September 1, 2026
+bar: Thu, September 3 · 1 min
+bar: Tue, September 1 · no listening
+bar: September 2026 · no listening
+chart: 1 min a day on average · most on Thu, September 3 (1 min)
+tick: Tue 1
+tick: 1
+tick: Sep
+tick: 1
+chart: 1 min a week on average · most in the week of September 3–3, 2026 (1 min)
+tick: Sep 2026
+tick: Sep 2026
+tick: Sep 2026
+tick: Sep 2026
+chart: 1 min a month on average · most in September 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: Oct 10
+added: Oct 28, 2025
+last_played: last played in October 2025
+week: week of September 28 – October 4
+week: week of September 28 – October 4, 2026
+bar: September 28 – October 4, 2026 · 2 hr 13 min
+streak: September 28 – October 4
+streak: September 28 – October 4, 2026
+week: week of October 19–25
+week: week of October 19–25, 2026
+bar: October 19–25, 2026 · 2 hr 13 min
+streak: October 19–25
+streak: October 19–25, 2026
+month: October 2026
+year: 2026
+all: since October 1, 2026
+first_day: October 1
+first_day: October 1, 2026
+bar: Sat, October 3 · 1 min
+bar: Thu, October 1 · no listening
+bar: October 2026 · no listening
+chart: 1 min a day on average · most on Sat, October 3 (1 min)
+tick: Thu 1
+tick: 1
+tick: Oct
+tick: 1
+chart: 1 min a week on average · most in the week of October 3–3, 2026 (1 min)
+tick: Oct 2026
+tick: Oct 2026
+tick: Oct 2026
+tick: Oct 2026
+chart: 1 min a month on average · most in October 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: Nov 11
+added: Nov 28, 2025
+last_played: last played in November 2025
+week: week of October 26 – November 1
+week: week of October 26 – November 1, 2026
+bar: October 26 – November 1, 2026 · 2 hr 13 min
+streak: October 26 – November 1
+streak: October 26 – November 1, 2026
+week: week of November 23–29
+week: week of November 23–29, 2026
+bar: November 23–29, 2026 · 2 hr 13 min
+streak: November 23–29
+streak: November 23–29, 2026
+month: November 2026
+year: 2026
+all: since November 1, 2026
+first_day: November 1
+first_day: November 1, 2026
+bar: Tue, November 3 · 1 min
+bar: Sun, November 1 · no listening
+bar: November 2026 · no listening
+chart: 1 min a day on average · most on Tue, November 3 (1 min)
+tick: Sun 1
+tick: 1
+tick: Nov
+tick: 1
+chart: 1 min a week on average · most in the week of November 3–3, 2026 (1 min)
+tick: Nov 2026
+tick: Nov 2026
+tick: Nov 2026
+tick: Nov 2026
+chart: 1 min a month on average · most in November 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+added: Dec 12
+added: Dec 28, 2025
+last_played: last played in December 2025
+week: week of November 30 – December 6
+week: week of November 30 – December 6, 2026
+bar: November 30 – December 6, 2026 · 2 hr 13 min
+streak: November 30 – December 6
+streak: November 30 – December 6, 2026
+week: week of December 21–27
+week: week of December 21–27, 2026
+bar: December 21–27, 2026 · 2 hr 13 min
+streak: December 21–27
+streak: December 21–27, 2026
+month: December 2026
+year: 2026
+all: since December 1, 2026
+first_day: December 1
+first_day: December 1, 2026
+bar: Thu, December 3 · 1 min
+bar: Tue, December 1 · no listening
+bar: December 2026 · no listening
+chart: 1 min a day on average · most on Thu, December 3 (1 min)
+tick: Tue 1
+tick: 1
+tick: Dec
+tick: 1
+chart: 1 min a week on average · most in the week of December 3–3, 2026 (1 min)
+tick: Dec 2026
+tick: Dec 2026
+tick: Dec 2026
+tick: Dec 2026
+chart: 1 min a month on average · most in December 2026 (1 min)
+tick: (null)
+tick: (null)
+tick: (null)
+tick: (null)
+streak: October 4
+streak: none
+streak_days: 1 day
+streak_days: 5 days
+streak_days: 9 days
+streak_days: 13 days
+streak_days: 17 days
+streak_days: 21 days
+streak_days: 25 days
+streak_days: 29 days
+scanned: scanned today
+scanned: scanned yesterday
+scanned: scanned 3 days ago
+scanned: scanned 7 days ago
+scanned: scanned 15 days ago
+scanned: scanned 31 days ago
+scanned: not scanned yet
+library: 3 folders\n3,104 tracks · scanned today
+change: no change
+change: no change
+change: previously 0
+change: previously 0
+change: +12% · was 100
+change: +12% · was 1 hr 40 min
+change: −5% · was 100
+change: −5% · was 1 hr 40 min
+change: +818% · was 3,267
+change: +818% · was 54 hr 27 min
+weekday: Mon
+habits: Most listening: Monday at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Monday at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+hour: Monday, 5:00–6:00 · 2 hr 13 min this week
+hour: Monday, 5:00–6:00 · no listening
+habits: You listen most on Mondays at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Mondays at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+hour: Monday, 5:00–6:00 · 2 hr 13 min this month
+hour: Monday, 5:00–6:00 · no listening
+habits: You listen most on Mondays at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Mondays at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+hour: Monday, 5:00–6:00 · 2 hr 13 min this year
+hour: Monday, 5:00–6:00 · no listening
+habits: You listen most on Mondays at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: You listen most on Mondays at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+hour: Monday, 5:00–6:00 · 2 hr 13 min
+hour: Monday, 5:00–6:00 · no listening
+habits: You listen most at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Monday in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Monday in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+hour: Monday, 11:00–12:00 · 2 hr 13 min this week
+hour: Monday, 11:00–12:00 · no listening
+habits: You listen most on Mondays in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Mondays in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+hour: Monday, 11:00–12:00 · 2 hr 13 min this month
+hour: Monday, 11:00–12:00 · no listening
+habits: You listen most on Mondays in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Mondays in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+hour: Monday, 11:00–12:00 · 2 hr 13 min this year
+hour: Monday, 11:00–12:00 · no listening
+habits: You listen most on Mondays in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: You listen most on Mondays in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+hour: Monday, 11:00–12:00 · 2 hr 13 min
+hour: Monday, 11:00–12:00 · no listening
+habits: You listen most in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Monday in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Monday in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+hour: Monday, 17:00–18:00 · 2 hr 13 min this week
+hour: Monday, 17:00–18:00 · no listening
+habits: You listen most on Mondays in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Mondays in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+hour: Monday, 17:00–18:00 · 2 hr 13 min this month
+hour: Monday, 17:00–18:00 · no listening
+habits: You listen most on Mondays in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Mondays in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+hour: Monday, 17:00–18:00 · 2 hr 13 min this year
+hour: Monday, 17:00–18:00 · no listening
+habits: You listen most on Mondays in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: You listen most on Mondays in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+hour: Monday, 17:00–18:00 · 2 hr 13 min
+hour: Monday, 17:00–18:00 · no listening
+habits: You listen most in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Monday in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: Monday in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+hour: Monday, 23:00–0:00 · 2 hr 13 min this week
+hour: Monday, 23:00–0:00 · no listening
+habits: You listen most on Mondays in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Mondays in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+hour: Monday, 23:00–0:00 · 2 hr 13 min this month
+hour: Monday, 23:00–0:00 · no listening
+habits: You listen most on Mondays in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Mondays in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+hour: Monday, 23:00–0:00 · 2 hr 13 min this year
+hour: Monday, 23:00–0:00 · no listening
+habits: You listen most on Mondays in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+habits: You listen most on Mondays in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+hour: Monday, 23:00–0:00 · 2 hr 13 min
+hour: Monday, 23:00–0:00 · no listening
+habits: You listen most in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+weekday: Tue
+habits: Most listening: Tuesday at night · peak: Tuesday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Tuesday at night · peak: Tuesday, 1:00–2:00 (2 hr 13 min)
+hour: Tuesday, 5:00–6:00 · 2 hr 13 min this week
+hour: Tuesday, 5:00–6:00 · no listening
+habits: You listen most on Tuesdays at night · peak: Tuesday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Tuesdays at night · peak: Tuesday, 1:00–2:00 (2 hr 13 min)
+hour: Tuesday, 5:00–6:00 · 2 hr 13 min this month
+hour: Tuesday, 5:00–6:00 · no listening
+habits: You listen most on Tuesdays at night · peak: Tuesday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Tuesdays at night · peak: Tuesday, 1:00–2:00 (2 hr 13 min)
+hour: Tuesday, 5:00–6:00 · 2 hr 13 min this year
+hour: Tuesday, 5:00–6:00 · no listening
+habits: You listen most on Tuesdays at night · peak: Tuesday, 1:00–2:00 (2 hr 13 min)
+habits: You listen most on Tuesdays at night · peak: Tuesday, 1:00–2:00 (2 hr 13 min)
+hour: Tuesday, 5:00–6:00 · 2 hr 13 min
+hour: Tuesday, 5:00–6:00 · no listening
+habits: You listen most at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Tuesday in the morning · peak: Tuesday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Tuesday in the morning · peak: Tuesday, 7:00–8:00 (2 hr 13 min)
+hour: Tuesday, 11:00–12:00 · 2 hr 13 min this week
+hour: Tuesday, 11:00–12:00 · no listening
+habits: You listen most on Tuesdays in the morning · peak: Tuesday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Tuesdays in the morning · peak: Tuesday, 7:00–8:00 (2 hr 13 min)
+hour: Tuesday, 11:00–12:00 · 2 hr 13 min this month
+hour: Tuesday, 11:00–12:00 · no listening
+habits: You listen most on Tuesdays in the morning · peak: Tuesday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Tuesdays in the morning · peak: Tuesday, 7:00–8:00 (2 hr 13 min)
+hour: Tuesday, 11:00–12:00 · 2 hr 13 min this year
+hour: Tuesday, 11:00–12:00 · no listening
+habits: You listen most on Tuesdays in the morning · peak: Tuesday, 7:00–8:00 (2 hr 13 min)
+habits: You listen most on Tuesdays in the morning · peak: Tuesday, 7:00–8:00 (2 hr 13 min)
+hour: Tuesday, 11:00–12:00 · 2 hr 13 min
+hour: Tuesday, 11:00–12:00 · no listening
+habits: You listen most in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Tuesday in the afternoon · peak: Tuesday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Tuesday in the afternoon · peak: Tuesday, 13:00–14:00 (2 hr 13 min)
+hour: Tuesday, 17:00–18:00 · 2 hr 13 min this week
+hour: Tuesday, 17:00–18:00 · no listening
+habits: You listen most on Tuesdays in the afternoon · peak: Tuesday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Tuesdays in the afternoon · peak: Tuesday, 13:00–14:00 (2 hr 13 min)
+hour: Tuesday, 17:00–18:00 · 2 hr 13 min this month
+hour: Tuesday, 17:00–18:00 · no listening
+habits: You listen most on Tuesdays in the afternoon · peak: Tuesday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Tuesdays in the afternoon · peak: Tuesday, 13:00–14:00 (2 hr 13 min)
+hour: Tuesday, 17:00–18:00 · 2 hr 13 min this year
+hour: Tuesday, 17:00–18:00 · no listening
+habits: You listen most on Tuesdays in the afternoon · peak: Tuesday, 13:00–14:00 (2 hr 13 min)
+habits: You listen most on Tuesdays in the afternoon · peak: Tuesday, 13:00–14:00 (2 hr 13 min)
+hour: Tuesday, 17:00–18:00 · 2 hr 13 min
+hour: Tuesday, 17:00–18:00 · no listening
+habits: You listen most in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Tuesday in the evening · peak: Tuesday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: Tuesday in the evening · peak: Tuesday, 19:00–20:00 (2 hr 13 min)
+hour: Tuesday, 23:00–0:00 · 2 hr 13 min this week
+hour: Tuesday, 23:00–0:00 · no listening
+habits: You listen most on Tuesdays in the evening · peak: Tuesday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Tuesdays in the evening · peak: Tuesday, 19:00–20:00 (2 hr 13 min)
+hour: Tuesday, 23:00–0:00 · 2 hr 13 min this month
+hour: Tuesday, 23:00–0:00 · no listening
+habits: You listen most on Tuesdays in the evening · peak: Tuesday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Tuesdays in the evening · peak: Tuesday, 19:00–20:00 (2 hr 13 min)
+hour: Tuesday, 23:00–0:00 · 2 hr 13 min this year
+hour: Tuesday, 23:00–0:00 · no listening
+habits: You listen most on Tuesdays in the evening · peak: Tuesday, 19:00–20:00 (2 hr 13 min)
+habits: You listen most on Tuesdays in the evening · peak: Tuesday, 19:00–20:00 (2 hr 13 min)
+hour: Tuesday, 23:00–0:00 · 2 hr 13 min
+hour: Tuesday, 23:00–0:00 · no listening
+habits: You listen most in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+weekday: Wed
+habits: Most listening: Wednesday at night · peak: Wednesday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Wednesday at night · peak: Wednesday, 1:00–2:00 (2 hr 13 min)
+hour: Wednesday, 5:00–6:00 · 2 hr 13 min this week
+hour: Wednesday, 5:00–6:00 · no listening
+habits: You listen most on Wednesdays at night · peak: Wednesday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Wednesdays at night · peak: Wednesday, 1:00–2:00 (2 hr 13 min)
+hour: Wednesday, 5:00–6:00 · 2 hr 13 min this month
+hour: Wednesday, 5:00–6:00 · no listening
+habits: You listen most on Wednesdays at night · peak: Wednesday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Wednesdays at night · peak: Wednesday, 1:00–2:00 (2 hr 13 min)
+hour: Wednesday, 5:00–6:00 · 2 hr 13 min this year
+hour: Wednesday, 5:00–6:00 · no listening
+habits: You listen most on Wednesdays at night · peak: Wednesday, 1:00–2:00 (2 hr 13 min)
+habits: You listen most on Wednesdays at night · peak: Wednesday, 1:00–2:00 (2 hr 13 min)
+hour: Wednesday, 5:00–6:00 · 2 hr 13 min
+hour: Wednesday, 5:00–6:00 · no listening
+habits: You listen most at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Wednesday in the morning · peak: Wednesday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Wednesday in the morning · peak: Wednesday, 7:00–8:00 (2 hr 13 min)
+hour: Wednesday, 11:00–12:00 · 2 hr 13 min this week
+hour: Wednesday, 11:00–12:00 · no listening
+habits: You listen most on Wednesdays in the morning · peak: Wednesday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Wednesdays in the morning · peak: Wednesday, 7:00–8:00 (2 hr 13 min)
+hour: Wednesday, 11:00–12:00 · 2 hr 13 min this month
+hour: Wednesday, 11:00–12:00 · no listening
+habits: You listen most on Wednesdays in the morning · peak: Wednesday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Wednesdays in the morning · peak: Wednesday, 7:00–8:00 (2 hr 13 min)
+hour: Wednesday, 11:00–12:00 · 2 hr 13 min this year
+hour: Wednesday, 11:00–12:00 · no listening
+habits: You listen most on Wednesdays in the morning · peak: Wednesday, 7:00–8:00 (2 hr 13 min)
+habits: You listen most on Wednesdays in the morning · peak: Wednesday, 7:00–8:00 (2 hr 13 min)
+hour: Wednesday, 11:00–12:00 · 2 hr 13 min
+hour: Wednesday, 11:00–12:00 · no listening
+habits: You listen most in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Wednesday in the afternoon · peak: Wednesday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Wednesday in the afternoon · peak: Wednesday, 13:00–14:00 (2 hr 13 min)
+hour: Wednesday, 17:00–18:00 · 2 hr 13 min this week
+hour: Wednesday, 17:00–18:00 · no listening
+habits: You listen most on Wednesdays in the afternoon · peak: Wednesday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Wednesdays in the afternoon · peak: Wednesday, 13:00–14:00 (2 hr 13 min)
+hour: Wednesday, 17:00–18:00 · 2 hr 13 min this month
+hour: Wednesday, 17:00–18:00 · no listening
+habits: You listen most on Wednesdays in the afternoon · peak: Wednesday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Wednesdays in the afternoon · peak: Wednesday, 13:00–14:00 (2 hr 13 min)
+hour: Wednesday, 17:00–18:00 · 2 hr 13 min this year
+hour: Wednesday, 17:00–18:00 · no listening
+habits: You listen most on Wednesdays in the afternoon · peak: Wednesday, 13:00–14:00 (2 hr 13 min)
+habits: You listen most on Wednesdays in the afternoon · peak: Wednesday, 13:00–14:00 (2 hr 13 min)
+hour: Wednesday, 17:00–18:00 · 2 hr 13 min
+hour: Wednesday, 17:00–18:00 · no listening
+habits: You listen most in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Wednesday in the evening · peak: Wednesday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: Wednesday in the evening · peak: Wednesday, 19:00–20:00 (2 hr 13 min)
+hour: Wednesday, 23:00–0:00 · 2 hr 13 min this week
+hour: Wednesday, 23:00–0:00 · no listening
+habits: You listen most on Wednesdays in the evening · peak: Wednesday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Wednesdays in the evening · peak: Wednesday, 19:00–20:00 (2 hr 13 min)
+hour: Wednesday, 23:00–0:00 · 2 hr 13 min this month
+hour: Wednesday, 23:00–0:00 · no listening
+habits: You listen most on Wednesdays in the evening · peak: Wednesday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Wednesdays in the evening · peak: Wednesday, 19:00–20:00 (2 hr 13 min)
+hour: Wednesday, 23:00–0:00 · 2 hr 13 min this year
+hour: Wednesday, 23:00–0:00 · no listening
+habits: You listen most on Wednesdays in the evening · peak: Wednesday, 19:00–20:00 (2 hr 13 min)
+habits: You listen most on Wednesdays in the evening · peak: Wednesday, 19:00–20:00 (2 hr 13 min)
+hour: Wednesday, 23:00–0:00 · 2 hr 13 min
+hour: Wednesday, 23:00–0:00 · no listening
+habits: You listen most in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+weekday: Thu
+habits: Most listening: Thursday at night · peak: Thursday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Thursday at night · peak: Thursday, 1:00–2:00 (2 hr 13 min)
+hour: Thursday, 5:00–6:00 · 2 hr 13 min this week
+hour: Thursday, 5:00–6:00 · no listening
+habits: You listen most on Thursdays at night · peak: Thursday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Thursdays at night · peak: Thursday, 1:00–2:00 (2 hr 13 min)
+hour: Thursday, 5:00–6:00 · 2 hr 13 min this month
+hour: Thursday, 5:00–6:00 · no listening
+habits: You listen most on Thursdays at night · peak: Thursday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Thursdays at night · peak: Thursday, 1:00–2:00 (2 hr 13 min)
+hour: Thursday, 5:00–6:00 · 2 hr 13 min this year
+hour: Thursday, 5:00–6:00 · no listening
+habits: You listen most on Thursdays at night · peak: Thursday, 1:00–2:00 (2 hr 13 min)
+habits: You listen most on Thursdays at night · peak: Thursday, 1:00–2:00 (2 hr 13 min)
+hour: Thursday, 5:00–6:00 · 2 hr 13 min
+hour: Thursday, 5:00–6:00 · no listening
+habits: You listen most at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Thursday in the morning · peak: Thursday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Thursday in the morning · peak: Thursday, 7:00–8:00 (2 hr 13 min)
+hour: Thursday, 11:00–12:00 · 2 hr 13 min this week
+hour: Thursday, 11:00–12:00 · no listening
+habits: You listen most on Thursdays in the morning · peak: Thursday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Thursdays in the morning · peak: Thursday, 7:00–8:00 (2 hr 13 min)
+hour: Thursday, 11:00–12:00 · 2 hr 13 min this month
+hour: Thursday, 11:00–12:00 · no listening
+habits: You listen most on Thursdays in the morning · peak: Thursday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Thursdays in the morning · peak: Thursday, 7:00–8:00 (2 hr 13 min)
+hour: Thursday, 11:00–12:00 · 2 hr 13 min this year
+hour: Thursday, 11:00–12:00 · no listening
+habits: You listen most on Thursdays in the morning · peak: Thursday, 7:00–8:00 (2 hr 13 min)
+habits: You listen most on Thursdays in the morning · peak: Thursday, 7:00–8:00 (2 hr 13 min)
+hour: Thursday, 11:00–12:00 · 2 hr 13 min
+hour: Thursday, 11:00–12:00 · no listening
+habits: You listen most in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Thursday in the afternoon · peak: Thursday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Thursday in the afternoon · peak: Thursday, 13:00–14:00 (2 hr 13 min)
+hour: Thursday, 17:00–18:00 · 2 hr 13 min this week
+hour: Thursday, 17:00–18:00 · no listening
+habits: You listen most on Thursdays in the afternoon · peak: Thursday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Thursdays in the afternoon · peak: Thursday, 13:00–14:00 (2 hr 13 min)
+hour: Thursday, 17:00–18:00 · 2 hr 13 min this month
+hour: Thursday, 17:00–18:00 · no listening
+habits: You listen most on Thursdays in the afternoon · peak: Thursday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Thursdays in the afternoon · peak: Thursday, 13:00–14:00 (2 hr 13 min)
+hour: Thursday, 17:00–18:00 · 2 hr 13 min this year
+hour: Thursday, 17:00–18:00 · no listening
+habits: You listen most on Thursdays in the afternoon · peak: Thursday, 13:00–14:00 (2 hr 13 min)
+habits: You listen most on Thursdays in the afternoon · peak: Thursday, 13:00–14:00 (2 hr 13 min)
+hour: Thursday, 17:00–18:00 · 2 hr 13 min
+hour: Thursday, 17:00–18:00 · no listening
+habits: You listen most in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Thursday in the evening · peak: Thursday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: Thursday in the evening · peak: Thursday, 19:00–20:00 (2 hr 13 min)
+hour: Thursday, 23:00–0:00 · 2 hr 13 min this week
+hour: Thursday, 23:00–0:00 · no listening
+habits: You listen most on Thursdays in the evening · peak: Thursday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Thursdays in the evening · peak: Thursday, 19:00–20:00 (2 hr 13 min)
+hour: Thursday, 23:00–0:00 · 2 hr 13 min this month
+hour: Thursday, 23:00–0:00 · no listening
+habits: You listen most on Thursdays in the evening · peak: Thursday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Thursdays in the evening · peak: Thursday, 19:00–20:00 (2 hr 13 min)
+hour: Thursday, 23:00–0:00 · 2 hr 13 min this year
+hour: Thursday, 23:00–0:00 · no listening
+habits: You listen most on Thursdays in the evening · peak: Thursday, 19:00–20:00 (2 hr 13 min)
+habits: You listen most on Thursdays in the evening · peak: Thursday, 19:00–20:00 (2 hr 13 min)
+hour: Thursday, 23:00–0:00 · 2 hr 13 min
+hour: Thursday, 23:00–0:00 · no listening
+habits: You listen most in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+weekday: Fri
+habits: Most listening: Friday at night · peak: Friday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Friday at night · peak: Friday, 1:00–2:00 (2 hr 13 min)
+hour: Friday, 5:00–6:00 · 2 hr 13 min this week
+hour: Friday, 5:00–6:00 · no listening
+habits: You listen most on Fridays at night · peak: Friday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Fridays at night · peak: Friday, 1:00–2:00 (2 hr 13 min)
+hour: Friday, 5:00–6:00 · 2 hr 13 min this month
+hour: Friday, 5:00–6:00 · no listening
+habits: You listen most on Fridays at night · peak: Friday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Fridays at night · peak: Friday, 1:00–2:00 (2 hr 13 min)
+hour: Friday, 5:00–6:00 · 2 hr 13 min this year
+hour: Friday, 5:00–6:00 · no listening
+habits: You listen most on Fridays at night · peak: Friday, 1:00–2:00 (2 hr 13 min)
+habits: You listen most on Fridays at night · peak: Friday, 1:00–2:00 (2 hr 13 min)
+hour: Friday, 5:00–6:00 · 2 hr 13 min
+hour: Friday, 5:00–6:00 · no listening
+habits: You listen most at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Friday in the morning · peak: Friday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Friday in the morning · peak: Friday, 7:00–8:00 (2 hr 13 min)
+hour: Friday, 11:00–12:00 · 2 hr 13 min this week
+hour: Friday, 11:00–12:00 · no listening
+habits: You listen most on Fridays in the morning · peak: Friday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Fridays in the morning · peak: Friday, 7:00–8:00 (2 hr 13 min)
+hour: Friday, 11:00–12:00 · 2 hr 13 min this month
+hour: Friday, 11:00–12:00 · no listening
+habits: You listen most on Fridays in the morning · peak: Friday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Fridays in the morning · peak: Friday, 7:00–8:00 (2 hr 13 min)
+hour: Friday, 11:00–12:00 · 2 hr 13 min this year
+hour: Friday, 11:00–12:00 · no listening
+habits: You listen most on Fridays in the morning · peak: Friday, 7:00–8:00 (2 hr 13 min)
+habits: You listen most on Fridays in the morning · peak: Friday, 7:00–8:00 (2 hr 13 min)
+hour: Friday, 11:00–12:00 · 2 hr 13 min
+hour: Friday, 11:00–12:00 · no listening
+habits: You listen most in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Friday in the afternoon · peak: Friday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Friday in the afternoon · peak: Friday, 13:00–14:00 (2 hr 13 min)
+hour: Friday, 17:00–18:00 · 2 hr 13 min this week
+hour: Friday, 17:00–18:00 · no listening
+habits: You listen most on Fridays in the afternoon · peak: Friday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Fridays in the afternoon · peak: Friday, 13:00–14:00 (2 hr 13 min)
+hour: Friday, 17:00–18:00 · 2 hr 13 min this month
+hour: Friday, 17:00–18:00 · no listening
+habits: You listen most on Fridays in the afternoon · peak: Friday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Fridays in the afternoon · peak: Friday, 13:00–14:00 (2 hr 13 min)
+hour: Friday, 17:00–18:00 · 2 hr 13 min this year
+hour: Friday, 17:00–18:00 · no listening
+habits: You listen most on Fridays in the afternoon · peak: Friday, 13:00–14:00 (2 hr 13 min)
+habits: You listen most on Fridays in the afternoon · peak: Friday, 13:00–14:00 (2 hr 13 min)
+hour: Friday, 17:00–18:00 · 2 hr 13 min
+hour: Friday, 17:00–18:00 · no listening
+habits: You listen most in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Friday in the evening · peak: Friday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: Friday in the evening · peak: Friday, 19:00–20:00 (2 hr 13 min)
+hour: Friday, 23:00–0:00 · 2 hr 13 min this week
+hour: Friday, 23:00–0:00 · no listening
+habits: You listen most on Fridays in the evening · peak: Friday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Fridays in the evening · peak: Friday, 19:00–20:00 (2 hr 13 min)
+hour: Friday, 23:00–0:00 · 2 hr 13 min this month
+hour: Friday, 23:00–0:00 · no listening
+habits: You listen most on Fridays in the evening · peak: Friday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Fridays in the evening · peak: Friday, 19:00–20:00 (2 hr 13 min)
+hour: Friday, 23:00–0:00 · 2 hr 13 min this year
+hour: Friday, 23:00–0:00 · no listening
+habits: You listen most on Fridays in the evening · peak: Friday, 19:00–20:00 (2 hr 13 min)
+habits: You listen most on Fridays in the evening · peak: Friday, 19:00–20:00 (2 hr 13 min)
+hour: Friday, 23:00–0:00 · 2 hr 13 min
+hour: Friday, 23:00–0:00 · no listening
+habits: You listen most in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+weekday: Sat
+habits: Most listening: Saturday at night · peak: Saturday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Saturday at night · peak: Saturday, 1:00–2:00 (2 hr 13 min)
+hour: Saturday, 5:00–6:00 · 2 hr 13 min this week
+hour: Saturday, 5:00–6:00 · no listening
+habits: You listen most on Saturdays at night · peak: Saturday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Saturdays at night · peak: Saturday, 1:00–2:00 (2 hr 13 min)
+hour: Saturday, 5:00–6:00 · 2 hr 13 min this month
+hour: Saturday, 5:00–6:00 · no listening
+habits: You listen most on Saturdays at night · peak: Saturday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Saturdays at night · peak: Saturday, 1:00–2:00 (2 hr 13 min)
+hour: Saturday, 5:00–6:00 · 2 hr 13 min this year
+hour: Saturday, 5:00–6:00 · no listening
+habits: You listen most on Saturdays at night · peak: Saturday, 1:00–2:00 (2 hr 13 min)
+habits: You listen most on Saturdays at night · peak: Saturday, 1:00–2:00 (2 hr 13 min)
+hour: Saturday, 5:00–6:00 · 2 hr 13 min
+hour: Saturday, 5:00–6:00 · no listening
+habits: You listen most at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Saturday in the morning · peak: Saturday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Saturday in the morning · peak: Saturday, 7:00–8:00 (2 hr 13 min)
+hour: Saturday, 11:00–12:00 · 2 hr 13 min this week
+hour: Saturday, 11:00–12:00 · no listening
+habits: You listen most on Saturdays in the morning · peak: Saturday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Saturdays in the morning · peak: Saturday, 7:00–8:00 (2 hr 13 min)
+hour: Saturday, 11:00–12:00 · 2 hr 13 min this month
+hour: Saturday, 11:00–12:00 · no listening
+habits: You listen most on Saturdays in the morning · peak: Saturday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Saturdays in the morning · peak: Saturday, 7:00–8:00 (2 hr 13 min)
+hour: Saturday, 11:00–12:00 · 2 hr 13 min this year
+hour: Saturday, 11:00–12:00 · no listening
+habits: You listen most on Saturdays in the morning · peak: Saturday, 7:00–8:00 (2 hr 13 min)
+habits: You listen most on Saturdays in the morning · peak: Saturday, 7:00–8:00 (2 hr 13 min)
+hour: Saturday, 11:00–12:00 · 2 hr 13 min
+hour: Saturday, 11:00–12:00 · no listening
+habits: You listen most in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Saturday in the afternoon · peak: Saturday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Saturday in the afternoon · peak: Saturday, 13:00–14:00 (2 hr 13 min)
+hour: Saturday, 17:00–18:00 · 2 hr 13 min this week
+hour: Saturday, 17:00–18:00 · no listening
+habits: You listen most on Saturdays in the afternoon · peak: Saturday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Saturdays in the afternoon · peak: Saturday, 13:00–14:00 (2 hr 13 min)
+hour: Saturday, 17:00–18:00 · 2 hr 13 min this month
+hour: Saturday, 17:00–18:00 · no listening
+habits: You listen most on Saturdays in the afternoon · peak: Saturday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Saturdays in the afternoon · peak: Saturday, 13:00–14:00 (2 hr 13 min)
+hour: Saturday, 17:00–18:00 · 2 hr 13 min this year
+hour: Saturday, 17:00–18:00 · no listening
+habits: You listen most on Saturdays in the afternoon · peak: Saturday, 13:00–14:00 (2 hr 13 min)
+habits: You listen most on Saturdays in the afternoon · peak: Saturday, 13:00–14:00 (2 hr 13 min)
+hour: Saturday, 17:00–18:00 · 2 hr 13 min
+hour: Saturday, 17:00–18:00 · no listening
+habits: You listen most in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Saturday in the evening · peak: Saturday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: Saturday in the evening · peak: Saturday, 19:00–20:00 (2 hr 13 min)
+hour: Saturday, 23:00–0:00 · 2 hr 13 min this week
+hour: Saturday, 23:00–0:00 · no listening
+habits: You listen most on Saturdays in the evening · peak: Saturday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Saturdays in the evening · peak: Saturday, 19:00–20:00 (2 hr 13 min)
+hour: Saturday, 23:00–0:00 · 2 hr 13 min this month
+hour: Saturday, 23:00–0:00 · no listening
+habits: You listen most on Saturdays in the evening · peak: Saturday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Saturdays in the evening · peak: Saturday, 19:00–20:00 (2 hr 13 min)
+hour: Saturday, 23:00–0:00 · 2 hr 13 min this year
+hour: Saturday, 23:00–0:00 · no listening
+habits: You listen most on Saturdays in the evening · peak: Saturday, 19:00–20:00 (2 hr 13 min)
+habits: You listen most on Saturdays in the evening · peak: Saturday, 19:00–20:00 (2 hr 13 min)
+hour: Saturday, 23:00–0:00 · 2 hr 13 min
+hour: Saturday, 23:00–0:00 · no listening
+habits: You listen most in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+weekday: Sun
+habits: Most listening: Sunday at night · peak: Sunday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Sunday at night · peak: Sunday, 1:00–2:00 (2 hr 13 min)
+hour: Sunday, 5:00–6:00 · 2 hr 13 min this week
+hour: Sunday, 5:00–6:00 · no listening
+habits: You listen most on Sundays at night · peak: Sunday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Sundays at night · peak: Sunday, 1:00–2:00 (2 hr 13 min)
+hour: Sunday, 5:00–6:00 · 2 hr 13 min this month
+hour: Sunday, 5:00–6:00 · no listening
+habits: You listen most on Sundays at night · peak: Sunday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: on Sundays at night · peak: Sunday, 1:00–2:00 (2 hr 13 min)
+hour: Sunday, 5:00–6:00 · 2 hr 13 min this year
+hour: Sunday, 5:00–6:00 · no listening
+habits: You listen most on Sundays at night · peak: Sunday, 1:00–2:00 (2 hr 13 min)
+habits: You listen most on Sundays at night · peak: Sunday, 1:00–2:00 (2 hr 13 min)
+hour: Sunday, 5:00–6:00 · 2 hr 13 min
+hour: Sunday, 5:00–6:00 · no listening
+habits: You listen most at night · peak: Monday, 1:00–2:00 (2 hr 13 min)
+habits: Most listening: Sunday in the morning · peak: Sunday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Sunday in the morning · peak: Sunday, 7:00–8:00 (2 hr 13 min)
+hour: Sunday, 11:00–12:00 · 2 hr 13 min this week
+hour: Sunday, 11:00–12:00 · no listening
+habits: You listen most on Sundays in the morning · peak: Sunday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Sundays in the morning · peak: Sunday, 7:00–8:00 (2 hr 13 min)
+hour: Sunday, 11:00–12:00 · 2 hr 13 min this month
+hour: Sunday, 11:00–12:00 · no listening
+habits: You listen most on Sundays in the morning · peak: Sunday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: on Sundays in the morning · peak: Sunday, 7:00–8:00 (2 hr 13 min)
+hour: Sunday, 11:00–12:00 · 2 hr 13 min this year
+hour: Sunday, 11:00–12:00 · no listening
+habits: You listen most on Sundays in the morning · peak: Sunday, 7:00–8:00 (2 hr 13 min)
+habits: You listen most on Sundays in the morning · peak: Sunday, 7:00–8:00 (2 hr 13 min)
+hour: Sunday, 11:00–12:00 · 2 hr 13 min
+hour: Sunday, 11:00–12:00 · no listening
+habits: You listen most in the morning · peak: Monday, 7:00–8:00 (2 hr 13 min)
+habits: Most listening: Sunday in the afternoon · peak: Sunday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Sunday in the afternoon · peak: Sunday, 13:00–14:00 (2 hr 13 min)
+hour: Sunday, 17:00–18:00 · 2 hr 13 min this week
+hour: Sunday, 17:00–18:00 · no listening
+habits: You listen most on Sundays in the afternoon · peak: Sunday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Sundays in the afternoon · peak: Sunday, 13:00–14:00 (2 hr 13 min)
+hour: Sunday, 17:00–18:00 · 2 hr 13 min this month
+hour: Sunday, 17:00–18:00 · no listening
+habits: You listen most on Sundays in the afternoon · peak: Sunday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: on Sundays in the afternoon · peak: Sunday, 13:00–14:00 (2 hr 13 min)
+hour: Sunday, 17:00–18:00 · 2 hr 13 min this year
+hour: Sunday, 17:00–18:00 · no listening
+habits: You listen most on Sundays in the afternoon · peak: Sunday, 13:00–14:00 (2 hr 13 min)
+habits: You listen most on Sundays in the afternoon · peak: Sunday, 13:00–14:00 (2 hr 13 min)
+hour: Sunday, 17:00–18:00 · 2 hr 13 min
+hour: Sunday, 17:00–18:00 · no listening
+habits: You listen most in the afternoon · peak: Monday, 13:00–14:00 (2 hr 13 min)
+habits: Most listening: Sunday in the evening · peak: Sunday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: Sunday in the evening · peak: Sunday, 19:00–20:00 (2 hr 13 min)
+hour: Sunday, 23:00–0:00 · 2 hr 13 min this week
+hour: Sunday, 23:00–0:00 · no listening
+habits: You listen most on Sundays in the evening · peak: Sunday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Sundays in the evening · peak: Sunday, 19:00–20:00 (2 hr 13 min)
+hour: Sunday, 23:00–0:00 · 2 hr 13 min this month
+hour: Sunday, 23:00–0:00 · no listening
+habits: You listen most on Sundays in the evening · peak: Sunday, 19:00–20:00 (2 hr 13 min)
+habits: Most listening: on Sundays in the evening · peak: Sunday, 19:00–20:00 (2 hr 13 min)
+hour: Sunday, 23:00–0:00 · 2 hr 13 min this year
+hour: Sunday, 23:00–0:00 · no listening
+habits: You listen most on Sundays in the evening · peak: Sunday, 19:00–20:00 (2 hr 13 min)
+habits: You listen most on Sundays in the evening · peak: Sunday, 19:00–20:00 (2 hr 13 min)
+hour: Sunday, 23:00–0:00 · 2 hr 13 min
+hour: Sunday, 23:00–0:00 · no listening
+habits: You listen most in the evening · peak: Monday, 19:00–20:00 (2 hr 13 min)
+found: You had heard everything from this period before.
+found: 1 new track · 1 new artist · your history starts on October 9, so everything is new
+found: 2 new tracks · 2 new artists
+found: 5 new tracks · 5 new artists · your history starts on October 9, so everything is new
+found: 12 new tracks · 12 new artists
+found: 22 new tracks · 22 new artists · your history starts on October 9, so everything is new
+found: 25 new tracks · 25 new artists
+found: 101 new tracks · 101 new artists · your history starts on October 9, so everything is new
+found: 1,000 new tracks · 1,000 new artists
+found: 3,104 new tracks · 3,104 new artists · your history starts on October 9, so everything is new
+found: 1,234,567 new tracks · 1,234,567 new artists
+stats_error: Error reading the library database.
+stats_error: Error reading the library database.
+stats_error: The library database is a different version than this program.
+stats_error: Error reading the library database.
+stats_error: Error reading the library database.
+stats_error: Error reading the library database.
+stats_error: Error reading the library database.
+chart_title: Day by day
+chart_title: Week by week
+chart_title: Month by month
+greeting: Good evening
+greeting: Good evening
+greeting: Good evening
+greeting: Good evening
+greeting: Good evening
+greeting: Good morning
+greeting: Good morning
+greeting: Good morning
+greeting: Good morning
+greeting: Good morning
+greeting: Good morning
+greeting: Good morning
+greeting: Good afternoon
+greeting: Good afternoon
+greeting: Good afternoon
+greeting: Good afternoon
+greeting: Good afternoon
+greeting: Good afternoon
+greeting: Good evening
+greeting: Good evening
+greeting: Good evening
+greeting: Good evening
+greeting: Good evening
+greeting: Good evening
+album_subtitle: Unknown artist
+scanning: Scanning C:/Muzyka…
+scanning: Scanning music folders…
+import_empty: “a.m3u” contains no tracks.
+import_empty: “a.m3u” contains only web addresses, which apollon can't import yet.
+disc: DISC 2
+lyrics_hint: Put a file named “Żółw.lrc” next to the track.
+now_from: Now playing · from the album <b>A &amp; B</b>
+now_from: Now playing
+search_empty: No results for “łąka”
+search_album: Album · Pasmo
+search_track: Track · Pasmo
+search_artist: Artist
+theme_error: Error in theme Mój, line 12
+theme_error: Can't load the theme Mój
+tagger_reason: Identifying finished.
+write_state: Skipped: disk error
+write_state: Waiting to be written
+tagger_reason: Identifying stopped.
+write_state: Skipped: the file changed since it was identified
+write_state: Waiting to be written
+tagger_reason: No network connection. The suggestions found so far have been kept.
+write_state: Skipped: the file already has tags
+write_state: Waiting to be written
+tagger_reason: The server is overloaded. Try again in a few minutes.
+write_state: Skipped: the file is in use
+write_state: Waiting because the file is in use
+tagger_reason: AcoustID rejected the application key.
+write_state: Skipped: the file is read-only
+write_state: Waiting to be written
+tagger_reason: Identifying files needs a valid AcoustID key.
+write_state: Skipped: the file is only in the cloud
+write_state: Waiting to be written
+tagger_reason: Couldn't save the suggestions in the library.
+write_state: Skipped: the file has hard links
+write_state: Waiting to be written
+tagger_reason: Identifying finished.
+write_state: Skipped: not enough disk space
+write_state: Waiting to be written
+tagger_reason: Identifying finished.
+write_state: Skipped: unsupported file structure
+write_state: Waiting to be written
+tagger_reason: Identifying finished.
+write_state: Skipped: the copy failed verification
+write_state: Waiting to be written
+tagger_reason: Identifying finished.
+write_state: Skipped: disk error
+write_state: Waiting to be written
+tagger_reason: Identifying finished.
+write_state: Skipped: disk error
+write_state: Waiting to be written
+privacy: AcoustID receives the audio fingerprint and duration of the track; MusicBrainz and Cover Art Archive receive the identifiers from its reply. File names stay on this computer.
+confidence: ●○○ low
+source: 
+source: edited
+confidence: ●○○ low
+source: 
+source: edited
+confidence: ●○○ low
+source: AcoustID
+source: AcoustID · edited
+confidence: ●●○ medium
+source: from the file name
+source: from the file name · edited
+confidence: ●●● high
+source: 
+source: edited
+sleep_long: (null)
+sleep_long: The music will stop in 2 minutes
+sleep_long: The music will stop after this track
+sleep_long: The music will stop after this album
+sleep_long: The music will stop at the end of the queue

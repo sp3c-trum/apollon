@@ -16,8 +16,10 @@ yyjson_dep = dependency('yyjson')
 apollon_common = static_library(
   'apollon-common',
   'db_read.c',
+  'error_text.c',
   'home_query.c',
   'identity.c',
+  'language.c',
   'library_query.c',
   'lrc.c',
   'm3u.c',
@@ -29,6 +31,7 @@ apollon_common = static_library(
   'stats.c',
   'text_encoding.c',
   'uri.c',
+  c_args: ['-DGETTEXT_PACKAGE="apollon"'],
   dependencies: [glib_dep, yyjson_dep, sqlite_dep, platform_dep],
 )
 
@@ -45,6 +48,7 @@ apollon_ipc_client = static_library(
   'apollon-ipc-client',
   'ipc_client.c',
   'ipc_client_async.c',
+  c_args: ['-DGETTEXT_PACKAGE="apollon"'],
   dependencies: [common_dep, platform_dep, gio_dep],
 )
 

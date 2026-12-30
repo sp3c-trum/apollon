@@ -735,7 +735,16 @@ paska zadań Windows, i zmieniają się razem z nim.
 
 ## 11. Teksty
 
-Interfejs po polsku, napisy przez `_()`. Odmiana liczebników przez `ngettext`
+Interfejs po polsku albo angielsku. Ustawienia → Wygląd → „Język”: Automatyczny (polski
+system → polski, każdy inny → angielski), Polski, English; nazwy języków się nie tłumaczą.
+Zmiana pyta „Uruchomić ponownie teraz?” („Później” / „Uruchom ponownie”), ale tylko, gdy
+wynikowy język jest inny niż działający; muzyka gra przez restart dalej. Tydzień zaczyna się
+w poniedziałek, a zegar jest 24-godzinny w obu językach. Angielskie formaty: `12,345`, `0.5 s`,
+„1 hr 12 min”, „Jan 12”, „December 21–27”, „+12%”; powitanie ma trzy pory (po polsku dwie).
+Tagi, nazwy plików, teksty piosenek i nazwy własnych motywów zostają bez zmian.
+Błędy demona GUI opisuje własnym tekstem według polecenia i kodu, nigdy polem `message`.
+
+Napisy źródłowe są po polsku, przez `_()`. Odmiana liczebników przez `ngettext`
 (1 utwór, 2–4 utwory, 5+ utworów; 1 album, 2–4 albumy, 5+ albumów). Czasy: `m:ss`,
 powyżej godziny `h:mm:ss`; łączny czas albumu „47 min” albo „1 godz. 12 min”.
 Stałe teksty z makiet (zachowaj dokładnie): „Twoja biblioteka jest pusta”,

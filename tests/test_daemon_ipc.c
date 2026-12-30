@@ -1871,6 +1871,64 @@ out:
  * Tryby po restarcie: przetasowana kolejka wraca w tej samej kolejności, a wyłączenie
  * oddaje pierwotną. Bez „przywracaj kolejkę” wracają same tryby.
  */
+/* client_handover: muzyka gra między oknami, a bez zapowiedzi demon się kończy. */
+static int test_handover(void)
+{
+    if (audio_short == NULL)
+        return 0;
+    int failed = 0;
+    char *name = test_unique_name("zmiana");
+    char *base = g_dir_make_tmp("apollond-zmiana-XXXXXX", NULL);
+    char *db_path = base != NULL ? g_build_filename(base, "library.db", NULL) : NULL;
+    char *uri = uri_of(audio_short);
+    char *uris[] = {uri, uri, uri, uri, uri, uri};
+    test_client *tc = NULL, *other = NULL;
+    GSubprocess *proc = NULL;
+    int code = -1;
+    CHECK(base != NULL && uri != NULL);
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    other = client_open_hello(name, "transient", ",\"events\":false");
+    CHECK(tc != NULL && other != NULL);
+    protocol_command play = {
+        .id = 2, .cmd = PROTOCOL_CMD_QUEUE_REPLACE, .uris = uris, .uri_count = 6};
+    CHECK(command_ok(tc, play));
+    CHECK(client_command_fails(other, 2, "{\"id\":2,\"cmd\":\"client_handover\"}",
+                               PROTOCOL_ERROR_BAD_STATE));
+    client_close(other);
+    other = NULL;
+    CHECK(client_command_ok(tc, 3, "{\"id\":3,\"cmd\":\"client_handover\"}"));
+    client_close(tc);
+    tc = NULL;
+    /* Bez polecenia demon kończyłby się w tej chwili; udane hello to dowód, że żyje. */
+    g_usleep(1000 * 1000);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(client_send(tc, "{\"id\":4,\"cmd\":\"status\"}"));
+    protocol_message *status = client_recv_response(tc, 4);
+    const bool playing = status != NULL && status->u.response.ok &&
+                         status->u.response.state == PROTOCOL_STATE_PLAYING;
+    protocol_message_free(status);
+    CHECK(playing);
+    client_close(tc);
+    tc = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+out:
+    client_close(tc);
+    client_close(other);
+    if (proc != NULL)
+        kill_daemon(proc);
+    if (base != NULL)
+        remove_tree(base);
+    g_free(uri);
+    g_free(db_path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 static int test_modes_memory(void)
 {
     if (audio_tiny == NULL) {
@@ -2858,6 +2916,7 @@ int main(int argc, char **argv)
         test_queue_list,
         test_playlists,
         test_queue_memory,
+        test_handover,
         test_modes_memory,
         test_sleep_timer,
         test_settings,

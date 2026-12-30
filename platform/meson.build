@@ -71,6 +71,8 @@ platform_lib = static_library(
   platform_sources,
   include_directories: platform_inc,
   dependencies: [glib_dep, intl_dep] + platform_system_deps,
+  # Bez katalogu platform/ w ścieżkach: <locale.h> z systemu, nie platform/locale.h.
+  implicit_include_directories: false,
 )
 
 platform_dep = declare_dependency(
@@ -90,13 +92,14 @@ if host_machine.system() == 'windows'
   version_parts = meson.project_version().split('.')
   win_icon = files('win32/apollon.ico')
   foreach r : [
-    ['apollon', 'apollon', 'app'],
-    ['apollond', 'apollon', 'daemon'],
-    ['apollonctl', 'apollon (wiersz poleceń)', 'cli'],
+    ['apollon', 'apollon', 'apollon', 'app'],
+    ['apollond', 'apollon', 'apollon', 'daemon'],
+    ['apollonctl', 'apollon (wiersz poleceń)', 'apollon (command line)', 'cli'],
   ]
     rc_conf = configuration_data()
     rc_conf.set('EXE', r[0])
     rc_conf.set('DESCRIPTION', r[1])
+    rc_conf.set('DESCRIPTION_EN', r[2])
     rc_conf.set('VERSION', meson.project_version())
     rc_conf.set('VERSION_MAJOR', version_parts[0])
     rc_conf.set('VERSION_MINOR', version_parts[1])
@@ -113,9 +116,9 @@ if host_machine.system() == 'windows'
       args: ['--codepage=65001'],
       depend_files: win_icon,
     )
-    if r[2] == 'app'
+    if r[3] == 'app'
       platform_win_resources_app = res
-    elif r[2] == 'daemon'
+    elif r[3] == 'daemon'
       platform_win_resources_daemon = res
     else
       platform_win_resources_cli = res

@@ -94,6 +94,7 @@ typedef enum {
     PROTOCOL_CMD_TAGGER_DECIDE,
     PROTOCOL_CMD_TAGGER_UNDO,
     PROTOCOL_CMD_TAGGER_SET_USER_KEY,
+    PROTOCOL_CMD_CLIENT_HANDOVER,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -533,6 +534,10 @@ typedef struct {
 } protocol_command;
 
 typedef struct {
+    /* Na co to odpowiedź: wpisuje klient IPC (dla error_text), nie ma tego w JSON-ie. */
+    protocol_cmd request;
+    protocol_setting request_key; /* tylko settings_set */
+
     bool has_id; /* false = "id":null (nie dało się odczytać id polecenia) */
     int64_t id;
     bool ok;

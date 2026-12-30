@@ -101,6 +101,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [ ] 1. Skrypt, który zbiera apollon.exe, apollond.exe i apollonctl.exe razem ze wszystkimi potrzebnymi DLL z MSYS2 (GTK, GLib, FFmpeg) oraz zasobami GTK (ikony, schematy). Pierwszą wersję zrób już po M4.
 - [x] 2. Ikona aplikacji i informacje o wersji w plikach .exe. (Zrobione w M5.1.)
 - [ ] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem. Instalator instaluje Inter (third_party/inter) dla bieżącego użytkownika: plik w %LOCALAPPDATA%\Microsoft\Windows\Fonts i wpis w HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts; deinstalator usuwa oba. Aplikacja sama fontów nie instaluje (docs/M4 cycle.md „Start GUI”). Skrót w menu Start musi mieć AppUserModelID `io.github.sp3c_trum.Apollon` (Inno Setup: `AppUserModelID` w [Icons]), inaczej przypięta ikona i okno to dwie pozycje na pasku zadań; deinstalator usuwa też listę skoków (`platform_jump_list_delete`).
+- [ ] 1a. Katalogi tłumaczeń GTK 4 i libadwaita dla polskiego: `share/locale/pl/LC_MESSAGES/gtk40.mo` i `libadwaita.mo` obok `apollon.mo` (dla `en` nic: angielski jest wbudowany). Bez nich okna wyboru plików i przyciski GTK są po angielsku także w polskim apollonie. Sprawdzone w M12.8: GTK szuka katalogu względem swojej DLL i w buildzie wczytuje go z MSYS2; libadwaita ma na sztywno `/clang64/share/locale`, więc apollon kieruje ją do katalogu GTK (`platform_bind_library_catalogs`, test settings-dialog).
 - [ ] 3a. Klucz aplikacji AcoustID (M12.7): instalator zapisuje go w `keys.ini` (`[acoustid] app_key`); nie ma go w repozytorium, więc trzeba go podać przy budowaniu instalatora. Deinstalator pyta o usunięcie wpisu `apollon/acoustid-user` z Menedżera poświadczeń.
 - [ ] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3.
 
@@ -125,7 +126,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 7. Rozpoznawanie i tagowanie plików bez tagów.
   - [x] Część A: skaner oznacza pliki bez tagów, demon rozpoznaje je po zgodzie (Chromaprint, AcoustID, MusicBrainz, Cover Art Archive, zapas z nazwy pliku), a propozycje czekają w `tag_proposals`. Pasek, okno przeglądu z poprawkami i klucz AcoustID w ustawieniach. Pliki się nie zmieniają. `platform/credentials.h` (Menedżer poświadczeń) powstał tu zamiast w M9.
   - [x] Część B: zapis przyjętych propozycji do plików (TagLib): kopia, sprawdzenie, podmiana, dziennik w `tag_writes`, „Cofnij ostatnie tagowanie”, zajęty plik czeka, „Zapisuj tagi do plików” (wyłączone albo plik tylko do odczytu → tagi w bibliotece).
-- [ ] 8. Wersja angielska i język wg systemu.
+- [x] 8. Wersja angielska i język wg systemu: polskie teksty źródłowe + `po/en.po`, Ustawienia → Wygląd → „Język” (Automatyczny, Polski, English) z ponownym uruchomieniem bez przerwy w graniu (`client_handover`), formaty liczb i dat według języka, błędy demona tłumaczone po kodzie (`common/error_text.c`), `apollonctl` w obu językach. (DESIGN.md §11.)
 
 ## Później
 

@@ -1,4 +1,6 @@
 # Pliki z napisami do tłumaczenia (_(), ngettext, translatable="yes").
+client-cli/ctl_format.c
+client-cli/main.c
 client-gtk/about.c
 client-gtk/album_card.c
 client-gtk/album_grid.c
@@ -9,6 +11,7 @@ client-gtk/artist_card.c
 client-gtk/artist_page.c
 client-gtk/artists_view.c
 client-gtk/context_menu.c
+client-gtk/eq_bars.c
 client-gtk/heart_button.c
 client-gtk/home_logic.c
 client-gtk/home_tile.c
@@ -19,6 +22,7 @@ client-gtk/mini_window.c
 client-gtk/now_view.c
 client-gtk/playback_controls.c
 client-gtk/player_bar.c
+client-gtk/playlist_io.c
 client-gtk/playlist_logic.c
 client-gtk/playlist_model.c
 client-gtk/playlist_picker.c
@@ -68,3 +72,7 @@ client-gtk/identify_flow.c
 client-gtk/proposals_dialog.c
 client-gtk/proposals_model.c
 client-gtk/data/proposals_dialog.ui
+common/error_text.c
+common/ipc_client.c
+common/ipc_client_async.c
+common/search.c

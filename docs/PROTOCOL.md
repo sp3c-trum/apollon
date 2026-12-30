@@ -199,6 +199,7 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `settings_set` | `key` (napis), `value` (typ zależy od klucza) | — |
 | `audio_devices` | — | `devices` (tablica) |
 | `quit` | — | — |
+| `client_handover` | — | — |
 | `lyrics_get` | `uri` (utwór), opcjonalnie `online` (bool) | tekst utworu, patrz „Teksty utworów” |
 | `lyrics_save` | `uri` (utwór) | zapisuje tekst z LRCLIB jako `.lrc` obok utworu, patrz „Teksty utworów” |
 | `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
@@ -245,6 +246,7 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `queue_list` | Zwraca najwyżej `limit` elementów kolejki od pozycji `offset`. Strona może być krótsza niż `limit` także w środku kolejki: demon kończy ją, zanim odpowiedź zbliży się do limitu linii (np. przy bardzo długich tytułach), ale zawsze daje co najmniej jeden element, gdy `offset` jest w kolejce. Następną stronę klient zaczyna od `offset` + liczba otrzymanych `items`. `offset` poza kolejką daje pustą tablicę. | `limit` spoza 1–500, `offset` < 0 → `bad_args` |
 | `status` | Zwraca bieżący stan. | — |
 | `quit` | Kończy pracę demona, niezależnie od podłączonych klientów. Odpowiedź przychodzi przed zamknięciem połączenia. | — |
+| `client_handover` | Zapowiedź, że ten klient `persistent` zaraz się rozłączy, a w jego miejsce przyjdzie następny (apollon uruchamia się ponownie po zmianie języka). Przez 15 s od polecenia rozłączenie ostatniego klienta `persistent` nie kończy demona i muzyka gra dalej. Następny klient `persistent` odwołuje czekanie; gdy nikt nie przyjdzie, demon kończy się jak zwykle. | klient `transient` → `bad_state` |
 | `library_add_folder` | Dodaje folder z muzyką do biblioteki (bez skanowania). Ścieżka jest normalizowana: ukośniki `/`, bez `.` i `..`, bez końcowego `/`, wielka litera dysku; wynik podaje ją w tej postaci. | ścieżka względna → `bad_args`; katalogu nie ma → `not_found`; folder równy już dodanemu, leżący w nim albo go zawierający (na Windowsie bez rozróżniania wielkości liter) → `conflict` z dodanym folderem w `message` |
 | `library_remove_folder` | Usuwa folder z biblioteki razem z jego utworami. Trwający skan jest przerywany (dostaje `library_scan_finished` z `cancelled`). | folderu nie ma w bibliotece → `not_found` |
 | `library_folders` | Lista folderów biblioteki, po ścieżce. | — |
@@ -478,6 +480,7 @@ Folder (w wyniku `library_add_folder` i w tablicy `folders`):
 {"id":23,"ok":true,"result":{"scan_id":7}}
 {"id":24,"cmd":"library_remove_folder","args":{"path":"C:/Muzyka/Łąka"}}
 {"id":25,"cmd":"library_scan_cancel"}
+{"id":87,"cmd":"client_handover"}
 ```
 
 ### Ustawienia i urządzenia wyjściowe

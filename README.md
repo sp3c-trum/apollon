@@ -18,6 +18,14 @@ Pliki lokalne w centrum, FLAC jako format pierwszej klasy, dźwięk od razu po k
 
 ---
 
+> **In English:** apollon is a fast, native music player for Windows, written in C with GTK 4.
+> It plays local FLAC and MP3 files gaplessly, keeps its library up to date by itself, and shows
+> synced lyrics and listening stats. A background process (`apollond`) plays the music, so the
+> window and the `apollonctl` command line are only remote controls. The interface is in English
+> or Polish: it follows the system language, and you can change it in Settings → Appearance →
+> Language. `apollonctl` follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`, then the system.
+> The rest of this page and the documentation are in Polish.
+
 ## Co to jest
 
 apollon to odtwarzacz dla tych, którzy trzymają muzykę na dysku i chcą, żeby po
@@ -241,7 +249,8 @@ apollonctl status
 apollonctl watch                      # zdarzenia demona na żywo
 ```
 
-Pełna lista: `apollonctl` bez argumentów.
+Pełna lista: `apollonctl` bez argumentów. Komunikaty są po polsku albo angielsku, według
+`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`, a bez nich według systemu.
 
 ## Struktura
 
@@ -253,7 +262,7 @@ Pełna lista: `apollonctl` bez argumentów.
 | `common/` | protokół IPC, klient IPC, odczyt biblioteki i playlist, wyszukiwanie, statystyki, M3U |
 | `platform/` | jedyne miejsce na kod zależny od systemu (IPC, okna, nakładka multimediów, powiadomienia) |
 | `tools/` | ikona aplikacji, próby ręczne nakładki i powiadomień |
-| `po/` | tłumaczenia (gettext, polski z trzema formami liczebników) |
+| `po/` | tłumaczenia (gettext): teksty źródłowe po polsku, `en.po` angielski, `pl.po` odmiana liczebników |
 | `tests/` | testy jednostkowe, integracyjne i pomiary wydajności |
 | `docs/` | specyfikacja, plan, protokół, baza, projekt wyglądu, raporty z cykli |
 

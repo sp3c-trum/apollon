@@ -1,0 +1,4414 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: apollon\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-30 14:44+0100\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: client-cli/ctl_format.c:168
+msgid "gra"
+msgstr "playing"
+
+#: client-cli/ctl_format.c:170
+msgid "pauza"
+msgstr "paused"
+
+#: client-cli/ctl_format.c:172
+msgid "zatrzymany"
+msgstr "stopped"
+
+#: client-cli/ctl_format.c:180
+msgid "wszystko"
+msgstr "all"
+
+#: client-cli/ctl_format.c:182
+msgid "jeden utwór"
+msgstr "one track"
+
+#: client-cli/ctl_format.c:184 client-cli/ctl_format.c:261
+#: client-cli/ctl_format.c:317
+msgid "wyłączone"
+msgstr "off"
+
+#: client-cli/ctl_format.c:192
+#, c-format
+msgid "za %lld min"
+msgstr "in %lld min"
+
+#: client-cli/ctl_format.c:194
+msgid "po tym utworze"
+msgstr "after this track"
+
+#: client-cli/ctl_format.c:196
+msgid "po tym albumie"
+msgstr "after this album"
+
+#: client-cli/ctl_format.c:198
+msgid "na końcu kolejki"
+msgstr "at the end of the queue"
+
+#: client-cli/ctl_format.c:200
+msgid "nieustawiony"
+msgstr "not set"
+
+#. Translators: znak przed ułamkiem (44,1 kHz).
+#: client-cli/ctl_format.c:212 client-gtk/ui_text.c:550
+msgctxt "separator dziesiętny"
+msgid ","
+msgstr "."
+
+#: client-cli/ctl_format.c:214
+msgid "album"
+msgstr "album"
+
+#: client-cli/ctl_format.c:215
+msgid "utwór"
+msgstr "track"
+
+#: client-cli/ctl_format.c:216
+msgid "bez tagów"
+msgstr "no tags"
+
+#: client-cli/ctl_format.c:231
+#, c-format
+msgid ", %d kan."
+msgstr ", %d ch"
+
+#: client-cli/ctl_format.c:233
+#, c-format
+msgid ", %d bit"
+msgstr ", %d-bit"
+
+#: client-cli/ctl_format.c:243
+#, c-format
+msgid "stan:      %s\n"
+msgstr "state:     %s\n"
+
+#: client-cli/ctl_format.c:245
+#, c-format
+msgid "kolejka:   %lld/%lld\n"
+msgstr "queue:     %lld/%lld\n"
+
+#: client-cli/ctl_format.c:248
+#, c-format
+msgid "kolejka:   -/%lld\n"
+msgstr "queue:     -/%lld\n"
+
+#: client-cli/ctl_format.c:254
+#, c-format
+msgid "utwór:     %s\n"
+msgstr "track:     %s\n"
+
+#: client-cli/ctl_format.c:255
+#, c-format
+msgid "pozycja:   %s / %s\n"
+msgstr "position:  %s / %s\n"
+
+#: client-cli/ctl_format.c:260
+#, c-format
+msgid "głośność:  %d\n"
+msgstr "volume:    %d\n"
+
+#: client-cli/ctl_format.c:261
+#, c-format
+msgid "losowo:    %s\n"
+msgstr "shuffle:   %s\n"
+
+#: client-cli/ctl_format.c:261 client-cli/ctl_format.c:317
+msgid "włączone"
+msgstr "on"
+
+#: client-cli/ctl_format.c:262
+#, c-format
+msgid "powtarzaj: %s\n"
+msgstr "repeat:    %s\n"
+
+#: client-cli/ctl_format.c:265
+#, c-format
+msgid "wyłącznik: %s\n"
+msgstr "sleep:     %s\n"
+
+#: client-cli/ctl_format.c:271
+#, c-format
+msgid "format:    %s\n"
+msgstr "format:    %s\n"
+
+#: client-cli/ctl_format.c:288
+#, c-format
+msgid "stan: %s"
+msgstr "state: %s"
+
+#: client-cli/ctl_format.c:291
+msgid "utwór: brak"
+msgstr "track: none"
+
+#: client-cli/ctl_format.c:297
+#, c-format
+msgid "utwór %lld: %s (%s)"
+msgstr "track %lld: %s (%s)"
+
+#: client-cli/ctl_format.c:300
+#, c-format
+msgid "utwór %lld: %s"
+msgstr "track %lld: %s"
+
+#: client-cli/ctl_format.c:308
+#, c-format
+msgid "pozycja: %s / %s"
+msgstr "position: %s / %s"
+
+#: client-cli/ctl_format.c:314
+#, c-format
+msgid "głośność: %d"
+msgstr "volume: %d"
+
+#: client-cli/ctl_format.c:316
+#, c-format
+msgid "losowo: %s, powtarzaj: %s"
+msgstr "shuffle: %s, repeat: %s"
+
+#: client-cli/ctl_format.c:321
+msgid "wyłącznik: zatrzymał muzykę"
+msgstr "sleep: timer stopped the music"
+
+#: client-cli/ctl_format.c:323
+#, c-format
+msgid "wyłącznik: %s"
+msgstr "sleep: %s"
+
+#: client-cli/ctl_format.c:328
+#, c-format
+msgid "skan %lld: %lld/%lld, zmienionych %lld, usuniętych %lld"
+msgstr "scan %lld: %lld/%lld, changed %lld, removed %lld"
+
+#: client-cli/ctl_format.c:334
+#, c-format
+msgid "skan %lld: %s"
+msgstr "scan %lld: %s"
+
+#: client-cli/ctl_format.c:339
+#, c-format
+msgid "kolejka zmieniona: długość %lld"
+msgstr "queue changed: length %lld"
+
+#: client-cli/ctl_format.c:342
+#, c-format
+msgid "playlista %lld zmieniona"
+msgstr "playlist %lld changed"
+
+#: client-cli/ctl_format.c:343
+msgid "lista playlist zmieniona"
+msgstr "playlist list changed"
+
+#: client-cli/ctl_format.c:345
+msgid "polubione zmienione"
+msgstr "liked songs changed"
+
+#: client-cli/ctl_format.c:347
+msgid "urządzenie wyjściowe zniknęło, gra domyślne systemu"
+msgstr "output device disappeared, playing on the system default"
+
+#: client-cli/ctl_format.c:348
+msgid "ustawienia zmienione"
+msgstr "settings changed"
+
+#: client-cli/ctl_format.c:351
+msgid "wyłączony"
+msgstr "off"
+
+#: client-cli/ctl_format.c:357
+msgid "pobrany"
+msgstr "downloaded"
+
+#: client-cli/ctl_format.c:358
+msgid "nie ma go"
+msgstr "not available"
+
+#: client-cli/ctl_format.c:359
+msgid "nie udało się pobrać"
+msgstr "download failed"
+
+#: client-cli/ctl_format.c:362
+#, c-format
+msgid "tekst z LRCLIB: %s: %s"
+msgstr "lyrics from LRCLIB: %s: %s"
+
+#: client-cli/ctl_format.c:376
+msgid "szukam plików…"
+msgstr "looking for files…"
+
+#: client-cli/ctl_format.c:385
+#, c-format
+msgid "[%s] %3d%%  %lld/%lld  zmienionych %lld  usuniętych %lld"
+msgstr "[%s] %3d%%  %lld/%lld  changed %lld  removed %lld"
+
+#: client-cli/ctl_format.c:396
+#, c-format
+msgid ""
+"skan %s: plików %lld, zmienionych %lld, usuniętych %lld, błędów odczytu %lld"
+msgstr "scan %s: files %lld, changed %lld, removed %lld, read errors %lld"
+
+#: client-cli/ctl_format.c:397
+msgid "przerwany"
+msgstr "cancelled"
+
+#: client-cli/ctl_format.c:397
+msgid "zakończony"
+msgstr "finished"
+
+#: client-cli/ctl_format.c:411
+#, c-format
+msgid "%s  (utworów: %lld, ostatni skan: %s)"
+msgstr "%s  (tracks: %lld, last scan: %s)"
+
+#: client-cli/ctl_format.c:412
+msgid "nigdy"
+msgstr "never"
+
+#. Translators: nie ma żadnej serii dni ze słuchaniem.
+#: client-cli/ctl_format.c:437 client-gtk/stats_logic.c:426
+msgid "brak"
+msgstr "none"
+
+#: client-cli/ctl_format.c:438
+msgid "plik .lrc"
+msgstr ".lrc file"
+
+#: client-cli/ctl_format.c:443
+msgid ", synchronizowany"
+msgstr ", synced"
+
+#: client-cli/ctl_format.c:443
+msgid ", niesynchronizowany"
+msgstr ", not synced"
+
+#: client-cli/ctl_format.c:465
+#, c-format
+msgctxt "procent"
+msgid " %s %+.0f %%"
+msgstr " %s %+.0f%%"
+
+#: client-cli/ctl_format.c:513
+#, c-format
+msgid "czas słuchania: %s\n"
+msgstr "listening time: %s\n"
+
+#: client-cli/ctl_format.c:514
+#, c-format
+msgid "odsłuchania:    %lld (wpisów w historii: %lld)\n"
+msgstr "plays:          %lld (history entries: %lld)\n"
+
+#: client-cli/ctl_format.c:516
+#, c-format
+msgid "różne:          utwory %lld, albumy %lld, wykonawcy %lld\n"
+msgstr "distinct:       tracks %lld, albums %lld, artists %lld\n"
+
+#: client-cli/ctl_format.c:519
+#, c-format
+msgid "dni z muzyką:   %lld\n"
+msgstr "days with music: %lld\n"
+
+#: client-cli/ctl_format.c:522
+msgid "wobec poprzedniego okresu:"
+msgstr "compared with the previous period:"
+
+#: client-cli/ctl_format.c:523
+msgid "czas"
+msgstr "time"
+
+#: client-cli/ctl_format.c:525
+msgid "odsłuchania"
+msgstr "plays"
+
+#: client-cli/ctl_format.c:526
+#, c-format
+msgid " (porównane dni: %lld)\n"
+msgstr " (days compared: %lld)\n"
+
+#: client-cli/ctl_format.c:529
+#, c-format
+msgid "pierwszy raz:   utwory %lld, wykonawcy %lld\n"
+msgstr "first time:     tracks %lld, artists %lld\n"
+
+#: client-cli/ctl_format.c:531
+msgid "dni z rzędu, w okresie:  "
+msgstr "days in a row, this period: "
+
+#: client-cli/ctl_format.c:532
+msgid "dni z rzędu, w historii: "
+msgstr "days in a row, ever:        "
+
+#: client-cli/ctl_format.c:533
+msgid "dni z rzędu, trwa teraz: "
+msgstr "days in a row, ongoing:     "
+
+#: client-cli/ctl_format.c:534 client-gtk/stats_view.c:182
+#: client-gtk/data/search_view.ui:150 client-gtk/data/search_view.ui:176
+#: client-gtk/data/search_view.ui:303 client-gtk/data/tracks_view.ui:26
+#: client-gtk/data/tracks_view.ui:74 client-gtk/data/window.ui:219
+#: client-gtk/data/window.ui:547
+msgid "Utwory"
+msgstr "Tracks"
+
+#: client-cli/ctl_format.c:535 client-gtk/album_grid.c:243
+#: client-gtk/stats_view.c:183 client-gtk/data/album_view.ui:43
+#: client-gtk/data/albums_view.ui:37 client-gtk/data/search_view.ui:196
+#: client-gtk/data/window.ui:171 client-gtk/data/window.ui:509
+#: client-gtk/data/window.ui:514
+msgid "Albumy"
+msgstr "Albums"
+
+#: client-cli/ctl_format.c:536 client-gtk/artist_page.c:294
+#: client-gtk/stats_view.c:183 client-gtk/data/artists_view.ui:26
+#: client-gtk/data/artists_view.ui:93 client-gtk/data/search_view.ui:218
+#: client-gtk/data/window.ui:195 client-gtk/data/window.ui:528
+#: client-gtk/data/window.ui:533
+msgid "Wykonawcy"
+msgstr "Artists"
+
+#: client-cli/main.c:55
+msgid ""
+"użycie: apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] [--db "
+"<plik>]\n"
+"                   <polecenie> [argumenty]\n"
+"\n"
+msgstr ""
+"usage: apollonctl [--ipc-name <name>] [--apollond <path>] [--db <file>]\n"
+"                  <command> [arguments]\n"
+"\n"
+
+#: client-cli/main.c:58
+msgid ""
+"  play [<plik>...]  bez plików: graj albo wznów; z plikami: zastąp kolejkę i "
+"graj\n"
+msgstr ""
+"  play [<file>...]  no files: play or resume; with files: replace the queue "
+"and play\n"
+
+#: client-cli/main.c:59
+msgid ""
+"  play --search <fraza>     zastąp kolejkę wynikami wyszukiwania (porządek "
+"albumowy)\n"
+msgstr ""
+"  play --search <phrase>    replace the queue with search results (in album "
+"order)\n"
+
+#: client-cli/main.c:60
+msgid "  add <plik>...     dopisz pliki na koniec kolejki\n"
+msgstr "  add <file>...     append files to the queue\n"
+
+#: client-cli/main.c:61
+msgid "  queue [list]      kolejka (▶ = bieżący)\n"
+msgstr "  queue [list]      the queue (▶ = current)\n"
+
+#: client-cli/main.c:62
+msgid ""
+"  queue insert <poz> <plik>...  wstaw pliki przed pozycję (od 1; długość+1 = "
+"koniec)\n"
+msgstr ""
+"  queue insert <pos> <file>...  insert files before a position (from 1; "
+"length+1 = end)\n"
+
+#: client-cli/main.c:63
+msgid ""
+"  queue next <plik>...          odtwórz następne: za bieżącym i wcześniej "
+"dodanymi tak\n"
+msgstr ""
+"  queue next <file>...          play next: after the current track and "
+"others added so\n"
+
+#: client-cli/main.c:64
+msgid ""
+"  queue rm <poz>...             usuń pozycje (usunięcie bieżącego = "
+"następny)\n"
+msgstr ""
+"  queue rm <pos>...             remove positions (removing the current one = "
+"next)\n"
+
+#: client-cli/main.c:65
+msgid ""
+"  queue mv <poz>[-<poz>] <do>   przenieś pozycję albo blok tak, by zaczynał "
+"się na <do>\n"
+msgstr ""
+"  queue mv <pos>[-<pos>] <to>   move a position or a block so that it starts "
+"at <to>\n"
+
+#: client-cli/main.c:67
+msgid "  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"
+msgstr "  seek <time>       42, 42.5, 1:23; relative: +10, -10, +1:00\n"
+
+#: client-cli/main.c:68
+msgid "  volume [0-100]    pokaż albo ustaw głośność\n"
+msgstr "  volume [0-100]    show or set the volume\n"
+
+#: client-cli/main.c:69
+msgid "  shuffle [on|off]  pokaż albo przełącz odtwarzanie losowe\n"
+msgstr "  shuffle [on|off]  show or switch shuffle\n"
+
+#: client-cli/main.c:70
+msgid ""
+"  repeat [off|all|one]\n"
+"                    pokaż albo ustaw powtarzanie: wyłączone, wszystko, jeden "
+"utwór\n"
+msgstr ""
+"  repeat [off|all|one]\n"
+"                    show or set repeat: off, all, one track\n"
+
+#: client-cli/main.c:72
+msgid ""
+"  sleep [<minuty>|track|album|queue|off]\n"
+"                    pokaż albo ustaw wyłącznik: po 5–180 minutach, po tym "
+"utworze, po\n"
+"                    tym albumie, na końcu kolejki; off: anuluj\n"
+msgstr ""
+"  sleep [<minutes>|track|album|queue|off]\n"
+"                    show or set the sleep timer: after 5–180 minutes, after "
+"this track,\n"
+"                    after this album, at the end of the queue; off: cancel\n"
+
+#: client-cli/main.c:75
+msgid "  status            stan odtwarzania\n"
+msgstr "  status            playback state\n"
+
+#: client-cli/main.c:76
+msgid ""
+"  lyrics [--online] [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez "
+"argumentu:\n"
+"                    bieżący); --online: gdy go brak, zapytaj LRCLIB (wysyła "
+"wykonawcę,\n"
+"                    tytuł, album i czas trwania)\n"
+msgstr ""
+"  lyrics [--online] [<file>|<uri>|current]  lyrics with times (no argument: "
+"current\n"
+"                    track); --online: if there are none, ask LRCLIB (sends "
+"artist, title,\n"
+"                    album and duration)\n"
+
+#: client-cli/main.c:79
+msgid "  watch             zdarzenia na żywo, do Ctrl+C\n"
+msgstr "  watch             live events, until Ctrl+C\n"
+
+#: client-cli/main.c:80
+msgid "  library add <katalog>     dodaj folder z muzyką do biblioteki\n"
+msgstr "  library add <folder>      add a music folder to the library\n"
+
+#: client-cli/main.c:81
+msgid "  library remove <katalog>  usuń folder (i jego utwory) z biblioteki\n"
+msgstr ""
+"  library remove <folder>   remove a folder (and its tracks) from the "
+"library\n"
+
+#: client-cli/main.c:82
+msgid "  library list              foldery biblioteki\n"
+msgstr "  library list              library folders\n"
+
+#: client-cli/main.c:83
+msgid ""
+"  scan              przeskanuj foldery biblioteki (tylko zmiany), z "
+"postępem\n"
+msgstr ""
+"  scan              scan the library folders (changes only), with progress\n"
+
+#: client-cli/main.c:84
+msgid ""
+"  search <fraza>    szukaj w bibliotece (bez polskich znaków, początki "
+"słów);\n"
+"                    czyta bazę sam, bez demona (--db: inna baza niż "
+"domyślna)\n"
+msgstr ""
+"  search <phrase>   search the library (accents optional, beginnings of "
+"words);\n"
+"                    reads the database itself, without the daemon (--db: "
+"another database)\n"
+
+#: client-cli/main.c:86
+msgid "  playlist list             playlisty (czyta bazę sam, jak search)\n"
+msgstr ""
+"  playlist list             playlists (reads the database itself, like "
+"search)\n"
+
+#: client-cli/main.c:87
+msgid ""
+"  playlist show <id>        pozycje playlisty z ich id (czyta bazę sam)\n"
+msgstr ""
+"  playlist show <id>        playlist items with their ids (reads the "
+"database itself)\n"
+
+#: client-cli/main.c:88
+msgid "  playlist create <nazwa>   nowa playlista; wypisuje jej id\n"
+msgstr "  playlist create <name>    new playlist; prints its id\n"
+
+#: client-cli/main.c:89
+msgid ""
+"  playlist add <id> [--at <poz>] <plik>...  dopisz pliki (poz od 1; bez --"
+"at: koniec)\n"
+msgstr ""
+"  playlist add <id> [--at <pos>] <file>...  add files (pos from 1; no --at: "
+"at the end)\n"
+
+#: client-cli/main.c:90
+msgid ""
+"  playlist rm <id> [<id pozycji>...]  usuń playlistę albo tylko podane "
+"pozycje\n"
+msgstr ""
+"  playlist rm <id> [<item id>...]  delete the playlist or only the given "
+"items\n"
+
+#: client-cli/main.c:91
+msgid ""
+"  like [<plik>|<uri>]...    dodaj do Polubionych (bez argumentu: grający "
+"utwór)\n"
+msgstr ""
+"  like [<file>|<uri>]...    add to Liked songs (no argument: the playing "
+"track)\n"
+
+#: client-cli/main.c:92
+msgid ""
+"  unlike [<plik>|<uri>]...  usuń z Polubionych (plik nie musi już istnieć)\n"
+msgstr ""
+"  unlike [<file>|<uri>]...  remove from Liked songs (the file may no longer "
+"exist)\n"
+
+#: client-cli/main.c:93
+msgid "  likes             Polubione, od ostatnio dodanych (czyta bazę sam)\n"
+msgstr ""
+"  likes             Liked songs, most recently added first (reads the "
+"database itself)\n"
+
+#: client-cli/main.c:94
+msgid ""
+"  stats [week|month|year|all]  statystyki słuchania: bieżący tydzień "
+"(domyślnie),\n"
+"                    miesiąc, rok albo cały czas; czyta bazę sam, jak search\n"
+msgstr ""
+"  stats [week|month|year|all]  listening stats: this week (default), month, "
+"year\n"
+"                    or all time; reads the database itself, like search\n"
+
+#: client-cli/main.c:96
+msgid "  quit              zakończ apollond\n"
+msgstr "  quit              stop apollond\n"
+
+#: client-cli/main.c:128 common/ipc_client_async.c:351
+msgid "apollond nie działa"
+msgstr "apollond is not running"
+
+#: client-cli/main.c:131
+#, c-format
+msgid "nie udało się uruchomić apollond%s%s"
+msgstr "could not start apollond%s%s"
+
+#: client-cli/main.c:135 common/ipc_client_async.c:355
+msgid "niezrozumiała odpowiedź apollond (inna wersja programu?)"
+msgstr "unexpected reply from apollond (a different version?)"
+
+#: client-cli/main.c:138 client-cli/main.c:1599 common/ipc_client_async.c:357
+#: common/search.c:85
+msgid "brak pamięci"
+msgstr "out of memory"
+
+#: client-cli/main.c:141 common/ipc_client_async.c:359
+msgid "niepoprawna nazwa kanału IPC"
+msgstr "invalid IPC channel name"
+
+#: client-cli/main.c:144 common/ipc_client_async.c:361
+msgid "połączenie z apollond zostało zerwane"
+msgstr "the connection to apollond was lost"
+
+#: client-cli/main.c:240 common/error_text.c:13
+msgid "nie ma takiego pliku"
+msgstr "no such file"
+
+#: client-cli/main.c:241
+msgid "to katalog (odtwarzanie katalogów dojdzie razem z biblioteką)"
+msgstr "this is a folder (add it with: library add)"
+
+#: client-cli/main.c:242
+msgid "to nie jest zwykły plik"
+msgstr "not a regular file"
+
+#: client-cli/main.c:243
+msgid "niepoprawna ścieżka"
+msgstr "invalid path"
+
+#: client-cli/main.c:283
+#, c-format
+msgid "%d utwór"
+msgid_plural "%d utwory"
+msgstr[0] "%d track"
+msgstr[1] "%d tracks"
+
+#: client-cli/main.c:330
+#, c-format
+msgid "nic nie znaleziono: %s"
+msgstr "nothing found: %s"
+
+#: client-cli/main.c:345
+msgid "play --search: brak frazy"
+msgstr "play --search: missing phrase"
+
+#: client-cli/main.c:358
+#, c-format
+msgid "w kolejce: %s"
+msgstr "queued: %s"
+
+#: client-cli/main.c:384
+#, c-format
+msgid "(pokazano pierwsze %d — zawęź zapytanie)\n"
+msgstr "(showing the first %d — narrow the search)\n"
+
+#: client-cli/main.c:411
+#, c-format
+msgid "seek: zły czas \"%s\" (np. 42, 42.5, 1:23, +10, -0:05)"
+msgstr "seek: invalid time \"%s\" (e.g. 42, 42.5, 1:23, +10, -0:05)"
+
+#: client-cli/main.c:422
+msgid "seek: nic nie jest odtwarzane"
+msgstr "seek: nothing is playing"
+
+#: client-cli/main.c:442
+#, c-format
+msgid "volume: głośność to liczba całkowita od 0 do 100, nie \"%s\""
+msgstr "volume: the volume is a whole number from 0 to 100, not \"%s\""
+
+#: client-cli/main.c:492
+#, c-format
+msgid "shuffle: on albo off, nie \"%s\""
+msgstr "shuffle: on or off, not \"%s\""
+
+#: client-cli/main.c:504
+#, c-format
+msgid "repeat: off, all albo one, nie \"%s\""
+msgstr "repeat: off, all or one, not \"%s\""
+
+#: client-cli/main.c:552
+#, c-format
+msgid ""
+"sleep: liczba minut od %d do %d, track, album, queue albo off, nie \"%s\""
+msgstr "sleep: minutes from %d to %d, track, album, queue or off, not \"%s\""
+
+#: client-cli/main.c:586
+#, c-format
+msgid "%s: żaden utwór nie jest bieżący"
+msgstr "%s: there is no current track"
+
+#: client-cli/main.c:631
+msgid "utwór nie ma tekstu (ani pliku .lrc, ani tagu)"
+msgstr "the track has no lyrics (no .lrc file and no tag)"
+
+#: client-cli/main.c:633
+msgid ""
+"utwór nie ma tekstu, a bez tagów z wykonawcą i tytułem nie da się go szukać"
+msgstr ""
+"the track has no lyrics, and without artist and title tags they can't be "
+"looked up"
+
+#: client-cli/main.c:634
+msgid "LRCLIB nie ma tekstu tego utworu"
+msgstr "LRCLIB has no lyrics for this track"
+
+#: client-cli/main.c:635
+msgid "nie udało się pobrać tekstu z LRCLIB"
+msgstr "could not download lyrics from LRCLIB"
+
+#: client-cli/main.c:672
+#, c-format
+msgid "lyrics: %s"
+msgstr "lyrics: %s"
+
+#: client-cli/main.c:678
+#, c-format
+msgid "źródło: %s\n"
+msgstr "source: %s\n"
+
+#: client-cli/main.c:727
+#, c-format
+msgid "apollond zakończył pracę\n"
+msgstr "apollond has stopped\n"
+
+#: client-cli/main.c:774
+#, c-format
+msgid "dodano: %s\n"
+msgstr "added: %s\n"
+
+#: client-cli/main.c:775
+#, c-format
+msgid "pliki trafią do biblioteki po: apollonctl scan\n"
+msgstr "to add the files to the library, run: apollonctl scan\n"
+
+#: client-cli/main.c:789
+#, c-format
+msgid "usunięto: %s\n"
+msgstr "removed: %s\n"
+
+#: client-cli/main.c:803
+#, c-format
+msgid "biblioteka nie ma folderów (dodaj: apollonctl library add <katalog>)\n"
+msgstr ""
+"the library has no folders (add one: apollonctl library add <folder>)\n"
+
+#: client-cli/main.c:822
+#, c-format
+msgid "library: nieznane polecenie: %s"
+msgstr "library: unknown command: %s"
+
+#: client-cli/main.c:826
+#, c-format
+msgid "library %s: zła liczba argumentów"
+msgstr "library %s: wrong number of arguments"
+
+#: client-cli/main.c:848
+msgid "Ten tydzień"
+msgstr "This week"
+
+#: client-cli/main.c:849
+msgid "Ten miesiąc"
+msgstr "This month"
+
+#: client-cli/main.c:850
+msgid "Ten rok"
+msgstr "This year"
+
+#: client-cli/main.c:851 client-gtk/data/stats_view.ui:100
+msgid "Cały czas"
+msgstr "All time"
+
+#: client-cli/main.c:857
+#, c-format
+msgid "stats: nieznany okres: %s"
+msgstr "stats: unknown period: %s"
+
+#: client-cli/main.c:912
+#, c-format
+msgid "playlist list: %s"
+msgstr "playlist list: %s"
+
+#: client-cli/main.c:916
+#, c-format
+msgid "nie ma playlist (nowa: apollonctl playlist create <nazwa>)\n"
+msgstr "no playlists (new one: apollonctl playlist create <name>)\n"
+
+#: client-cli/main.c:923
+#, c-format
+msgid ", poza biblioteką: %lld"
+msgstr ", outside the library: %lld"
+
+#: client-cli/main.c:925
+#, c-format
+msgid ", niedostępnych: %lld"
+msgstr ", unavailable: %lld"
+
+#: client-cli/main.c:948
+msgid "  (poza biblioteką)"
+msgstr "  (outside the library)"
+
+#: client-cli/main.c:949
+msgid "  (niedostępny)"
+msgstr "  (unavailable)"
+
+#: client-cli/main.c:958
+#, c-format
+msgid "playlist show: zły numer playlisty: %s"
+msgstr "playlist show: invalid playlist number: %s"
+
+#: client-cli/main.c:969
+#, c-format
+msgid "playlist show: %s"
+msgstr "playlist show: %s"
+
+#: client-cli/main.c:972
+#, c-format
+msgid "playlist show: nie ma playlisty %lld"
+msgstr "playlist show: there is no playlist %lld"
+
+#: client-cli/main.c:1024 client-cli/main.c:1292
+#, c-format
+msgid "dodano %s"
+msgstr "added %s"
+
+#: client-cli/main.c:1035
+#, c-format
+msgid "usunięto playlistę %lld\n"
+msgstr "deleted playlist %lld\n"
+
+#: client-cli/main.c:1041
+#, c-format
+msgid "playlist rm: zły numer pozycji: %s"
+msgstr "playlist rm: invalid item number: %s"
+
+#: client-cli/main.c:1052 client-cli/main.c:1370
+#, c-format
+msgid "usunięto pozycji: %d\n"
+msgstr "items removed: %d\n"
+
+#: client-cli/main.c:1070
+msgid "playlist: nieznane polecenie albo zła liczba argumentów"
+msgstr "playlist: unknown command or wrong number of arguments"
+
+#: client-cli/main.c:1079
+#, c-format
+msgid "playlist %s: zły numer playlisty: %s"
+msgstr "playlist %s: invalid playlist number: %s"
+
+#: client-cli/main.c:1085
+msgid "playlist add: --at wymaga pozycji od 1 i plików"
+msgstr "playlist add: --at needs a position from 1 and files"
+
+#: client-cli/main.c:1135
+#, c-format
+msgid "%s: niepoprawna ścieżka"
+msgstr "%s: invalid path"
+
+#: client-cli/main.c:1173
+#, c-format
+msgid "dodano do Polubionych: %lld\n"
+msgstr "added to Liked songs: %lld\n"
+
+#: client-cli/main.c:1175
+#, c-format
+msgid "usunięto z Polubionych\n"
+msgstr "removed from Liked songs\n"
+
+#: client-cli/main.c:1202
+#, c-format
+msgid "likes: %s"
+msgstr "likes: %s"
+
+#: client-cli/main.c:1207 client-gtk/playlist_io.c:198
+#: client-gtk/playlist_model.c:581 client-gtk/playlist_view.c:138
+#: client-gtk/playlist_view.c:312 client-gtk/playlist_view.c:321
+#: client-gtk/search_model.c:116
+msgid "Polubione"
+msgstr "Liked songs"
+
+#: client-cli/main.c:1257
+msgid "  [następne]"
+msgstr "  [next]"
+
+#: client-cli/main.c:1268
+#, c-format
+msgid "kolejka jest pusta\n"
+msgstr "the queue is empty\n"
+
+#: client-cli/main.c:1305
+msgid "queue: nieznane polecenie albo zła liczba argumentów"
+msgstr "queue: unknown command or wrong number of arguments"
+
+#: client-cli/main.c:1315
+#, c-format
+msgid "queue insert: zła pozycja (od 1): %s"
+msgstr "queue insert: invalid position (from 1): %s"
+
+#: client-cli/main.c:1330
+#, c-format
+msgid "queue rm: zła pozycja (od 1): %s"
+msgstr "queue rm: invalid position (from 1): %s"
+
+#: client-cli/main.c:1351
+msgid "queue mv: podaj <poz> albo <od>-<do> i cel (od 1)"
+msgstr "queue mv: give <pos> or <from>-<to> and a target (from 1)"
+
+#: client-cli/main.c:1434
+msgid "przerwano; skan trwa dalej w apollond"
+msgstr "interrupted; the scan continues in apollond"
+
+#: client-cli/main.c:1439
+msgid "apollond zakończył pracę w trakcie skanu"
+msgstr "apollond stopped during the scan"
+
+#: client-cli/main.c:1461
+msgid "skan przerwał nowy skan albo usunięcie folderu"
+msgstr "the scan was stopped by a new scan or by removing a folder"
+
+#: client-cli/main.c:1577
+#, c-format
+msgid "%s: zła liczba argumentów"
+msgstr "%s: wrong number of arguments"
+
+#: client-cli/main.c:1583
+#, c-format
+msgid "nieznane polecenie: %s"
+msgstr "unknown command: %s"
+
+#: client-cli/main.c:1598
+msgid "argumentów nie da się odczytać (niepoprawne kodowanie znaków)"
+msgstr "the arguments can't be read (invalid character encoding)"
+
+#: client-gtk/about.c:15
+msgid "© Purism SPC i autorzy libadwaita"
+msgstr "© Purism SPC and libadwaita authors"
+
+#: client-gtk/about.c:16
+msgid "© Autorzy GLib"
+msgstr "© GLib authors"
+
+#: client-gtk/about.c:17
+msgid "© Michael Hipp i autorzy mpg123"
+msgstr "© Michael Hipp and mpg123 authors"
+
+#: client-gtk/about.c:18
+msgid "© Autorzy FFmpeg"
+msgstr "© FFmpeg authors"
+
+#: client-gtk/about.c:19
+msgid "domena publiczna"
+msgstr "public domain"
+
+#: client-gtk/about.c:20
+msgid "© Daniel Stenberg i autorzy curl"
+msgstr "© Daniel Stenberg and curl authors"
+
+#: client-gtk/about.c:21
+msgid "© Scott Wheeler i autorzy TagLib"
+msgstr "© Scott Wheeler and TagLib authors"
+
+#: client-gtk/about.c:64
+msgid "Odtwarzacz muzyki z dysku."
+msgstr "A player for the music on your disk."
+
+#. Czytnik ekranu: przycisk mówi, który album zagra.
+#: client-gtk/album_card.c:179
+#, c-format
+msgid "Odtwórz album %s"
+msgstr "Play album %s"
+
+#: client-gtk/album_card.c:263 client-gtk/eq_bars.c:188
+msgid "Teraz gra"
+msgstr "Now playing"
+
+#: client-gtk/album_card.c:371
+msgid "Odtwórz album"
+msgstr "Play album"
+
+#: client-gtk/album_view.c:109 client-gtk/playlist_row.c:51
+#: client-gtk/track_row.c:148 client-gtk/track_row.c:158
+#: client-gtk/track_thumb.c:86 client-gtk/tracks_view.c:155
+msgid "Bez tytułu"
+msgstr "Untitled"
+
+#: client-gtk/album_view.c:111 client-gtk/artist_card.c:68
+#: client-gtk/artist_card.c:109 client-gtk/artist_page.c:37
+#: client-gtk/stats_view.c:796 client-gtk/ui_text.c:248 client-gtk/window.c:565
+msgid "Nieznany wykonawca"
+msgstr "Unknown artist"
+
+#: client-gtk/album_view.c:521 client-gtk/artist_page.c:265
+#, c-format
+msgid "Wróć: %s"
+msgstr "Back: %s"
+
+#: client-gtk/app.c:200
+msgid "Nazwa kanału IPC demona"
+msgstr "Name of the daemon's IPC channel"
+
+#: client-gtk/app.c:200 client-gtk/app.c:203
+msgid "NAZWA"
+msgstr "NAME"
+
+#: client-gtk/app.c:201
+msgid "Ścieżka programu apollond"
+msgstr "Path to the apollond program"
+
+#: client-gtk/app.c:201
+msgid "ŚCIEŻKA"
+msgstr "PATH"
+
+#: client-gtk/app.c:202
+msgid "Nazwa kanału jednej kopii okna"
+msgstr "Name of the single-instance channel"
+
+#: client-gtk/app.c:205
+msgid "Polecenie: play-pause, next, prev, mini, album:<id>, playlist:<id>"
+msgstr "Command: play-pause, next, prev, mini, album:<id>, playlist:<id>"
+
+#: client-gtk/app.c:205
+msgid "POLECENIE"
+msgstr "COMMAND"
+
+#: client-gtk/app.c:206
+msgid "Pokaż miniodtwarzacz zamiast głównego okna"
+msgstr "Show the mini player instead of the main window"
+
+#: client-gtk/app.c:207
+msgid "Motyw (id: nazwa pliku bez .css)"
+msgstr "Theme (id: file name without .css)"
+
+#: client-gtk/app.c:207
+msgid "ID"
+msgstr "ID"
+
+#: client-gtk/app.c:275
+msgid "Aktualizuję bibliotekę…"
+msgstr "Updating library…"
+
+#: client-gtk/app.c:401 client-gtk/app.c:455 client-gtk/app.c:475
+#: client-gtk/app.c:1105 client-gtk/likes_model.c:187
+#: client-gtk/lyrics_view.c:457 client-gtk/mini_window.c:163
+#: client-gtk/settings_dialog.c:742 client-gtk/track_actions.c:125
+#: client-gtk/proposals_model.c:555
+msgid "Brak połączenia z apollond"
+msgstr "No connection to apollond"
+
+#: client-gtk/app.c:570
+msgid "Nie da się odczytać biblioteki"
+msgstr "Can't read the library"
+
+#: client-gtk/app.c:1086
+msgid "Zapisano plik .lrc obok utworu."
+msgstr "Saved the .lrc file next to the track."
+
+#: client-gtk/app.c:1366 client-gtk/shortcuts.c:91
+#: client-gtk/data/settings_dialog.ui:345 client-gtk/data/sleep_popover.ui:14
+msgid "Wyłącznik czasowy"
+msgstr "Sleep timer"
+
+#: client-gtk/app.c:1367
+msgid "Wyłącznik zatrzymał muzykę"
+msgstr "The sleep timer stopped the music"
+
+#: client-gtk/app.c:1481
+msgid "Urządzenie wyjściowe zniknęło. Gram na domyślnym systemu."
+msgstr "The output device disappeared. Playing on the system default."
+
+#: client-gtk/app.c:1556
+msgid "Tego albumu nie ma już w bibliotece"
+msgstr "This album is no longer in the library"
+
+#: client-gtk/app.c:1566
+msgid "Tej playlisty już nie ma"
+msgstr "This playlist no longer exists"
+
+#: client-gtk/app.c:1966
+msgid "Tytuł utworu"
+msgstr "Track title"
+
+#: client-gtk/app.c:1966
+msgid "Wykonawca · Album"
+msgstr "Artist · Album"
+
+#: client-gtk/app.c:2003
+msgid "Nie udało się uruchomić ponownie. Zamknij i otwórz apollona."
+msgstr "Couldn't restart. Close apollon and open it again."
+
+#: client-gtk/context_menu.c:130 client-gtk/data/album_view.ui:214
+#: client-gtk/data/album_view.ui:216 client-gtk/data/lyrics_view.ui:85
+#: client-gtk/data/playlist_view.ui:250 client-gtk/data/playlist_view.ui:252
+msgid "Więcej"
+msgstr "More"
+
+#: client-gtk/heart_button.c:40 client-gtk/track_actions.c:648
+msgid "Usuń z Polubionych"
+msgstr "Remove from Liked songs"
+
+#: client-gtk/heart_button.c:40 client-gtk/track_actions.c:646
+msgid "Dodaj do Polubionych"
+msgstr "Add to Liked songs"
+
+#: client-gtk/home_logic.c:11
+msgid "Dobry wieczór"
+msgstr "Good evening"
+
+#. Translators: powitanie do południa i po południu; po polsku to samo.
+#: client-gtk/home_logic.c:13
+msgctxt "przed południem"
+msgid "Dzień dobry"
+msgstr "Good morning"
+
+#: client-gtk/home_logic.c:13
+msgctxt "po południu"
+msgid "Dzień dobry"
+msgstr "Good afternoon"
+
+#: client-gtk/home_logic.c:28
+msgid "w styczniu"
+msgstr "in January"
+
+#: client-gtk/home_logic.c:28
+msgid "w lutym"
+msgstr "in February"
+
+#: client-gtk/home_logic.c:28
+msgid "w marcu"
+msgstr "in March"
+
+#: client-gtk/home_logic.c:28
+msgid "w kwietniu"
+msgstr "in April"
+
+#: client-gtk/home_logic.c:29
+msgid "w maju"
+msgstr "in May"
+
+#: client-gtk/home_logic.c:29
+msgid "w czerwcu"
+msgstr "in June"
+
+#: client-gtk/home_logic.c:29
+msgid "w lipcu"
+msgstr "in July"
+
+#: client-gtk/home_logic.c:29
+msgid "w sierpniu"
+msgstr "in August"
+
+#: client-gtk/home_logic.c:30
+msgid "we wrześniu"
+msgstr "in September"
+
+#: client-gtk/home_logic.c:30
+msgid "w październiku"
+msgstr "in October"
+
+#: client-gtk/home_logic.c:30
+msgid "w listopadzie"
+msgstr "in November"
+
+#: client-gtk/home_logic.c:30
+msgid "w grudniu"
+msgstr "in December"
+
+#. Translators: %s to „w marcu”, %d to rok.
+#: client-gtk/home_logic.c:35
+#, c-format
+msgid "ostatnio %s %d"
+msgstr "last played %s %d"
+
+#: client-gtk/home_tile.c:36
+msgid "Nieznany album"
+msgstr "Unknown album"
+
+#: client-gtk/home_tile.c:51 client-gtk/track_row.c:158
+#: client-gtk/track_thumb.c:86
+#, c-format
+msgid "Odtwórz %s"
+msgstr "Play %s"
+
+#: client-gtk/home_view.c:297
+msgid "Wykonawca tygodnia"
+msgstr "Artist of the week"
+
+#: client-gtk/home_view.c:297
+msgid "Album tygodnia"
+msgstr "Album of the week"
+
+#. Translators: kolumna Album pozycji playlisty, której pliku nie ma w bibliotece.
+#: client-gtk/home_view.c:334 client-gtk/playlist_row.c:56
+#: client-gtk/stats_view.c:592 client-gtk/stats_view.c:597
+#: client-gtk/stats_view.c:793
+msgid "Poza biblioteką"
+msgstr "Outside the library"
+
+#: client-gtk/lyrics_view.c:358
+msgid "Przerwa instrumentalna"
+msgstr "Instrumental break"
+
+#: client-gtk/lyrics_view.c:407
+msgid "Brak tekstu dla tego utworu"
+msgstr "No lyrics for this track"
+
+#: client-gtk/lyrics_view.c:408
+msgid "Szukaj tekstu w LRCLIB"
+msgstr "Look up lyrics on LRCLIB"
+
+#: client-gtk/lyrics_view.c:409
+msgid ""
+"Do lrclib.net trafią wykonawca, tytuł, album i czas trwania utworu. Serwer "
+"zobaczy też Twój adres IP."
+msgstr ""
+"The artist, title, album and duration of the track will be sent to "
+"lrclib.net. The server will also see your IP address."
+
+#: client-gtk/lyrics_view.c:415
+msgid "Żeby szukać w LRCLIB, plik musi mieć tagi z wykonawcą i tytułem."
+msgstr "To look up lyrics on LRCLIB, the file needs artist and title tags."
+
+#: client-gtk/lyrics_view.c:418
+msgid "Szukam w LRCLIB…"
+msgstr "Searching LRCLIB…"
+
+#: client-gtk/lyrics_view.c:422
+msgid "LRCLIB nie ma tego tekstu"
+msgstr "LRCLIB doesn't have these lyrics"
+
+#: client-gtk/lyrics_view.c:423
+msgid "Szukaj jeszcze raz"
+msgstr "Search again"
+
+#: client-gtk/lyrics_view.c:426
+msgid "Nie udało się pobrać tekstu z LRCLIB"
+msgstr "Couldn't download lyrics from LRCLIB"
+
+#: client-gtk/lyrics_view.c:427
+msgid "Sprawdź połączenie z internetem albo spróbuj za chwilę."
+msgstr "Check your internet connection or try again in a moment."
+
+#: client-gtk/lyrics_view.c:428 client-gtk/data/window.ui:640
+#: client-gtk/untagged_bar.c:56 client-gtk/proposals_dialog.c:267
+msgid "Spróbuj ponownie"
+msgstr "Try again"
+
+#: client-gtk/lyrics_view.c:457
+msgid "Tekst pojawi się po połączeniu."
+msgstr "Lyrics will appear once connected."
+
+#: client-gtk/lyrics_view.c:469
+msgid "Nie da się wczytać tekstu"
+msgstr "Can't load the lyrics"
+
+#: client-gtk/lyrics_view.c:591
+msgid "Nie da się zapisać przesunięcia tekstu"
+msgstr "Can't save the lyrics offset"
+
+#: client-gtk/mini_window.c:166 client-gtk/window.c:889
+msgid "Nic nie gra"
+msgstr "Nothing is playing"
+
+#: client-gtk/mini_window.c:309
+msgid "Wyłącznik czasowy…"
+msgstr "Sleep timer…"
+
+#: client-gtk/mini_window.c:310 client-gtk/track_actions.c:652
+msgid "Nie zatrzymuj po bieżącym"
+msgstr "Don't stop after the current track"
+
+#: client-gtk/mini_window.c:310 client-gtk/track_actions.c:650
+msgid "Zatrzymaj po bieżącym"
+msgstr "Stop after the current track"
+
+#: client-gtk/mini_window.c:642 client-gtk/data/mini_window.ui:273
+#: client-gtk/data/mini_window.ui:275
+msgid "Zamknij miniodtwarzacz"
+msgstr "Close mini player"
+
+#: client-gtk/mini_window.c:642
+msgid "Zamknij apollon"
+msgstr "Close apollon"
+
+#: client-gtk/playback_controls.c:82
+msgid "Wstrzymaj (spacja)"
+msgstr "Pause (Space)"
+
+#: client-gtk/playback_controls.c:82 client-gtk/data/mini_window.ui:153
+#: client-gtk/data/now_view.ui:320 client-gtk/data/player_bar.ui:172
+msgid "Odtwórz (spacja)"
+msgstr "Play (Space)"
+
+#: client-gtk/playback_controls.c:85 client-gtk/taskbar_logic.c:22
+msgid "Wstrzymaj"
+msgstr "Pause"
+
+#. klawiatura: Enter na wierszu
+#: client-gtk/playback_controls.c:85 client-gtk/track_row.c:254
+#: client-gtk/track_thumb.c:192 client-gtk/data/album_view.ui:178
+#: client-gtk/data/mini_window.ui:156 client-gtk/data/now_view.ui:323
+#: client-gtk/data/player_bar.ui:175 client-gtk/data/playlist_view.ui:213
+#: client-gtk/data/search_view.ui:123 client-gtk/taskbar_logic.c:16
+msgid "Odtwórz"
+msgstr "Play"
+
+#: client-gtk/playback_controls.c:102
+msgid "Losowo: włączone"
+msgstr "Shuffle: on"
+
+#: client-gtk/playback_controls.c:102 client-gtk/data/mini_window.ui:128
+#: client-gtk/data/mini_window.ui:130 client-gtk/data/now_view.ui:295
+#: client-gtk/data/now_view.ui:297 client-gtk/data/player_bar.ui:147
+#: client-gtk/data/player_bar.ui:149
+msgid "Losowo: wyłączone"
+msgstr "Shuffle: off"
+
+#: client-gtk/playback_controls.c:108
+msgid "Powtarzaj: jeden utwór"
+msgstr "Repeat: one track"
+
+#: client-gtk/playback_controls.c:109
+msgid "Powtarzaj: wszystko"
+msgstr "Repeat: all"
+
+#: client-gtk/playback_controls.c:110 client-gtk/data/mini_window.ui:181
+#: client-gtk/data/mini_window.ui:183 client-gtk/data/now_view.ui:348
+#: client-gtk/data/now_view.ui:350 client-gtk/data/player_bar.ui:199
+#: client-gtk/data/player_bar.ui:201
+msgid "Powtarzaj: wyłączone"
+msgstr "Repeat: off"
+
+#: client-gtk/playback_controls.c:120 client-gtk/data/now_view.ui:374
+#: client-gtk/data/now_view.ui:377 client-gtk/data/player_bar.ui:266
+#: client-gtk/data/player_bar.ui:269
+msgid "Wycisz"
+msgstr "Mute"
+
+#: client-gtk/playback_controls.c:120
+msgid "Przywróć dźwięk"
+msgstr "Unmute"
+
+#: client-gtk/playlist_io.c:60
+#, c-format
+msgid "Nie da się odczytać tekstu pliku „%s” (nieznane kodowanie)."
+msgstr "Can't read the text of “%s” (unknown encoding)."
+
+#. Translators: %s to nazwa pliku playlisty.
+#: client-gtk/playlist_io.c:64
+#, c-format
+msgid "Plik „%s” jest za duży na playlistę."
+msgstr "“%s” is too large to be a playlist."
+
+#. Translators: %s to nazwa pliku playlisty.
+#: client-gtk/playlist_io.c:68
+#, c-format
+msgid "Nie udało się odczytać pliku „%s”."
+msgstr "Couldn't read “%s”."
+
+#: client-gtk/playlist_io.c:121
+msgid "Nie udało się utworzyć playlisty."
+msgstr "Couldn't create the playlist."
+
+#: client-gtk/playlist_io.c:147
+msgid "Zaimportowana playlista"
+msgstr "Imported playlist"
+
+#: client-gtk/playlist_io.c:188
+msgid "Nie udało się odczytać playlisty z biblioteki."
+msgstr "Couldn't read the playlist from the library."
+
+#. Translators: %s to nazwa pliku playlisty.
+#: client-gtk/playlist_io.c:203
+#, c-format
+msgid "Nie udało się zapisać pliku „%s”."
+msgstr "Couldn't save “%s”."
+
+#: client-gtk/playlist_logic.c:10
+#, c-format
+msgid "Nowa playlista %d"
+msgstr "New playlist %d"
+
+#: client-gtk/playlist_picker.c:124 client-gtk/track_actions.c:642
+msgid "Dodaj do playlisty"
+msgstr "Add to playlist"
+
+#: client-gtk/playlist_picker.c:132
+msgid "Szukaj playlisty"
+msgstr "Find a playlist"
+
+#. Translators: dymek pozycji spoza biblioteki; %s to ścieżka pliku.
+#: client-gtk/playlist_row.c:78
+#, c-format
+msgid "Poza biblioteką: %s"
+msgstr "Outside the library: %s"
+
+#: client-gtk/playlist_row.c:83
+msgid "Brak pliku"
+msgstr "File missing"
+
+#: client-gtk/playlist_view.c:202
+msgid "Sortowanie malejące"
+msgstr "Sorted descending"
+
+#: client-gtk/playlist_view.c:203
+msgid "Sortowanie rosnące"
+msgstr "Sorted ascending"
+
+#: client-gtk/playlist_view.c:328 client-gtk/data/playlist_view.ui:31
+msgid "Eksportuj…"
+msgstr "Export…"
+
+#: client-gtk/playlist_view.c:332
+msgid "Nie masz jeszcze polubionych utworów"
+msgstr "You haven't liked any songs yet"
+
+#: client-gtk/playlist_view.c:333
+msgid "Kliknij serce przy utworze albo naciśnij Ctrl+L, gdy gra."
+msgstr "Click the heart next to a track or press Ctrl+L while it plays."
+
+#: client-gtk/playlist_view.c:335
+msgid "Polubiono"
+msgstr "Liked"
+
+#: client-gtk/playlist_view.c:977
+#, c-format
+msgid "Usunąć playlistę „%s”?"
+msgstr "Delete the playlist “%s”?"
+
+#: client-gtk/playlist_view.c:979
+msgid "Playlista zniknie razem z kolejnością utworów. Pliki muzyki zostają."
+msgstr "The playlist and its track order will be gone. Your music files stay."
+
+#: client-gtk/playlist_view.c:981 client-gtk/playlist_view.c:1205
+#: client-gtk/settings_dialog.c:483 client-gtk/settings_dialog.c:647
+#: client-gtk/untagged_bar.c:47 client-gtk/identify_flow.c:57
+#: client-gtk/data/proposals_dialog.ui:54
+msgid "Anuluj"
+msgstr "Cancel"
+
+#: client-gtk/playlist_view.c:982
+msgctxt "playlista"
+msgid "Usuń"
+msgstr "Delete"
+
+#. np. telefon podłączony przez MTP
+#: client-gtk/playlist_view.c:1014
+msgid "Ten plik nie leży na dysku"
+msgstr "This file is not on disk"
+
+#. Translators: filtr w oknie wyboru pliku.
+#: client-gtk/playlist_view.c:1048
+msgid "Obrazy JPEG i PNG"
+msgstr "JPEG and PNG images"
+
+#. Translators: tytuł okna wyboru pliku.
+#: client-gtk/playlist_view.c:1057
+msgid "Wybierz okładkę playlisty"
+msgstr "Choose a playlist cover"
+
+#. Translators: filtr w oknie wyboru pliku.
+#: client-gtk/playlist_view.c:1143 client-gtk/window.c:1319
+msgid "Playlisty M3U (*.m3u8, *.m3u)"
+msgstr "M3U playlists (*.m3u8, *.m3u)"
+
+#. Translators: tytuł okna zapisu pliku.
+#: client-gtk/playlist_view.c:1164
+msgid "Eksportuj playlistę"
+msgstr "Export playlist"
+
+#. Translators: %s to nazwa playlisty.
+#: client-gtk/playlist_view.c:1189
+#, c-format
+msgid "Eksportuj „%s”"
+msgstr "Export “%s”"
+
+#: client-gtk/playlist_view.c:1191
+msgid "Plik M3U8 otworzą inne odtwarzacze. Tagi przychodzą z biblioteki."
+msgstr "Other players can open the M3U8 file. Tags come from the library."
+
+#: client-gtk/playlist_view.c:1197
+msgid "Ścieżki względne"
+msgstr "Relative paths"
+
+#: client-gtk/playlist_view.c:1200
+msgid ""
+"Gdy plik playlisty leży razem z muzyką, np. na pendrivie. Utwory z innego "
+"dysku dostaną pełną ścieżkę."
+msgstr ""
+"For when the playlist file sits with the music, e.g. on a USB stick. Tracks "
+"on another drive get a full path."
+
+#: client-gtk/playlist_view.c:1206
+msgid "Wybierz plik…"
+msgstr "Choose file…"
+
+#: client-gtk/queue_model.c:502
+msgid "Nie udało się zmienić kolejki"
+msgstr "Couldn't change the queue"
+
+#: client-gtk/queue_panel.c:128
+msgid "Nic więcej w kolejce"
+msgstr "Nothing else in the queue"
+
+#: client-gtk/queue_panel.c:128
+msgid "Kolejka jest pusta"
+msgstr "The queue is empty"
+
+#: client-gtk/queue_panel.c:130
+msgid "Odtwórz album albo dodaj utwory z menu „…”."
+msgstr "Play an album or add tracks from the “…” menu."
+
+#: client-gtk/queue_panel.c:181
+msgid "Następne w kolejce"
+msgstr "Next in queue"
+
+#: client-gtk/queue_panel.c:181
+msgid "Dalej"
+msgstr "Up next"
+
+#: client-gtk/queue_panel.c:424
+msgid "Kolejka zmieniła się w trakcie przeciągania"
+msgstr "The queue changed while you were dragging"
+
+#: client-gtk/scan_card.c:97
+msgid "Przerwij"
+msgstr "Stop"
+
+#: client-gtk/search_view.c:509 client-gtk/data/tracks_view.ui:141
+msgid ""
+"Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne."
+msgstr "Check the spelling or use fewer words. Accents are optional."
+
+#: client-gtk/settings_dialog.c:179 client-gtk/settings_dialog.c:356
+#: client-gtk/settings_dialog.c:381 client-gtk/settings_dialog.c:390
+#: client-gtk/settings_dialog.c:400 client-gtk/settings_dialog.c:410
+#: client-gtk/settings_dialog.c:1064
+msgid "Nie udało się zapisać ustawień"
+msgstr "Couldn't save the settings"
+
+#: client-gtk/settings_dialog.c:202
+#, c-format
+msgid "Błąd w linii %d"
+msgstr "Error on line %d"
+
+#: client-gtk/settings_dialog.c:204
+msgid "Nie można odczytać pliku"
+msgstr "Can't read the file"
+
+#: client-gtk/settings_dialog.c:206
+msgid "Słabo czytelny tekst"
+msgstr "Text is hard to read"
+
+#: client-gtk/settings_dialog.c:321
+msgid "Zmieni się po ponownym uruchomieniu apollona."
+msgstr "Changes after apollon restarts."
+
+#: client-gtk/settings_dialog.c:322
+msgid "Automatyczny idzie za językiem systemu."
+msgstr "Automatic follows the system language."
+
+#: client-gtk/settings_dialog.c:332 client-gtk/theme_manager.c:31
+#: client-gtk/data/settings_dialog.ui:279
+msgid "Automatyczny"
+msgstr "Automatic"
+
+#: client-gtk/settings_dialog.c:362
+msgid "Uruchomić ponownie teraz?"
+msgstr "Restart now?"
+
+#: client-gtk/settings_dialog.c:363
+msgid "Język zmieni się po ponownym uruchomieniu apollona. Muzyka gra dalej."
+msgstr "The language changes after apollon restarts. The music keeps playing."
+
+#: client-gtk/settings_dialog.c:364
+msgid "Później"
+msgstr "Later"
+
+#: client-gtk/settings_dialog.c:365
+msgid "Uruchom ponownie"
+msgstr "Restart"
+
+#. Translators: %s to ścieżka folderu.
+#: client-gtk/settings_dialog.c:478
+#, c-format
+msgid "Usunąć „%s” z biblioteki?"
+msgstr "Remove “%s” from the library?"
+
+#: client-gtk/settings_dialog.c:480
+msgid ""
+"Utwory znikną z biblioteki, ale zostaną na playlistach jako niedostępne. "
+"Pliki na dysku zostają."
+msgstr ""
+"Its tracks will leave the library but stay on playlists as unavailable. The "
+"files on disk stay."
+
+#: client-gtk/settings_dialog.c:484 client-gtk/data/settings_dialog.ui:233
+msgid "Usuń"
+msgstr "Remove"
+
+#: client-gtk/settings_dialog.c:505
+msgid "Usuń folder z biblioteki"
+msgstr "Remove folder from library"
+
+#. Translators: %s to ścieżka folderu.
+#: client-gtk/settings_dialog.c:507
+#, c-format
+msgid "Usuń folder %s z biblioteki"
+msgstr "Remove folder %s from the library"
+
+#: client-gtk/settings_dialog.c:555
+msgid "Biblioteka nie ma jeszcze żadnego folderu."
+msgstr "The library has no folders yet."
+
+#: client-gtk/settings_dialog.c:612
+#, c-format
+msgid "Pliki bez tagów: %s"
+msgstr "Files without tags: %s"
+
+#: client-gtk/settings_dialog.c:644
+msgid "Cofnąć ostatnie tagowanie?"
+msgstr "Undo the last tagging?"
+
+#: client-gtk/settings_dialog.c:645
+msgid ""
+"Z plików i biblioteki zniknie tylko to, co dopisał apollon. Pliki zmienione "
+"później zostaną nietknięte. Propozycje wrócą do przejrzenia."
+msgstr ""
+"Only what apollon added will be removed from the files and the library. "
+"Files changed since then stay as they are. The suggestions will be back for "
+"review."
+
+#: client-gtk/settings_dialog.c:648 client-gtk/window.c:1522
+#: client-gtk/data/settings_dialog.ui:215
+msgid "Cofnij"
+msgstr "Undo"
+
+#: client-gtk/settings_dialog.c:670
+msgid "Zapisany w magazynie haseł systemu."
+msgstr "Stored in the system's credential store."
+
+#: client-gtk/settings_dialog.c:671
+msgid "Potrzebny do rozpoznawania po dźwięku. Jest bezpłatny."
+msgstr "Needed to identify files by sound. It's free."
+
+#: client-gtk/settings_dialog.c:814
+msgid "Domyślne systemu"
+msgstr "System default"
+
+#: client-gtk/settings_dialog.c:823
+msgid "Urządzenie odłączone"
+msgstr "Device disconnected"
+
+#: client-gtk/shortcuts.c:12
+msgid "Odtwórz albo wstrzymaj"
+msgstr "Play or pause"
+
+#: client-gtk/shortcuts.c:18
+msgid "Następny utwór"
+msgstr "Next track"
+
+#: client-gtk/shortcuts.c:24
+msgid "Poprzedni utwór"
+msgstr "Previous track"
+
+#: client-gtk/shortcuts.c:30
+msgid "Przewiń 5 s wstecz"
+msgstr "Skip back 5 s"
+
+#: client-gtk/shortcuts.c:36
+msgid "Przewiń 5 s naprzód"
+msgstr "Skip forward 5 s"
+
+#: client-gtk/shortcuts.c:42
+msgid "Przewiń 30 s wstecz"
+msgstr "Skip back 30 s"
+
+#: client-gtk/shortcuts.c:48
+msgid "Przewiń 30 s naprzód"
+msgstr "Skip forward 30 s"
+
+#: client-gtk/shortcuts.c:54
+msgid "Głośniej"
+msgstr "Volume up"
+
+#: client-gtk/shortcuts.c:60
+msgid "Ciszej"
+msgstr "Volume down"
+
+#: client-gtk/shortcuts.c:66
+msgid "Wycisz albo przywróć dźwięk"
+msgstr "Mute or unmute"
+
+#: client-gtk/shortcuts.c:72
+msgid "Losowo: włącz albo wyłącz"
+msgstr "Turn shuffle on or off"
+
+#: client-gtk/shortcuts.c:78
+msgid "Powtarzaj: wszystko, jeden utwór, wyłączone"
+msgstr "Repeat: all, one track, off"
+
+#: client-gtk/shortcuts.c:84
+msgid "Dodaj grający utwór do Polubionych albo usuń"
+msgstr "Like or unlike the playing track"
+
+#: client-gtk/shortcuts.c:99
+msgid "Tekst utworu wcześniej o 0,5 s"
+msgstr "Lyrics 0.5 s earlier"
+
+#: client-gtk/shortcuts.c:105
+msgid "Tekst utworu później o 0,5 s"
+msgstr "Lyrics 0.5 s later"
+
+#. Numer widoku: kolejność wierszy panelu (window.ui).
+#: client-gtk/shortcuts.c:108
+msgid "Widok: Start"
+msgstr "Go to Home"
+
+#: client-gtk/shortcuts.c:109
+msgid "Widok: Albumy"
+msgstr "Go to Albums"
+
+#: client-gtk/shortcuts.c:115
+msgid "Widok: Wykonawcy"
+msgstr "Go to Artists"
+
+#: client-gtk/shortcuts.c:116
+msgid "Widok: Utwory"
+msgstr "Go to Tracks"
+
+#: client-gtk/shortcuts.c:122
+msgid "Widok: Playlisty"
+msgstr "Go to Playlists"
+
+#: client-gtk/shortcuts.c:128
+msgid "Widok: Statystyki"
+msgstr "Go to Stats"
+
+#: client-gtk/shortcuts.c:134
+msgid "Otwórz albo zamknij „Teraz odtwarzane”"
+msgstr "Open or close Now playing"
+
+#: client-gtk/shortcuts.c:140
+msgid "Przejdź do grającego utworu"
+msgstr "Go to the playing track"
+
+#: client-gtk/shortcuts.c:141
+msgid "Wstecz"
+msgstr "Back"
+
+#: client-gtk/shortcuts.c:147 client-gtk/data/window.ui:112
+msgid "Szukaj w bibliotece"
+msgstr "Search the library"
+
+#: client-gtk/shortcuts.c:153 client-gtk/data/playlists_view.ui:65
+#: client-gtk/data/playlists_view.ui:124 client-gtk/data/window.ui:299
+#: client-gtk/data/window.ui:301
+msgid "Nowa playlista"
+msgstr "New playlist"
+
+#: client-gtk/shortcuts.c:159
+msgid "Zmień nazwę zaznaczonej playlisty"
+msgstr "Rename the selected playlist"
+
+#: client-gtk/shortcuts.c:166 client-gtk/data/now_view.ui:60
+msgid "Pokaż albo ukryj kolejkę"
+msgstr "Show or hide the queue"
+
+#: client-gtk/shortcuts.c:172
+msgid "Miniodtwarzacz albo pełne okno"
+msgstr "Mini player or full window"
+
+#: client-gtk/shortcuts.c:178 client-gtk/data/settings_dialog.ui:11
+#: client-gtk/data/window.ui:386
+msgid "Ustawienia"
+msgstr "Settings"
+
+#: client-gtk/shortcuts.c:184
+msgid "Zamknij „Teraz odtwarzane” albo wyniki wyszukiwania"
+msgstr "Close Now playing or the search results"
+
+#: client-gtk/shortcuts.c:190
+msgid "Ściąga skrótów"
+msgstr "Keyboard shortcuts"
+
+#: client-gtk/shortcuts.c:196
+msgid "Zakończ"
+msgstr "Quit"
+
+#: client-gtk/shortcuts.c:203
+msgid "Menu wybranej pozycji"
+msgstr "Menu for the selected item"
+
+#: client-gtk/shortcuts.c:209
+msgid "Usuń zaznaczone z playlisty albo kolejki"
+msgstr "Remove the selection from the playlist or queue"
+
+#: client-gtk/shortcuts.c:215
+msgid "Przesuń zaznaczone w górę"
+msgstr "Move the selection up"
+
+#: client-gtk/shortcuts.c:221
+msgid "Przesuń zaznaczone w dół"
+msgstr "Move the selection down"
+
+#: client-gtk/shortcuts.c:238 client-gtk/data/settings_dialog.ui:253
+msgid "Odtwarzanie"
+msgstr "Playback"
+
+#: client-gtk/shortcuts.c:240
+msgid "Okno"
+msgstr "Window"
+
+#: client-gtk/shortcuts.c:242
+msgid "Listy utworów"
+msgstr "Track lists"
+
+#: client-gtk/shortcuts.c:387
+msgid "Spacja"
+msgstr "Space"
+
+#: client-gtk/sleep_button.c:41
+msgid "Najpierw włącz muzykę"
+msgstr "Start some music first"
+
+#: client-gtk/sleep_button.c:144
+#, c-format
+msgid "Zatrzymaj za %d minutę"
+msgid_plural "Zatrzymaj za %d minut"
+msgstr[0] "Stop in %d minute"
+msgstr[1] "Stop in %d minutes"
+
+#: client-gtk/sleep_button.c:206
+msgid "Wyłącznik czasowy (Ctrl+T)"
+msgstr "Sleep timer (Ctrl+T)"
+
+#: client-gtk/sleep_logic.c:19 client-gtk/ui_text.c:201
+#, c-format
+msgid "%d min"
+msgstr "%d min"
+
+#: client-gtk/sleep_logic.c:20
+#, c-format
+msgid "%d s"
+msgstr "%d s"
+
+#: client-gtk/sleep_logic.c:29
+#, c-format
+msgid "Muzyka zatrzyma się za %d minutę"
+msgid_plural "Muzyka zatrzyma się za %d minut"
+msgstr[0] "The music will stop in %d minute"
+msgstr[1] "The music will stop in %d minutes"
+
+#: client-gtk/sleep_logic.c:34
+#, c-format
+msgid "Muzyka zatrzyma się za %d sekundę"
+msgid_plural "Muzyka zatrzyma się za %d sekund"
+msgstr[0] "The music will stop in %d second"
+msgstr[1] "The music will stop in %d seconds"
+
+#: client-gtk/sleep_logic.c:39
+msgid "Muzyka zatrzyma się po tym utworze"
+msgstr "The music will stop after this track"
+
+#: client-gtk/sleep_logic.c:41
+msgid "Muzyka zatrzyma się po tym albumie"
+msgstr "The music will stop after this album"
+
+#: client-gtk/sleep_logic.c:43
+msgid "Muzyka zatrzyma się na końcu kolejki"
+msgstr "The music will stop at the end of the queue"
+
+#: client-gtk/stats_logic.c:113
+msgid "styczeń"
+msgstr "January"
+
+#: client-gtk/stats_logic.c:113
+msgid "luty"
+msgstr "February"
+
+#: client-gtk/stats_logic.c:113
+msgid "marzec"
+msgstr "March"
+
+#: client-gtk/stats_logic.c:113
+msgid "kwiecień"
+msgstr "April"
+
+#: client-gtk/stats_logic.c:114 client-gtk/stats_logic.c:124
+#: client-gtk/ui_text.c:653
+msgid "maj"
+msgstr "May"
+
+#: client-gtk/stats_logic.c:114
+msgid "czerwiec"
+msgstr "June"
+
+#: client-gtk/stats_logic.c:114
+msgid "lipiec"
+msgstr "July"
+
+#: client-gtk/stats_logic.c:114
+msgid "sierpień"
+msgstr "August"
+
+#: client-gtk/stats_logic.c:115
+msgid "wrzesień"
+msgstr "September"
+
+#: client-gtk/stats_logic.c:115
+msgid "październik"
+msgstr "October"
+
+#: client-gtk/stats_logic.c:115
+msgid "listopad"
+msgstr "November"
+
+#: client-gtk/stats_logic.c:115
+msgid "grudzień"
+msgstr "December"
+
+#: client-gtk/stats_logic.c:119
+msgid "stycznia"
+msgstr "January"
+
+#: client-gtk/stats_logic.c:119
+msgid "lutego"
+msgstr "February"
+
+#: client-gtk/stats_logic.c:119
+msgid "marca"
+msgstr "March"
+
+#: client-gtk/stats_logic.c:119
+msgid "kwietnia"
+msgstr "April"
+
+#: client-gtk/stats_logic.c:120
+msgid "maja"
+msgstr "May"
+
+#: client-gtk/stats_logic.c:120
+msgid "czerwca"
+msgstr "June"
+
+#: client-gtk/stats_logic.c:120
+msgid "lipca"
+msgstr "July"
+
+#: client-gtk/stats_logic.c:120
+msgid "sierpnia"
+msgstr "August"
+
+#: client-gtk/stats_logic.c:121
+msgid "września"
+msgstr "September"
+
+#: client-gtk/stats_logic.c:121
+msgid "października"
+msgstr "October"
+
+#: client-gtk/stats_logic.c:121
+msgid "listopada"
+msgstr "November"
+
+#: client-gtk/stats_logic.c:121
+msgid "grudnia"
+msgstr "December"
+
+#. Translators: skróty miesięcy w kolumnie „Dodano” (12 sty, 3 lut…).
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:653
+msgid "sty"
+msgstr "Jan"
+
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:653
+msgid "lut"
+msgstr "Feb"
+
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:653
+msgid "mar"
+msgstr "Mar"
+
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:653
+msgid "kwi"
+msgstr "Apr"
+
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:653
+msgid "cze"
+msgstr "Jun"
+
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:654
+msgid "lip"
+msgstr "Jul"
+
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:654
+msgid "sie"
+msgstr "Aug"
+
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:654
+msgid "wrz"
+msgstr "Sep"
+
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:654
+msgid "paź"
+msgstr "Oct"
+
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:654
+msgid "lis"
+msgstr "Nov"
+
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:654
+msgid "gru"
+msgstr "Dec"
+
+#: client-gtk/stats_logic.c:129
+msgid "pon."
+msgstr "Mon"
+
+#: client-gtk/stats_logic.c:129
+msgid "wt."
+msgstr "Tue"
+
+#: client-gtk/stats_logic.c:129
+msgid "śr."
+msgstr "Wed"
+
+#: client-gtk/stats_logic.c:129
+msgid "czw."
+msgstr "Thu"
+
+#: client-gtk/stats_logic.c:129
+msgid "pt."
+msgstr "Fri"
+
+#: client-gtk/stats_logic.c:129
+msgid "sob."
+msgstr "Sat"
+
+#: client-gtk/stats_logic.c:129
+msgid "niedz."
+msgstr "Sun"
+
+#: client-gtk/stats_logic.c:134
+msgid "poniedziałek"
+msgstr "Monday"
+
+#: client-gtk/stats_logic.c:134
+msgid "wtorek"
+msgstr "Tuesday"
+
+#: client-gtk/stats_logic.c:134
+msgid "środa"
+msgstr "Wednesday"
+
+#: client-gtk/stats_logic.c:134
+msgid "czwartek"
+msgstr "Thursday"
+
+#: client-gtk/stats_logic.c:135
+msgid "piątek"
+msgstr "Friday"
+
+#: client-gtk/stats_logic.c:135
+msgid "sobota"
+msgstr "Saturday"
+
+#: client-gtk/stats_logic.c:135
+msgid "niedziela"
+msgstr "Sunday"
+
+#: client-gtk/stats_logic.c:139
+msgid "w poniedziałki"
+msgstr "on Mondays"
+
+#: client-gtk/stats_logic.c:139
+msgid "we wtorki"
+msgstr "on Tuesdays"
+
+#: client-gtk/stats_logic.c:139
+msgid "w środy"
+msgstr "on Wednesdays"
+
+#: client-gtk/stats_logic.c:139
+msgid "w czwartki"
+msgstr "on Thursdays"
+
+#: client-gtk/stats_logic.c:140
+msgid "w piątki"
+msgstr "on Fridays"
+
+#: client-gtk/stats_logic.c:140
+msgid "w soboty"
+msgstr "on Saturdays"
+
+#: client-gtk/stats_logic.c:140
+msgid "w niedziele"
+msgstr "on Sundays"
+
+#: client-gtk/stats_logic.c:144
+msgid "w nocy"
+msgstr "at night"
+
+#: client-gtk/stats_logic.c:145
+msgid "rano"
+msgstr "in the morning"
+
+#: client-gtk/stats_logic.c:146
+msgid "po południu"
+msgstr "in the afternoon"
+
+#: client-gtk/stats_logic.c:147
+msgid "wieczorem"
+msgstr "in the evening"
+
+#. Translators: dzień, miesiąc (i rok). Kolejność wolno zmienić przez %2$s %1$d.
+#: client-gtk/stats_logic.c:158
+#, c-format
+msgctxt "data"
+msgid "%d %s %d"
+msgstr "%2$s %1$d, %3$d"
+
+#: client-gtk/stats_logic.c:159
+#, c-format
+msgctxt "data"
+msgid "%d %s"
+msgstr "%2$s %1$d"
+
+#. Translators: dni od–do jednego miesiąca, miesiąc (i rok).
+#: client-gtk/stats_logic.c:171
+#, c-format
+msgctxt "tydzień"
+msgid "%d–%d %s %d"
+msgstr "%3$s %1$d–%2$d, %4$d"
+
+#: client-gtk/stats_logic.c:172
+#, c-format
+msgctxt "tydzień"
+msgid "%d–%d %s"
+msgstr "%3$s %1$d–%2$d"
+
+#: client-gtk/stats_logic.c:195
+msgid "poniżej minuty"
+msgstr "under a minute"
+
+#: client-gtk/stats_logic.c:204
+#, c-format
+msgid "%s odsłuchanie"
+msgid_plural "%s odsłuchań"
+msgstr[0] "%s play"
+msgstr[1] "%s plays"
+
+#: client-gtk/stats_logic.c:213
+msgid "cały czas"
+msgstr "all time"
+
+#. Translators: okres „Cały czas”, %s to data pierwszego odtworzenia.
+#: client-gtk/stats_logic.c:216
+#, c-format
+msgid "od %s"
+msgstr "since %s"
+
+#. Translators: wybrany tydzień, np. "tydzień 21–27 grudnia".
+#: client-gtk/stats_logic.c:231
+#, c-format
+msgid "tydzień %s"
+msgstr "week of %s"
+
+#: client-gtk/stats_logic.c:241
+#, c-format
+msgid "Porównanie z poprzednim %s dniem"
+msgid_plural "Porównanie z poprzednimi %s dniami"
+msgstr[0] "Compared with the previous %s day"
+msgstr[1] "Compared with the previous %s days"
+
+#. Translators: w poprzednim okresie nie było niczego (nie ma procentu zmiany).
+#: client-gtk/stats_logic.c:253 client-gtk/stats_logic.c:256
+msgid "bez zmian"
+msgstr "no change"
+
+#: client-gtk/stats_logic.c:253
+msgid "poprzednio 0"
+msgstr "previously 0"
+
+#. Translators: znak (+ albo −), liczba i procent.
+#: client-gtk/stats_logic.c:260
+#, c-format
+msgctxt "procent"
+msgid "%s%s %%"
+msgstr "%s%s%%"
+
+#. Translators: zmiana w procentach ("+12 %") i wartość z poprzedniego okresu.
+#: client-gtk/stats_logic.c:262
+#, c-format
+msgid "%s · było %s"
+msgstr "%s · was %s"
+
+#. Translators: skrót dnia tygodnia i data, np. "wt. 23 grudnia".
+#: client-gtk/stats_logic.c:278
+#, c-format
+msgctxt "dzień i data"
+msgid "%s %s"
+msgstr "%s, %s"
+
+#: client-gtk/stats_logic.c:289 client-gtk/stats_logic.c:337
+#: client-gtk/stats_logic.c:367 client-gtk/stats_logic.c:492
+msgid "bez słuchania"
+msgstr "no listening"
+
+#. Translators: %s to czas słuchania, np. "6 godz. w tym roku".
+#: client-gtk/stats_logic.c:340
+#, c-format
+msgid "%s w tym tygodniu"
+msgstr "%s this week"
+
+#: client-gtk/stats_logic.c:341
+#, c-format
+msgid "%s w tym miesiącu"
+msgstr "%s this month"
+
+#: client-gtk/stats_logic.c:342
+#, c-format
+msgid "%s w tym roku"
+msgstr "%s this year"
+
+#: client-gtk/stats_logic.c:392
+#, c-format
+msgid "Najczęściej słuchasz %s"
+msgstr "You listen most %s"
+
+#: client-gtk/stats_logic.c:392
+#, c-format
+msgid "Najwięcej słuchania: %s"
+msgstr "Most listening: %s"
+
+#. Translators: wniosek, najmocniejsza godzina i jej czas.
+#: client-gtk/stats_logic.c:396
+#, c-format
+msgid "%s · szczyt: %s (%s)"
+msgstr "%s · peak: %s (%s)"
+
+#. Translators: długość serii dni ze słuchaniem.
+#: client-gtk/stats_logic.c:409
+#, c-format
+msgid "%s dzień"
+msgid_plural "%s dni"
+msgstr[0] "%s day"
+msgstr[1] "%s days"
+
+#: client-gtk/stats_logic.c:441
+msgid "W tym okresie wszystko było już wcześniej słuchane."
+msgstr "You had heard everything from this period before."
+
+#: client-gtk/stats_logic.c:446
+#, c-format
+msgid "%s nowy utwór"
+msgid_plural "%s nowych utworów"
+msgstr[0] "%s new track"
+msgstr[1] "%s new tracks"
+
+#: client-gtk/stats_logic.c:449
+#, c-format
+msgid "%s nowy wykonawca"
+msgid_plural "%s nowych wykonawców"
+msgstr[0] "%s new artist"
+msgstr[1] "%s new artists"
+
+#. Translators: %s to data najstarszego wpisu historii.
+#: client-gtk/stats_logic.c:455
+#, c-format
+msgid "historia zaczyna się %s, więc nowe jest wszystko"
+msgstr "your history starts on %s, so everything is new"
+
+#: client-gtk/stats_logic.c:466
+msgid "Baza biblioteki jest w innej wersji niż ten program."
+msgstr "The library database is a different version than this program."
+
+#: client-gtk/stats_logic.c:467
+msgid "Błąd odczytu bazy biblioteki."
+msgstr "Error reading the library database."
+
+#: client-gtk/stats_logic.c:474
+msgid "Tydzień po tygodniu"
+msgstr "Week by week"
+
+#: client-gtk/stats_logic.c:476
+msgid "Miesiąc po miesiącu"
+msgstr "Month by month"
+
+#: client-gtk/stats_logic.c:478
+msgid "Dzień po dniu"
+msgstr "Day by day"
+
+#. Translators: średni czas, najlepszy dzień (tydzień, miesiąc) i czas tego dnia.
+#: client-gtk/stats_logic.c:497
+#, c-format
+msgid "Średnio %s dziennie · najwięcej %s (%s)"
+msgstr "%s a day on average · most on %s (%s)"
+
+#: client-gtk/stats_logic.c:499
+#, c-format
+msgid "Średnio %s tygodniowo · najwięcej %s (%s)"
+msgstr "%s a week on average · most in the week of %s (%s)"
+
+#: client-gtk/stats_logic.c:500
+#, c-format
+msgid "Średnio %s miesięcznie · najwięcej %s (%s)"
+msgstr "%s a month on average · most in %s (%s)"
+
+#: client-gtk/stats_view.c:168
+msgid "Najdłużej w okresie"
+msgstr "Longest in this period"
+
+#: client-gtk/stats_view.c:169
+msgid "Najdłużej w historii"
+msgstr "Longest ever"
+
+#: client-gtk/stats_view.c:170
+msgid "Trwa teraz"
+msgstr "Ongoing"
+
+#: client-gtk/stats_view.c:181 client-gtk/data/home_view.ui:149
+msgid "Czas słuchania"
+msgstr "Listening time"
+
+#: client-gtk/stats_view.c:181
+msgid "Odsłuchania"
+msgstr "Plays"
+
+#: client-gtk/stats_view.c:182
+msgid "Dni ze słuchaniem"
+msgstr "Days with music"
+
+#. Translators: legenda mapy nawyków, przed polami od najsłabszego do najmocniejszego.
+#: client-gtk/stats_view.c:338
+msgid "mniej"
+msgstr "less"
+
+#. Translators: koniec legendy mapy nawyków.
+#: client-gtk/stats_view.c:351
+msgid "więcej"
+msgstr "more"
+
+#: client-gtk/stats_view.c:567
+msgid "Nieznany utwór"
+msgstr "Unknown track"
+
+#. Translators: miejsce w rankingu i liczba odsłuchań, np. "1 · 24 odsłuchania".
+#: client-gtk/stats_view.c:789
+#, c-format
+msgid "%u · %s"
+msgstr "%u · %s"
+
+#: client-gtk/stats_view.c:911
+msgid "Cała historia słuchania"
+msgstr "All listening history"
+
+#: client-gtk/stats_view.c:985
+msgid "Wybierz inny okres albo posłuchaj czegoś i wróć tutaj."
+msgstr "Choose another period, or play something and come back."
+
+#: client-gtk/stats_view.c:986
+msgid "Posłuchaj czegoś — statystyki uzupełniają się same."
+msgstr "Play something and the stats will fill in on their own."
+
+#: client-gtk/stats_view.c:1325 client-gtk/data/stats_view.ui:222
+msgid "Kiedy słuchasz"
+msgstr "When you listen"
+
+#: client-gtk/theme_manager.c:32
+msgid "Ciemny"
+msgstr "Dark"
+
+#: client-gtk/theme_manager.c:33
+msgid "Jasny"
+msgstr "Light"
+
+#: client-gtk/theme_manager.c:34
+msgid "Czarny OLED"
+msgstr "OLED Black"
+
+#. Translators: rodzaj najlepszego wyniku wyszukiwania.
+#: client-gtk/track_actions.c:48 client-gtk/ui_text.c:713
+#: client-gtk/window.c:827
+msgid "Playlista"
+msgstr "Playlist"
+
+#: client-gtk/track_actions.c:147
+#, c-format
+msgid "Wszystkie utwory już są na „%s”"
+msgstr "All tracks are already on “%s”"
+
+#: client-gtk/track_actions.c:186
+msgid "Dodać mimo to?"
+msgstr "Add anyway?"
+
+#: client-gtk/track_actions.c:190
+msgid "Pomiń duplikaty"
+msgstr "Skip duplicates"
+
+#: client-gtk/track_actions.c:191
+msgid "Dodaj"
+msgstr "Add"
+
+#: client-gtk/track_actions.c:620
+msgid "Nowa playlista…"
+msgstr "New playlist…"
+
+#: client-gtk/track_actions.c:622
+msgid "Wszystkie playlisty…"
+msgstr "All playlists…"
+
+#: client-gtk/track_actions.c:637
+msgid "Odtwórz następne"
+msgstr "Play next"
+
+#: client-gtk/track_actions.c:639
+msgid "Dodaj do kolejki"
+msgstr "Add to queue"
+
+#: client-gtk/track_actions.c:658
+msgid "Przejdź do albumu"
+msgstr "Go to album"
+
+#: client-gtk/track_actions.c:660 client-gtk/data/album_view.ui:123
+#: client-gtk/data/now_view.ui:160
+msgid "Przejdź do wykonawcy"
+msgstr "Go to artist"
+
+#: client-gtk/track_actions.c:662
+msgid "Pokaż w folderze"
+msgstr "Show in folder"
+
+#: client-gtk/track_actions.c:669
+msgid "Usuń z tej playlisty"
+msgstr "Remove from this playlist"
+
+#: client-gtk/track_actions.c:675
+msgid "Usuń z kolejki"
+msgstr "Remove from queue"
+
+#: client-gtk/tracks_view.c:674 client-gtk/data/album_view.ui:255
+#: client-gtk/data/albums_view.ui:74 client-gtk/data/playlist_view.ui:284
+#: client-gtk/data/proposals_dialog.ui:166
+msgid "Tytuł"
+msgstr "Title"
+
+#. Translators: rodzaj najlepszego wyniku wyszukiwania.
+#: client-gtk/tracks_view.c:675 client-gtk/ui_text.c:706
+#: client-gtk/data/albums_view.ui:68 client-gtk/data/playlist_view.ui:295
+#: client-gtk/data/proposals_dialog.ui:171
+msgid "Wykonawca"
+msgstr "Artist"
+
+#. Translators: rodzaj najlepszego wyniku wyszukiwania.
+#: client-gtk/tracks_view.c:676 client-gtk/ui_text.c:694
+#: client-gtk/window.c:536 client-gtk/data/playlist_view.ui:306
+#: client-gtk/data/settings_dialog.ui:278
+#: client-gtk/data/proposals_dialog.ui:178
+msgid "Album"
+msgstr "Album"
+
+#: client-gtk/tracks_view.c:677 client-gtk/data/albums_view.ui:80
+#: client-gtk/data/stats_view.ui:94 client-gtk/data/proposals_dialog.ui:191
+msgid "Rok"
+msgstr "Year"
+
+#: client-gtk/tracks_view.c:678 client-gtk/data/album_view.ui:262
+#: client-gtk/data/playlist_view.ui:327
+msgid "Czas"
+msgstr "Time"
+
+#: client-gtk/tracks_view.c:679 client-gtk/data/playlist_view.ui:317
+msgid "Dodano"
+msgstr "Added"
+
+#. Translators: znak między grupami cyfr (tu twarda spacja: 3 104).
+#: client-gtk/ui_text.c:41
+msgctxt "separator tysięcy"
+msgid " "
+msgstr ","
+
+#. Translators: liczba utworów, %s to liczba z odstępami, np. "3 104 utwory".
+#: client-gtk/ui_text.c:65
+#, c-format
+msgid "%s utwór"
+msgid_plural "%s utworów"
+msgstr[0] "%s track"
+msgstr[1] "%s tracks"
+
+#. Translators: liczba albumów, np. "248 albumów".
+#: client-gtk/ui_text.c:71
+#, c-format
+msgid "%s album"
+msgid_plural "%s albumów"
+msgstr[0] "%s album"
+msgstr[1] "%s albums"
+
+#. Translators: liczba folderów biblioteki, np. "2 foldery".
+#: client-gtk/ui_text.c:77
+#, c-format
+msgid "%s folder"
+msgid_plural "%s folderów"
+msgstr[0] "%s folder"
+msgstr[1] "%s folders"
+
+#: client-gtk/ui_text.c:83
+msgid "jeszcze nie zeskanowano"
+msgstr "not scanned yet"
+
+#. dziś (albo zegar się cofnął)
+#: client-gtk/ui_text.c:105
+msgid "zeskanowano dziś"
+msgstr "scanned today"
+
+#: client-gtk/ui_text.c:107
+msgid "zeskanowano wczoraj"
+msgstr "scanned yesterday"
+
+#: client-gtk/ui_text.c:110
+#, c-format
+msgid "zeskanowano %d dzień temu"
+msgid_plural "zeskanowano %d dni temu"
+msgstr[0] "scanned %d day ago"
+msgstr[1] "scanned %d days ago"
+
+#: client-gtk/ui_text.c:118
+msgid "Brak folderów z muzyką"
+msgstr "No music folders"
+
+#. Translators: pozycja w utworze dla czytnika ekranu, np. "2:14 z 4:38".
+#: client-gtk/ui_text.c:160
+#, c-format
+msgid "%s z %s"
+msgstr "%s of %s"
+
+#: client-gtk/ui_text.c:204
+#, c-format
+msgid "%d godz."
+msgstr "%d hr"
+
+#. Translators: łączny czas albumu, np. "1 godz. 12 min".
+#: client-gtk/ui_text.c:206
+#, c-format
+msgid "%d godz. %d min"
+msgstr "%d hr %d min"
+
+#. Translators: łączny czas biblioteki w godzinach, np. "214 godzin muzyki".
+#: client-gtk/ui_text.c:216 client-gtk/ui_text.c:221
+#, c-format
+msgid "%s godzina muzyki"
+msgid_plural "%s godzin muzyki"
+msgstr[0] "%s hour of music"
+msgstr[1] "%s hours of music"
+
+#. Translators: łączny czas biblioteki poniżej godziny, np. "45 minut muzyki".
+#: client-gtk/ui_text.c:223
+#, c-format
+msgid "%s minuta muzyki"
+msgid_plural "%s minut muzyki"
+msgstr[0] "%s minute of music"
+msgstr[1] "%s minutes of music"
+
+#. Translators: %s to ścieżka folderu, np. "Skanuję C:/Muzyka…".
+#: client-gtk/ui_text.c:255
+#, c-format
+msgid "Skanuję %s…"
+msgstr "Scanning %s…"
+
+#: client-gtk/ui_text.c:256
+msgid "Skanuję foldery z muzyką…"
+msgstr "Scanning music folders…"
+
+#. Translators: postęp skanu, np. "1 z 1 pliku".
+#: client-gtk/ui_text.c:269
+#, c-format
+msgid "%s z %s pliku"
+msgstr "%s of %s file"
+
+#. Translators: postęp skanu, np. "4 512 z 10 023 plików".
+#: client-gtk/ui_text.c:271
+#, c-format
+msgid "%s z %s plików"
+msgstr "%s of %s files"
+
+#: client-gtk/ui_text.c:275
+msgid "Szukam plików…"
+msgstr "Looking for files…"
+
+#. Translators: nowe i zmienione utwory w trwającym skanie, np. "120 nowych".
+#: client-gtk/ui_text.c:278
+#, c-format
+msgid "%s nowy"
+msgid_plural "%s nowych"
+msgstr[0] "%s new"
+msgstr[1] "%s new"
+
+#: client-gtk/ui_text.c:280
+msgid "albumy pojawiają się na bieżąco"
+msgstr "albums appear as they are found"
+
+#. Translators: liczba wykonawców, np. "126 wykonawców".
+#: client-gtk/ui_text.c:289
+#, c-format
+msgid "%s wykonawca"
+msgid_plural "%s wykonawców"
+msgstr[0] "%s artist"
+msgstr[1] "%s artists"
+
+#. Translators: czas w godzinach, np. "214 godzin".
+#: client-gtk/ui_text.c:303
+#, c-format
+msgid "%s godzina"
+msgid_plural "%s godzin"
+msgstr[0] "%s hour"
+msgstr[1] "%s hours"
+
+#. Translators: czas poniżej godziny, np. "45 minut".
+#: client-gtk/ui_text.c:306
+#, c-format
+msgid "%s minuta"
+msgid_plural "%s minut"
+msgstr[0] "%s minute"
+msgstr[1] "%s minutes"
+
+#: client-gtk/ui_text.c:322
+msgid "wykonawcy albumów i utworów"
+msgstr "album and track artists"
+
+#. Translators: liczba utworów na płytach, np. "8 utworów na 2 płytach"
+#. * (miejscownik ma jedną formę dla każdej liczby od 2).
+#: client-gtk/ui_text.c:345
+#, c-format
+msgid "%s na %d płytach"
+msgstr "%s on %d discs"
+
+#. Translators: liczba playlist, np. "3 playlisty".
+#: client-gtk/ui_text.c:360
+#, c-format
+msgid "%s playlista"
+msgid_plural "%s playlist"
+msgstr[0] "%s playlist"
+msgstr[1] "%s playlists"
+
+#: client-gtk/ui_text.c:376
+#, c-format
+msgid "Dodano %s utwór do „%s”"
+msgid_plural "Dodano %s utworów do „%s”"
+msgstr[0] "Added %s track to “%s”"
+msgstr[1] "Added %s tracks to “%s”"
+
+#: client-gtk/ui_text.c:382
+msgid "Te utwory już są w Polubionych"
+msgstr "These tracks are already in Liked songs"
+
+#. Translators: toast po „Dodaj do Polubionych”.
+#: client-gtk/ui_text.c:384
+#, c-format
+msgid "Dodano %s utwór do Polubionych"
+msgid_plural "Dodano %s utworów do Polubionych"
+msgstr[0] "Added %s track to Liked songs"
+msgstr[1] "Added %s tracks to Liked songs"
+
+#. Translators: toast po „Usuń z Polubionych”.
+#: client-gtk/ui_text.c:392
+#, c-format
+msgid "Usunięto %s utwór z Polubionych"
+msgid_plural "Usunięto %s utworów z Polubionych"
+msgstr[0] "Removed %s track from Liked songs"
+msgstr[1] "Removed %s tracks from Liked songs"
+
+#: client-gtk/ui_text.c:401
+#, c-format
+msgid "Dodano %s utwór do kolejki"
+msgid_plural "Dodano %s utworów do kolejki"
+msgstr[0] "Added %s track to the queue"
+msgstr[1] "Added %s tracks to the queue"
+
+#: client-gtk/ui_text.c:408
+#, c-format
+msgid "Usunięto %s utwór z kolejki"
+msgid_plural "Usunięto %s utworów z kolejki"
+msgstr[0] "Removed %s track from the queue"
+msgstr[1] "Removed %s tracks from the queue"
+
+#: client-gtk/ui_text.c:415
+#, c-format
+msgid "%s utwór zagra jako następny"
+msgid_plural "%s utworów zagra jako następne"
+msgstr[0] "%s track will play next"
+msgstr[1] "%s tracks will play next"
+
+#: client-gtk/ui_text.c:423
+#, c-format
+msgid "Usunięto %s utwór z „%s”"
+msgid_plural "Usunięto %s utworów z „%s”"
+msgstr[0] "Removed %s track from “%s”"
+msgstr[1] "Removed %s tracks from “%s”"
+
+#. Translators: treść pytania o duplikaty przy dodawaniu do playlisty.
+#: client-gtk/ui_text.c:429
+#, c-format
+msgid "%s utwór już jest na playliście „%s”."
+msgid_plural "%s utworów już jest na playliście „%s”."
+msgstr[0] "%s track is already on the playlist “%s”."
+msgstr[1] "%s tracks are already on the playlist “%s”."
+
+#. Translators: część dodana, potem błąd demona.
+#: client-gtk/ui_text.c:440
+#, c-format
+msgid "Dodano %s z %s utworu — %s"
+msgstr "Added %s of %s track — %s"
+
+#: client-gtk/ui_text.c:441
+#, c-format
+msgid "Dodano %s z %s utworów — %s"
+msgstr "Added %s of %s tracks — %s"
+
+#: client-gtk/ui_text.c:453
+#, c-format
+msgid "Zaimportowano %s utwór"
+msgid_plural "Zaimportowano %s utworów"
+msgstr[0] "Imported %s track"
+msgstr[1] "Imported %s tracks"
+
+#. Translators: import M3U; ostatnia liczba to brakujące pliki.
+#: client-gtk/ui_text.c:462
+#, c-format
+msgid "Zaimportowano %s z %s utworu (%s nie znaleziono)"
+msgstr "Imported %s of %s track (%s not found)"
+
+#: client-gtk/ui_text.c:463
+#, c-format
+msgid "Zaimportowano %s z %s utworów (%s nie znaleziono)"
+msgstr "Imported %s of %s tracks (%s not found)"
+
+#. Translators: dopisek do podsumowania importu: adresy http(s) nie są importowane.
+#: client-gtk/ui_text.c:471
+#, c-format
+msgid "pominięto %s adres internetowy"
+msgid_plural "pominięto %s adresów internetowych"
+msgstr[0] "skipped %s web address"
+msgstr[1] "skipped %s web addresses"
+
+#. Translators: %s to nazwa pliku; adresy http(s) nie są jeszcze importowane.
+#: client-gtk/ui_text.c:484
+#, c-format
+msgid ""
+"W „%s” są tylko adresy internetowe — tych apollon jeszcze nie importuje."
+msgstr "“%s” contains only web addresses, which apollon can't import yet."
+
+#. Translators: %s to nazwa pliku playlisty.
+#: client-gtk/ui_text.c:488
+#, c-format
+msgid "W „%s” nie ma żadnych utworów."
+msgstr "“%s” contains no tracks."
+
+#: client-gtk/ui_text.c:496
+#, c-format
+msgid "Zapisano %s utwór do „%s”"
+msgid_plural "Zapisano %s utworów do „%s”"
+msgstr[0] "Saved %s track to “%s”"
+msgstr[1] "Saved %s tracks to “%s”"
+
+#: client-gtk/ui_text.c:509
+#, c-format
+msgid "%s (%s niedostępny)"
+msgid_plural "%s (%s niedostępne)"
+msgstr[0] "%s (%s unavailable)"
+msgstr[1] "%s (%s unavailable)"
+
+#. Translators: nagłówek płyty w albumie wielopłytowym; wyświetlany wersalikami.
+#: client-gtk/ui_text.c:525
+#, c-format
+msgid "Płyta %d"
+msgstr "Disc %d"
+
+#. Translators: plakietka: "24 bit / 96 kHz".
+#: client-gtk/ui_text.c:561
+#, c-format
+msgid "%d bit / %s kHz"
+msgstr "%d-bit / %s kHz"
+
+#. Translators: plakietka kodeka stratnego: "320 kbps / 44,1 kHz".
+#: client-gtk/ui_text.c:564
+#, c-format
+msgid "%d kbps / %s kHz"
+msgstr "%d kbps / %s kHz"
+
+#: client-gtk/ui_text.c:566
+#, c-format
+msgid "%s kHz"
+msgstr "%s kHz"
+
+#: client-gtk/ui_text.c:576
+msgid "Mono"
+msgstr "Mono"
+
+#: client-gtk/ui_text.c:578
+msgid "Stereo"
+msgstr "Stereo"
+
+#. Translators: liczba kanałów dźwięku, np. "6 kanałów".
+#: client-gtk/ui_text.c:580
+#, c-format
+msgid "%d kanał"
+msgid_plural "%d kanałów"
+msgstr[0] "%d channel"
+msgstr[1] "%d channels"
+
+#: client-gtk/ui_text.c:592
+#, c-format
+msgid "ReplayGain %s dB · album"
+msgstr "ReplayGain %s dB · album"
+
+#: client-gtk/ui_text.c:594
+#, c-format
+msgid "ReplayGain %s dB · utwór"
+msgstr "ReplayGain %s dB · track"
+
+#: client-gtk/ui_text.c:595
+#, c-format
+msgid "ReplayGain %s dB · bez tagów"
+msgstr "ReplayGain %s dB · no tags"
+
+#: client-gtk/ui_text.c:607
+#, c-format
+msgid "%s s"
+msgstr "%s s"
+
+#: client-gtk/ui_text.c:616
+#, c-format
+msgid "Połóż obok utworu plik „%s.lrc”."
+msgstr "Put a file named “%s.lrc” next to the track."
+
+#. Translators: na końcu bardzo długiego tekstu piosenki.
+#: client-gtk/ui_text.c:624
+#, c-format
+msgid "Tekst jest dłuższy. Widać tylko %s linię."
+msgid_plural "Tekst jest dłuższy. Widać tylko pierwsze %s linii."
+msgstr[0] "The lyrics are longer. Only %s line is shown."
+msgstr[1] "The lyrics are longer. Only the first %s lines are shown."
+
+#: client-gtk/ui_text.c:634
+#, c-format
+msgid "Dalej · %s utwór"
+msgid_plural "Dalej · %s utworów"
+msgstr[0] "Up next · %s track"
+msgstr[1] "Up next · %s tracks"
+
+#: client-gtk/ui_text.c:640 client-gtk/data/player_bar.ui:60
+#: client-gtk/data/player_bar.ui:62
+msgid "Teraz odtwarzane"
+msgstr "Now playing"
+
+#. Translators: napis nad „Teraz odtwarzane”; %s to tytuł albumu (pogrubiony).
+#: client-gtk/ui_text.c:643
+#, c-format
+msgid "Teraz odtwarzane · z albumu %s"
+msgstr "Now playing · from the album %s"
+
+#: client-gtk/ui_text.c:670
+#, c-format
+msgctxt "krótka data"
+msgid "%d %s"
+msgstr "%2$s %1$d"
+
+#: client-gtk/ui_text.c:671
+#, c-format
+msgctxt "krótka data"
+msgid "%d %s %d"
+msgstr "%2$s %1$d, %3$d"
+
+#. Translators: widok „Wyniki” bez wyników; %s = wpisana fraza.
+#: client-gtk/ui_text.c:680
+#, c-format
+msgid "Brak wyników dla „%s”"
+msgstr "No results for “%s”"
+
+#. Translators: rodzaj najlepszego wyniku wyszukiwania.
+#: client-gtk/ui_text.c:700 client-gtk/data/settings_dialog.ui:277
+#: client-gtk/data/proposals_dialog.ui:163
+msgid "Utwór"
+msgstr "Track"
+
+#: client-gtk/ui_text.c:720
+#, c-format
+msgid "Błąd w motywie %s, linia %d"
+msgstr "Error in theme %s, line %d"
+
+#: client-gtk/ui_text.c:721
+#, c-format
+msgid "Nie można wczytać motywu %s"
+msgstr "Can't load the theme %s"
+
+#. Translators: liczba plików, %s to liczba z odstępami.
+#: client-gtk/ui_text.c:729
+#, c-format
+msgid "%s plik"
+msgid_plural "%s plików"
+msgstr[0] "%s file"
+msgstr[1] "%s files"
+
+#: client-gtk/ui_text.c:735
+#, c-format
+msgid "Znaleziono %s plik bez tagów"
+msgid_plural "Znaleziono %s plików bez tagów"
+msgstr[0] "Found %s file without tags"
+msgstr[1] "Found %s files without tags"
+
+#. Translators: przycisk.
+#: client-gtk/ui_text.c:742
+#, c-format
+msgid "Rozpoznaj %s plik"
+msgid_plural "Rozpoznaj %s plików"
+msgstr[0] "Identify %s file"
+msgstr[1] "Identify %s files"
+
+#. Translators: postęp, np. "Rozpoznawanie plików: 5 z 12".
+#: client-gtk/ui_text.c:749
+#, c-format
+msgid "Rozpoznawanie plików: %s z %s"
+msgstr "Identifying files: %s of %s"
+
+#: client-gtk/ui_text.c:758
+msgid "Nie udało się rozpoznać żadnego pliku"
+msgstr "No files could be identified"
+
+#: client-gtk/ui_text.c:759
+#, c-format
+msgid "Propozycja tagów czeka na sprawdzenie: %s plik"
+msgid_plural "Propozycje tagów czekają na sprawdzenie: %s plików"
+msgstr[0] "Suggested tags are ready for review: %s file"
+msgstr[1] "Suggested tags are ready for review: %s files"
+
+#: client-gtk/ui_text.c:768
+msgid "Brak połączenia z siecią. Gotowe propozycje zostały zachowane."
+msgstr "No network connection. The suggestions found so far have been kept."
+
+#: client-gtk/ui_text.c:770
+msgid "Serwer jest przeciążony. Spróbuj ponownie za kilka minut."
+msgstr "The server is overloaded. Try again in a few minutes."
+
+#: client-gtk/ui_text.c:772
+msgid "AcoustID odrzucił klucz aplikacji."
+msgstr "AcoustID rejected the application key."
+
+#: client-gtk/ui_text.c:774
+msgid "Rozpoznawanie wymaga poprawnego klucza AcoustID."
+msgstr "Identifying files needs a valid AcoustID key."
+
+#: client-gtk/ui_text.c:776
+msgid "Nie udało się zapisać propozycji w bibliotece."
+msgstr "Couldn't save the suggestions in the library."
+
+#: client-gtk/ui_text.c:778
+msgid "Rozpoznawanie przerwane."
+msgstr "Identifying stopped."
+
+#: client-gtk/ui_text.c:783
+msgid "Rozpoznawanie zakończone."
+msgstr "Identifying finished."
+
+#: client-gtk/ui_text.c:788
+msgid ""
+"Do AcoustID trafia odcisk dźwięku i długość utworu, a do MusicBrainz i Cover "
+"Art Archive identyfikatory z odpowiedzi. Nazwy plików zostają na tym "
+"komputerze."
+msgstr ""
+"AcoustID receives the audio fingerprint and duration of the track; "
+"MusicBrainz and Cover Art Archive receive the identifiers from its reply. "
+"File names stay on this computer."
+
+#. Translators: pewność propozycji tagów.
+#: client-gtk/ui_text.c:795
+msgid "●●● wysoka"
+msgstr "●●● high"
+
+#: client-gtk/ui_text.c:796
+msgid "●●○ średnia"
+msgstr "●●○ medium"
+
+#: client-gtk/ui_text.c:797
+msgid "●○○ niska"
+msgstr "●○○ low"
+
+#: client-gtk/ui_text.c:803
+msgid "z nazwy pliku"
+msgstr "from the file name"
+
+#: client-gtk/ui_text.c:805
+msgid "poprawione"
+msgstr "edited"
+
+#: client-gtk/ui_text.c:805
+msgid "zapamiętano"
+msgstr "saved"
+
+#: client-gtk/ui_text.c:822
+#, c-format
+msgid "Cofnięto decyzję dla %s pliku."
+msgid_plural "Cofnięto decyzję dla %s plików."
+msgstr[0] "Undid the decision for %s file."
+msgstr[1] "Undid the decision for %s files."
+
+#: client-gtk/ui_text.c:826
+#, c-format
+msgid ""
+"Pominięto %s plik, bo zmienił się od rozpoznania albo jest tylko w chmurze."
+msgid_plural ""
+"Pominięto %s plików, bo zmieniły się od rozpoznania albo są tylko w chmurze."
+msgstr[0] ""
+"Skipped %s file because it changed since it was identified or is only in the "
+"cloud."
+msgstr[1] ""
+"Skipped %s files because they changed since they were identified or are only "
+"in the cloud."
+
+#: client-gtk/ui_text.c:837
+msgid "Zapamiętano poprawki."
+msgstr "Changes saved."
+
+#: client-gtk/ui_text.c:844
+#, c-format
+msgid "Tagi zostaną zapisane w %s pliku."
+msgid_plural "Tagi zostaną zapisane w %s plikach."
+msgstr[0] "Tags will be written to %s file."
+msgstr[1] "Tags will be written to %s files."
+
+#: client-gtk/ui_text.c:846
+#, c-format
+msgid "Tagi %s pliku trafią tylko do biblioteki, plik się nie zmieni."
+msgid_plural ""
+"Tagi %s plików trafią tylko do biblioteki, pliki się nie zmienią."
+msgstr[0] ""
+"Tags for %s file will go to the library only; the file won't change."
+msgstr[1] ""
+"Tags for %s files will go to the library only; the files won't change."
+
+#: client-gtk/ui_text.c:857
+#, c-format
+msgid "Cofanie tagów: %s z %s"
+msgstr "Undoing tags: %s of %s"
+
+#: client-gtk/ui_text.c:857
+#, c-format
+msgid "Zapisywanie tagów: %s z %s"
+msgstr "Writing tags: %s of %s"
+
+#: client-gtk/ui_text.c:868
+msgid "plik zmienił się od zapisu"
+msgstr "the file changed since it was written"
+
+#: client-gtk/ui_text.c:868
+msgid "plik zmienił się od rozpoznania"
+msgstr "the file changed since it was identified"
+
+#: client-gtk/ui_text.c:870
+msgid "plik ma już tagi"
+msgstr "the file already has tags"
+
+#: client-gtk/ui_text.c:872
+msgid "plik jest używany"
+msgstr "the file is in use"
+
+#: client-gtk/ui_text.c:874
+msgid "plik tylko do odczytu"
+msgstr "the file is read-only"
+
+#: client-gtk/ui_text.c:876
+msgid "plik tylko w chmurze"
+msgstr "the file is only in the cloud"
+
+#: client-gtk/ui_text.c:878
+msgid "plik ma twarde dowiązania"
+msgstr "the file has hard links"
+
+#: client-gtk/ui_text.c:880
+msgid "za mało miejsca na dysku"
+msgstr "not enough disk space"
+
+#: client-gtk/ui_text.c:882
+msgid "nieobsługiwana budowa pliku"
+msgstr "unsupported file structure"
+
+#: client-gtk/ui_text.c:884
+msgid "kopia nie przeszła kontroli"
+msgstr "the copy failed verification"
+
+#: client-gtk/ui_text.c:890
+msgid "błąd dysku"
+msgstr "disk error"
+
+#. Translators: %s to powód, np. "plik ma już tagi".
+#: client-gtk/ui_text.c:897
+#, c-format
+msgid "Pominięto: %s"
+msgstr "Skipped: %s"
+
+#: client-gtk/ui_text.c:898
+msgid "Czeka, bo plik jest używany"
+msgstr "Waiting because the file is in use"
+
+#: client-gtk/ui_text.c:899
+msgid "Czeka na zapis"
+msgstr "Waiting to be written"
+
+#: client-gtk/ui_text.c:907
+#, c-format
+msgid "Cofnięto tagowanie %s pliku."
+msgid_plural "Cofnięto tagowanie %s plików."
+msgstr[0] "Undid tagging of %s file."
+msgstr[1] "Undid tagging of %s files."
+
+#: client-gtk/ui_text.c:911
+#, c-format
+msgid "Zapisano tagi w %s pliku."
+msgid_plural "Zapisano tagi w %s plikach."
+msgstr[0] "Wrote tags to %s file."
+msgstr[1] "Wrote tags to %s files."
+
+#: client-gtk/ui_text.c:915
+#, c-format
+msgid "Tagi %s pliku są tylko w bibliotece."
+msgid_plural "Tagi %s plików są tylko w bibliotece."
+msgstr[0] "Tags for %s file are in the library only."
+msgstr[1] "Tags for %s files are in the library only."
+
+#: client-gtk/ui_text.c:921
+#, c-format
+msgid "%s plik jest używany i poczeka, aż się zwolni."
+msgid_plural "%s plików jest używanych i poczeka, aż się zwolnią."
+msgstr[0] "%s file is in use and will wait until it's free."
+msgstr[1] "%s files are in use and will wait until they're free."
+
+#: client-gtk/ui_text.c:927
+#, c-format
+msgid "Pominięto %s plik"
+msgid_plural "Pominięto %s plików"
+msgstr[0] "Skipped %s file"
+msgstr[1] "Skipped %s files"
+
+#: client-gtk/ui_text.c:933
+#, c-format
+msgid "%s, najczęściej: %s."
+msgstr "%s, most often because: %s."
+
+#: client-gtk/ui_text.c:937
+msgid "Wycofano pliki, które czekały na zapis."
+msgstr "Withdrew the files that were waiting to be written."
+
+#: client-gtk/ui_text.c:938
+msgid "Zapis tagów przerwany."
+msgstr "Writing tags stopped."
+
+#. Translators: dzień, miesiąc (liczbą), rok, godzina, minuta.
+#: client-gtk/ui_text.c:949
+#, c-format
+msgctxt "data i godzina"
+msgid "%d.%02d.%d, %02d:%02d"
+msgstr "%3$d-%2$02d-%1$02d, %4$02d:%5$02d"
+
+#: client-gtk/window.c:854
+msgid "Grającego utworu nie ma w bibliotece"
+msgstr "The playing track is not in the library"
+
+#. Translators: tytuł okna wyboru plików M3U.
+#: client-gtk/window.c:1317
+msgid "Importuj playlistę"
+msgstr "Import playlist"
+
+#: client-gtk/window.c:1351
+msgid "Ten folder nie leży na dysku tego komputera."
+msgstr "This folder is not on this computer's disk."
+
+#: client-gtk/window.c:1367
+msgid "Wybierz folder z muzyką"
+msgstr "Choose a music folder"
+
+#: client-gtk/window.c:1368
+msgid "Dodaj folder"
+msgstr "Add folder"
+
+#: client-gtk/window.c:1411
+msgid "Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8."
+msgstr "Drop a folder with music or an .m3u or .m3u8 playlist file."
+
+#: client-gtk/window.c:1581
+msgid "Kolejka zmieniła się — spróbuj jeszcze raz"
+msgstr "The queue has changed. Try again."
+
+#: client-gtk/window.c:2433 client-gtk/data/window.ui:358
+msgid "Łączę z apollond…"
+msgstr "Connecting to apollond…"
+
+#. Translators: %s to przyczyna, np. „apollond nie działa”.
+#: client-gtk/window.c:2443
+#, c-format
+msgid "Brak połączenia z apollond (%s) — ponawiam"
+msgstr "No connection to apollond (%s). Retrying"
+
+#. Translators: %s to przyczyna, %d — liczba sekund do następnej próby.
+#: client-gtk/window.c:2446
+#, c-format
+msgid "Brak połączenia z apollond (%s) — ponawiam za %d s"
+msgstr "No connection to apollond (%s). Retrying in %d s"
+
+#: client-gtk/data/album_view.ui:97
+msgid "ALBUM"
+msgstr "ALBUM"
+
+#: client-gtk/data/album_view.ui:204 client-gtk/data/playlist_view.ui:239
+msgid "Losowo"
+msgstr "Shuffle"
+
+#: client-gtk/data/album_view.ui:287
+msgid "Utwory albumu"
+msgstr "Album tracks"
+
+#: client-gtk/data/albums_view.ui:61
+msgid "Sortowanie albumów"
+msgstr "Sort albums"
+
+#: client-gtk/data/albums_view.ui:86 client-gtk/data/home_view.ui:89
+msgid "Ostatnio dodane"
+msgstr "Recently added"
+
+#: client-gtk/data/albums_view.ui:118 client-gtk/data/artists_view.ui:114
+#: client-gtk/data/home_view.ui:266 client-gtk/data/tracks_view.ui:94
+msgid "Twoja biblioteka jest pusta"
+msgstr "Your library is empty"
+
+#: client-gtk/data/albums_view.ui:119 client-gtk/data/home_view.ui:267
+msgid ""
+"Wskaż folder z muzyką. apollon przeskanuje go i pokaże albumy, wykonawców i "
+"okładki. Pliki zostają tam, gdzie są."
+msgstr ""
+"Choose a folder with music. apollon will scan it and show your albums, "
+"artists and covers. The files stay where they are."
+
+#: client-gtk/data/albums_view.ui:141 client-gtk/data/artists_view.ui:138
+#: client-gtk/data/home_view.ui:289 client-gtk/data/tracks_view.ui:118
+msgid "Dodaj folder z muzyką"
+msgstr "Add music folder"
+
+#: client-gtk/data/albums_view.ui:150 client-gtk/data/home_view.ui:298
+msgid "Możesz też przeciągnąć folder do tego okna."
+msgstr "You can also drag a folder onto this window."
+
+#: client-gtk/data/artists_view.ui:50
+msgid "Sortowanie wykonawców"
+msgstr "Sort artists"
+
+#: client-gtk/data/artists_view.ui:57
+msgid "A–Z"
+msgstr "A–Z"
+
+#: client-gtk/data/artists_view.ui:63
+msgid "Najczęściej słuchani"
+msgstr "Most played"
+
+#: client-gtk/data/artists_view.ui:69
+msgid "Liczba albumów"
+msgstr "Number of albums"
+
+#: client-gtk/data/artists_view.ui:115
+msgid "Wykonawcy pojawią się tu po dodaniu folderu z muzyką."
+msgstr "Artists will appear here once you add a music folder."
+
+#: client-gtk/data/home_view.ui:69
+msgid "Wróć do"
+msgstr "Jump back in"
+
+#: client-gtk/data/home_view.ui:116
+msgid "Twój tydzień"
+msgstr "Your week"
+
+#: client-gtk/data/home_view.ui:127
+msgid "Zobacz statystyki"
+msgstr "See stats"
+
+#: client-gtk/data/home_view.ui:191
+msgid "Dawno niesłuchane"
+msgstr "Not played in a while"
+
+#: client-gtk/data/home_view.ui:218 client-gtk/data/home_view.ui:241
+msgid "Polubione ostatnio"
+msgstr "Recently liked"
+
+#: client-gtk/data/home_view.ui:229 client-gtk/data/search_view.ui:162
+msgid "Pokaż wszystkie"
+msgstr "Show all"
+
+#: client-gtk/data/lyrics_view.ui:13
+msgid "Zapisz jako .lrc obok utworu"
+msgstr "Save as .lrc next to the track"
+
+#: client-gtk/data/lyrics_view.ui:29 client-gtk/data/now_view.ui:75
+msgid "Tekst"
+msgstr "Lyrics"
+
+#: client-gtk/data/lyrics_view.ui:47
+msgid "−0,5 s"
+msgstr "−0.5 s"
+
+#: client-gtk/data/lyrics_view.ui:48
+msgid "Tekst wcześniej o 0,5 s ([)"
+msgstr "Lyrics 0.5 s earlier ([)"
+
+#: client-gtk/data/lyrics_view.ui:50
+msgid "Tekst wcześniej o 0,5 s"
+msgstr "Lyrics 0.5 s earlier"
+
+#: client-gtk/data/lyrics_view.ui:59
+msgid "Przesunięcie tekstu w tym utworze"
+msgstr "Lyrics offset for this track"
+
+#: client-gtk/data/lyrics_view.ui:67
+msgid "+0,5 s"
+msgstr "+0.5 s"
+
+#: client-gtk/data/lyrics_view.ui:68
+msgid "Tekst później o 0,5 s (])"
+msgstr "Lyrics 0.5 s later (])"
+
+#: client-gtk/data/lyrics_view.ui:70
+msgid "Tekst później o 0,5 s"
+msgstr "Lyrics 0.5 s later"
+
+#: client-gtk/data/lyrics_view.ui:87
+msgid "Więcej działań z tekstem"
+msgstr "More lyrics actions"
+
+#: client-gtk/data/lyrics_view.ui:124
+msgid "Wczytuję tekst…"
+msgstr "Loading lyrics…"
+
+#: client-gtk/data/lyrics_view.ui:194 client-gtk/data/player_bar.ui:314
+#: client-gtk/data/player_bar.ui:317
+msgid "Tekst utworu"
+msgstr "Track lyrics"
+
+#: client-gtk/data/lyrics_view.ui:208
+msgid "Wróć do bieżącej linii"
+msgstr "Back to the current line"
+
+#: client-gtk/data/lyrics_view.ui:227
+msgid "Tekst: LRCLIB"
+msgstr "Lyrics: LRCLIB"
+
+#: client-gtk/data/mini_window.ui:12
+msgid "apollon — miniodtwarzacz"
+msgstr "apollon — mini player"
+
+#: client-gtk/data/mini_window.ui:140 client-gtk/data/now_view.ui:307
+#: client-gtk/data/player_bar.ui:159
+msgid "Poprzedni (Ctrl+←)"
+msgstr "Previous (Ctrl+←)"
+
+#: client-gtk/data/mini_window.ui:143 client-gtk/data/now_view.ui:310
+#: client-gtk/data/player_bar.ui:162 client-gtk/jump_model.c:148
+#: client-gtk/taskbar_logic.c:15
+msgid "Poprzedni"
+msgstr "Previous"
+
+#: client-gtk/data/mini_window.ui:167 client-gtk/data/now_view.ui:334
+#: client-gtk/data/player_bar.ui:185
+msgid "Następny (Ctrl+→)"
+msgstr "Next (Ctrl+→)"
+
+#: client-gtk/data/mini_window.ui:170 client-gtk/data/now_view.ui:337
+#: client-gtk/data/player_bar.ui:188 client-gtk/jump_model.c:147
+#: client-gtk/taskbar_logic.c:17
+msgid "Następny"
+msgstr "Next"
+
+#: client-gtk/data/mini_window.ui:209 client-gtk/data/now_view.ui:253
+#: client-gtk/data/player_bar.ui:236
+msgid "Pozycja w utworze"
+msgstr "Position in the track"
+
+#: client-gtk/data/mini_window.ui:248 client-gtk/data/mini_window.ui:250
+msgid "Zawsze na wierzchu"
+msgstr "Always on top"
+
+#: client-gtk/data/mini_window.ui:261
+msgid "Otwórz pełne okno (Ctrl+M)"
+msgstr "Open full window (Ctrl+M)"
+
+#: client-gtk/data/mini_window.ui:263
+msgid "Otwórz pełne okno"
+msgstr "Open full window"
+
+#: client-gtk/data/now_view.ui:29
+msgid "Zwiń (Esc)"
+msgstr "Collapse (Esc)"
+
+#: client-gtk/data/now_view.ui:37
+msgid "Zwiń"
+msgstr "Collapse"
+
+#: client-gtk/data/now_view.ui:64 client-gtk/data/player_bar.ui:332
+#: client-gtk/data/settings_dialog.ui:319 client-gtk/data/window.ui:417
+msgid "Kolejka"
+msgstr "Queue"
+
+#: client-gtk/data/now_view.ui:71
+msgid "Pokaż albo ukryj tekst utworu"
+msgstr "Show or hide lyrics"
+
+#: client-gtk/data/now_view.ui:183 client-gtk/data/player_bar.ui:99
+msgid "Pokaż album"
+msgstr "Show album"
+
+#: client-gtk/data/now_view.ui:396 client-gtk/data/player_bar.ui:288
+msgid "Głośność"
+msgstr "Volume"
+
+#: client-gtk/data/player_bar.ui:22
+msgid "Nic nie gra — wybierz album, żeby zacząć"
+msgstr "Nothing is playing. Pick an album to start"
+
+#: client-gtk/data/player_bar.ui:36
+msgid "Brak połączenia z apollond — sterowanie niedostępne"
+msgstr "No connection to apollond. Controls are unavailable"
+
+#: client-gtk/data/player_bar.ui:300
+msgid "Miniodtwarzacz (Ctrl+M)"
+msgstr "Mini player (Ctrl+M)"
+
+#: client-gtk/data/player_bar.ui:303 client-gtk/jump_model.c:149
+msgid "Miniodtwarzacz"
+msgstr "Mini player"
+
+#: client-gtk/data/player_bar.ui:328
+msgid "Kolejka (Ctrl+Q)"
+msgstr "Queue (Ctrl+Q)"
+
+#: client-gtk/data/playlist_view.ui:15
+msgid "Zmień nazwę"
+msgstr "Rename"
+
+#: client-gtk/data/playlist_view.ui:19
+msgid "Zmień okładkę…"
+msgstr "Change cover…"
+
+#: client-gtk/data/playlist_view.ui:23
+msgid "Usuń własną okładkę"
+msgstr "Remove custom cover"
+
+#: client-gtk/data/playlist_view.ui:27
+msgid "Usuń playlistę"
+msgstr "Delete playlist"
+
+#: client-gtk/data/playlist_view.ui:69 client-gtk/data/playlists_view.ui:26
+#: client-gtk/data/playlists_view.ui:85 client-gtk/data/search_view.ui:240
+#: client-gtk/data/window.ui:243 client-gtk/data/window.ui:556
+#: client-gtk/data/window.ui:561
+msgid "Playlisty"
+msgstr "Playlists"
+
+#: client-gtk/data/playlist_view.ui:90
+msgid "Zmień okładkę playlisty"
+msgstr "Change playlist cover"
+
+#: client-gtk/data/playlist_view.ui:128
+msgid "Zmień okładkę"
+msgstr "Change cover"
+
+#: client-gtk/data/playlist_view.ui:149
+msgid "PLAYLISTA"
+msgstr "PLAYLIST"
+
+#: client-gtk/data/playlist_view.ui:159
+msgid "Kliknij, żeby zmienić nazwę"
+msgstr "Click to rename"
+
+#: client-gtk/data/playlist_view.ui:161
+msgid "Nazwa playlisty"
+msgstr "Playlist name"
+
+#: client-gtk/data/playlist_view.ui:361
+msgid "Pozycje playlisty"
+msgstr "Playlist tracks"
+
+#: client-gtk/data/playlist_view.ui:379
+msgid "Ta playlista jest pusta"
+msgstr "This playlist is empty"
+
+#: client-gtk/data/playlist_view.ui:380
+msgid ""
+"Dodaj utwory z menu „…” przy utworze albo albumie, albo przeciągnij je na "
+"playlistę w panelu."
+msgstr ""
+"Add tracks from the “…” menu of a track or album, or drag them onto the "
+"playlist in the sidebar."
+
+#: client-gtk/data/playlists_view.ui:101
+msgid "Nie masz jeszcze playlist"
+msgstr "You don't have any playlists yet"
+
+#: client-gtk/data/playlists_view.ui:102
+msgid "Utwórz playlistę i ułóż w niej utwory po swojemu."
+msgstr "Create a playlist and arrange the tracks your way."
+
+#: client-gtk/data/queue_panel.ui:15
+msgid "Teraz"
+msgstr "Now"
+
+#: client-gtk/data/queue_panel.ui:102
+msgid "Wyczyść"
+msgstr "Clear"
+
+#: client-gtk/data/queue_panel.ui:103
+msgid "Usuń wszystko za bieżącym utworem"
+msgstr "Remove everything after the current track"
+
+#: client-gtk/data/queue_panel.ui:127
+msgid "Dalej w kolejce"
+msgstr "Up next in the queue"
+
+#: client-gtk/data/search_view.ui:45 client-gtk/data/window.ui:576
+msgid "Wyniki"
+msgstr "Results"
+
+#: client-gtk/data/search_view.ui:68
+msgid "Najlepszy wynik"
+msgstr "Top result"
+
+#: client-gtk/data/search_view.ui:294
+msgid "Wszystkie wyniki"
+msgstr "All results"
+
+#: client-gtk/data/search_view.ui:321
+msgid "Wszystkie znalezione utwory"
+msgstr "All tracks found"
+
+#: client-gtk/data/settings_dialog.ui:18
+msgid "Wygląd"
+msgstr "Appearance"
+
+#: client-gtk/data/settings_dialog.ui:22 client-gtk/data/settings_dialog.ui:31
+msgid "Motyw"
+msgstr "Theme"
+
+#: client-gtk/data/settings_dialog.ui:23
+msgid "Automatyczny idzie za trybem jasnym i ciemnym systemu."
+msgstr "Automatic follows the system's light or dark mode."
+
+#: client-gtk/data/settings_dialog.ui:44
+msgid "Własne motywy"
+msgstr "Custom themes"
+
+#: client-gtk/data/settings_dialog.ui:45
+msgid "Pliki .css z tego folderu pojawiają się na liście od razu."
+msgstr ".css files from this folder appear in the list right away."
+
+#: client-gtk/data/settings_dialog.ui:48
+msgid "Otwórz folder motywów"
+msgstr "Open themes folder"
+
+#: client-gtk/data/settings_dialog.ui:60
+msgid "Język"
+msgstr "Language"
+
+#: client-gtk/data/settings_dialog.ui:67
+msgid "Kolory i ruch"
+msgstr "Colors and motion"
+
+#: client-gtk/data/settings_dialog.ui:70
+msgid "Kolory z okładki"
+msgstr "Colors from the cover"
+
+#: client-gtk/data/settings_dialog.ui:71
+msgid "Akcent i poświata z okładki grającego albumu."
+msgstr "Accent and glow from the cover of the playing album."
+
+#: client-gtk/data/settings_dialog.ui:76
+msgid "Ogranicz animacje"
+msgstr "Reduce motion"
+
+#: client-gtk/data/settings_dialog.ui:77
+msgid "Zatrzymuje ruch w oknie i przejścia."
+msgstr "Stops movement in the window and transitions."
+
+#: client-gtk/data/settings_dialog.ui:81
+msgid "Jak w systemie"
+msgstr "Same as system"
+
+#: client-gtk/data/settings_dialog.ui:82
+msgid "Tak"
+msgstr "Yes"
+
+#: client-gtk/data/settings_dialog.ui:83
+msgid "Nie"
+msgstr "No"
+
+#: client-gtk/data/settings_dialog.ui:91
+msgid "Widok startowy"
+msgstr "Start view"
+
+#: client-gtk/data/settings_dialog.ui:92
+msgid "Co widać po uruchomieniu programu."
+msgstr "What you see when the program starts."
+
+#: client-gtk/data/settings_dialog.ui:96 client-gtk/data/window.ui:147
+#: client-gtk/data/window.ui:490 client-gtk/data/window.ui:495
+msgid "Start"
+msgstr "Home"
+
+#: client-gtk/data/settings_dialog.ui:97
+msgid "Ostatnio otwarty"
+msgstr "Last opened"
+
+#: client-gtk/data/settings_dialog.ui:105
+msgid "Pokazuj postęp na pasku zadań"
+msgstr "Show progress on the taskbar"
+
+#: client-gtk/data/settings_dialog.ui:106
+msgid "Pasek na ikonie: zielony, gdy muzyka gra, żółty podczas pauzy."
+msgstr "A bar on the icon: green while music plays, yellow when paused."
+
+#: client-gtk/data/settings_dialog.ui:116
+msgid "Biblioteka"
+msgstr "Library"
+
+#: client-gtk/data/settings_dialog.ui:120
+msgid "Foldery z muzyką"
+msgstr "Music folders"
+
+#: client-gtk/data/settings_dialog.ui:123
+msgid "Dodaj folder…"
+msgstr "Add folder…"
+
+#: client-gtk/data/settings_dialog.ui:133
+msgid "Szukaj zmian w folderach"
+msgstr "Look for changes in folders"
+
+#: client-gtk/data/settings_dialog.ui:134
+msgid "Dodaje nowe pliki i usuwa z biblioteki te, których już nie ma."
+msgstr ""
+"Adds new files and removes from the library those that no longer exist."
+
+#: client-gtk/data/settings_dialog.ui:137
+msgid "Skanuj teraz"
+msgstr "Scan now"
+
+#: client-gtk/data/settings_dialog.ui:153
+msgid "Odświeżanie biblioteki"
+msgstr "Library updates"
+
+#: client-gtk/data/settings_dialog.ui:154
+msgid "Na dyskach sieciowych i USB system może nie zgłaszać zmian od razu."
+msgstr ""
+"On network and USB drives, the system may not report changes right away."
+
+#: client-gtk/data/settings_dialog.ui:158
+msgid "Od razu po zmianie plików"
+msgstr "Right away"
+
+#: client-gtk/data/settings_dialog.ui:159
+msgid "Co pewien czas"
+msgstr "At intervals"
+
+#: client-gtk/data/settings_dialog.ui:160
+msgid "Tylko ręcznie"
+msgstr "Only manually"
+
+#: client-gtk/data/settings_dialog.ui:168
+msgid "Odstęp (minuty)"
+msgstr "Interval (minutes)"
+
+#: client-gtk/data/settings_dialog.ui:169
+msgid "Od 15 minut do doby."
+msgstr "From 15 minutes to a day."
+
+#: client-gtk/data/settings_dialog.ui:185 client-gtk/data/proposals_dialog.ui:7
+#: client-gtk/data/proposals_dialog.ui:19
+msgid "Pliki bez tagów"
+msgstr "Files without tags"
+
+#: client-gtk/data/settings_dialog.ui:188
+msgid "Pytaj o rozpoznawanie plików bez tagów"
+msgstr "Ask about identifying files without tags"
+
+#: client-gtk/data/settings_dialog.ui:189
+msgid "Dotyczy plików, które nie mają ani wykonawcy, ani tytułu."
+msgstr "Applies to files that have neither an artist nor a title."
+
+#: client-gtk/data/settings_dialog.ui:196 client-gtk/untagged_bar.c:51
+msgid "Przejrzyj"
+msgstr "Review"
+
+#: client-gtk/data/settings_dialog.ui:205
+msgid "Zapisuj tagi do plików"
+msgstr "Write tags to files"
+
+#: client-gtk/data/settings_dialog.ui:206
+msgid ""
+"Po Twojej zgodzie w oknie przeglądu. Wyłączone: tagi trafiają tylko do "
+"biblioteki."
+msgstr ""
+"After you approve them in the review window. When off, tags go to the "
+"library only."
+
+#: client-gtk/data/settings_dialog.ui:211
+msgid "Cofnij ostatnie tagowanie"
+msgstr "Undo last tagging"
+
+#: client-gtk/data/settings_dialog.ui:223
+msgid "Klucz AcoustID"
+msgstr "AcoustID key"
+
+#: client-gtk/data/settings_dialog.ui:226
+msgid "Zdobądź klucz"
+msgstr "Get a key"
+
+#: client-gtk/data/settings_dialog.ui:242
+msgid "Wklej klucz AcoustID"
+msgstr "Paste your AcoustID key"
+
+#: client-gtk/data/settings_dialog.ui:257
+msgid "Dźwięk"
+msgstr "Sound"
+
+#: client-gtk/data/settings_dialog.ui:260
+msgid "Urządzenie wyjściowe"
+msgstr "Output device"
+
+#: client-gtk/data/settings_dialog.ui:267
+msgid "Wyrównywanie głośności"
+msgstr "Volume normalization"
+
+#: client-gtk/data/settings_dialog.ui:268
+msgid "Na podstawie tagów ReplayGain w plikach."
+msgstr "Based on ReplayGain tags in the files."
+
+#: client-gtk/data/settings_dialog.ui:271
+msgid "Tryb"
+msgstr "Mode"
+
+#: client-gtk/data/settings_dialog.ui:272
+msgid ""
+"Automatyczny wyrównuje całe albumy, gdy grają w całości, a w mieszanej "
+"kolejce pojedyncze utwory."
+msgstr ""
+"Automatic normalizes whole albums when they play in full, and single tracks "
+"in a mixed queue."
+
+#: client-gtk/data/settings_dialog.ui:276
+msgid "Wyłączone"
+msgstr "Off"
+
+#: client-gtk/data/settings_dialog.ui:287
+msgid "Przedwzmocnienie (dB)"
+msgstr "Preamp (dB)"
+
+#: client-gtk/data/settings_dialog.ui:288
+msgid ""
+"Dodawane do wartości z tagów. Głośność nigdy nie rośnie ponad próg "
+"przesterowania."
+msgstr ""
+"Added to the value from tags. The volume never goes above the clipping point."
+
+#: client-gtk/data/settings_dialog.ui:302
+msgid "Pliki bez tagów (dB)"
+msgstr "Files without tags (dB)"
+
+#: client-gtk/data/settings_dialog.ui:303
+msgid "Bez znanego poziomu szczytowego utwór można tylko ściszyć."
+msgstr "Without a known peak level, a track can only be made quieter."
+
+#: client-gtk/data/settings_dialog.ui:322
+msgid "Przycisk „Poprzedni” zaczyna utwór od początku"
+msgstr "The Previous button restarts the track"
+
+#: client-gtk/data/settings_dialog.ui:323
+msgid "Przed tym czasem przechodzi do poprzedniego utworu."
+msgstr "Before that, it goes to the previous track."
+
+#: client-gtk/data/settings_dialog.ui:327
+msgid "Nigdy"
+msgstr "Never"
+
+#: client-gtk/data/settings_dialog.ui:328
+msgid "Po 3 sekundach"
+msgstr "After 3 seconds"
+
+#: client-gtk/data/settings_dialog.ui:329
+msgid "Po 5 sekundach"
+msgstr "After 5 seconds"
+
+#: client-gtk/data/settings_dialog.ui:337
+msgid "Pamiętaj kolejkę"
+msgstr "Remember the queue"
+
+#: client-gtk/data/settings_dialog.ui:338
+msgid "Po ponownym uruchomieniu wraca ta sama kolejka i miejsce w utworze."
+msgstr "After a restart, the same queue and position in the track come back."
+
+#: client-gtk/data/settings_dialog.ui:348
+msgid "Przycisk w „Teraz odtwarzane”"
+msgstr "Button in Now playing"
+
+#: client-gtk/data/settings_dialog.ui:349
+msgid "Bez niego wyłącznik otwiera Ctrl+T."
+msgstr "Without it, Ctrl+T opens the timer."
+
+#: client-gtk/data/settings_dialog.ui:354
+msgid "Po wyłączniku zamknij apollona"
+msgstr "Quit apollon after the timer"
+
+#: client-gtk/data/settings_dialog.ui:355
+msgid "Gdy wyłącznik zatrzyma muzykę, apollon się zakończy."
+msgstr "When the timer stops the music, apollon will quit."
+
+#: client-gtk/data/settings_dialog.ui:362
+msgid "Teksty"
+msgstr "Lyrics"
+
+#: client-gtk/data/settings_dialog.ui:365
+msgid "Automatycznie pobieraj brakujące teksty"
+msgstr "Download missing lyrics automatically"
+
+#: client-gtk/data/settings_dialog.ui:366
+msgid ""
+"Do lrclib.net trafiają wykonawca, tytuł, album i czas trwania granego "
+"utworu, gdy nie ma on tekstu. Serwer widzi też Twój adres IP."
+msgstr ""
+"The artist, title, album and duration of the playing track are sent to "
+"lrclib.net when it has no lyrics. The server also sees your IP address."
+
+#: client-gtk/data/settings_dialog.ui:371
+msgid "Zapisuj pobrane teksty jako .lrc obok utworu"
+msgstr "Save downloaded lyrics as .lrc next to the track"
+
+#: client-gtk/data/settings_dialog.ui:372
+msgid ""
+"Pliki trafiają do folderów z muzyką. Istniejący plik .lrc nigdy nie jest "
+"nadpisywany."
+msgstr ""
+"The files go to your music folders. An existing .lrc file is never "
+"overwritten."
+
+#: client-gtk/data/settings_dialog.ui:382
+msgid "Powiadomienia"
+msgstr "Notifications"
+
+#: client-gtk/data/settings_dialog.ui:388
+msgid "Pokazuj, co gra"
+msgstr "Show what's playing"
+
+#: client-gtk/data/settings_dialog.ui:389
+msgid "Gdy utwór zmieni się sam, a okno apollona nie jest aktywne."
+msgstr "When the track changes on its own and the apollon window isn't active."
+
+#: client-gtk/data/settings_dialog.ui:394
+msgid "Wygląd powiadomienia"
+msgstr "Notification preview"
+
+#: client-gtk/data/settings_dialog.ui:395
+msgid "Jeśli się nie pojawi, sprawdź powiadomienia w ustawieniach systemu."
+msgstr "If it doesn't appear, check notifications in the system settings."
+
+#: client-gtk/data/settings_dialog.ui:398
+msgid "Pokaż przykładowe"
+msgstr "Show a sample"
+
+#: client-gtk/data/settings_dialog.ui:411 client-gtk/shortcuts_window.c:17
+msgid "Skróty"
+msgstr "Shortcuts"
+
+#: client-gtk/data/settings_dialog.ui:418
+msgid "O programie"
+msgstr "About"
+
+#: client-gtk/data/settings_dialog.ui:424
+msgid "Wersja"
+msgstr "Version"
+
+#: client-gtk/data/settings_dialog.ui:429
+msgid "Autor, kod źródłowy i licencje"
+msgstr "Author, source code and licenses"
+
+#: client-gtk/data/sleep_popover.ui:43
+msgid "min"
+msgstr "min"
+
+#: client-gtk/data/sleep_popover.ui:58
+msgid "Własny czas"
+msgstr "Custom time"
+
+#: client-gtk/data/sleep_popover.ui:78
+msgid "Własny czas w minutach"
+msgstr "Custom time in minutes"
+
+#: client-gtk/data/sleep_popover.ui:84
+msgid "Ustaw"
+msgstr "Set"
+
+#: client-gtk/data/sleep_popover.ui:99 client-gtk/data/sleep_popover.ui:112
+msgid "Po tym utworze"
+msgstr "After this track"
+
+#: client-gtk/data/sleep_popover.ui:125 client-gtk/data/sleep_popover.ui:138
+msgid "Po tym albumie"
+msgstr "After this album"
+
+#: client-gtk/data/sleep_popover.ui:151 client-gtk/data/sleep_popover.ui:164
+msgid "Na końcu kolejki"
+msgstr "At the end of the queue"
+
+#: client-gtk/data/sleep_popover.ui:175
+msgid "Anuluj wyłącznik"
+msgstr "Cancel timer"
+
+#: client-gtk/data/stats_view.ui:48 client-gtk/data/window.ui:267
+#: client-gtk/data/window.ui:585 client-gtk/data/window.ui:590
+msgid "Statystyki"
+msgstr "Stats"
+
+#: client-gtk/data/stats_view.ui:75
+msgid "Okres statystyk"
+msgstr "Stats period"
+
+#: client-gtk/data/stats_view.ui:82
+msgid "Tydzień"
+msgstr "Week"
+
+#: client-gtk/data/stats_view.ui:88
+msgid "Miesiąc"
+msgstr "Month"
+
+#: client-gtk/data/stats_view.ui:114 client-gtk/data/stats_view.ui:118
+msgid "Poprzedni okres"
+msgstr "Previous period"
+
+#: client-gtk/data/stats_view.ui:138 client-gtk/data/stats_view.ui:142
+msgid "Następny okres"
+msgstr "Next period"
+
+#: client-gtk/data/stats_view.ui:247
+msgid "Dni z rzędu"
+msgstr "Days in a row"
+
+#: client-gtk/data/stats_view.ui:273 client-gtk/data/stats_view.ui:287
+msgid "Najczęściej słuchane utwory"
+msgstr "Most played tracks"
+
+#: client-gtk/data/stats_view.ui:304
+msgid "Najczęściej słuchane albumy"
+msgstr "Most played albums"
+
+#: client-gtk/data/stats_view.ui:325
+msgid "Najczęściej słuchani wykonawcy"
+msgstr "Most played artists"
+
+#: client-gtk/data/stats_view.ui:346
+msgid "Odkrycia"
+msgstr "Discoveries"
+
+#: client-gtk/data/stats_view.ui:369
+msgid "Utwory słuchane pierwszy raz"
+msgstr "Tracks played for the first time"
+
+#: client-gtk/data/stats_view.ui:408
+msgid "Za mało słuchania w tym okresie"
+msgstr "Not enough listening in this period"
+
+#: client-gtk/data/stats_view.ui:425
+msgid "Nie udało się odczytać statystyk"
+msgstr "Couldn't read the stats"
+
+#: client-gtk/data/tracks_view.ui:49
+msgid "Filtruj utwory"
+msgstr "Filter tracks"
+
+#: client-gtk/data/tracks_view.ui:95
+msgid "Utwory pojawią się tu po dodaniu folderu z muzyką."
+msgstr "Tracks will appear here once you add a music folder."
+
+#: client-gtk/data/tracks_view.ui:140
+msgid "Żaden utwór nie pasuje do filtra"
+msgstr "No tracks match the filter"
+
+#: client-gtk/data/window.ui:126
+msgid "Widoki"
+msgstr "Views"
+
+#: client-gtk/data/window.ui:284 client-gtk/data/window.ui:333
+msgid "Twoje playlisty"
+msgstr "Your playlists"
+
+#: client-gtk/data/window.ui:312 client-gtk/data/window.ui:314
+msgid "Importuj playlistę…"
+msgstr "Import playlist…"
+
+#: client-gtk/data/window.ui:384
+msgid "Ustawienia (Ctrl+,)"
+msgstr "Settings (Ctrl+,)"
+
+#: client-gtk/data/window.ui:427 client-gtk/data/window.ui:430
+msgid "Zamknij kolejkę"
+msgstr "Close queue"
+
+#: client-gtk/data/window.ui:457 client-gtk/data/window.ui:461
+msgid "Panel boczny"
+msgstr "Sidebar"
+
+#: client-gtk/data/window.ui:617
+msgid "apollond nie może wystartować"
+msgstr "apollond can't start"
+
+#: client-gtk/data/window.ui:620
+msgid "Szczegóły są w dzienniku demona:"
+msgstr "Details are in the daemon's log:"
+
+#: client-gtk/jump_model.c:146
+msgid "Odtwórz/Wstrzymaj"
+msgstr "Play/Pause"
+
+#: client-gtk/jump_model.c:153
+msgid "Ostatnio odtwarzane"
+msgstr "Recently played"
+
+#: client-gtk/untagged_bar.c:40 client-gtk/identify_flow.c:94
+msgid "Rozpoznaj"
+msgstr "Identify"
+
+#: client-gtk/untagged_bar.c:41
+msgid "Nie teraz"
+msgstr "Not now"
+
+#: client-gtk/untagged_bar.c:52 client-gtk/untagged_bar.c:57
+msgid "Zamknij"
+msgstr "Close"
+
+#: client-gtk/untagged_bar.c:56 client-gtk/identify_flow.c:89
+msgid "Otwórz ustawienia"
+msgstr "Open settings"
+
+#: client-gtk/identify_flow.c:58
+msgid "Tylko z nazw plików"
+msgstr "From file names only"
+
+#: client-gtk/identify_flow.c:80
+msgid "Brak klucza aplikacji AcoustID"
+msgstr "No AcoustID application key"
+
+#: client-gtk/identify_flow.c:81
+msgid ""
+"Bez niego apollon nie rozpozna plików po dźwięku. Może zaproponować tagi z "
+"nazw plików, bez łączenia się z siecią."
+msgstr ""
+"Without it, apollon can't identify files by sound. It can suggest tags from "
+"file names without going online."
+
+#: client-gtk/identify_flow.c:85
+msgid "Potrzebny klucz AcoustID"
+msgstr "AcoustID key needed"
+
+#: client-gtk/identify_flow.c:86
+msgid ""
+"Rozpoznawanie po dźwięku wymaga własnego, bezpłatnego klucza AcoustID. "
+"Wklejasz go raz, w ustawieniach. Bez klucza apollon może zaproponować tagi z "
+"nazw plików, bez łączenia się z siecią."
+msgstr ""
+"Identifying by sound needs your own free AcoustID key. You paste it once, in "
+"the settings. Without a key, apollon can suggest tags from file names "
+"without going online."
+
+#: client-gtk/identify_flow.c:93
+msgid ""
+"Wynik to propozycje do sprawdzenia. Bez Twojej zgody nic się nie zapisze."
+msgstr ""
+"The result is a list of suggestions to review. Nothing is saved without your "
+"approval."
+
+#: client-gtk/identify_flow.c:94
+msgid "Rozpoznać pliki przez internet?"
+msgstr "Identify files online?"
+
+#: client-gtk/proposals_dialog.c:111
+msgid "Bez albumu"
+msgstr "No album"
+
+#: client-gtk/proposals_dialog.c:111
+msgid "Nie rozpoznano"
+msgstr "Not identified"
+
+#: client-gtk/proposals_dialog.c:116
+#, c-format
+msgid "Zaznacz całą grupę: %s"
+msgstr "Select the whole group: %s"
+
+#: client-gtk/proposals_dialog.c:120
+#, c-format
+msgid "Edytuj wspólne pola: %s"
+msgstr "Edit shared fields: %s"
+
+#: client-gtk/proposals_dialog.c:139
+msgid "Brak propozycji"
+msgstr "No suggestion"
+
+#: client-gtk/proposals_dialog.c:160
+#, c-format
+msgid "Zaznacz: %s"
+msgstr "Select: %s"
+
+#: client-gtk/proposals_dialog.c:164
+#, c-format
+msgid "Edytuj: %s"
+msgstr "Edit: %s"
+
+#: client-gtk/proposals_dialog.c:276
+msgid "Edytuj"
+msgstr "Edit"
+
+#: client-gtk/proposals_dialog.c:353
+msgid "Po rozpoznaniu zobaczysz tu propozycje wykonawcy, albumu i tytułu."
+msgstr ""
+"After identifying, suggested artists, albums and titles will appear here."
+
+#: client-gtk/proposals_dialog.c:356
+msgid "Nie ma plików bez tagów"
+msgstr "No files without tags"
+
+#: client-gtk/proposals_dialog.c:358
+msgid "Każdy plik w bibliotece ma tytuł albo wykonawcę."
+msgstr "Every file in the library has a title or an artist."
+
+#: client-gtk/proposals_dialog.c:433
+msgid "Wspólne pola albumu"
+msgstr "Shared album fields"
+
+#: client-gtk/proposals_model.c:712
+msgid "Nie ma czego cofnąć"
+msgstr "Nothing to undo"
+
+#: client-gtk/proposals_model.c:737
+msgid "Nie ma plików do rozpoznania"
+msgstr "No files to identify"
+
+#: client-gtk/data/proposals_dialog.ui:85
+msgid "Propozycje tagów"
+msgstr "Suggested tags"
+
+#: client-gtk/data/proposals_dialog.ui:127
+msgid "Zastosuj zaznaczone"
+msgstr "Apply selected"
+
+#: client-gtk/data/proposals_dialog.ui:143
+msgid "Edycja propozycji"
+msgstr "Edit suggestion"
+
+#: client-gtk/data/proposals_dialog.ui:151
+msgid "Gotowe"
+msgstr "Done"
+
+#: client-gtk/data/proposals_dialog.ui:181
+msgid "Tytuł albumu"
+msgstr "Album title"
+
+#: client-gtk/data/proposals_dialog.ui:186
+msgid "Wykonawca albumu"
+msgstr "Album artist"
+
+#: client-gtk/data/proposals_dialog.ui:192
+#: client-gtk/data/proposals_dialog.ui:200
+msgid "0 = brak"
+msgstr "0 = none"
+
+#: client-gtk/data/proposals_dialog.ui:199
+msgid "Numeracja"
+msgstr "Numbering"
+
+#: client-gtk/data/proposals_dialog.ui:203
+msgid "Numer utworu"
+msgstr "Track number"
+
+#: client-gtk/data/proposals_dialog.ui:208
+msgid "Utworów na płycie"
+msgstr "Tracks on the disc"
+
+#: client-gtk/data/proposals_dialog.ui:213
+msgid "Numer płyty"
+msgstr "Disc number"
+
+#: client-gtk/data/proposals_dialog.ui:218
+msgid "Liczba płyt"
+msgstr "Number of discs"
+
+#: common/error_text.c:14
+msgid "biblioteka jest niedostępna — szczegóły są w dzienniku"
+msgstr "the library is unavailable; details are in the log"
+
+#: common/error_text.c:15
+msgid "nie udało się zapisać w bibliotece — szczegóły są w dzienniku"
+msgstr "couldn't save to the library; details are in the log"
+
+#: common/error_text.c:16
+msgid "kolejka jest pusta"
+msgstr "the queue is empty"
+
+#: common/error_text.c:17
+msgid "nic nie jest odtwarzane"
+msgstr "nothing is playing"
+
+#: common/error_text.c:18
+msgid "żadnego utworu z kolejki nie da się odtworzyć"
+msgstr "none of the tracks in the queue can be played"
+
+#: common/error_text.c:19
+msgid "nie da się zacząć odtwarzania — sprawdź urządzenie wyjściowe"
+msgstr "can't start playback; check the output device"
+
+#: common/error_text.c:20
+msgid "kolejka się zmieniła"
+msgstr "the queue has changed"
+
+#: common/error_text.c:21
+msgid "pozycja poza kolejką"
+msgstr "position outside the queue"
+
+#: common/error_text.c:22
+msgid "niepoprawna ścieżka pliku"
+msgstr "invalid file path"
+
+#: common/error_text.c:23
+msgid "niepoprawna ścieżka folderu"
+msgstr "invalid folder path"
+
+#: common/error_text.c:36
+msgid "teraz nie da się przewijać"
+msgstr "can't seek right now"
+
+#: common/error_text.c:37
+msgid "przewijanie się nie udało"
+msgstr "seeking failed"
+
+#: common/error_text.c:38
+msgid "głośność spoza zakresu 0–100"
+msgstr "volume out of range 0–100"
+
+#: common/error_text.c:44
+msgid "pozycja poza kolejką albo podana dwa razy"
+msgstr "position outside the queue or given twice"
+
+#: common/error_text.c:50
+msgid "nie ma takiego folderu"
+msgstr "no such folder"
+
+#: common/error_text.c:51
+msgid "folder pokrywa się z już dodanym"
+msgstr "the folder overlaps one already added"
+
+#: common/error_text.c:53
+msgid "tego folderu nie ma w bibliotece"
+msgstr "this folder is not in the library"
+
+#: common/error_text.c:61
+msgid "nie ma takiej playlisty albo nie da się odczytać obrazu"
+msgstr "no such playlist, or the image can't be read"
+
+#: common/error_text.c:63
+msgid "tego pliku nie da się wczytać jako obrazu"
+msgstr "this file can't be loaded as an image"
+
+#: common/error_text.c:64
+msgid "nie udało się zapisać okładki"
+msgstr "couldn't save the cover"
+
+#: common/error_text.c:66
+msgid "nie ma takiej playlisty albo pozycji"
+msgstr "no such playlist or item"
+
+#: common/error_text.c:68
+msgid "pusta nazwa albo pozycja poza playlistą"
+msgstr "empty name or position outside the playlist"
+
+#: common/error_text.c:77
+msgid "niepoprawna wartość ustawienia"
+msgstr "invalid setting value"
+
+#: common/error_text.c:78
+msgid "nie udało się zapisać ustawienia"
+msgstr "couldn't save the setting"
+
+#: common/error_text.c:79
+msgid "nie da się odczytać listy urządzeń"
+msgstr "can't read the list of devices"
+
+#: common/error_text.c:83
+msgid "za dużo szukań w LRCLIB naraz — spróbuj za chwilę"
+msgstr "too many LRCLIB searches at once; try again in a moment"
+
+#: common/error_text.c:84
+msgid "obok utworu jest już plik .lrc"
+msgstr "there is already an .lrc file next to the track"
+
+#: common/error_text.c:85
+msgid "ten utwór nie ma tekstu z LRCLIB"
+msgstr "this track has no lyrics from LRCLIB"
+
+#: common/error_text.c:86
+msgid "nie da się zapisać pliku .lrc"
+msgstr "can't save the .lrc file"
+
+#: common/error_text.c:87
+msgid "nic nie gra"
+msgstr "nothing is playing"
+
+#: common/error_text.c:90
+msgid "rozpoznawanie już trwa albo biblioteka jest niedostępna"
+msgstr "files are already being identified, or the library is unavailable"
+
+#: common/error_text.c:92
+msgid "klucz AcoustID składa się z liter i cyfr"
+msgstr "an AcoustID key has only letters and digits"
+
+#: common/error_text.c:94
+msgid "ten system nie ma magazynu poświadczeń"
+msgstr "this system has no credential store"
+
+#: common/error_text.c:96
+msgid "nie da się zapisać klucza w magazynie systemu"
+msgstr "can't save the key in the system's credential store"
+
+#: common/error_text.c:110
+msgid "apollond nie zrozumiał polecenia (inna wersja programu?)"
+msgstr "apollond didn't understand the command (a different version?)"
+
+#: common/error_text.c:112
+msgid "niepoprawne dane polecenia"
+msgstr "invalid command data"
+
+#: common/error_text.c:114
+msgid "teraz nie da się tego zrobić"
+msgstr "can't do that right now"
+
+#: common/error_text.c:116
+msgid "nie ma takiego pliku ani pozycji"
+msgstr "no such file or item"
+
+#: common/error_text.c:118
+msgid "ta lista zmieniła się w międzyczasie"
+msgstr "this list has changed in the meantime"
+
+#: common/error_text.c:123
+msgid "apollond nie wykonał polecenia — szczegóły są w dzienniku"
+msgstr "apollond couldn't carry out the command; details are in the log"
+
+#: common/error_text.c:130
+msgid "nie ma takiego urządzenia wyjściowego"
+msgstr "no such output device"
+
+#: common/error_text.c:132
+msgid "nie da się otworzyć tego urządzenia"
+msgstr "can't open this device"
+
+#: common/ipc_client.c:79
+msgid "nie znaleziono programu apollond"
+msgstr "the apollond program was not found"
+
+#: common/ipc_client.c:105
+msgid "nie ma takiego programu"
+msgstr "no such program"
+
+#: common/ipc_client.c:106
+msgid "nie da się uruchomić"
+msgstr "can't be started"
+
+#: common/ipc_client.c:170
+#, c-format
+msgid "%s zakończył pracę z kodem %d, zanim przyjął połączenie"
+msgstr "%s exited with code %d before accepting a connection"
+
+#: common/ipc_client.c:173
+#, c-format
+msgid "%s nie zaczął przyjmować połączeń"
+msgstr "%s didn't start accepting connections"
+
+#: common/ipc_client_async.c:353
+msgid "nie udało się uruchomić apollond"
+msgstr "couldn't start apollond"
+
+#: common/search.c:81
+msgid "bez błędu"
+msgstr "no error"
+
+#: common/search.c:83
+msgid "błędny argument"
+msgstr "invalid argument"
+
+#: common/search.c:87
+msgid "biblioteka jest pusta (nie ma jeszcze bazy — dodaj folder i zeskanuj)"
+msgstr "the library is empty (no database yet; add a folder and scan)"
+
+#: common/search.c:89
+msgid "baza biblioteki jest w innej wersji niż ten program"
+msgstr "the library database is a different version than this program"
+
+#: common/search.c:91
+msgid "błąd odczytu bazy biblioteki"
+msgstr "error reading the library database"
+
+#: common/search.c:93
+msgid "nieznany błąd"
+msgstr "unknown error"

@@ -9,11 +9,13 @@
 #include "animations.h"
 #include "cover_cache.h"
 #include "cover_theme.h"
+#include "error_text.h"
 #include "frame_monitor.h"
 #include "gui_settings.h"
 #include "heart_button.h"
 #include "ipc_client_async.h"
 #include "jump_model.h"
+#include "language.h"
 #include "launch_action.h"
 #include "library_model.h"
 #include "likes_model.h"
@@ -24,6 +26,8 @@
 #include "now_playing.h"
 #include "paths.h"
 #include "platform/jump_list.h"
+#include "platform/locale.h"
+#include "platform/process.h"
 #include "platform/single_instance.h"
 #include "proposals_dialog.h"
 #include "queue_fetch.h"
@@ -172,7 +176,13 @@ struct _ApollonApp {
     /* --action czekające na stan demona i bibliotekę; NONE = nic nie czeka. */
     launch_action pending;
     gint64 pending_at;
+
+    guint restart_timer;
+    char **restart_argv; /* po zamknięciu main() uruchamia tę kopię od nowa */
 };
+
+/* Restart nie czeka dłużej na odpowiedź demona. */
+#define RESTART_WAIT_MS 2000
 
 /* Po takim czasie akcja z listy skoków, której nie dało się wykonać, przepada. */
 #define PENDING_ACTION_US (30 * G_USEC_PER_SEC)
@@ -384,13 +394,17 @@ static void on_likes_error(ApollonLikes *likes, const char *text, gpointer user)
     toast(user, text);
 }
 
-/* Komunikat błędu z odpowiedzi demona albo o braku połączenia. g_free(). */
+/* Napis dla kodu błędu z odpowiedzi demona albo o braku połączenia. g_free(). */
 static char *reply_error(int rc, const protocol_message *reply)
 {
     if (rc != IPC_CLIENT_OK || reply == NULL)
         return g_strdup(_("Brak połączenia z apollond"));
-    const char *msg = reply->u.response.error_message;
-    return g_strdup(msg != NULL && msg[0] != '\0' ? msg : _("apollond odrzucił polecenie"));
+    const protocol_response *resp = &reply->u.response;
+    /* Komunikat demona jest po polsku i dla dziennika. */
+    if (resp->error_message != NULL)
+        g_message("apollon: %s: %s: %s", protocol_cmd_name(resp->request),
+                  protocol_error_name(resp->error), resp->error_message);
+    return ui_text_error(error_text_response(resp));
 }
 
 static gboolean reply_ok(int rc, const protocol_message *reply)
@@ -640,9 +654,17 @@ static void start_scan(ApollonApp *self)
 /* Kilka folderów naraz (przeciągnięcie): jeden skan po ostatniej odpowiedzi. */
 typedef struct {
     ApollonApp *self;
-    guint remaining;
+    guint total, remaining;
+    char **paths; /* odpowiedzi przychodzą w tej samej kolejności */
     gboolean any_ok;
 } add_batch;
+
+static void add_batch_free(gpointer data)
+{
+    add_batch *b = data;
+    g_strfreev(b->paths);
+    g_free(b);
+}
 
 static void on_add_reply(int rc, const protocol_message *reply, void *user)
 {
@@ -651,7 +673,9 @@ static void on_add_reply(int rc, const protocol_message *reply, void *user)
         b->any_ok = TRUE;
     } else {
         char *msg = reply_error(rc, reply);
-        toast(b->self, msg);
+        char *text = g_strdup_printf("%s: %s", b->paths[b->total - b->remaining], msg);
+        toast(b->self, text);
+        g_free(text);
         g_free(msg);
     }
     if (--b->remaining > 0)
@@ -661,7 +685,7 @@ static void on_add_reply(int rc, const protocol_message *reply, void *user)
         start_scan(b->self);
     }
     b->self->add_batches = g_slist_remove(b->self->add_batches, b);
-    g_free(b);
+    add_batch_free(b);
 }
 
 static void on_add_folders(ApollonWindow *win, char **paths, gpointer user)
@@ -673,7 +697,8 @@ static void on_add_folders(ApollonWindow *win, char **paths, gpointer user)
         return;
     add_batch *b = g_new0(add_batch, 1);
     b->self = self; /* aplikacja żyje dłużej niż klient IPC */
-    b->remaining = n;
+    b->total = b->remaining = n;
+    b->paths = g_strdupv(paths);
     self->add_batches = g_slist_prepend(self->add_batches, b);
     for (guint i = 0; i < n; i++) {
         protocol_command cmd = {.cmd = PROTOCOL_CMD_LIBRARY_ADD_FOLDER, .path = paths[i]};
@@ -1941,6 +1966,78 @@ static void on_settings_sample(ApollonSettingsDialog *d, gpointer user)
     track_notify_sample(APOLLON_APP(user)->notifier, _("Tytuł utworu"), _("Wykonawca · Album"));
 }
 
+/* ---- ponowne uruchomienie (zmiana języka) ------------------------------------- */
+
+static void add_option(GPtrArray *argv, const char *name, const char *value)
+{
+    if (value == NULL)
+        return;
+    g_ptr_array_add(argv, g_strdup(name));
+    g_ptr_array_add(argv, g_strdup(value));
+}
+
+/* --theme i --mini celowo nie: motyw jest już w gui.ini, a prośba przyszła z głównego okna. */
+static char **restart_command(ApollonApp *self)
+{
+    char *exe = NULL;
+    if (platform_self_path(&exe) != PLATFORM_OK)
+        return NULL;
+    GPtrArray *argv = g_ptr_array_new();
+    g_ptr_array_add(argv, exe);
+    add_option(argv, "--ipc-name", self->ipc_name);
+    add_option(argv, "--instance-name", self->instance_name);
+    /* Nowy proces ma inny katalog roboczy. */
+    char *apollond = self->apollond != NULL ? g_canonicalize_filename(self->apollond, NULL) : NULL;
+    add_option(argv, "--apollond", apollond);
+    g_free(apollond);
+    g_ptr_array_add(argv, NULL);
+    return (char **)g_ptr_array_free(argv, FALSE);
+}
+
+static gboolean finish_restart(gpointer user)
+{
+    ApollonApp *self = user;
+    self->restart_timer = 0;
+    self->restart_argv = restart_command(self);
+    if (self->restart_argv == NULL) {
+        toast(self, _("Nie udało się uruchomić ponownie. Zamknij i otwórz apollona."));
+        return G_SOURCE_REMOVE;
+    }
+    if (self->main_win != NULL)
+        apollon_window_save_settings(self->main_win);
+    if (self->mini != NULL)
+        apollon_mini_window_save_settings(self->mini);
+    g_application_quit(G_APPLICATION(self));
+    return G_SOURCE_REMOVE;
+}
+
+static void on_handover(int rc, const protocol_message *reply, void *user)
+{
+    (void)rc; /* demon bez tego polecenia: restart i tak, tylko z przerwą w graniu */
+    (void)reply;
+    ApollonApp *self = user;
+    if (self->restart_timer == 0)
+        return;
+    g_source_remove(self->restart_timer);
+    finish_restart(self);
+}
+
+void apollon_app_restart(ApollonApp *self)
+{
+    g_return_if_fail(APOLLON_IS_APP(self));
+    if (self->restart_timer != 0 || self->restart_argv != NULL)
+        return;
+    self->restart_timer = g_timeout_add(RESTART_WAIT_MS, finish_restart, self);
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_CLIENT_HANDOVER};
+    ipc_async_request(self->ipc, &cmd, on_handover, self);
+}
+
+char **apollon_app_get_restart(ApollonApp *app)
+{
+    g_return_val_if_fail(APOLLON_IS_APP(app), NULL);
+    return g_strdupv(app->restart_argv);
+}
+
 /* Zamknięte ustawienia: „Ogranicz animacje” mogło się zmienić. */
 static void on_settings_closed(AdwDialog *d, gpointer user)
 {
@@ -1980,6 +2077,7 @@ static void on_preferences(GSimpleAction *action, GVariant *param, gpointer user
     g_signal_connect(d, "taskbar-changed", G_CALLBACK(on_settings_taskbar), self);
     g_signal_connect(d, "sleep-button-changed", G_CALLBACK(on_settings_sleep_button), self);
     g_signal_connect(d, "notification-sample", G_CALLBACK(on_settings_sample), self);
+    g_signal_connect_swapped(d, "restart", G_CALLBACK(apollon_app_restart), self);
     g_signal_connect(d, "closed", G_CALLBACK(on_settings_closed), self);
     apollon_settings_dialog_set_scan(d, self->scanning && !self->scan_background, self->scanned,
                                      self->total, self->changed);
@@ -2116,6 +2214,8 @@ static void apollon_app_startup(GApplication *app)
     G_APPLICATION_CLASS(apollon_app_parent_class)->startup(app);
     ApollonApp *self = APOLLON_APP(app);
     startup_trace_mark("GTK, libadwaita, style.css");
+    platform_bind_library_catalogs();
+    platform_numeric_locale(language_current()); /* pola liczbowe w ustawieniach */
 
     /* Akcent i glow_2 z okładki (M7) — dostawca przypinany do małych poddrzew. */
     gui_theme_install();
@@ -2452,9 +2552,10 @@ static void apollon_app_shutdown(GApplication *app)
     if (self->cover_theme != NULL)
         g_signal_handlers_disconnect_by_data(self->cover_theme, self);
     g_clear_object(&self->cover_theme);
-    g_slist_free_full(g_steal_pointer(&self->add_batches), g_free);
+    g_slist_free_full(g_steal_pointer(&self->add_batches), add_batch_free);
     g_clear_pointer(&self->player, album_player_free);
     g_clear_handle_id(&self->updating_timer, g_source_remove);
+    g_clear_handle_id(&self->restart_timer, g_source_remove);
     if (self->scan_timer != 0) {
         g_source_remove(self->scan_timer);
         self->scan_timer = 0;
@@ -2490,6 +2591,7 @@ static void apollon_app_finalize(GObject *object)
     g_clear_object(&self->themes);
     g_clear_object(&self->cover_theme);
     g_free(self->theme_option);
+    g_strfreev(self->restart_argv);
     g_free(self->theme_error);
     /* Okna (i karty z żądaniami okładek) zniknęły przed finalize aplikacji. */
     g_clear_pointer(&self->covers, cover_cache_free);

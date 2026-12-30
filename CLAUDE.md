@@ -48,7 +48,7 @@ bieżącym krokiem i odhacz go po skończeniu.
 - daemon/ — apollond (bez okna konsoli), nie linkuje GTK
 - client-gtk/ — apollon; style tylko w client-gtk/data/style.css, zasoby
   (.ui, CSS) w GResource; teksty bez GTK w ui_text.c (test ui-text)
-- po/ — tłumaczenia GUI (pl.po)
+- po/ — tłumaczenia GUI i apollonctl (źródła po polsku, pl.po i en.po)
 - client-cli/ — apollonctl
 - common/ — protokół IPC, wspólne typy, klient IPC (ipc_client*)
 - platform/win32/, platform/posix/ — jedyne miejsce na kod zależny od systemu;
@@ -249,9 +249,33 @@ bieżącym krokiem i odhacz go po skończeniu.
   pliku, każda inna liczba → plików). Katalog .mo względem .exe:
   ../share/locale albo ../po
   (build/po/pl/LC_MESSAGES). Ścieżka przez wbindtextdomain
-  (platform/locale.h), bo może mieć polskie znaki. ui_text_init ustawia
-  LANGUAGE = języki systemu + "pl", bez nazw z kodowaniem (en_US.UTF-8 —
-  libintl na nich przerywa listę). LC_ALL=C wyłącza tłumaczenia (2 formy).
+  (platform/locale.h), bo może mieć polskie znaki. Język wybiera common/language.c.
+- Język (M12.8): LANGUAGE dostaje DOKŁADNIE jeden język (pl albo en) — lista „en:pl” dawałaby
+  polskie napisy libadwaita w angielskim oknie, bo libadwaita nie ma katalogu en. LC_ALL=C (także
+  C.UTF-8) wyłącza tłumaczenia, więc language_init go nadpisuje; pierwotne wartości oddaje
+  language_restore_env (nowa kopia przy restarcie). GUI: gui.ini `[appearance] language`, przed
+  gtk_init; apollonctl: LANGUAGE, LC_ALL, LC_MESSAGES, LANG, system, bez gui.ini. Domyślny
+  add_test_setup ma LANGUAGE=pl; program testu uruchomiony ręcznie bierze język systemu.
+- Nowy napis: `_("polski tekst")` (liczebniki: ngettext; tabele: N_ + _() przy pokazaniu; ten sam
+  polski tekst o dwóch znaczeniach: C_("kontekst", …)), nowy plik z napisami dopisz do
+  po/POTFILES.in, potem apollon-update-po i tłumaczenie w pl.po (= msgid) i en.po. Pilnuje test
+  po-check (tests/check_po.py). Zmiana starego polskiego tekstu: python tests/check_po.py . --write-pl;
+  zmiana formatów liczb i dat: test_strings --write tests/strings/{pl,en}_formats.txt
+  z LANGUAGE=pl|en i przejrzany diff. Separatory i kolejność dat są w katalogu
+  (C_("separator tysięcy")…), nie w C. apollonctl drukuje printf z CRT, które nie zna %2$s:
+  w jego napisach zachowaj kolejność argumentów.
+- Nowy język: po/<kod>.po, po/LINGUAS (i touch meson.build — meson sam tego nie zauważa), wiersz
+  w tablicy LANGUAGES w common/language.c, platform_numeric_locale (lista w ustawieniach bierze się z tablicy).
+- Napisy GTK i libadwaita: GTK bierze katalog względem swojej DLL, libadwaita ma na sztywno
+  /clang64/share/locale — platform_bind_library_catalogs (po starcie GTK) kieruje ją tam, gdzie
+  GTK. W katalogach bywają twarde spacje („O\u00a0programie”) — uwaga przy porównaniach w testach.
+- Błędy demona: użytkownik widzi tylko common/error_text.c (polecenie + kod, przy settings_set także
+  klucz); `message` idzie do dziennika. Nowe polecenie albo kod = wpis w tabeli, gdy ogólny tekst
+  nie wystarcza. Klient IPC wpisuje polecenie w protocol_response.request.
+- client_handover: przez 15 s odejście ostatniego klienta persistent nie kończy demona
+  (daemon/lifecycle.c). Restart GUI: apollon_app_restart → main() uruchamia nową kopię dopiero po
+  zwolnieniu nazwy pojedynczej kopii. platform/locale.h ma nazwę jak <locale.h> systemu, stąd
+  implicit_include_directories: false w platform/meson.build.
 - Akcent i glow_2 z okładki zmienia wyłącznie client-gtk/theme.c (gui_theme_set_dynamic:
   jeden dostawca z `* { --accent; --on-accent; --glow-2; --glow-prev-* }`,
   przeładowany tylko przy innej treści). NIE jest dostawcą ekranu: przeładowanie
@@ -911,7 +935,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   stanie (settled_bounds, render). Zwężanie całego okna < 900 px w teście daje fatalne
   ostrzeżenie libadwaita „measure GtkRevealer” (każdy widok) — wąski układ sprawdzaj na
   samym widoku w osobnym oknie, jak test_narrow.
-- meson … apollon-update-po zapisuje po/pl.po z CRLF: przed commitem zamień na LF.
+- meson … apollon-update-po zapisuje po/*.po z CRLF: przed commitem zamień na LF.
 - MIN/MAX/CLAMP z GLib liczą argument dwa razy: losowania i wywołania ze skutkami poza makrem.
 - ninja -C build bez celu nie generuje plików audio testów: dodaj meson-test-prereq albo
   użyj meson test bez --no-rebuild.

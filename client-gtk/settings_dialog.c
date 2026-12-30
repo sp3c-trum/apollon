@@ -7,6 +7,7 @@
 #include "about.h"
 #include "animations.h"
 #include "gui_settings.h"
+#include "language.h"
 #include "platform/taskbar.h"
 #include "scan_card.h"
 #include "shortcuts.h"
@@ -27,6 +28,7 @@ struct _ApollonSettingsDialog {
     GtkButton *themes_folder_button;
     AdwSwitchRow *dynamic_row;
     AdwComboRow *animations_row, *start_row;
+    AdwComboRow *language_row; /* [0] = automatyczny, dalej kolejność language_list */
     AdwPreferencesGroup *folders_group;
     GtkButton *add_folder_button, *scan_button;
     ApollonScanCard *scan_card;
@@ -69,7 +71,8 @@ struct _ApollonSettingsDialog {
     GPtrArray *folder_rows;
     gboolean folders_busy, folders_again;
     gboolean scanning;
-    AdwDialog *remove_dialog; /* słaby */
+    AdwDialog *remove_dialog;  /* słaby */
+    AdwDialog *restart_dialog; /* słaby */
 
     /* Ustawienia demona: ostatnio znane. */
     gboolean has_settings;
@@ -99,6 +102,7 @@ enum {
     SIGNAL_SLEEP_BUTTON_CHANGED,
     SIGNAL_TASKBAR_CHANGED,
     SIGNAL_NOTIFICATION_SAMPLE,
+    SIGNAL_RESTART,
     N_SIGNALS
 };
 static guint signals[N_SIGNALS];
@@ -295,6 +299,77 @@ static void on_animations_changed(ApollonSettingsDialog *d)
         return;
     gui_animations_apply((gui_animations_mode)adw_combo_row_get_selected(d->animations_row));
     save_appearance(d);
+}
+
+/* ---- język --------------------------------------------------------------------- */
+
+/* Wybrany kod; NULL = automatyczny. */
+static const char *selected_language(ApollonSettingsDialog *d)
+{
+    size_t count = 0;
+    const language_info *list = language_list(&count);
+    const guint i = adw_combo_row_get_selected(d->language_row);
+    return i >= 1 && i <= count ? list[i - 1].code : NULL;
+}
+
+/* Czy okno po ponownym uruchomieniu byłoby w innym języku; wtedy wiersz to mówi. */
+static gboolean update_language(ApollonSettingsDialog *d)
+{
+    const gboolean pending =
+        !g_str_equal(language_resolve(selected_language(d), LANGUAGE_ENV_GUI), language_current());
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(d->language_row),
+                                pending ? _("Zmieni się po ponownym uruchomieniu apollona.")
+                                        : _("Automatyczny idzie za językiem systemu."));
+    return pending;
+}
+
+static void fill_languages(ApollonSettingsDialog *d, const char *saved)
+{
+    size_t count = 0;
+    const language_info *list = language_list(&count);
+    GtkStringList *names = gtk_string_list_new(NULL);
+    guint selected = 0;
+    gtk_string_list_append(names, _("Automatyczny"));
+    for (size_t i = 0; i < count; i++) {
+        gtk_string_list_append(names, list[i].name);
+        if (g_strcmp0(saved, list[i].code) == 0)
+            selected = (guint)i + 1;
+    }
+    adw_combo_row_set_model(d->language_row, G_LIST_MODEL(names));
+    g_object_unref(names);
+    adw_combo_row_set_selected(d->language_row, selected);
+    update_language(d);
+}
+
+static void on_restart_response(AdwAlertDialog *dialog, const char *response, gpointer user)
+{
+    (void)dialog;
+    if (g_str_equal(response, "restart"))
+        g_signal_emit(user, signals[SIGNAL_RESTART], 0);
+}
+
+static void on_language_changed(ApollonSettingsDialog *d)
+{
+    if (d->updating)
+        return;
+    if (gui_settings_save_language(d->settings_path, selected_language(d)) != 0) {
+        apollon_settings_dialog_toast(d, _("Nie udało się zapisać ustawień"));
+        return;
+    }
+    if (!update_language(d) || d->restart_dialog != NULL)
+        return;
+    AdwAlertDialog *alert = ADW_ALERT_DIALOG(adw_alert_dialog_new(
+        _("Uruchomić ponownie teraz?"),
+        _("Język zmieni się po ponownym uruchomieniu apollona. Muzyka gra dalej.")));
+    adw_alert_dialog_add_response(alert, "later", _("Później"));
+    adw_alert_dialog_add_response(alert, "restart", _("Uruchom ponownie"));
+    adw_alert_dialog_set_response_appearance(alert, "restart", ADW_RESPONSE_SUGGESTED);
+    adw_alert_dialog_set_default_response(alert, "restart");
+    adw_alert_dialog_set_close_response(alert, "later");
+    g_signal_connect_object(alert, "response", G_CALLBACK(on_restart_response), d,
+                            G_CONNECT_DEFAULT);
+    g_set_weak_pointer(&d->restart_dialog, ADW_DIALOG(alert));
+    adw_dialog_present(ADW_DIALOG(alert), GTK_WIDGET(d));
 }
 
 static void on_start_changed(ApollonSettingsDialog *d)
@@ -1043,6 +1118,7 @@ static void settings_dialog_dispose(GObject *object)
     g_clear_handle_id(&d->interval_timer, g_source_remove);
     d->updating = TRUE; /* sprzątanie widżetów niczego nie zapisuje */
     g_clear_weak_pointer(&d->remove_dialog);
+    g_clear_weak_pointer(&d->restart_dialog);
     gtk_widget_dispose_template(GTK_WIDGET(d), APOLLON_TYPE_SETTINGS_DIALOG);
     g_clear_object(&d->themes);
     g_clear_object(&d->cover_theme);
@@ -1080,6 +1156,7 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     signals[SIGNAL_CANCEL_SCAN] = plain_signal("cancel-scan");
     signals[SIGNAL_FOLDERS_CHANGED] = plain_signal("folders-changed");
     signals[SIGNAL_NOTIFICATION_SAMPLE] = plain_signal("notification-sample");
+    signals[SIGNAL_RESTART] = plain_signal("restart");
     signals[SIGNAL_NOTIFICATIONS_CHANGED] =
         g_signal_new("notifications-changed", APOLLON_TYPE_SETTINGS_DIALOG, G_SIGNAL_RUN_LAST, 0,
                      NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
@@ -1098,6 +1175,7 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, themes_folder_button);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, dynamic_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, animations_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, language_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, start_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, library_page);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, folders_group);
@@ -1155,6 +1233,7 @@ static void apollon_settings_dialog_init(ApollonSettingsDialog *d)
         {d->themes_folder_button, "clicked", G_CALLBACK(on_themes_folder)},
         {d->dynamic_row, "notify::active", G_CALLBACK(on_dynamic_changed)},
         {d->animations_row, "notify::selected", G_CALLBACK(on_animations_changed)},
+        {d->language_row, "notify::selected", G_CALLBACK(on_language_changed)},
         {d->start_row, "notify::selected", G_CALLBACK(on_start_changed)},
         {d->add_folder_button, "clicked", G_CALLBACK(on_add_folder)},
         {d->scan_button, "clicked", G_CALLBACK(on_scan)},
@@ -1206,6 +1285,7 @@ ApollonSettingsDialog *apollon_settings_dialog_new(const settings_dialog_deps *d
     d->updating = TRUE;
     adw_switch_row_set_active(d->dynamic_row, !s.dynamic_accent_off);
     adw_combo_row_set_selected(d->animations_row, (guint)s.animations);
+    fill_languages(d, s.language);
     adw_combo_row_set_selected(d->start_row, s.start_last ? 1 : 0);
     adw_switch_row_set_active(d->notifications_row, !s.notifications_off);
     adw_switch_row_set_active(d->sleep_button_row, !s.sleep_button_off);
@@ -1238,6 +1318,12 @@ const char *apollon_settings_dialog_get_last_toast(ApollonSettingsDialog *d)
 {
     g_return_val_if_fail(APOLLON_IS_SETTINGS_DIALOG(d), NULL);
     return d->last_toast;
+}
+
+AdwDialog *apollon_settings_dialog_get_restart_dialog(ApollonSettingsDialog *d)
+{
+    g_return_val_if_fail(APOLLON_IS_SETTINGS_DIALOG(d), NULL);
+    return d->restart_dialog;
 }
 
 AdwDialog *apollon_settings_dialog_get_remove_dialog(ApollonSettingsDialog *d)

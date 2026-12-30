@@ -62,6 +62,22 @@ int main(int argc, char **argv)
     gui_settings_load(path, &s);
     CHECK(is_empty(&s));
 
+    /* Język: osobny zapis, reszta pliku zostaje; NULL wraca do automatycznego. */
+    CHECK(gui_settings_save_notifications(path, false) == 0);
+    CHECK(gui_settings_save_language(path, "en") == 0);
+    gui_settings_load(path, &s);
+    CHECK(g_strcmp0(s.language, "en") == 0 && s.notifications_off);
+    CHECK(gui_settings_save_main(path, &(gui_settings){.view = "albums"}) == 0);
+    gui_settings_clear(&s);
+    gui_settings_load(path, &s);
+    CHECK(g_strcmp0(s.language, "en") == 0);
+    gui_settings_clear(&s);
+    CHECK(gui_settings_save_language(path, NULL) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.language == NULL && s.notifications_off);
+    gui_settings_clear(&s);
+    CHECK(g_remove(path) == 0);
+
     /* Zapis i odczyt. */
     const gui_settings want = {.width = 1280,
                                .height = 800,

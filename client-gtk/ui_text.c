@@ -5,75 +5,21 @@
 #include <glib.h>
 #include <glib/gi18n.h>
 
-#include "platform/locale.h"
-#include "platform/process.h"
+#include "language.h"
 #include "proposal_read.h"
-
-char *ui_text_locale_dir(void)
-{
-    char *self = NULL;
-    if (platform_self_path(&self) != PLATFORM_OK)
-        return NULL;
-    char *dir = g_path_get_dirname(self);
-    g_free(self);
-
-    static const char *const candidates[] = {"share/locale", "po"};
-    char *found = NULL;
-    for (size_t i = 0; found == NULL && i < G_N_ELEMENTS(candidates); i++) {
-        char *path = g_build_filename(dir, "..", candidates[i], NULL);
-        char *mo = g_build_filename(path, "pl", "LC_MESSAGES", GETTEXT_PACKAGE ".mo", NULL);
-        if (g_file_test(mo, G_FILE_TEST_IS_REGULAR))
-            found = g_canonicalize_filename(path, NULL);
-        g_free(mo);
-        g_free(path);
-    }
-    g_free(dir);
-    return found;
-}
-
-/*
- * LANGUAGE = języki użytkownika + "pl": gettext bierze pierwszy, dla którego
- * ma katalog. Dziś jest tylko polski, więc wygrywa zawsze (także na
- * angielskim Windowsie); gdy dojdą inne tłumaczenia, użytkownik dostanie swój
- * język, a polski — język napisów źródłowych — zostanie zapasem.
- *
- * Pomijamy nazwy z kodowaniem (en_US.UTF-8): libintl na Windowsie przerywa na
- * nich przeglądanie listy i nie dochodzi do "pl".
- */
-static void set_languages(void)
-{
-    GString *list = g_string_new(NULL);
-    const char *forced = g_getenv("LANGUAGE");
-    if (forced != NULL && forced[0] != '\0') {
-        g_string_append(list, forced);
-    } else {
-        const char *const *names = g_get_language_names();
-        for (size_t i = 0; names[i] != NULL; i++) {
-            if (g_str_equal(names[i], "C") || g_str_equal(names[i], "POSIX") ||
-                strchr(names[i], '.') != NULL)
-                continue;
-            if (list->len > 0)
-                g_string_append_c(list, ':');
-            g_string_append(list, names[i]);
-        }
-    }
-    if (list->len > 0)
-        g_string_append_c(list, ':');
-    g_string_append(list, "pl");
-    g_setenv("LANGUAGE", list->str, TRUE);
-    g_string_free(list, TRUE);
-}
 
 int ui_text_init(void)
 {
-    set_languages();
-    textdomain(GETTEXT_PACKAGE);
-    char *dir = ui_text_locale_dir();
-    if (dir == NULL)
-        return -1;
-    const int rc = platform_bind_textdomain(GETTEXT_PACKAGE, dir);
-    g_free(dir);
-    return rc == PLATFORM_OK ? 0 : -1;
+    return language_init(NULL, LANGUAGE_ENV_GUI);
+}
+
+char *ui_text_error(const char *text)
+{
+    if (g_str_has_prefix(text, "apollond"))
+        return g_strdup(text);
+    char first[7] = {0};
+    g_unichar_to_utf8(g_unichar_toupper(g_utf8_get_char(text)), first);
+    return g_strconcat(first, g_utf8_next_char(text), NULL);
 }
 
 /* Liczba dla ngettext (wybór formy); w napisie idzie ui_text_number. */
@@ -91,11 +37,13 @@ char *ui_text_number(int64_t n)
 {
     char *digits = g_strdup_printf("%" G_GINT64_FORMAT, n < 0 ? -n : n);
     const size_t len = strlen(digits);
+    /* Translators: znak między grupami cyfr (tu twarda spacja: 3 104). */
+    const char *group = C_("separator tysięcy", "\u00A0");
     GString *out = g_string_new(n < 0 ? "-" : "");
     for (size_t i = 0; i < len; i++) {
-        /* Odstęp przed każdą grupą trzech cyfr licząc od końca (od 1 000 w górę). */
+        /* Separator przed każdą grupą trzech cyfr licząc od końca (od 1 000 w górę). */
         if (i > 0 && (len - i) % 3 == 0 && len > 3)
-            g_string_append(out, "\u00A0");
+            g_string_append(out, group);
         g_string_append_c(out, digits[i]);
     }
     g_free(digits);
@@ -587,19 +535,19 @@ static char *upper_free(char *text)
     return upper;
 }
 
-/* Liczba z jednym miejscem po przecinku (polski zapis), bez zbędnego ",0" gdy `trim`. */
+/* Liczba z jednym miejscem po przecinku, bez zbędnego ",0" gdy `trim`. */
 static char *decimal(double value, gboolean trim)
 {
     char buf[G_ASCII_DTOSTR_BUF_SIZE];
     g_ascii_formatd(buf, sizeof(buf), "%.1f", value);
     char *dot = strchr(buf, '.');
-    if (dot != NULL) {
-        if (trim && dot[1] == '0' && dot[2] == '\0')
-            *dot = '\0';
-        else
-            *dot = ',';
-    }
-    return g_strdup(buf);
+    if (dot == NULL)
+        return g_strdup(buf);
+    *dot = '\0';
+    if (trim && strcmp(dot + 1, "0") == 0)
+        return g_strdup(buf);
+    /* Translators: znak przed ułamkiem (44,1 kHz). */
+    return g_strconcat(buf, C_("separator dziesiętny", ","), dot + 1, NULL);
 }
 
 char *ui_text_sample_format(int bits_per_sample, int sample_rate, int bitrate_kbps)
@@ -638,7 +586,8 @@ char *ui_text_replaygain(const protocol_replaygain *g)
         return NULL;
     char *value = decimal(g->db < 0 ? -g->db : g->db, FALSE);
     /* Translators: plakietka ReplayGain; %s to wartość ze znakiem, np. "−6,5". */
-    const char *sign = strcmp(value, "0,0") == 0 ? "" : g->db < 0 ? "−" : "+";
+    const bool zero = strpbrk(value, "123456789") == NULL;
+    const char *sign = zero ? "" : g->db < 0 ? "−" : "+";
     char *signed_value = g_strconcat(sign, value, NULL);
     const char *format = g->mode == PROTOCOL_REPLAYGAIN_USED_ALBUM ? _("ReplayGain %s dB · album")
                          : g->mode == PROTOCOL_REPLAYGAIN_USED_TRACK
@@ -715,9 +664,11 @@ char *ui_text_added(int64_t added_at, int64_t now)
     const int day = g_date_time_get_day_of_month(then);
     const char *month = _(months[g_date_time_get_month(then) - 1]);
     const int year = g_date_time_get_year(then);
+    /* Translators: krótka data: dzień, skrót miesiąca (i rok). Kolejność wolno zmienić
+     * przez %2$s %1$d. */
     char *text = year == g_date_time_get_year(today)
-                     ? g_strdup_printf("%d %s", day, month)
-                     : g_strdup_printf("%d %s %d", day, month, year);
+                     ? g_strdup_printf(C_("krótka data", "%d %s"), day, month)
+                     : g_strdup_printf(C_("krótka data", "%d %s %d"), day, month, year);
     g_date_time_unref(then);
     g_date_time_unref(today);
     return text;
@@ -992,7 +943,13 @@ char *ui_text_write_undo(int64_t files, int64_t at)
 {
     char *count = ui_text_files(files);
     GDateTime *when = g_date_time_new_from_unix_local(at);
-    char *date = when != NULL ? g_date_time_format(when, "%-d.%m.%Y, %H:%M") : NULL;
+    char *date = NULL;
+    if (when != NULL)
+        /* Translators: dzień, miesiąc (liczbą), rok, godzina, minuta. */
+        date = g_strdup_printf(C_("data i godzina", "%d.%02d.%d, %02d:%02d"),
+                               g_date_time_get_day_of_month(when), g_date_time_get_month(when),
+                               g_date_time_get_year(when), g_date_time_get_hour(when),
+                               g_date_time_get_minute(when));
     char *text = date != NULL ? g_strdup_printf("%s · %s", count, date) : g_strdup(count);
     g_free(date);
     g_clear_pointer(&when, g_date_time_unref);

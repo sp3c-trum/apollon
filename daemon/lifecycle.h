@@ -3,7 +3,8 @@
  *
  * Demon kończy się, gdy:
  *   1. przyszło polecenie quit, albo
- *   2. rozłączył się ostatni klient o roli "persistent", albo
+ *   2. rozłączył się ostatni klient o roli "persistent" (po client_handover: i przez
+ *      LIFECYCLE_HANDOVER_US od polecenia nie pojawił się następny), albo
  *   3. nigdy nie było klienta "persistent", a odtwarzanie się zatrzymało, albo
  *   4. przez `idle_timeout` nie było żadnego połączenia ani odtwarzania.
  *
@@ -31,6 +32,9 @@
 
 #include "protocol.h"
 
+/* Tyle demon czeka na nowe okno po client_handover (restart apollona). */
+#define LIFECYCLE_HANDOVER_US INT64_C(15000000)
+
 typedef enum {
     LIFECYCLE_RUNNING,
     LIFECYCLE_EXIT_QUIT,             /* reguła 1 */
@@ -45,11 +49,12 @@ typedef struct {
     int connections;         /* wszystkie otwarte połączenia, także przed hello */
     int persistent;          /* klienci "persistent" po hello */
     bool ever_persistent;
-    bool playback_active;   /* gra albo pauza */
-    int busy;               /* prace w tle: skan biblioteki, rozpoznawanie plików */
-    bool stop_deferred;     /* reguła 3 zadziałała w trakcie pracy w tle; czeka na jej koniec */
-    int64_t grace_until_us; /* koniec karencji startu; -1: bez karencji */
-    lifecycle_exit exit;    /* zatrzaśnięte: raz ustawione, nie wraca do RUNNING */
+    bool playback_active;      /* gra albo pauza */
+    int busy;                  /* prace w tle: skan biblioteki, rozpoznawanie plików */
+    bool stop_deferred;        /* reguła 3 zadziałała w trakcie pracy w tle; czeka na jej koniec */
+    int64_t grace_until_us;    /* koniec karencji startu; -1: bez karencji */
+    int64_t handover_until_us; /* do tej chwili reguła 2 czeka na następnego; -1: nie czeka */
+    lifecycle_exit exit;       /* zatrzaśnięte: raz ustawione, nie wraca do RUNNING */
 } lifecycle;
 
 /* Zegar bezczynności rusza od razu: demon, do którego nikt się nie połączy, też zniknie. */
@@ -69,6 +74,9 @@ void lifecycle_conn_closed(lifecycle *l, int64_t now_us);
 void lifecycle_client_joined(lifecycle *l, protocol_role role);
 void lifecycle_client_left(lifecycle *l, protocol_role role);
 
+/* client_handover: rozłączenie ostatniego "persistent" nie kończy demona od razu. */
+void lifecycle_handover(lifecycle *l, int64_t now_us);
+
 void lifecycle_quit(lifecycle *l);
 
 /* `active`: gra albo jest wstrzymane. Pauza nie jest zatrzymaniem. */
@@ -83,7 +91,7 @@ bool lifecycle_should_exit(lifecycle *l, int64_t now_us);
 /* Powód zakończenia albo LIFECYCLE_RUNNING. */
 lifecycle_exit lifecycle_exit_reason(const lifecycle *l);
 
-/* Chwila, w której zadziała reguła 4, albo -1, gdy zegar nie biegnie. */
-int64_t lifecycle_idle_deadline(const lifecycle *l);
+/* Chwila, w której zadziała reguła 4 albo minie czekanie po client_handover; -1 = żadna. */
+int64_t lifecycle_deadline(const lifecycle *l);
 
 #endif

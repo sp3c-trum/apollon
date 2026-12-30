@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <glib.h>
+#include <glib/gi18n.h>
 
 /*
  * Wątki:
@@ -45,6 +46,8 @@ typedef struct {
 
 typedef struct {
     int64_t id; /* klucz w `pending` */
+    protocol_cmd cmd;
+    protocol_setting key;
     ipc_async_reply_fn fn;
     void *user;
 } pending_req;
@@ -198,6 +201,8 @@ static void deliver(ipc_async *a, in_item *it)
                 g_hash_table_steal(a->pending, &id);
             g_mutex_unlock(&a->lock);
             if (r != NULL) {
+                it->msg->u.response.request = r->cmd;
+                it->msg->u.response.request_key = r->key;
                 call_reply(r->fn, r->user, IPC_CLIENT_OK, it->msg);
                 g_free(r);
             }
@@ -343,17 +348,17 @@ static const char *describe_error(int rc)
 {
     switch (rc) {
     case IPC_CLIENT_ERR_NOT_RUNNING:
-        return "apollond nie działa";
+        return _("apollond nie działa");
     case IPC_CLIENT_ERR_START:
-        return "nie udało się uruchomić apollond";
+        return _("nie udało się uruchomić apollond");
     case IPC_CLIENT_ERR_PROTOCOL:
-        return "niezrozumiała odpowiedź apollond (inna wersja programu?)";
+        return _("niezrozumiała odpowiedź apollond (inna wersja programu?)");
     case IPC_CLIENT_ERR_NOMEM:
-        return "brak pamięci";
+        return _("brak pamięci");
     case IPC_CLIENT_ERR_INVAL:
-        return "niepoprawna nazwa kanału IPC";
+        return _("niepoprawna nazwa kanału IPC");
     default:
-        return "połączenie z apollond zostało zerwane";
+        return _("połączenie z apollond zostało zerwane");
     }
 }
 
@@ -511,6 +516,8 @@ int ipc_async_request(ipc_async *a, protocol_command *cmd, ipc_async_reply_fn fn
     if (connected) {
         pending_req *r = g_new0(pending_req, 1);
         r->id = cmd->id;
+        r->cmd = cmd->cmd;
+        r->key = cmd->setting_key;
         r->fn = fn;
         r->user = user;
         g_hash_table_insert(a->pending, &r->id, r);

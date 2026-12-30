@@ -979,7 +979,7 @@ static void act_delete(GSimpleAction *a, GVariant *p, gpointer user)
         heading, _("Playlista zniknie razem z kolejnością utworów. Pliki muzyki zostają."));
     g_free(heading);
     adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(dialog), "cancel", _("Anuluj"), "delete",
-                                   _("Usuń"), NULL);
+                                   C_("playlista", "Usuń"), NULL);
     adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(dialog), "delete",
                                              ADW_RESPONSE_DESTRUCTIVE);
     adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(dialog), "cancel");

@@ -16,4 +16,22 @@
  */
 int platform_bind_textdomain(const char *domain, const char *dir);
 
+/* Język interfejsu systemu jako znacznik („pl-PL”, „en-US”); g_free(), NULL = nieznany. */
+char *platform_ui_language(void);
+
+/*
+ * Napisy samej libadwaita (domena „libadwaita”) z katalogu, z którego GTK bierze swoje.
+ * Na Windowsie GTK szuka tłumaczeń względem swojej DLL, a libadwaita pod ścieżką wpisaną
+ * przy budowaniu (/clang64/share/locale), której u użytkownika nie ma. Po adw_init();
+ * bez GTK w procesie nie robi nic. Na posix też nic: ścieżka z pakietu jest prawdziwa.
+ */
+void platform_bind_library_catalogs(void);
+
+/*
+ * Zapis liczb w polach GTK (przecinek albo kropka) według języka interfejsu, nie systemu.
+ * Po gtk_init, które ustawia locale od nowa. Napisy z printf w kodzie i tak idą przez
+ * g_ascii_*.
+ */
+void platform_numeric_locale(const char *language);
+
 #endif

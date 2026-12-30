@@ -26,6 +26,7 @@ void lifecycle_init(lifecycle *l, int64_t idle_timeout_us, int64_t now_us)
     l->busy = 0;
     l->stop_deferred = false;
     l->grace_until_us = -1;
+    l->handover_until_us = -1;
     l->exit = LIFECYCLE_RUNNING;
     update_idle(l, now_us);
 }
@@ -53,6 +54,7 @@ void lifecycle_client_joined(lifecycle *l, protocol_role role)
     if (role == PROTOCOL_ROLE_PERSISTENT) {
         l->persistent++;
         l->ever_persistent = true;
+        l->handover_until_us = -1; /* następne okno już jest */
     }
 }
 
@@ -60,8 +62,13 @@ void lifecycle_client_left(lifecycle *l, protocol_role role)
 {
     if (role != PROTOCOL_ROLE_PERSISTENT || l->persistent == 0)
         return;
-    if (--l->persistent == 0)
+    if (--l->persistent == 0 && l->handover_until_us < 0)
         latch(l, LIFECYCLE_EXIT_LAST_PERSISTENT);
+}
+
+void lifecycle_handover(lifecycle *l, int64_t now_us)
+{
+    l->handover_until_us = now_us + LIFECYCLE_HANDOVER_US;
 }
 
 void lifecycle_quit(lifecycle *l)
@@ -98,9 +105,24 @@ void lifecycle_busy_changed(lifecycle *l, bool busy, int64_t now_us)
     update_idle(l, now_us);
 }
 
+static int64_t idle_deadline(const lifecycle *l)
+{
+    if (l->idle_timeout_us <= 0 || l->idle_since_us < 0)
+        return -1;
+    const int64_t deadline = l->idle_since_us + l->idle_timeout_us;
+    if (!l->ever_persistent && l->grace_until_us > deadline)
+        return l->grace_until_us; /* karencja startu: czeka na pierwszego klienta GUI */
+    return deadline;
+}
+
 bool lifecycle_should_exit(lifecycle *l, int64_t now_us)
 {
-    const int64_t deadline = lifecycle_idle_deadline(l);
+    if (l->handover_until_us >= 0 && now_us >= l->handover_until_us) {
+        l->handover_until_us = -1;
+        if (l->persistent == 0)
+            latch(l, LIFECYCLE_EXIT_LAST_PERSISTENT);
+    }
+    const int64_t deadline = idle_deadline(l);
     if (deadline >= 0 && now_us >= deadline)
         latch(l, LIFECYCLE_EXIT_IDLE);
     return l->exit != LIFECYCLE_RUNNING;
@@ -111,12 +133,10 @@ lifecycle_exit lifecycle_exit_reason(const lifecycle *l)
     return l->exit;
 }
 
-int64_t lifecycle_idle_deadline(const lifecycle *l)
+int64_t lifecycle_deadline(const lifecycle *l)
 {
-    if (l->idle_timeout_us <= 0 || l->idle_since_us < 0)
-        return -1;
-    const int64_t deadline = l->idle_since_us + l->idle_timeout_us;
-    if (!l->ever_persistent && l->grace_until_us > deadline)
-        return l->grace_until_us; /* karencja startu: czeka na pierwszego klienta GUI */
-    return deadline;
+    const int64_t idle = idle_deadline(l);
+    if (l->persistent > 0 || l->handover_until_us < 0)
+        return idle;
+    return idle < 0 || l->handover_until_us < idle ? l->handover_until_us : idle;
 }

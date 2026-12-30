@@ -139,6 +139,7 @@ void gui_settings_load(const char *path, gui_settings *out)
         else if (g_strcmp0(animations, "full") == 0)
             out->animations = GUI_ANIMATIONS_FULL;
         g_free(animations);
+        out->language = get_name(kf, GROUP_APPEARANCE, "language");
         char *theme = g_key_file_get_string(kf, GROUP_APPEARANCE, "theme", NULL);
         if (theme != NULL && *g_strstrip(theme) != '\0' && g_utf8_validate(theme, -1, NULL))
             out->theme = theme;
@@ -215,6 +216,8 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_boolean(kf, GROUP_APPEARANCE, "dynamic_accent", false);
     if (s->theme != NULL)
         g_key_file_set_string(kf, GROUP_APPEARANCE, "theme", s->theme);
+    if (s->language != NULL)
+        g_key_file_set_string(kf, GROUP_APPEARANCE, "language", s->language);
     if (s->animations != GUI_ANIMATIONS_SYSTEM)
         g_key_file_set_string(kf, GROUP_APPEARANCE, "animations",
                               s->animations == GUI_ANIMATIONS_REDUCED ? "reduced" : "full");
@@ -261,6 +264,7 @@ int gui_settings_save_main(const char *path, const gui_settings *s)
     merged.dynamic_accent_off = old.dynamic_accent_off; /* jw. */
     merged.theme = old.theme;                           /* jw. (napis należy do `old`) */
     merged.animations = old.animations;
+    merged.language = old.language;     /* jw. */
     merged.start_last = old.start_last; /* jw. */
     merged.sleep_quit = old.sleep_quit; /* jw. */
     merged.sleep_button_off = old.sleep_button_off;
@@ -299,6 +303,17 @@ int gui_settings_save_appearance(const char *path, const gui_settings *s)
     g_free(merged.theme);
     merged.theme = g_strdup(s->theme);
     merged.animations = s->animations;
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
+    return rc;
+}
+
+int gui_settings_save_language(const char *path, const char *language)
+{
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    g_free(merged.language);
+    merged.language = g_strdup(language);
     const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&merged);
     return rc;
@@ -400,5 +415,6 @@ void gui_settings_clear(gui_settings *s)
     g_free(s->stats_period);
     g_free(s->now_panel);
     g_free(s->theme);
+    g_free(s->language);
     memset(s, 0, sizeof(*s));
 }

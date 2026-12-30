@@ -15,6 +15,8 @@ add_test_setup(
     'APOLLON_LYRICS_DIR': meson.current_build_dir() / 'lyrics-cache',
     'APOLLON_LRCLIB_URL': 'http://127.0.0.1:9',
     'NO_PROXY': '127.0.0.1',
+    # Język niezależny od systemu; testy angielskiego przełączają go same.
+    'LANGUAGE': 'pl',
     # Rozpoznawanie: zamknięty port, własny katalog okładek i konfiguracji (keys.ini)
     # oraz inna nazwa wpisu w magazynie poświadczeń niż klucz użytkownika.
     'APOLLON_ACOUSTID_URL': 'http://127.0.0.1:9',
@@ -601,6 +603,24 @@ test_strings = executable(
   dependencies: [apollon_gui_text_dep],
 )
 test('strings-pl', test_strings, args: [files('strings/pl_formats.txt')], depends: po_targets[0])
+# Angielskie formaty: liczby, czasy, daty i liczebniki, wzorzec przejrzany ręcznie.
+test('strings-en', test_strings, args: [files('strings/en_formats.txt')], depends: po_targets[0],
+  env: {'LANGUAGE': 'en'})
+
+# Wybór języka i napisy błędów demona, osobno w każdym języku.
+test_language = executable(
+  'test_language',
+  'test_language.c',
+  c_args: ['-DGETTEXT_PACKAGE="apollon"'],
+  dependencies: [common_dep],
+)
+foreach l : ['pl', 'en']
+  test('language-' + l, test_language, args: [l], depends: po_targets[0])
+endforeach
+
+# Katalogi: komplet tłumaczeń, zgodne %s, napisy poza gettextem, polskie teksty bez zmian.
+test('po-check', find_program('python3', 'python'),
+  args: [files('check_po.py'), meson.project_source_root()], env: {'PYTHONUTF8': '1'})
 
 # Statystyki bez GTK: słupki, podziałka osi, okresy i napisy z pl.mo.
 test_stats_logic = executable(
@@ -1040,6 +1060,14 @@ if have_flac_files
   mini_action_env.set('APOLLON_TEST_TAGGED', lrclib_flac.full_path())
   mini_action_env.set('APOLLON_TEST_ACTION', '1')
   test('mini-window-action', test_mini_window, env: mini_action_env, timeout: 60,
+    is_parallel: false, depends: [po_targets[0], apollond, sine_long_flac, lrclib_flac])
+  # Ponowne uruchomienie (zmiana języka, M12.8): demon czeka na następne okno.
+  mini_restart_env = environment(gui_test_env)
+  mini_restart_env.set('APOLLON_TEST_APOLLOND', apollond.full_path())
+  mini_restart_env.set('APOLLON_TEST_AUDIO', sine_long_flac.full_path())
+  mini_restart_env.set('APOLLON_TEST_TAGGED', lrclib_flac.full_path())
+  mini_restart_env.set('APOLLON_TEST_RESTART', '1')
+  test('mini-window-restart', test_mini_window, env: mini_restart_env, timeout: 60,
     is_parallel: false, depends: [po_targets[0], apollond, sine_long_flac, lrclib_flac])
   test('mini-window-sleep', test_mini_window, env: mini_sleep_env, timeout: 60, is_parallel: false,
     depends: [po_targets[0], apollond, sine_long_flac, lrclib_flac])

@@ -154,8 +154,9 @@ static char *date_text(int64_t day, bool with_year)
     int y, m, d;
     stats_date_from_day(day, &y, &m, &d);
     const char *month = _(month_of_day[m - 1]);
-    return with_year ? g_strdup_printf("%d %s %d", d, month, y)
-                     : g_strdup_printf("%d %s", d, month);
+    /* Translators: dzień, miesiąc (i rok). Kolejność wolno zmienić przez %2$s %1$d. */
+    return with_year ? g_strdup_printf(C_("data", "%d %s %d"), d, month, y)
+                     : g_strdup_printf(C_("data", "%d %s"), d, month);
 }
 
 /* "21–27 grudnia", "28 grudnia – 3 stycznia"; z rokiem na końcu. */
@@ -164,15 +165,16 @@ static char *week_text(int64_t from_day, int64_t to_day, bool with_year)
     int y1, m1, d1, y2, m2, d2;
     stats_date_from_day(from_day, &y1, &m1, &d1);
     stats_date_from_day(to_day - 1, &y2, &m2, &d2);
-    char *last = date_text(to_day - 1, with_year);
-    char *text;
     if (m1 == m2) {
-        text = g_strdup_printf("%d–%s", d1, last);
-    } else {
-        char *first = date_text(from_day, with_year && y1 != y2);
-        text = g_strdup_printf("%s – %s", first, last);
-        g_free(first);
+        const char *month = _(month_of_day[m1 - 1]);
+        /* Translators: dni od–do jednego miesiąca, miesiąc (i rok). */
+        return with_year ? g_strdup_printf(C_("tydzień", "%d–%d %s %d"), d1, d2, month, y2)
+                         : g_strdup_printf(C_("tydzień", "%d–%d %s"), d1, d2, month);
     }
+    char *last = date_text(to_day - 1, with_year);
+    char *first = date_text(from_day, with_year && y1 != y2);
+    char *text = g_strdup_printf("%s – %s", first, last);
+    g_free(first);
     g_free(last);
     return text;
 }
@@ -254,7 +256,8 @@ char *stats_text_change(int64_t now, int64_t before, bool time)
         return g_strdup(_("bez zmian"));
     char *was = time ? stats_text_time(before) : ui_text_number(before);
     char *num = ui_text_number(rounded < 0 ? -rounded : rounded);
-    char *change = g_strdup_printf("%s%s\u00A0%%", rounded < 0 ? "−" : "+", num);
+    /* Translators: znak (+ albo −), liczba i procent. */
+    char *change = g_strdup_printf(C_("procent", "%s%s\u00A0%%"), rounded < 0 ? "−" : "+", num);
     /* Translators: zmiana w procentach ("+12 %") i wartość z poprzedniego okresu. */
     char *text = g_strdup_printf(_("%s · było %s"), change, was);
     g_free(change);
@@ -271,7 +274,9 @@ static char *bar_name(const stats_bar *bar, stats_bar_unit unit)
     if (unit == STATS_BARS_WEEKS)
         return week_text(bar->from_day, bar->to_day, true);
     char *date = date_text(bar->from_day, false);
-    char *text = g_strdup_printf("%s %s", _(day_short[stats_weekday(bar->from_day)]), date);
+    /* Translators: skrót dnia tygodnia i data, np. "wt. 23 grudnia". */
+    char *text = g_strdup_printf(C_("dzień i data", "%s %s"),
+                                 _(day_short[stats_weekday(bar->from_day)]), date);
     g_free(date);
     return text;
 }

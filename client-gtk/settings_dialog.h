@@ -65,6 +65,7 @@ void apollon_settings_dialog_toast(ApollonSettingsDialog *d, const char *text);
 /* Do testów (elementy szablonu: gtk_widget_get_template_child). */
 const char *apollon_settings_dialog_get_last_toast(ApollonSettingsDialog *d);
 AdwDialog *apollon_settings_dialog_get_remove_dialog(ApollonSettingsDialog *d);
+AdwDialog *apollon_settings_dialog_get_restart_dialog(ApollonSettingsDialog *d);
 
 G_END_DECLS
 

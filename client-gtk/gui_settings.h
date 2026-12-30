@@ -22,7 +22,8 @@
  *             consent — zgoda na wysyłanie odcisków, dismissed — „Nie teraz” przy tylu plikach
  *   [appearance] dynamic_accent — akcent i poświata z okładki (M7; false =
  *             zawsze akcent motywu), theme — id motywu (M7.1; brak = Ciemny),
- *             animations — "reduced" albo "full" (M7.6; brak = jak w systemie)
+ *             animations — "reduced" albo "full" (M7.6; brak = jak w systemie),
+ *             language — "pl" albo "en" (M12.8; brak = wg systemu)
  *
  * Okna i ustawienia piszą ten sam plik: każde zmienia tylko swoje pola
  * (gui_settings_save_main, _save_mini, _save_appearance, _save_notifications,
@@ -81,6 +82,8 @@ typedef struct {
     bool dynamic_accent_off;
     /* [appearance] theme: id motywu (docs/THEMES.md); NULL = domyślny. */
     char *theme;
+    /* [appearance] language: "pl" albo "en"; NULL = automatyczny. */
+    char *language;
     /* [appearance] animations. */
     gui_animations_mode animations;
 } gui_settings;
@@ -106,6 +109,9 @@ int gui_settings_save_mini(const char *path, const gui_settings *s);
 
 /* Pola [appearance] z `s` (dynamic_accent, theme, animations), reszta z pliku. 0 = OK. */
 int gui_settings_save_appearance(const char *path, const gui_settings *s);
+
+/* [appearance] language, reszta z pliku; NULL = automatyczny. 0 = OK. */
+int gui_settings_save_language(const char *path, const char *language);
 
 /* [notifications] enabled, reszta z pliku. 0 = OK. */
 int gui_settings_save_notifications(const char *path, bool enabled);

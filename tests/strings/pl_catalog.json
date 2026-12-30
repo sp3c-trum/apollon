@@ -1,4 +1,109 @@
 {
+"  (niedostępny)": [
+"  (niedostępny)"
+],
+"  (poza biblioteką)": [
+"  (poza biblioteką)"
+],
+"  [następne]": [
+"  [następne]"
+],
+"  add <plik>...     dopisz pliki na koniec kolejki\n": [
+"  add <plik>...     dopisz pliki na koniec kolejki\n"
+],
+"  library add <katalog>     dodaj folder z muzyką do biblioteki\n": [
+"  library add <katalog>     dodaj folder z muzyką do biblioteki\n"
+],
+"  library list              foldery biblioteki\n": [
+"  library list              foldery biblioteki\n"
+],
+"  library remove <katalog>  usuń folder (i jego utwory) z biblioteki\n": [
+"  library remove <katalog>  usuń folder (i jego utwory) z biblioteki\n"
+],
+"  like [<plik>|<uri>]...    dodaj do Polubionych (bez argumentu: grający utwór)\n": [
+"  like [<plik>|<uri>]...    dodaj do Polubionych (bez argumentu: grający utwór)\n"
+],
+"  likes             Polubione, od ostatnio dodanych (czyta bazę sam)\n": [
+"  likes             Polubione, od ostatnio dodanych (czyta bazę sam)\n"
+],
+"  lyrics [--online] [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez argumentu:\n                    bieżący); --online: gdy go brak, zapytaj LRCLIB (wysyła wykonawcę,\n                    tytuł, album i czas trwania)\n": [
+"  lyrics [--online] [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez argumentu:\n                    bieżący); --online: gdy go brak, zapytaj LRCLIB (wysyła wykonawcę,\n                    tytuł, album i czas trwania)\n"
+],
+"  play --search <fraza>     zastąp kolejkę wynikami wyszukiwania (porządek albumowy)\n": [
+"  play --search <fraza>     zastąp kolejkę wynikami wyszukiwania (porządek albumowy)\n"
+],
+"  play [<plik>...]  bez plików: graj albo wznów; z plikami: zastąp kolejkę i graj\n": [
+"  play [<plik>...]  bez plików: graj albo wznów; z plikami: zastąp kolejkę i graj\n"
+],
+"  playlist add <id> [--at <poz>] <plik>...  dopisz pliki (poz od 1; bez --at: koniec)\n": [
+"  playlist add <id> [--at <poz>] <plik>...  dopisz pliki (poz od 1; bez --at: koniec)\n"
+],
+"  playlist create <nazwa>   nowa playlista; wypisuje jej id\n": [
+"  playlist create <nazwa>   nowa playlista; wypisuje jej id\n"
+],
+"  playlist list             playlisty (czyta bazę sam, jak search)\n": [
+"  playlist list             playlisty (czyta bazę sam, jak search)\n"
+],
+"  playlist rm <id> [<id pozycji>...]  usuń playlistę albo tylko podane pozycje\n": [
+"  playlist rm <id> [<id pozycji>...]  usuń playlistę albo tylko podane pozycje\n"
+],
+"  playlist show <id>        pozycje playlisty z ich id (czyta bazę sam)\n": [
+"  playlist show <id>        pozycje playlisty z ich id (czyta bazę sam)\n"
+],
+"  queue [list]      kolejka (▶ = bieżący)\n": [
+"  queue [list]      kolejka (▶ = bieżący)\n"
+],
+"  queue insert <poz> <plik>...  wstaw pliki przed pozycję (od 1; długość+1 = koniec)\n": [
+"  queue insert <poz> <plik>...  wstaw pliki przed pozycję (od 1; długość+1 = koniec)\n"
+],
+"  queue mv <poz>[-<poz>] <do>   przenieś pozycję albo blok tak, by zaczynał się na <do>\n": [
+"  queue mv <poz>[-<poz>] <do>   przenieś pozycję albo blok tak, by zaczynał się na <do>\n"
+],
+"  queue next <plik>...          odtwórz następne: za bieżącym i wcześniej dodanymi tak\n": [
+"  queue next <plik>...          odtwórz następne: za bieżącym i wcześniej dodanymi tak\n"
+],
+"  queue rm <poz>...             usuń pozycje (usunięcie bieżącego = następny)\n": [
+"  queue rm <poz>...             usuń pozycje (usunięcie bieżącego = następny)\n"
+],
+"  quit              zakończ apollond\n": [
+"  quit              zakończ apollond\n"
+],
+"  repeat [off|all|one]\n                    pokaż albo ustaw powtarzanie: wyłączone, wszystko, jeden utwór\n": [
+"  repeat [off|all|one]\n                    pokaż albo ustaw powtarzanie: wyłączone, wszystko, jeden utwór\n"
+],
+"  scan              przeskanuj foldery biblioteki (tylko zmiany), z postępem\n": [
+"  scan              przeskanuj foldery biblioteki (tylko zmiany), z postępem\n"
+],
+"  search <fraza>    szukaj w bibliotece (bez polskich znaków, początki słów);\n                    czyta bazę sam, bez demona (--db: inna baza niż domyślna)\n": [
+"  search <fraza>    szukaj w bibliotece (bez polskich znaków, początki słów);\n                    czyta bazę sam, bez demona (--db: inna baza niż domyślna)\n"
+],
+"  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n": [
+"  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"
+],
+"  shuffle [on|off]  pokaż albo przełącz odtwarzanie losowe\n": [
+"  shuffle [on|off]  pokaż albo przełącz odtwarzanie losowe\n"
+],
+"  sleep [<minuty>|track|album|queue|off]\n                    pokaż albo ustaw wyłącznik: po 5–180 minutach, po tym utworze, po\n                    tym albumie, na końcu kolejki; off: anuluj\n": [
+"  sleep [<minuty>|track|album|queue|off]\n                    pokaż albo ustaw wyłącznik: po 5–180 minutach, po tym utworze, po\n                    tym albumie, na końcu kolejki; off: anuluj\n"
+],
+"  stats [week|month|year|all]  statystyki słuchania: bieżący tydzień (domyślnie),\n                    miesiąc, rok albo cały czas; czyta bazę sam, jak search\n": [
+"  stats [week|month|year|all]  statystyki słuchania: bieżący tydzień (domyślnie),\n                    miesiąc, rok albo cały czas; czyta bazę sam, jak search\n"
+],
+"  status            stan odtwarzania\n": [
+"  status            stan odtwarzania\n"
+],
+"  unlike [<plik>|<uri>]...  usuń z Polubionych (plik nie musi już istnieć)\n": [
+"  unlike [<plik>|<uri>]...  usuń z Polubionych (plik nie musi już istnieć)\n"
+],
+"  volume [0-100]    pokaż albo ustaw głośność\n": [
+"  volume [0-100]    pokaż albo ustaw głośność\n"
+],
+"  watch             zdarzenia na żywo, do Ctrl+C\n": [
+"  watch             zdarzenia na żywo, do Ctrl+C\n"
+],
+" (porównane dni: %lld)\n": [
+" (porównane dni: %lld)\n"
+],
 "%d bit / %s kHz": [
 "%d bit / %s kHz"
 ],
@@ -21,6 +126,14 @@
 ],
 "%d s": [
 "%d s"
+],
+"%d utwór": [
+"%d utwór",
+"%d utwory",
+"%d utworów"
+],
+"%s  (utworów: %lld, ostatni skan: %s)": [
+"%s  (utworów: %lld, ostatni skan: %s)"
 ],
 "%s (%s niedostępny)": [
 "%s (%s niedostępny)",
@@ -67,6 +180,9 @@
 ],
 "%s na %d płytach": [
 "%s na %d płytach"
+],
+"%s nie zaczął przyjmować połączeń": [
+"%s nie zaczął przyjmować połączeń"
 ],
 "%s nowy": [
 "%s nowy",
@@ -144,6 +260,9 @@
 "%s z %s plików": [
 "%s z %s plików"
 ],
+"%s zakończył pracę z kodem %d, zanim przyjął połączenie": [
+"%s zakończył pracę z kodem %d, zanim przyjął połączenie"
+],
 "%s · było %s": [
 "%s · było %s"
 ],
@@ -153,11 +272,41 @@
 "%s, najczęściej: %s.": [
 "%s, najczęściej: %s."
 ],
+"%s: niepoprawna ścieżka": [
+"%s: niepoprawna ścieżka"
+],
+"%s: zła liczba argumentów": [
+"%s: zła liczba argumentów"
+],
+"%s: żaden utwór nie jest bieżący": [
+"%s: żaden utwór nie jest bieżący"
+],
 "%u · %s": [
 "%u · %s"
 ],
+"(pokazano pierwsze %d — zawęź zapytanie)\n": [
+"(pokazano pierwsze %d — zawęź zapytanie)\n"
+],
 "+0,5 s": [
 "+0,5 s"
+],
+", %d bit": [
+", %d bit"
+],
+", %d kan.": [
+", %d kan."
+],
+", niedostępnych: %lld": [
+", niedostępnych: %lld"
+],
+", niesynchronizowany": [
+", niesynchronizowany"
+],
+", poza biblioteką: %lld": [
+", poza biblioteką: %lld"
+],
+", synchronizowany": [
+", synchronizowany"
 ],
 "0 = brak": [
 "0 = brak"
@@ -194,6 +343,9 @@
 ],
 "Automatyczny": [
 "Automatyczny"
+],
+"Automatyczny idzie za językiem systemu.": [
+"Automatyczny idzie za językiem systemu."
 ],
 "Automatyczny idzie za trybem jasnym i ciemnym systemu.": [
 "Automatyczny idzie za trybem jasnym i ciemnym systemu."
@@ -426,9 +578,6 @@
 "Dotyczy plików, które nie mają ani wykonawcy, ani tytułu.": [
 "Dotyczy plików, które nie mają ani wykonawcy, ani tytułu."
 ],
-"Dzień dobry": [
-"Dzień dobry"
-],
 "Dzień po dniu": [
 "Dzień po dniu"
 ],
@@ -501,6 +650,12 @@
 "Jeśli się nie pojawi, sprawdź powiadomienia w ustawieniach systemu.": [
 "Jeśli się nie pojawi, sprawdź powiadomienia w ustawieniach systemu."
 ],
+"Język": [
+"Język"
+],
+"Język zmieni się po ponownym uruchomieniu apollona. Muzyka gra dalej.": [
+"Język zmieni się po ponownym uruchomieniu apollona. Muzyka gra dalej."
+],
 "Każdy plik w bibliotece ma tytuł albo wykonawcę.": [
 "Każdy plik w bibliotece ma tytuł albo wykonawcę."
 ],
@@ -539,6 +694,9 @@
 ],
 "LRCLIB nie ma tego tekstu": [
 "LRCLIB nie ma tego tekstu"
+],
+"LRCLIB nie ma tekstu tego utworu": [
+"LRCLIB nie ma tekstu tego utworu"
 ],
 "Liczba albumów": [
 "Liczba albumów"
@@ -691,6 +849,9 @@
 "Nie da się odczytać biblioteki": [
 "Nie da się odczytać biblioteki"
 ],
+"Nie da się odczytać tekstu pliku „%s” (nieznane kodowanie).": [
+"Nie da się odczytać tekstu pliku „%s” (nieznane kodowanie)."
+],
 "Nie da się wczytać tekstu": [
 "Nie da się wczytać tekstu"
 ],
@@ -724,6 +885,12 @@
 "Nie teraz": [
 "Nie teraz"
 ],
+"Nie udało się odczytać playlisty z biblioteki.": [
+"Nie udało się odczytać playlisty z biblioteki."
+],
+"Nie udało się odczytać pliku „%s”.": [
+"Nie udało się odczytać pliku „%s”."
+],
 "Nie udało się odczytać statystyk": [
 "Nie udało się odczytać statystyk"
 ],
@@ -732,6 +899,15 @@
 ],
 "Nie udało się rozpoznać żadnego pliku": [
 "Nie udało się rozpoznać żadnego pliku"
+],
+"Nie udało się uruchomić ponownie. Zamknij i otwórz apollona.": [
+"Nie udało się uruchomić ponownie. Zamknij i otwórz apollona."
+],
+"Nie udało się utworzyć playlisty.": [
+"Nie udało się utworzyć playlisty."
+],
+"Nie udało się zapisać pliku „%s”.": [
+"Nie udało się zapisać pliku „%s”."
 ],
 "Nie udało się zapisać propozycji w bibliotece.": [
 "Nie udało się zapisać propozycji w bibliotece."
@@ -894,6 +1070,9 @@
 ],
 "Plik M3U8 otworzą inne odtwarzacze. Tagi przychodzą z biblioteki.": [
 "Plik M3U8 otworzą inne odtwarzacze. Tagi przychodzą z biblioteki."
+],
+"Plik „%s” jest za duży na playlistę.": [
+"Plik „%s” jest za duży na playlistę."
 ],
 "Pliki .css z tego folderu pojawiają się na liście od razu.": [
 "Pliki .css z tego folderu pojawiają się na liście od razu."
@@ -1113,6 +1292,9 @@
 "Pytaj o rozpoznawanie plików bez tagów": [
 "Pytaj o rozpoznawanie plików bez tagów"
 ],
+"Później": [
+"Później"
+],
 "Płyta %d": [
 "Płyta %d"
 ],
@@ -1300,8 +1482,17 @@
 "Ten folder nie leży na dysku tego komputera.": [
 "Ten folder nie leży na dysku tego komputera."
 ],
+"Ten miesiąc": [
+"Ten miesiąc"
+],
 "Ten plik nie leży na dysku": [
 "Ten plik nie leży na dysku"
+],
+"Ten rok": [
+"Ten rok"
+],
+"Ten tydzień": [
+"Ten tydzień"
 ],
 "Teraz": [
 "Teraz"
@@ -1350,6 +1541,12 @@
 ],
 "Tytuł utworu": [
 "Tytuł utworu"
+],
+"Uruchom ponownie": [
+"Uruchom ponownie"
+],
+"Uruchomić ponownie teraz?": [
+"Uruchomić ponownie teraz?"
 ],
 "Urządzenie odłączone": [
 "Urządzenie odłączone"
@@ -1615,6 +1812,9 @@
 "Za mało słuchania w tym okresie": [
 "Za mało słuchania w tym okresie"
 ],
+"Zaimportowana playlista": [
+"Zaimportowana playlista"
+],
 "Zaimportowano %s utwór": [
 "Zaimportowano %s utwór",
 "Zaimportowano %s utwory",
@@ -1704,6 +1904,9 @@
 "Zdobądź klucz": [
 "Zdobądź klucz"
 ],
+"Zmieni się po ponownym uruchomieniu apollona.": [
+"Zmieni się po ponownym uruchomieniu apollona."
+],
 "Zmień nazwę": [
 "Zmień nazwę"
 ],
@@ -1733,32 +1936,86 @@
 "Zwiń (Esc)": [
 "Zwiń (Esc)"
 ],
+"[%s] %3d%%  %lld/%lld  zmienionych %lld  usuniętych %lld": [
+"[%s] %3d%%  %lld/%lld  zmienionych %lld  usuniętych %lld"
+],
+"album": [
+"album"
+],
 "albumy pojawiają się na bieżąco": [
 "albumy pojawiają się na bieżąco"
 ],
 "apollon — miniodtwarzacz": [
 "apollon — miniodtwarzacz"
 ],
+"apollond nie działa": [
+"apollond nie działa"
+],
 "apollond nie może wystartować": [
 "apollond nie może wystartować"
 ],
-"apollond odrzucił polecenie": [
-"apollond odrzucił polecenie"
+"apollond nie wykonał polecenia — szczegóły są w dzienniku": [
+"apollond nie wykonał polecenia — szczegóły są w dzienniku"
+],
+"apollond nie zrozumiał polecenia (inna wersja programu?)": [
+"apollond nie zrozumiał polecenia (inna wersja programu?)"
+],
+"apollond zakończył pracę\n": [
+"apollond zakończył pracę\n"
+],
+"apollond zakończył pracę w trakcie skanu": [
+"apollond zakończył pracę w trakcie skanu"
+],
+"argumentów nie da się odczytać (niepoprawne kodowanie znaków)": [
+"argumentów nie da się odczytać (niepoprawne kodowanie znaków)"
+],
+"baza biblioteki jest w innej wersji niż ten program": [
+"baza biblioteki jest w innej wersji niż ten program"
+],
+"bez błędu": [
+"bez błędu"
 ],
 "bez słuchania": [
 "bez słuchania"
 ],
+"bez tagów": [
+"bez tagów"
+],
 "bez zmian": [
 "bez zmian"
+],
+"biblioteka jest niedostępna — szczegóły są w dzienniku": [
+"biblioteka jest niedostępna — szczegóły są w dzienniku"
+],
+"biblioteka jest pusta (nie ma jeszcze bazy — dodaj folder i zeskanuj)": [
+"biblioteka jest pusta (nie ma jeszcze bazy — dodaj folder i zeskanuj)"
+],
+"biblioteka nie ma folderów (dodaj: apollonctl library add <katalog>)\n": [
+"biblioteka nie ma folderów (dodaj: apollonctl library add <katalog>)\n"
 ],
 "brak": [
 "brak"
 ],
+"brak pamięci": [
+"brak pamięci"
+],
 "błąd dysku": [
 "błąd dysku"
 ],
+"błąd odczytu bazy biblioteki": [
+"błąd odczytu bazy biblioteki"
+],
+"błędny argument": [
+"błędny argument"
+],
 "cały czas": [
 "cały czas"
+],
+"czas": [
+"czas"
+],
+"czas słuchania: %s\n": [
+"czas słuchania: %s\n"
 ],
 "cze": [
 "cze"
@@ -1775,6 +2032,51 @@
 "czwartek": [
 "czwartek"
 ],
+"data\u0004%d %s": [
+"%d %s"
+],
+"data\u0004%d %s %d": [
+"%d %s %d"
+],
+"data i godzina\u0004%d.%02d.%d, %02d:%02d": [
+"%d.%02d.%d, %02d:%02d"
+],
+"dni z muzyką:   %lld\n": [
+"dni z muzyką:   %lld\n"
+],
+"dni z rzędu, trwa teraz: ": [
+"dni z rzędu, trwa teraz: "
+],
+"dni z rzędu, w historii: ": [
+"dni z rzędu, w historii: "
+],
+"dni z rzędu, w okresie:  ": [
+"dni z rzędu, w okresie:  "
+],
+"dodano %s": [
+"dodano %s"
+],
+"dodano do Polubionych: %lld\n": [
+"dodano do Polubionych: %lld\n"
+],
+"dodano: %s\n": [
+"dodano: %s\n"
+],
+"domena publiczna": [
+"domena publiczna"
+],
+"dzień i data\u0004%s %s": [
+"%s %s"
+],
+"folder pokrywa się z już dodanym": [
+"folder pokrywa się z już dodanym"
+],
+"format:    %s\n": [
+"format:    %s\n"
+],
+"gra": [
+"gra"
+],
 "gru": [
 "gru"
 ],
@@ -1784,14 +2086,53 @@
 "grudzień": [
 "grudzień"
 ],
+"głośność spoza zakresu 0–100": [
+"głośność spoza zakresu 0–100"
+],
+"głośność:  %d\n": [
+"głośność:  %d\n"
+],
+"głośność: %d": [
+"głośność: %d"
+],
 "historia zaczyna się %s, więc nowe jest wszystko": [
 "historia zaczyna się %s, więc nowe jest wszystko"
+],
+"jeden utwór": [
+"jeden utwór"
 ],
 "jeszcze nie zeskanowano": [
 "jeszcze nie zeskanowano"
 ],
+"klucz AcoustID składa się z liter i cyfr": [
+"klucz AcoustID składa się z liter i cyfr"
+],
+"kolejka jest pusta": [
+"kolejka jest pusta"
+],
+"kolejka jest pusta\n": [
+"kolejka jest pusta\n"
+],
+"kolejka się zmieniła": [
+"kolejka się zmieniła"
+],
+"kolejka zmieniona: długość %lld": [
+"kolejka zmieniona: długość %lld"
+],
+"kolejka:   %lld/%lld\n": [
+"kolejka:   %lld/%lld\n"
+],
+"kolejka:   -/%lld\n": [
+"kolejka:   -/%lld\n"
+],
 "kopia nie przeszła kontroli": [
 "kopia nie przeszła kontroli"
+],
+"krótka data\u0004%d %s": [
+"%d %s"
+],
+"krótka data\u0004%d %s %d": [
+"%d %s %d"
 ],
 "kwi": [
 "kwi"
@@ -1801,6 +2142,15 @@
 ],
 "kwietnia": [
 "kwietnia"
+],
+"library %s: zła liczba argumentów": [
+"library %s: zła liczba argumentów"
+],
+"library: nieznane polecenie: %s": [
+"library: nieznane polecenie: %s"
+],
+"likes: %s": [
+"likes: %s"
 ],
 "lip": [
 "lip"
@@ -1814,11 +2164,20 @@
 "lis": [
 "lis"
 ],
+"lista playlist zmieniona": [
+"lista playlist zmieniona"
+],
 "listopad": [
 "listopad"
 ],
 "listopada": [
 "listopada"
+],
+"losowo:    %s\n": [
+"losowo:    %s\n"
+],
+"losowo: %s, powtarzaj: %s": [
+"losowo: %s, powtarzaj: %s"
 ],
 "lut": [
 "lut"
@@ -1828,6 +2187,9 @@
 ],
 "luty": [
 "luty"
+],
+"lyrics: %s": [
+"lyrics: %s"
 ],
 "maj": [
 "maj"
@@ -1850,6 +2212,87 @@
 "mniej": [
 "mniej"
 ],
+"na końcu kolejki": [
+"na końcu kolejki"
+],
+"nic nie gra": [
+"nic nie gra"
+],
+"nic nie jest odtwarzane": [
+"nic nie jest odtwarzane"
+],
+"nic nie znaleziono: %s": [
+"nic nie znaleziono: %s"
+],
+"nie da się odczytać listy urządzeń": [
+"nie da się odczytać listy urządzeń"
+],
+"nie da się otworzyć tego urządzenia": [
+"nie da się otworzyć tego urządzenia"
+],
+"nie da się uruchomić": [
+"nie da się uruchomić"
+],
+"nie da się zacząć odtwarzania — sprawdź urządzenie wyjściowe": [
+"nie da się zacząć odtwarzania — sprawdź urządzenie wyjściowe"
+],
+"nie da się zapisać klucza w magazynie systemu": [
+"nie da się zapisać klucza w magazynie systemu"
+],
+"nie da się zapisać pliku .lrc": [
+"nie da się zapisać pliku .lrc"
+],
+"nie ma go": [
+"nie ma go"
+],
+"nie ma playlist (nowa: apollonctl playlist create <nazwa>)\n": [
+"nie ma playlist (nowa: apollonctl playlist create <nazwa>)\n"
+],
+"nie ma takiego folderu": [
+"nie ma takiego folderu"
+],
+"nie ma takiego pliku": [
+"nie ma takiego pliku"
+],
+"nie ma takiego pliku ani pozycji": [
+"nie ma takiego pliku ani pozycji"
+],
+"nie ma takiego programu": [
+"nie ma takiego programu"
+],
+"nie ma takiego urządzenia wyjściowego": [
+"nie ma takiego urządzenia wyjściowego"
+],
+"nie ma takiej playlisty albo nie da się odczytać obrazu": [
+"nie ma takiej playlisty albo nie da się odczytać obrazu"
+],
+"nie ma takiej playlisty albo pozycji": [
+"nie ma takiej playlisty albo pozycji"
+],
+"nie udało się pobrać": [
+"nie udało się pobrać"
+],
+"nie udało się pobrać tekstu z LRCLIB": [
+"nie udało się pobrać tekstu z LRCLIB"
+],
+"nie udało się uruchomić apollond": [
+"nie udało się uruchomić apollond"
+],
+"nie udało się uruchomić apollond%s%s": [
+"nie udało się uruchomić apollond%s%s"
+],
+"nie udało się zapisać okładki": [
+"nie udało się zapisać okładki"
+],
+"nie udało się zapisać ustawienia": [
+"nie udało się zapisać ustawienia"
+],
+"nie udało się zapisać w bibliotece — szczegóły są w dzienniku": [
+"nie udało się zapisać w bibliotece — szczegóły są w dzienniku"
+],
+"nie znaleziono programu apollond": [
+"nie znaleziono programu apollond"
+],
 "niedz.": [
 "niedz."
 ],
@@ -1859,11 +2302,56 @@
 "nieobsługiwana budowa pliku": [
 "nieobsługiwana budowa pliku"
 ],
+"niepoprawna nazwa kanału IPC": [
+"niepoprawna nazwa kanału IPC"
+],
+"niepoprawna wartość ustawienia": [
+"niepoprawna wartość ustawienia"
+],
+"niepoprawna ścieżka": [
+"niepoprawna ścieżka"
+],
+"niepoprawna ścieżka folderu": [
+"niepoprawna ścieżka folderu"
+],
+"niepoprawna ścieżka pliku": [
+"niepoprawna ścieżka pliku"
+],
+"niepoprawne dane polecenia": [
+"niepoprawne dane polecenia"
+],
+"nieustawiony": [
+"nieustawiony"
+],
+"nieznane polecenie: %s": [
+"nieznane polecenie: %s"
+],
+"nieznany błąd": [
+"nieznany błąd"
+],
+"niezrozumiała odpowiedź apollond (inna wersja programu?)": [
+"niezrozumiała odpowiedź apollond (inna wersja programu?)"
+],
+"nigdy": [
+"nigdy"
+],
+"obok utworu jest już plik .lrc": [
+"obok utworu jest już plik .lrc"
+],
 "od %s": [
 "od %s"
 ],
+"odsłuchania": [
+"odsłuchania"
+],
+"odsłuchania:    %lld (wpisów w historii: %lld)\n": [
+"odsłuchania:    %lld (wpisów w historii: %lld)\n"
+],
 "ostatnio %s %d": [
 "ostatnio %s %d"
+],
+"pauza": [
+"pauza"
 ],
 "paź": [
 "paź"
@@ -1874,8 +2362,44 @@
 "października": [
 "października"
 ],
+"pierwszy raz:   utwory %lld, wykonawcy %lld\n": [
+"pierwszy raz:   utwory %lld, wykonawcy %lld\n"
+],
 "piątek": [
 "piątek"
+],
+"play --search: brak frazy": [
+"play --search: brak frazy"
+],
+"playlist %s: zły numer playlisty: %s": [
+"playlist %s: zły numer playlisty: %s"
+],
+"playlist add: --at wymaga pozycji od 1 i plików": [
+"playlist add: --at wymaga pozycji od 1 i plików"
+],
+"playlist list: %s": [
+"playlist list: %s"
+],
+"playlist rm: zły numer pozycji: %s": [
+"playlist rm: zły numer pozycji: %s"
+],
+"playlist show: %s": [
+"playlist show: %s"
+],
+"playlist show: nie ma playlisty %lld": [
+"playlist show: nie ma playlisty %lld"
+],
+"playlist show: zły numer playlisty: %s": [
+"playlist show: zły numer playlisty: %s"
+],
+"playlist: nieznane polecenie albo zła liczba argumentów": [
+"playlist: nieznane polecenie albo zła liczba argumentów"
+],
+"playlista %lld zmieniona": [
+"playlista %lld zmieniona"
+],
+"plik .lrc": [
+"plik .lrc"
 ],
 "plik jest używany": [
 "plik jest używany"
@@ -1898,8 +2422,26 @@
 "plik zmienił się od zapisu": [
 "plik zmienił się od zapisu"
 ],
+"pliki trafią do biblioteki po: apollonctl scan\n": [
+"pliki trafią do biblioteki po: apollonctl scan\n"
+],
 "po południu": [
 "po południu"
+],
+"po południu\u0004Dzień dobry": [
+"Dzień dobry"
+],
+"po tym albumie": [
+"po tym albumie"
+],
+"po tym utworze": [
+"po tym utworze"
+],
+"pobrany": [
+"pobrany"
+],
+"polubione zmienione": [
+"polubione zmienione"
 ],
 "pominięto %s adres internetowy": [
 "pominięto %s adres internetowy",
@@ -1921,11 +2463,83 @@
 "poprzednio 0": [
 "poprzednio 0"
 ],
+"powtarzaj: %s\n": [
+"powtarzaj: %s\n"
+],
+"pozycja poza kolejką": [
+"pozycja poza kolejką"
+],
+"pozycja:   %s / %s\n": [
+"pozycja:   %s / %s\n"
+],
+"pozycja: %s / %s": [
+"pozycja: %s / %s"
+],
+"połączenie z apollond zostało zerwane": [
+"połączenie z apollond zostało zerwane"
+],
+"procent\u0004 %s %+.0f %%": [
+" %s %+.0f %%"
+],
+"procent\u0004%s%s %%": [
+"%s%s %%"
+],
+"przed południem\u0004Dzień dobry": [
+"Dzień dobry"
+],
+"przerwano; skan trwa dalej w apollond": [
+"przerwano; skan trwa dalej w apollond"
+],
+"przerwany": [
+"przerwany"
+],
+"przewijanie się nie udało": [
+"przewijanie się nie udało"
+],
 "pt.": [
 "pt."
 ],
+"pusta nazwa albo pozycja poza playlistą": [
+"pusta nazwa albo pozycja poza playlistą"
+],
+"queue insert: zła pozycja (od 1): %s": [
+"queue insert: zła pozycja (od 1): %s"
+],
+"queue mv: podaj <poz> albo <od>-<do> i cel (od 1)": [
+"queue mv: podaj <poz> albo <od>-<do> i cel (od 1)"
+],
+"queue rm: zła pozycja (od 1): %s": [
+"queue rm: zła pozycja (od 1): %s"
+],
+"queue: nieznane polecenie albo zła liczba argumentów": [
+"queue: nieznane polecenie albo zła liczba argumentów"
+],
 "rano": [
 "rano"
+],
+"repeat: off, all albo one, nie \"%s\"": [
+"repeat: off, all albo one, nie \"%s\""
+],
+"rozpoznawanie już trwa albo biblioteka jest niedostępna": [
+"rozpoznawanie już trwa albo biblioteka jest niedostępna"
+],
+"różne:          utwory %lld, albumy %lld, wykonawcy %lld\n": [
+"różne:          utwory %lld, albumy %lld, wykonawcy %lld\n"
+],
+"seek: nic nie jest odtwarzane": [
+"seek: nic nie jest odtwarzane"
+],
+"seek: zły czas \"%s\" (np. 42, 42.5, 1:23, +10, -0:05)": [
+"seek: zły czas \"%s\" (np. 42, 42.5, 1:23, +10, -0:05)"
+],
+"separator dziesiętny\u0004,": [
+","
+],
+"separator tysięcy\u0004 ": [
+" "
+],
+"shuffle: on albo off, nie \"%s\"": [
+"shuffle: on albo off, nie \"%s\""
 ],
 "sie": [
 "sie"
@@ -1936,11 +2550,35 @@
 "sierpnia": [
 "sierpnia"
 ],
+"skan %lld: %lld/%lld, zmienionych %lld, usuniętych %lld": [
+"skan %lld: %lld/%lld, zmienionych %lld, usuniętych %lld"
+],
+"skan %lld: %s": [
+"skan %lld: %s"
+],
+"skan %s: plików %lld, zmienionych %lld, usuniętych %lld, błędów odczytu %lld": [
+"skan %s: plików %lld, zmienionych %lld, usuniętych %lld, błędów odczytu %lld"
+],
+"skan przerwał nowy skan albo usunięcie folderu": [
+"skan przerwał nowy skan albo usunięcie folderu"
+],
+"sleep: liczba minut od %d do %d, track, album, queue albo off, nie \"%s\"": [
+"sleep: liczba minut od %d do %d, track, album, queue albo off, nie \"%s\""
+],
 "sob.": [
 "sob."
 ],
 "sobota": [
 "sobota"
+],
+"stan:      %s\n": [
+"stan:      %s\n"
+],
+"stan: %s": [
+"stan: %s"
+],
+"stats: nieznany okres: %s": [
+"stats: nieznany okres: %s"
 ],
 "sty": [
 "sty"
@@ -1951,8 +2589,92 @@
 "stycznia": [
 "stycznia"
 ],
+"szukam plików…": [
+"szukam plików…"
+],
+"ta lista zmieniła się w międzyczasie": [
+"ta lista zmieniła się w międzyczasie"
+],
+"tego folderu nie ma w bibliotece": [
+"tego folderu nie ma w bibliotece"
+],
+"tego pliku nie da się wczytać jako obrazu": [
+"tego pliku nie da się wczytać jako obrazu"
+],
+"tekst z LRCLIB: %s: %s": [
+"tekst z LRCLIB: %s: %s"
+],
+"ten system nie ma magazynu poświadczeń": [
+"ten system nie ma magazynu poświadczeń"
+],
+"ten utwór nie ma tekstu z LRCLIB": [
+"ten utwór nie ma tekstu z LRCLIB"
+],
+"teraz nie da się przewijać": [
+"teraz nie da się przewijać"
+],
+"teraz nie da się tego zrobić": [
+"teraz nie da się tego zrobić"
+],
+"to katalog (odtwarzanie katalogów dojdzie razem z biblioteką)": [
+"to katalog (odtwarzanie katalogów dojdzie razem z biblioteką)"
+],
+"to nie jest zwykły plik": [
+"to nie jest zwykły plik"
+],
+"tydzień\u0004%d–%d %s": [
+"%d–%d %s"
+],
+"tydzień\u0004%d–%d %s %d": [
+"%d–%d %s %d"
+],
 "tydzień %s": [
 "tydzień %s"
+],
+"urządzenie wyjściowe zniknęło, gra domyślne systemu": [
+"urządzenie wyjściowe zniknęło, gra domyślne systemu"
+],
+"ustawienia zmienione": [
+"ustawienia zmienione"
+],
+"usunięto playlistę %lld\n": [
+"usunięto playlistę %lld\n"
+],
+"usunięto pozycji: %d\n": [
+"usunięto pozycji: %d\n"
+],
+"usunięto z Polubionych\n": [
+"usunięto z Polubionych\n"
+],
+"usunięto: %s\n": [
+"usunięto: %s\n"
+],
+"utwór": [
+"utwór"
+],
+"utwór %lld: %s": [
+"utwór %lld: %s"
+],
+"utwór %lld: %s (%s)": [
+"utwór %lld: %s (%s)"
+],
+"utwór nie ma tekstu (ani pliku .lrc, ani tagu)": [
+"utwór nie ma tekstu (ani pliku .lrc, ani tagu)"
+],
+"utwór nie ma tekstu, a bez tagów z wykonawcą i tytułem nie da się go szukać": [
+"utwór nie ma tekstu, a bez tagów z wykonawcą i tytułem nie da się go szukać"
+],
+"utwór:     %s\n": [
+"utwór:     %s\n"
+],
+"utwór: brak": [
+"utwór: brak"
+],
+"użycie: apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] [--db <plik>]\n                   <polecenie> [argumenty]\n\n": [
+"użycie: apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] [--db <plik>]\n                   <polecenie> [argumenty]\n\n"
+],
+"volume: głośność to liczba całkowita od 0 do 100, nie \"%s\"": [
+"volume: głośność to liczba całkowita od 0 do 100, nie \"%s\""
 ],
 "w czerwcu": [
 "w czerwcu"
@@ -1962,6 +2684,9 @@
 ],
 "w grudniu": [
 "w grudniu"
+],
+"w kolejce: %s": [
+"w kolejce: %s"
 ],
 "w kwietniu": [
 "w kwietniu"
@@ -2020,6 +2745,9 @@
 "więcej": [
 "więcej"
 ],
+"wobec poprzedniego okresu:": [
+"wobec poprzedniego okresu:"
+],
 "wrz": [
 "wrz"
 ],
@@ -2028,6 +2756,9 @@
 ],
 "września": [
 "września"
+],
+"wszystko": [
+"wszystko"
 ],
 "wt.": [
 "wt."
@@ -2038,14 +2769,44 @@
 "wykonawcy albumów i utworów": [
 "wykonawcy albumów i utworów"
 ],
+"wyłącznik: %s": [
+"wyłącznik: %s"
+],
+"wyłącznik: %s\n": [
+"wyłącznik: %s\n"
+],
+"wyłącznik: zatrzymał muzykę": [
+"wyłącznik: zatrzymał muzykę"
+],
+"wyłączone": [
+"wyłączone"
+],
+"wyłączony": [
+"wyłączony"
+],
+"włączone": [
+"włączone"
+],
 "z nazwy pliku": [
 "z nazwy pliku"
+],
+"za %lld min": [
+"za %lld min"
+],
+"za dużo szukań w LRCLIB naraz — spróbuj za chwilę": [
+"za dużo szukań w LRCLIB naraz — spróbuj za chwilę"
 ],
 "za mało miejsca na dysku": [
 "za mało miejsca na dysku"
 ],
+"zakończony": [
+"zakończony"
+],
 "zapamiętano": [
 "zapamiętano"
+],
+"zatrzymany": [
+"zatrzymany"
 ],
 "zeskanowano %d dzień temu": [
 "zeskanowano %d dzień temu",
@@ -2057,6 +2818,24 @@
 ],
 "zeskanowano wczoraj": [
 "zeskanowano wczoraj"
+],
+"© Autorzy FFmpeg": [
+"© Autorzy FFmpeg"
+],
+"© Autorzy GLib": [
+"© Autorzy GLib"
+],
+"© Daniel Stenberg i autorzy curl": [
+"© Daniel Stenberg i autorzy curl"
+],
+"© Michael Hipp i autorzy mpg123": [
+"© Michael Hipp i autorzy mpg123"
+],
+"© Purism SPC i autorzy libadwaita": [
+"© Purism SPC i autorzy libadwaita"
+],
+"© Scott Wheeler i autorzy TagLib": [
+"© Scott Wheeler i autorzy TagLib"
 ],
 "Łączę z apollond…": [
 "Łączę z apollond…"
@@ -2088,11 +2867,17 @@
 "środa": [
 "środa"
 ],
+"źródło: %s\n": [
+"źródło: %s\n"
+],
 "Żaden utwór nie pasuje do filtra": [
 "Żaden utwór nie pasuje do filtra"
 ],
 "Żeby szukać w LRCLIB, plik musi mieć tagi z wykonawcą i tytułem.": [
 "Żeby szukać w LRCLIB, plik musi mieć tagi z wykonawcą i tytułem."
+],
+"żadnego utworu z kolejki nie da się odtworzyć": [
+"żadnego utworu z kolejki nie da się odtworzyć"
 ],
 "−0,5 s": [
 "−0,5 s"

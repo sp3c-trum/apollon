@@ -9,6 +9,7 @@
 
 #include <glib.h>
 
+#include "language.h"
 #include "platform/startup.h"
 #include "proposal_read.h"
 #include "ui_text.h"
@@ -33,7 +34,7 @@ int main(int argc, char **argv)
         return 1;
     g_strfreev(args);
 
-    char *dir = ui_text_locale_dir();
+    char *dir = language_dir();
     if (dir == NULL) {
         fprintf(stderr, "nie znaleziono katalogu z pl/LC_MESSAGES/apollon.mo obok programu\n");
         return 1;

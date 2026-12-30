@@ -38,6 +38,14 @@ void apollon_app_set_action(ApollonApp *app, const char *action);
 void apollon_app_set_options(ApollonApp *app, const char *ipc_name, const char *apollond,
                              const char *instance_name, gboolean mini);
 
+/*
+ * Ponowne uruchomienie (zmiana języka): demon dostaje client_handover, więc muzyka gra
+ * dalej, a ta kopia się zamyka. Wiersz poleceń nowej kopii bierze potem main() przez
+ * apollon_app_get_restart (NULL = zwykłe zamknięcie; g_strfreev()).
+ */
+void apollon_app_restart(ApollonApp *app);
+char **apollon_app_get_restart(ApollonApp *app);
+
 /* Do testów: okna (NULL = nie ma), połączenie z demonem, udane połączenia, odczyt biblioteki. */
 ApollonWindow *apollon_app_get_main_window(ApollonApp *app);
 ApollonMiniWindow *apollon_app_get_mini_window(ApollonApp *app);

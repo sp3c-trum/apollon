@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <glib.h>
+#include <glib/gi18n.h>
 
 #include "platform/ipc.h"
 #include "platform/process.h"
@@ -75,7 +76,7 @@ static int start_daemon(const ipc_client_options *o, const char *name, platform_
 {
     char *exe = find_apollond(o->apollond);
     if (exe == NULL) {
-        *detail = g_strdup("nie znaleziono programu apollond");
+        *detail = g_strdup(_("nie znaleziono programu apollond"));
         return IPC_CLIENT_ERR_START;
     }
 
@@ -101,8 +102,8 @@ static int start_daemon(const ipc_client_options *o, const char *name, platform_
     if (rc != PLATFORM_OK) {
         platform_ipc_ready_free(ready);
         *detail = g_strdup_printf("%s: %s", exe,
-                                  rc == PLATFORM_ERR_NOT_FOUND ? "nie ma takiego programu"
-                                                               : "nie da się uruchomić");
+                                  rc == PLATFORM_ERR_NOT_FOUND ? _("nie ma takiego programu")
+                                                               : _("nie da się uruchomić"));
         g_free(exe);
         return IPC_CLIENT_ERR_START;
     }
@@ -166,10 +167,10 @@ static int start_daemon(const ipc_client_options *o, const char *name, platform_
 
     if (result == IPC_CLIENT_ERR_START) {
         if (died && exit_code != DAEMON_EXIT_ALREADY_RUNNING)
-            *detail = g_strdup_printf("%s zakończył pracę z kodem %d, zanim przyjął połączenie",
+            *detail = g_strdup_printf(_("%s zakończył pracę z kodem %d, zanim przyjął połączenie"),
                                       exe, exit_code);
         else
-            *detail = g_strdup_printf("%s nie zaczął przyjmować połączeń", exe);
+            *detail = g_strdup_printf(_("%s nie zaczął przyjmować połączeń"), exe);
     }
     g_free(exe);
     return result;
@@ -254,6 +255,8 @@ int ipc_client_request(ipc_client *c, protocol_command *cmd, protocol_message **
             protocol_message_free(reply);
             return IPC_CLIENT_ERR_PROTOCOL;
         }
+        reply->u.response.request = cmd->cmd;
+        reply->u.response.request_key = cmd->setting_key;
         *out = reply;
         return IPC_CLIENT_OK;
     }

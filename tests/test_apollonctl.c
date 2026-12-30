@@ -118,6 +118,39 @@ static bool status_has(const char *name, const char *const *needles)
 
 #define STATUS_HAS(name, ...) status_has((name), (const char *const[]){__VA_ARGS__, NULL})
 
+/* apollonctl z LANGUAGE=en: ten sam kod wyjścia, komunikat po angielsku. */
+static int test_english(void)
+{
+    int failed = 0;
+    char *name = test_unique_name("ctl-en");
+    char *out = NULL, *old = g_strdup(g_getenv("LANGUAGE"));
+    g_setenv("LANGUAGE", "en", TRUE);
+    CHECK(FAILS(name, 3, "apollond is not running", "status"));
+    CHECK(FAILS(name, 2, "unknown command: taniec", "taniec"));
+    CHECK(FAILS(name, 2, "no such file", "play", "nie-ma-takiego-pliku.flac"));
+    CHECK(FAILS(name, 2, "a whole number from 0 to 100, not \"101\"", "volume", "101"));
+    CHECK(FAILS(name, 3, "apollond is not running", "lyrics", "current"));
+    const char *const help[] = {ctl_exe, "--help", NULL};
+    CHECK(g_spawn_sync(NULL, (gchar **)help, NULL, G_SPAWN_DEFAULT, NULL, NULL, &out, NULL, NULL,
+                       NULL));
+    CHECK(g_str_has_prefix(out, "usage: apollonctl"));
+    /* Bez polskich liter i te same polecenia co po polsku. */
+    for (const char *p = out; *p != '\0'; p = g_utf8_next_char(p)) {
+        const gunichar ch = g_utf8_get_char(p);
+        CHECK(ch < 0x80 || ch == 0x2013 || ch == 0x25B6); /* – ▶ */
+    }
+    CHECK(strstr(out, "\n  stats [") != NULL && strstr(out, "\n  --version") != NULL);
+out:
+    if (old != NULL)
+        g_setenv("LANGUAGE", old, TRUE);
+    else
+        g_unsetenv("LANGUAGE");
+    g_free(old);
+    g_free(out);
+    g_free(name);
+    return failed;
+}
+
 /* Demon z wyjściem "null"; `db` (może być NULL) to jego własna baza biblioteki. */
 static GSubprocess *spawn_daemon_db(const char *name, const char *db)
 {
@@ -407,7 +440,7 @@ static int test_control(const char *tmp_dir)
     CHECK(STATUS_HAS(name, "stan:      zatrzymany", "kolejka:   1/4"));
     CHECK(FAILS(name, 1, "pause: nic nie jest odtwarzane", "pause"));
     CHECK(FAILS(name, 1, "seek: nic nie jest odtwarzane", "seek", "+5"));
-    CHECK(FAILS(name, 1, "seek: nic nie jest odtwarzane", "seek", "5"));
+    CHECK(FAILS(name, 1, "seek: teraz nie da się przewijać", "seek", "5"));
     CHECK(OK(name, "add", audio_tiny)); /* na zatrzymanym też */
     CHECK(STATUS_HAS(name, "stan:      zatrzymany", "kolejka:   1/5"));
 
@@ -698,7 +731,7 @@ static int test_library(const char *tmp_dir)
 
     /* Podkatalog dodanego folderu, katalog, którego nie ma, złe użycie. */
     CHECK(FAILS(name, 1, "pokrywa się z już dodanym", "library", "add", album));
-    CHECK(FAILS(name, 1, "nie ma takiego katalogu", "library", "add", "nie-ma-takiego-katalogu"));
+    CHECK(FAILS(name, 1, "nie ma takiego folderu", "library", "add", "nie-ma-takiego-katalogu"));
     CHECK(FAILS(name, 2, "nieznane polecenie", "library", "zrób"));
     CHECK(FAILS(name, 2, "zła liczba argumentów", "library", "add"));
 
@@ -868,8 +901,8 @@ static int test_queue(const char *tmp_dir)
 
     /* Błędy: odmowa demona (1) i złe użycie (2); kolejka nietknięta. */
     CHECK(FAILS(name, 1, "queue rm: pozycja poza kolejką", "queue", "rm", "6"));
-    CHECK(FAILS(name, 1, "queue rm: powtórzona pozycja", "queue", "rm", "2", "2"));
-    CHECK(FAILS(name, 1, "queue mv: blok albo cel poza kolejką", "queue", "mv", "4-5", "5"));
+    CHECK(FAILS(name, 1, "podana dwa razy", "queue", "rm", "2", "2"));
+    CHECK(FAILS(name, 1, "queue mv: pozycja poza kolejką", "queue", "mv", "4-5", "5"));
     CHECK(FAILS(name, 1, "queue insert: pozycja poza kolejką", "queue", "insert", "7", files[0]));
     CHECK(FAILS(name, 2, "zła pozycja", "queue", "insert", "0", files[0]));
     CHECK(FAILS(name, 2, "nie ma takiego pliku", "queue", "next", "nie-ma.flac"));
@@ -923,6 +956,8 @@ int main(int argc, char **argv)
     }
 
     int failed = test_without_daemon();
+    if (failed == 0)
+        failed = test_english();
     if (failed == 0)
         failed = test_autostart();
     if (failed == 0 && audio_tiny != NULL) {

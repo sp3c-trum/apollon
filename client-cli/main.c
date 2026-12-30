@@ -6,16 +6,20 @@
  * Kody wyjścia: 0 — sukces, 1 — demon odrzucił polecenie, 2 — złe użycie,
  * 3 — apollond nie działa albo nie dał się uruchomić, 4 — błąd komunikacji.
  */
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <glib.h>
+#include <glib/gi18n.h>
 
 #include "ctl_format.h"
 #include "db_read.h"
+#include "error_text.h"
 #include "ipc_client.h"
+#include "language.h"
 #include "platform/startup.h"
 #include "playlist_read.h"
 #include "search.h"
@@ -46,54 +50,73 @@ typedef struct {
     const char *db; /* NULL: search_default_db_path() */
 } globals;
 
-static const char usage_text[] =
-    "użycie: apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] [--db <plik>]\n"
-    "                   <polecenie> [argumenty]\n"
-    "\n"
-    "  play [<plik>...]  bez plików: graj albo wznów; z plikami: zastąp kolejkę i graj\n"
-    "  play --search <fraza>     zastąp kolejkę wynikami wyszukiwania (porządek albumowy)\n"
-    "  add <plik>...     dopisz pliki na koniec kolejki\n"
-    "  queue [list]      kolejka (▶ = bieżący)\n"
-    "  queue insert <poz> <plik>...  wstaw pliki przed pozycję (od 1; długość+1 = koniec)\n"
-    "  queue next <plik>...          odtwórz następne: za bieżącym i wcześniej dodanymi tak\n"
-    "  queue rm <poz>...             usuń pozycje (usunięcie bieżącego = następny)\n"
-    "  queue mv <poz>[-<poz>] <do>   przenieś pozycję albo blok tak, by zaczynał się na <do>\n"
-    "  pause | resume | stop | next | prev\n"
-    "  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"
-    "  volume [0-100]    pokaż albo ustaw głośność\n"
-    "  shuffle [on|off]  pokaż albo przełącz odtwarzanie losowe\n"
-    "  repeat [off|all|one]\n"
-    "                    pokaż albo ustaw powtarzanie: wyłączone, wszystko, jeden utwór\n"
-    "  sleep [<minuty>|track|album|queue|off]\n"
-    "                    pokaż albo ustaw wyłącznik: po 5–180 minutach, po tym utworze, po\n"
-    "                    tym albumie, na końcu kolejki; off: anuluj\n"
-    "  status            stan odtwarzania\n"
-    "  lyrics [--online] [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez argumentu:\n"
-    "                    bieżący); --online: gdy go brak, zapytaj LRCLIB (wysyła wykonawcę,\n"
-    "                    tytuł, album i czas trwania)\n"
-    "  watch             zdarzenia na żywo, do Ctrl+C\n"
-    "  library add <katalog>     dodaj folder z muzyką do biblioteki\n"
-    "  library remove <katalog>  usuń folder (i jego utwory) z biblioteki\n"
-    "  library list              foldery biblioteki\n"
-    "  scan              przeskanuj foldery biblioteki (tylko zmiany), z postępem\n"
-    "  search <fraza>    szukaj w bibliotece (bez polskich znaków, początki słów);\n"
-    "                    czyta bazę sam, bez demona (--db: inna baza niż domyślna)\n"
-    "  playlist list             playlisty (czyta bazę sam, jak search)\n"
-    "  playlist show <id>        pozycje playlisty z ich id (czyta bazę sam)\n"
-    "  playlist create <nazwa>   nowa playlista; wypisuje jej id\n"
-    "  playlist add <id> [--at <poz>] <plik>...  dopisz pliki (poz od 1; bez --at: koniec)\n"
-    "  playlist rm <id> [<id pozycji>...]  usuń playlistę albo tylko podane pozycje\n"
-    "  like [<plik>|<uri>]...    dodaj do Polubionych (bez argumentu: grający utwór)\n"
-    "  unlike [<plik>|<uri>]...  usuń z Polubionych (plik nie musi już istnieć)\n"
-    "  likes             Polubione, od ostatnio dodanych (czyta bazę sam)\n"
-    "  stats [week|month|year|all]  statystyki słuchania: bieżący tydzień (domyślnie),\n"
-    "                    miesiąc, rok albo cały czas; czyta bazę sam, jak search\n"
-    "  quit              zakończ apollond\n"
-    "  --version\n";
+/* Jeden napis na polecenie: tłumacz widzi całość, a układ kolumn zostaje po jego stronie. */
+static const char *const usage_text[] = {
+    N_("użycie: apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] [--db <plik>]\n"
+       "                   <polecenie> [argumenty]\n"
+       "\n"),
+    N_("  play [<plik>...]  bez plików: graj albo wznów; z plikami: zastąp kolejkę i graj\n"),
+    N_("  play --search <fraza>     zastąp kolejkę wynikami wyszukiwania (porządek albumowy)\n"),
+    N_("  add <plik>...     dopisz pliki na koniec kolejki\n"),
+    N_("  queue [list]      kolejka (▶ = bieżący)\n"),
+    N_("  queue insert <poz> <plik>...  wstaw pliki przed pozycję (od 1; długość+1 = koniec)\n"),
+    N_("  queue next <plik>...          odtwórz następne: za bieżącym i wcześniej dodanymi tak\n"),
+    N_("  queue rm <poz>...             usuń pozycje (usunięcie bieżącego = następny)\n"),
+    N_("  queue mv <poz>[-<poz>] <do>   przenieś pozycję albo blok tak, by zaczynał się na <do>\n"),
+    "  pause | resume | stop | next | prev\n",
+    N_("  seek <czas>       42, 42.5, 1:23; względnie: +10, -10, +1:00\n"),
+    N_("  volume [0-100]    pokaż albo ustaw głośność\n"),
+    N_("  shuffle [on|off]  pokaż albo przełącz odtwarzanie losowe\n"),
+    N_("  repeat [off|all|one]\n"
+       "                    pokaż albo ustaw powtarzanie: wyłączone, wszystko, jeden utwór\n"),
+    N_("  sleep [<minuty>|track|album|queue|off]\n"
+       "                    pokaż albo ustaw wyłącznik: po 5–180 minutach, po tym utworze, po\n"
+       "                    tym albumie, na końcu kolejki; off: anuluj\n"),
+    N_("  status            stan odtwarzania\n"),
+    N_("  lyrics [--online] [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez argumentu:\n"
+       "                    bieżący); --online: gdy go brak, zapytaj LRCLIB (wysyła wykonawcę,\n"
+       "                    tytuł, album i czas trwania)\n"),
+    N_("  watch             zdarzenia na żywo, do Ctrl+C\n"),
+    N_("  library add <katalog>     dodaj folder z muzyką do biblioteki\n"),
+    N_("  library remove <katalog>  usuń folder (i jego utwory) z biblioteki\n"),
+    N_("  library list              foldery biblioteki\n"),
+    N_("  scan              przeskanuj foldery biblioteki (tylko zmiany), z postępem\n"),
+    N_("  search <fraza>    szukaj w bibliotece (bez polskich znaków, początki słów);\n"
+       "                    czyta bazę sam, bez demona (--db: inna baza niż domyślna)\n"),
+    N_("  playlist list             playlisty (czyta bazę sam, jak search)\n"),
+    N_("  playlist show <id>        pozycje playlisty z ich id (czyta bazę sam)\n"),
+    N_("  playlist create <nazwa>   nowa playlista; wypisuje jej id\n"),
+    N_("  playlist add <id> [--at <poz>] <plik>...  dopisz pliki (poz od 1; bez --at: koniec)\n"),
+    N_("  playlist rm <id> [<id pozycji>...]  usuń playlistę albo tylko podane pozycje\n"),
+    N_("  like [<plik>|<uri>]...    dodaj do Polubionych (bez argumentu: grający utwór)\n"),
+    N_("  unlike [<plik>|<uri>]...  usuń z Polubionych (plik nie musi już istnieć)\n"),
+    N_("  likes             Polubione, od ostatnio dodanych (czyta bazę sam)\n"),
+    N_("  stats [week|month|year|all]  statystyki słuchania: bieżący tydzień (domyślnie),\n"
+       "                    miesiąc, rok albo cały czas; czyta bazę sam, jak search\n"),
+    N_("  quit              zakończ apollond\n"),
+    "  --version\n",
+};
+
+static void print_usage(FILE *to)
+{
+    for (size_t i = 0; i < G_N_ELEMENTS(usage_text); i++)
+        fputs(_(usage_text[i]), to);
+}
+
+/* "apollonctl: <komunikat>" na stderr. */
+static void G_GNUC_PRINTF(1, 2) complain(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    char *text = g_strdup_vprintf(format, args);
+    va_end(args);
+    fprintf(stderr, "apollonctl: %s\n", text);
+    g_free(text);
+}
 
 static int usage_error(void)
 {
-    fputs(usage_text, stderr);
+    print_usage(stderr);
     return EXIT_USAGE;
 }
 
@@ -102,23 +125,23 @@ static int report_client_error(int rc, const char *detail)
 {
     switch (rc) {
     case IPC_CLIENT_ERR_NOT_RUNNING:
-        fprintf(stderr, "apollonctl: apollond nie działa\n");
+        complain(_("apollond nie działa"));
         return EXIT_NOT_RUNNING;
     case IPC_CLIENT_ERR_START:
-        fprintf(stderr, "apollonctl: nie udało się uruchomić apollond%s%s\n",
-                detail != NULL ? ": " : "", detail != NULL ? detail : "");
+        complain(_("nie udało się uruchomić apollond%s%s"), detail != NULL ? ": " : "",
+                 detail != NULL ? detail : "");
         return EXIT_NOT_RUNNING;
     case IPC_CLIENT_ERR_PROTOCOL:
-        fprintf(stderr, "apollonctl: niezrozumiała odpowiedź apollond (inna wersja programu?)\n");
+        complain(_("niezrozumiała odpowiedź apollond (inna wersja programu?)"));
         return EXIT_COMM;
     case IPC_CLIENT_ERR_NOMEM:
-        fprintf(stderr, "apollonctl: brak pamięci\n");
+        complain(_("brak pamięci"));
         return EXIT_REJECTED;
     case IPC_CLIENT_ERR_INVAL:
-        fprintf(stderr, "apollonctl: niepoprawna nazwa kanału IPC\n");
+        complain(_("niepoprawna nazwa kanału IPC"));
         return EXIT_USAGE;
     default:
-        fprintf(stderr, "apollonctl: połączenie z apollond zostało zerwane\n");
+        complain(_("połączenie z apollond zostało zerwane"));
         return EXIT_COMM;
     }
 }
@@ -163,10 +186,7 @@ static int request(ipc_client *c, const char *what, protocol_command cmd, protoc
         return report_client_error(rc, NULL);
 
     if (!msg->u.response.ok) {
-        const char *text = msg->u.response.error_message;
-        if (text == NULL || text[0] == '\0')
-            text = protocol_error_name(msg->u.response.error);
-        fprintf(stderr, "apollonctl: %s: %s\n", what, text);
+        complain("%s: %s", what, error_text_response(&msg->u.response));
         protocol_message_free(msg);
         return EXIT_REJECTED;
     }
@@ -217,12 +237,12 @@ static int collect_uris(char **files, int count, char ***out)
         if (problem != 0) {
             static const char *const reasons[] = {
                 "",
-                "nie ma takiego pliku",
-                "to katalog (odtwarzanie katalogów dojdzie razem z biblioteką)",
-                "to nie jest zwykły plik",
-                "niepoprawna ścieżka",
+                N_("nie ma takiego pliku"),
+                N_("to katalog (odtwarzanie katalogów dojdzie razem z biblioteką)"),
+                N_("to nie jest zwykły plik"),
+                N_("niepoprawna ścieżka"),
             };
-            fprintf(stderr, "apollonctl: %s: %s\n", file, reasons[problem]);
+            complain("%s: %s", file, _(reasons[problem]));
             g_strfreev(uris);
             return EXIT_USAGE;
         }
@@ -257,15 +277,20 @@ static int send_uris(ipc_client *c, const char *what, char **uris, size_t count,
     return EXIT_OK;
 }
 
-/* "utwór", "utwory", "utworów" — po liczbie. */
-static const char *tracks_word(size_t n)
+/* "1 utwór", "2 utwory", "5 utworów"; g_free(). */
+static char *tracks_text(size_t n)
 {
-    if (n == 1)
-        return "utwór";
-    const size_t tens = n % 100;
-    if (n % 10 >= 2 && n % 10 <= 4 && (tens < 12 || tens > 14))
-        return "utwory";
-    return "utworów";
+    return g_strdup_printf(ngettext("%d utwór", "%d utwory", (unsigned long)n), (int)n);
+}
+
+/* Linia z liczbą utworów: `format` ma jedno %s. */
+static void print_tracks(const char *format, size_t n)
+{
+    char *tracks = tracks_text(n);
+    char **parts = g_strsplit(format, "%s", 2);
+    printf("%s%s%s\n", parts[0], tracks, parts[1] != NULL ? parts[1] : "");
+    g_strfreev(parts);
+    g_free(tracks);
 }
 
 /* Zastępuje kolejkę podanymi URI i gra od pierwszego. */
@@ -299,10 +324,10 @@ static int run_search(const globals *g, char **words, int n, int limit, search_o
 
     int code = EXIT_OK;
     if (rc != SEARCH_OK) {
-        fprintf(stderr, "apollonctl: %s: %s\n", db_path, search_error_text(rc));
+        complain("%s: %s", db_path, search_error_text(rc));
         code = EXIT_REJECTED;
     } else if (*count == 0) {
-        fprintf(stderr, "apollonctl: nic nie znaleziono: %s\n", phrase);
+        complain(_("nic nie znaleziono: %s"), phrase);
         code = EXIT_REJECTED;
     }
     g_free(phrase);
@@ -317,7 +342,7 @@ static int cmd_play(const globals *g, char **args, int n)
 
     if (strcmp(args[0], "--search") == 0) {
         if (n < 2) {
-            fprintf(stderr, "apollonctl: play --search: brak frazy\n");
+            complain(_("play --search: brak frazy"));
             return usage_error();
         }
         search_hit *hits = NULL;
@@ -330,7 +355,7 @@ static int cmd_play(const globals *g, char **args, int n)
                 uris[i] = g_strdup(hits[i].uri);
             code = play_uris(g, uris, count);
             if (code == EXIT_OK)
-                printf("w kolejce: %zu %s\n", count, tracks_word(count));
+                print_tracks(_("w kolejce: %s"), count);
             g_strfreev(uris);
         }
         search_hits_free(hits, count);
@@ -356,7 +381,7 @@ static int cmd_search(const globals *g, char **args, int n)
         g_free(line);
     }
     if (count == SEARCH_SHOW_LIMIT)
-        printf("(pokazano pierwsze %d — zawęź zapytanie)\n", SEARCH_SHOW_LIMIT);
+        printf(_("(pokazano pierwsze %d — zawęź zapytanie)\n"), SEARCH_SHOW_LIMIT);
     search_hits_free(hits, count);
     return code;
 }
@@ -383,8 +408,7 @@ static int cmd_seek(const globals *g, char **args, int n)
     bool relative = false;
     int64_t ms = 0;
     if (ctl_parse_time(args[0], &relative, &ms) != CTL_FORMAT_OK) {
-        fprintf(stderr, "apollonctl: seek: zły czas \"%s\" (np. 42, 42.5, 1:23, +10, -0:05)\n",
-                args[0]);
+        complain(_("seek: zły czas \"%s\" (np. 42, 42.5, 1:23, +10, -0:05)"), args[0]);
         return EXIT_USAGE;
     }
 
@@ -395,7 +419,7 @@ static int cmd_seek(const globals *g, char **args, int n)
         /* Względnie: od bieżącej pozycji, którą trzeba najpierw poznać. */
         code = request(c, "seek", command_of(PROTOCOL_CMD_STATUS), &status);
         if (code == EXIT_OK && status->u.response.state == PROTOCOL_STATE_STOPPED) {
-            fprintf(stderr, "apollonctl: seek: nic nie jest odtwarzane\n");
+            complain(_("seek: nic nie jest odtwarzane"));
             code = EXIT_REJECTED;
         }
         if (code == EXIT_OK)
@@ -415,9 +439,7 @@ static int cmd_volume(const globals *g, char **args, int n)
 {
     int volume = 0;
     if (n == 1 && ctl_parse_volume(args[0], &volume) != CTL_FORMAT_OK) {
-        fprintf(stderr,
-                "apollonctl: volume: głośność to liczba całkowita od 0 do 100, nie \"%s\"\n",
-                args[0]);
+        complain(_("volume: głośność to liczba całkowita od 0 do 100, nie \"%s\""), args[0]);
         return EXIT_USAGE;
     }
 
@@ -467,7 +489,7 @@ static int cmd_shuffle(const globals *g, char **args, int n)
     protocol_command cmd = command_of(PROTOCOL_CMD_SET_SHUFFLE);
     cmd.enabled = strcmp(args[0], "on") == 0;
     if (!cmd.enabled && strcmp(args[0], "off") != 0) {
-        fprintf(stderr, "apollonctl: shuffle: on albo off, nie \"%s\"\n", args[0]);
+        complain(_("shuffle: on albo off, nie \"%s\""), args[0]);
         return EXIT_USAGE;
     }
     return run_mode(g, "shuffle", &cmd);
@@ -479,7 +501,7 @@ static int cmd_repeat(const globals *g, char **args, int n)
         return run_mode(g, "repeat", NULL);
     protocol_command cmd = command_of(PROTOCOL_CMD_SET_REPEAT);
     if (!protocol_repeat_from_name(args[0], &cmd.repeat)) {
-        fprintf(stderr, "apollonctl: repeat: off, all albo one, nie \"%s\"\n", args[0]);
+        complain(_("repeat: off, all albo one, nie \"%s\""), args[0]);
         return EXIT_USAGE;
     }
     return run_mode(g, "repeat", &cmd);
@@ -527,10 +549,8 @@ static int cmd_sleep(const globals *g, char **args, int n)
         cmd.sleep.mode = PROTOCOL_SLEEP_MINUTES;
         cmd.sleep.minutes = (int)minutes;
     } else {
-        fprintf(stderr,
-                "apollonctl: sleep: liczba minut od %d do %d, track, album, queue albo off, "
-                "nie \"%s\"\n",
-                PROTOCOL_SLEEP_MINUTES_MIN, PROTOCOL_SLEEP_MINUTES_MAX, args[0]);
+        complain(_("sleep: liczba minut od %d do %d, track, album, queue albo off, nie \"%s\""),
+                 PROTOCOL_SLEEP_MINUTES_MIN, PROTOCOL_SLEEP_MINUTES_MAX, args[0]);
         return EXIT_USAGE;
     }
     return run_mode(g, "sleep", &cmd);
@@ -563,7 +583,7 @@ static int current_uri(ipc_client *c, const char *what, char **out)
     if (code == EXIT_OK && status->u.response.has_track) {
         *out = g_strdup(status->u.response.track.uri);
     } else if (code == EXIT_OK) {
-        fprintf(stderr, "apollonctl: %s: żaden utwór nie jest bieżący\n", what);
+        complain(_("%s: żaden utwór nie jest bieżący"), what);
         code = EXIT_REJECTED;
     }
     protocol_message_free(status);
@@ -608,11 +628,11 @@ static const char *no_lyrics_text(bool online, const protocol_response *r,
                                   protocol_lyrics_search status)
 {
     if (!online)
-        return "utwór nie ma tekstu (ani pliku .lrc, ani tagu)";
+        return _("utwór nie ma tekstu (ani pliku .lrc, ani tagu)");
     if (!r->lyrics_searchable)
-        return "utwór nie ma tekstu, a bez tagów z wykonawcą i tytułem nie da się go szukać";
-    return status == PROTOCOL_LYRICS_SEARCH_NONE ? "LRCLIB nie ma tekstu tego utworu"
-                                                 : "nie udało się pobrać tekstu z LRCLIB";
+        return _("utwór nie ma tekstu, a bez tagów z wykonawcą i tytułem nie da się go szukać");
+    return status == PROTOCOL_LYRICS_SEARCH_NONE ? _("LRCLIB nie ma tekstu tego utworu")
+                                                 : _("nie udało się pobrać tekstu z LRCLIB");
 }
 
 static int cmd_lyrics(const globals *g, char **args, int n)
@@ -629,7 +649,7 @@ static int cmd_lyrics(const globals *g, char **args, int n)
     int code = EXIT_OK;
     if (n == 1 && g_str_has_prefix(args[0], "local:")) {
         uri = g_strdup(args[0]);
-    } else if (n == 1 && strcmp(args[0], "bieżący") != 0) {
+    } else if (n == 1 && strcmp(args[0], "bieżący") != 0 && strcmp(args[0], "current") != 0) {
         /* Plik; "C:/a.flac" wygląda jak URI, więc rozstrzyga sam prefiks local:. */
         char **uris = NULL;
         code = collect_uris(args, 1, &uris);
@@ -649,14 +669,13 @@ static int cmd_lyrics(const globals *g, char **args, int n)
     if (code == EXIT_OK && online)
         code = wait_lyrics(c, uri, &reply, &status);
     if (code == EXIT_OK && reply->u.response.lyrics_source == PROTOCOL_LYRICS_NONE) {
-        fprintf(stderr, "apollonctl: lyrics: %s\n",
-                no_lyrics_text(online, &reply->u.response, status));
+        complain(_("lyrics: %s"), no_lyrics_text(online, &reply->u.response, status));
         code = EXIT_REJECTED;
     } else if (code == EXIT_OK) {
         /* Opis na stderr, żeby samo stdout dało się zapisać jako tekst. */
         char *source = ctl_format_lyrics_source(&reply->u.response);
         char *text = ctl_format_lyrics(&reply->u.response);
-        fprintf(stderr, "źródło: %s\n", source);
+        fprintf(stderr, _("źródło: %s\n"), source);
         fputs(text, stdout);
         g_free(text);
         g_free(source);
@@ -705,7 +724,7 @@ static int cmd_watch(const globals *g, char **args, int n)
         const int rc = ipc_client_next_event(c, &msg);
         if (rc == IPC_CLIENT_ERR_CLOSED) {
             if (!atomic_load(&interrupted))
-                printf("apollond zakończył pracę\n");
+                printf(_("apollond zakończył pracę\n"));
             break;
         }
         if (rc != IPC_CLIENT_OK) {
@@ -752,8 +771,8 @@ static int library_add(ipc_client *c, const char *arg)
     int code = request(c, "library add", cmd, &reply);
     if (code == EXIT_OK) {
         const protocol_response *r = &reply->u.response;
-        printf("dodano: %s\n", r->result == PROTOCOL_RESULT_FOLDER ? r->folder.path : path);
-        printf("pliki trafią do biblioteki po: apollonctl scan\n");
+        printf(_("dodano: %s\n"), r->result == PROTOCOL_RESULT_FOLDER ? r->folder.path : path);
+        printf(_("pliki trafią do biblioteki po: apollonctl scan\n"));
     }
     protocol_message_free(reply);
     g_free(path);
@@ -767,7 +786,7 @@ static int library_remove(ipc_client *c, const char *arg)
     cmd.path = path;
     const int code = request(c, "library remove", cmd, NULL);
     if (code == EXIT_OK)
-        printf("usunięto: %s\n", path);
+        printf(_("usunięto: %s\n"), path);
     g_free(path);
     return code;
 }
@@ -781,7 +800,7 @@ static int library_list(ipc_client *c)
         if (r->result != PROTOCOL_RESULT_FOLDERS)
             code = report_client_error(IPC_CLIENT_ERR_PROTOCOL, NULL);
         else if (r->folder_count == 0)
-            printf("biblioteka nie ma folderów (dodaj: apollonctl library add <katalog>)\n");
+            printf(_("biblioteka nie ma folderów (dodaj: apollonctl library add <katalog>)\n"));
         for (size_t i = 0; code == EXIT_OK && i < r->folder_count; i++) {
             char *line = ctl_format_folder(&r->folders[i]);
             printf("%s\n", line);
@@ -800,11 +819,11 @@ static int cmd_library(const globals *g, char **args, int n)
     const bool is_remove = strcmp(sub, "remove") == 0;
     const bool is_list = strcmp(sub, "list") == 0;
     if (!is_add && !is_remove && !is_list) {
-        fprintf(stderr, "apollonctl: library: nieznane polecenie: %s\n", sub);
+        complain(_("library: nieznane polecenie: %s"), sub);
         return usage_error();
     }
     if ((is_list && n != 1) || (!is_list && n != 2)) {
-        fprintf(stderr, "apollonctl: library %s: zła liczba argumentów\n", sub);
+        complain(_("library %s: zła liczba argumentów"), sub);
         return usage_error();
     }
 
@@ -826,16 +845,16 @@ static int cmd_stats(const globals *g, char **args, int n)
         const char *name, *label;
         stats_period period;
     } periods[] = {
-        {"week", "Ten tydzień", STATS_WEEK},
-        {"month", "Ten miesiąc", STATS_MONTH},
-        {"year", "Ten rok", STATS_YEAR},
-        {"all", "Cały czas", STATS_ALL},
+        {"week", N_("Ten tydzień"), STATS_WEEK},
+        {"month", N_("Ten miesiąc"), STATS_MONTH},
+        {"year", N_("Ten rok"), STATS_YEAR},
+        {"all", N_("Cały czas"), STATS_ALL},
     };
     size_t p = 0;
     while (n > 0 && p < G_N_ELEMENTS(periods) && strcmp(args[0], periods[p].name) != 0)
         p++;
     if (p == G_N_ELEMENTS(periods)) {
-        fprintf(stderr, "apollonctl: stats: nieznany okres: %s\n", args[0]);
+        complain(_("stats: nieznany okres: %s"), args[0]);
         return usage_error();
     }
 
@@ -849,11 +868,11 @@ static int cmd_stats(const globals *g, char **args, int n)
     if (rc == STATS_OK)
         rc = stats_query(s, &options, &report);
     if (rc == STATS_OK) {
-        char *text = ctl_format_stats(report, periods[p].label);
+        char *text = ctl_format_stats(report, _(periods[p].label));
         fputs(text, stdout);
         g_free(text);
     } else {
-        fprintf(stderr, "apollonctl: %s: %s\n", db_path, search_error_text(rc));
+        complain("%s: %s", db_path, search_error_text(rc));
     }
     stats_report_free(report);
     stats_close(s);
@@ -878,7 +897,7 @@ static int open_db(const globals *g, sqlite3 **conn)
     char *db_path = g->db != NULL ? g_strdup(g->db) : search_default_db_path();
     const int rc = db_read_open(db_path, conn);
     if (rc != DB_READ_OK)
-        fprintf(stderr, "apollonctl: %s: %s\n", db_path, search_error_text(rc));
+        complain("%s: %s", db_path, search_error_text(rc));
     g_free(db_path);
     return rc == DB_READ_OK ? EXIT_OK : EXIT_REJECTED;
 }
@@ -890,19 +909,20 @@ static int playlist_list(const globals *g)
     playlist_read_info *list = NULL;
     size_t count = 0;
     if (code == EXIT_OK && playlist_read_list(conn, &list, &count) != DB_READ_OK) {
-        fprintf(stderr, "apollonctl: playlist list: %s\n", sqlite3_errmsg(conn));
+        complain(_("playlist list: %s"), sqlite3_errmsg(conn));
         code = EXIT_REJECTED;
     }
     if (code == EXIT_OK && count == 0)
-        printf("nie ma playlist (nowa: apollonctl playlist create <nazwa>)\n");
+        printf(_("nie ma playlist (nowa: apollonctl playlist create <nazwa>)\n"));
     for (size_t i = 0; code == EXIT_OK && i < count; i++) {
         const playlist_read_info *p = &list[i];
-        printf("%" G_GINT64_FORMAT "  %s  (%" G_GINT64_FORMAT " %s", p->id, p->name, p->items,
-               tracks_word((size_t)p->items));
+        char *tracks = tracks_text((size_t)p->items);
+        printf("%" G_GINT64_FORMAT "  %s  (%s", p->id, p->name, tracks);
+        g_free(tracks);
         if (p->outside > 0)
-            printf(", poza biblioteką: %" G_GINT64_FORMAT, p->outside);
+            printf(_(", poza biblioteką: %lld"), (long long)p->outside);
         if (p->unavailable > 0)
-            printf(", niedostępnych: %" G_GINT64_FORMAT, p->unavailable);
+            printf(_(", niedostępnych: %lld"), (long long)p->unavailable);
         printf(")\n");
     }
     playlist_read_list_free(list, count);
@@ -925,8 +945,8 @@ static void print_items(const playlist_read_item *items, size_t count, bool ids)
             printf("[%" G_GINT64_FORMAT "] ", it->id);
         printf("%s%s\n", text,
                it->available ? ""
-               : it->outside ? "  (poza biblioteką)"
-                             : "  (niedostępny)");
+               : it->outside ? _("  (poza biblioteką)")
+                             : _("  (niedostępny)"));
         g_free(text);
     }
 }
@@ -935,7 +955,7 @@ static int playlist_show(const globals *g, const char *arg)
 {
     int64_t id = 0;
     if (!parse_id(arg, &id)) {
-        fprintf(stderr, "apollonctl: playlist show: zły numer playlisty: %s\n", arg);
+        complain(_("playlist show: zły numer playlisty: %s"), arg);
         return usage_error();
     }
     sqlite3 *conn = NULL;
@@ -946,14 +966,15 @@ static int playlist_show(const globals *g, const char *arg)
     size_t count = 0;
     if (code == EXIT_OK &&
         playlist_read_get(conn, id, &found, &info, &items, &count) != DB_READ_OK) {
-        fprintf(stderr, "apollonctl: playlist show: %s\n", sqlite3_errmsg(conn));
+        complain(_("playlist show: %s"), sqlite3_errmsg(conn));
         code = EXIT_REJECTED;
     } else if (code == EXIT_OK && !found) {
-        fprintf(stderr, "apollonctl: playlist show: nie ma playlisty %" G_GINT64_FORMAT "\n", id);
+        complain(_("playlist show: nie ma playlisty %lld"), (long long)id);
         code = EXIT_REJECTED;
     }
     if (code == EXIT_OK) {
-        printf("%s  (%zu %s)\n", info.name, count, tracks_word(count));
+        printf("%s  ", info.name);
+        print_tracks("(%s)", count);
         if (info.description != NULL)
             printf("%s\n", info.description);
     }
@@ -1000,7 +1021,7 @@ static int playlist_add(ipc_client *c, int64_t id, int64_t position, char **uris
             return code;
         done += batch;
     }
-    printf("dodano %zu %s\n", count, tracks_word(count));
+    print_tracks(_("dodano %s"), count);
     return EXIT_OK;
 }
 
@@ -1011,13 +1032,13 @@ static int playlist_rm(ipc_client *c, int64_t id, char **args, int n)
         cmd.playlist_id = id;
         const int code = request(c, "playlist rm", cmd, NULL);
         if (code == EXIT_OK)
-            printf("usunięto playlistę %" G_GINT64_FORMAT "\n", id);
+            printf(_("usunięto playlistę %lld\n"), (long long)id);
         return code;
     }
     int64_t *items = g_new0(int64_t, (gsize)n);
     for (int i = 0; i < n; i++) {
         if (!parse_id(args[i], &items[i])) {
-            fprintf(stderr, "apollonctl: playlist rm: zły numer pozycji: %s\n", args[i]);
+            complain(_("playlist rm: zły numer pozycji: %s"), args[i]);
             g_free(items);
             return usage_error();
         }
@@ -1028,7 +1049,7 @@ static int playlist_rm(ipc_client *c, int64_t id, char **args, int n)
     cmd.item_id_count = (size_t)n;
     const int code = request(c, "playlist rm", cmd, NULL);
     if (code == EXIT_OK)
-        printf("usunięto pozycji: %d\n", n);
+        printf(_("usunięto pozycji: %d\n"), n);
     g_free(items);
     return code;
 }
@@ -1046,7 +1067,7 @@ static int cmd_playlist(const globals *g, char **args, int n)
     const bool is_add = strcmp(sub, "add") == 0 && n >= 3;
     const bool is_rm = strcmp(sub, "rm") == 0 && n >= 2;
     if (!is_create && !is_add && !is_rm) {
-        fprintf(stderr, "apollonctl: playlist: nieznane polecenie albo zła liczba argumentów\n");
+        complain(_("playlist: nieznane polecenie albo zła liczba argumentów"));
         return usage_error();
     }
 
@@ -1055,13 +1076,13 @@ static int cmd_playlist(const globals *g, char **args, int n)
     char **uris = NULL;
     int first = 2;
     if (!is_create && !parse_id(args[1], &id)) {
-        fprintf(stderr, "apollonctl: playlist %s: zły numer playlisty: %s\n", sub, args[1]);
+        complain(_("playlist %s: zły numer playlisty: %s"), sub, args[1]);
         return usage_error();
     }
     if (is_add && strcmp(args[2], "--at") == 0) {
         int64_t at = 0;
         if (n < 5 || !parse_id(args[3], &at)) {
-            fprintf(stderr, "apollonctl: playlist add: --at wymaga pozycji od 1 i plików\n");
+            complain(_("playlist add: --at wymaga pozycji od 1 i plików"));
             return usage_error();
         }
         position = at - 1;
@@ -1111,7 +1132,7 @@ static int like_uris(char **args, int n, bool must_exist, char ***out)
         const int rc = protocol_uri_from_path(absolute, &uris[i]);
         g_free(absolute);
         if (rc != PROTOCOL_OK) {
-            fprintf(stderr, "apollonctl: %s: niepoprawna ścieżka\n", args[i]);
+            complain(_("%s: niepoprawna ścieżka"), args[i]);
             g_strfreev(uris);
             return EXIT_REJECTED;
         }
@@ -1149,9 +1170,9 @@ static int like_send(const globals *g, bool add, char **args, int n)
         done += batch;
     }
     if (code == EXIT_OK && add)
-        printf("dodano do Polubionych: %" G_GINT64_FORMAT "\n", added);
+        printf(_("dodano do Polubionych: %lld\n"), (long long)added);
     else if (code == EXIT_OK)
-        printf("usunięto z Polubionych\n");
+        printf(_("usunięto z Polubionych\n"));
     ipc_client_free(c);
     g_strfreev(uris);
     return code;
@@ -1178,11 +1199,14 @@ static int cmd_likes(const globals *g, char **args, int n)
     size_t count = 0;
     if (code == EXIT_OK && playlist_read_get(conn, PLAYLIST_READ_LIKES_ID, &found, NULL, &items,
                                              &count) != DB_READ_OK) {
-        fprintf(stderr, "apollonctl: likes: %s\n", sqlite3_errmsg(conn));
+        complain(_("likes: %s"), sqlite3_errmsg(conn));
         code = EXIT_REJECTED;
     }
     if (code == EXIT_OK) {
-        printf("Polubione  (%zu %s)\n", count, tracks_word(count));
+        {
+            printf("%s  ", _("Polubione"));
+            print_tracks("(%s)", count);
+        }
         print_items(items, count, false);
     }
     playlist_read_items_free(items, count);
@@ -1230,7 +1254,7 @@ static int queue_list_all(ipc_client *c)
             char *time = it->duration_ms >= 0 ? ctl_format_time(it->duration_ms) : NULL;
             printf("%s%4" G_GINT64_FORMAT ". %s%s%s%s%s\n", index == current ? "▶" : " ", index + 1,
                    name, time != NULL ? "  (" : "", time != NULL ? time : "",
-                   time != NULL ? ")" : "", it->next ? "  [następne]" : "");
+                   time != NULL ? ")" : "", it->next ? _("  [następne]") : "");
             g_free(time);
             g_free(name);
         }
@@ -1241,7 +1265,7 @@ static int queue_list_all(ipc_client *c)
             break;
     }
     if (length == 0)
-        printf("kolejka jest pusta\n");
+        printf(_("kolejka jest pusta\n"));
     return EXIT_OK;
 }
 
@@ -1265,7 +1289,7 @@ static int queue_put(ipc_client *c, const char *what, int64_t position, char **u
             return code;
         done += batch;
     }
-    printf("dodano %zu %s\n", count, tracks_word(count));
+    print_tracks(_("dodano %s"), count);
     return EXIT_OK;
 }
 
@@ -1278,7 +1302,7 @@ static int cmd_queue(const globals *g, char **args, int n)
     const bool is_rm = strcmp(sub, "rm") == 0 && n >= 2;
     const bool is_mv = strcmp(sub, "mv") == 0 && n == 3;
     if (!is_list && !is_insert && !is_next && !is_rm && !is_mv) {
-        fprintf(stderr, "apollonctl: queue: nieznane polecenie albo zła liczba argumentów\n");
+        complain(_("queue: nieznane polecenie albo zła liczba argumentów"));
         return usage_error();
     }
 
@@ -1288,7 +1312,7 @@ static int cmd_queue(const globals *g, char **args, int n)
     char **uris = NULL;
     const char *what = "queue";
     if (is_insert && !parse_position(args[1], &position)) {
-        fprintf(stderr, "apollonctl: queue insert: zła pozycja (od 1): %s\n", args[1]);
+        complain(_("queue insert: zła pozycja (od 1): %s"), args[1]);
         return usage_error();
     }
     if (is_insert || is_next) {
@@ -1303,7 +1327,7 @@ static int cmd_queue(const globals *g, char **args, int n)
         indices = g_new0(int64_t, (gsize)n - 1);
         for (int i = 1; i < n; i++) {
             if (!parse_position(args[i], &indices[i - 1])) {
-                fprintf(stderr, "apollonctl: queue rm: zła pozycja (od 1): %s\n", args[i]);
+                complain(_("queue rm: zła pozycja (od 1): %s"), args[i]);
                 g_free(indices);
                 return usage_error();
             }
@@ -1324,7 +1348,7 @@ static int cmd_queue(const globals *g, char **args, int n)
             last = from;
         g_free(head);
         if (!good) {
-            fprintf(stderr, "apollonctl: queue mv: podaj <poz> albo <od>-<do> i cel (od 1)\n");
+            complain(_("queue mv: podaj <poz> albo <od>-<do> i cel (od 1)"));
             return usage_error();
         }
         cmd.move_from = from;
@@ -1343,7 +1367,7 @@ static int cmd_queue(const globals *g, char **args, int n)
         else
             code = request(c, what, cmd, NULL);
         if (code == EXIT_OK && is_rm)
-            printf("usunięto pozycji: %d\n", n - 1);
+            printf(_("usunięto pozycji: %d\n"), n - 1);
     }
     ipc_client_free(c);
     g_free(indices);
@@ -1407,12 +1431,12 @@ static int cmd_scan(const globals *g, char **args, int n)
         const int rc = ipc_client_next_event(c, &msg);
         if (rc == IPC_CLIENT_ERR_CLOSED && atomic_load(&interrupted)) {
             clear_progress(&shown);
-            fprintf(stderr, "apollonctl: przerwano; skan trwa dalej w apollond\n");
+            complain(_("przerwano; skan trwa dalej w apollond"));
             break;
         }
         if (rc == IPC_CLIENT_ERR_CLOSED) {
             clear_progress(&shown);
-            fprintf(stderr, "apollonctl: apollond zakończył pracę w trakcie skanu\n");
+            complain(_("apollond zakończył pracę w trakcie skanu"));
             code = EXIT_COMM;
             break;
         }
@@ -1434,7 +1458,7 @@ static int cmd_scan(const globals *g, char **args, int n)
             printf("%s\n", line);
             g_free(line);
             if (ev->scan.cancelled) {
-                fprintf(stderr, "apollonctl: skan przerwał nowy skan albo usunięcie folderu\n");
+                complain(_("skan przerwał nowy skan albo usunięcie folderu"));
                 code = EXIT_REJECTED;
             }
             protocol_message_free(msg);
@@ -1521,7 +1545,7 @@ static int run(int argc, char **argv)
         return EXIT_OK;
     }
     if (argc == 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
-        fputs(usage_text, stdout);
+        print_usage(stdout);
         return EXIT_OK;
     }
 
@@ -1550,29 +1574,29 @@ static int run(int argc, char **argv)
         if (strcmp(name, cmd->name) != 0)
             continue;
         if (n < cmd->min_args || (cmd->max_args >= 0 && n > cmd->max_args)) {
-            fprintf(stderr, "apollonctl: %s: zła liczba argumentów\n", name);
+            complain(_("%s: zła liczba argumentów"), name);
             return usage_error();
         }
         return cmd->run(&g, args, n);
     }
 
-    fprintf(stderr, "apollonctl: nieznane polecenie: %s\n", name);
+    complain(_("nieznane polecenie: %s"), name);
     return usage_error();
 }
 
 int main(int argc, char **argv)
 {
     platform_console_init();
+    language_init(NULL, LANGUAGE_ENV_TERMINAL);
 
     /* Od tego miejsca wszystkie argumenty, w tym ścieżki plików, są w UTF-8. */
     int count = 0;
     char **args = NULL;
     const int args_rc = platform_args_utf8(argc, argv, &count, &args);
     if (args_rc != PLATFORM_OK) {
-        fprintf(stderr, "apollonctl: %s\n",
-                args_rc == PLATFORM_ERR_ENCODING
-                    ? "argumentów nie da się odczytać (niepoprawne kodowanie znaków)"
-                    : "brak pamięci");
+        complain("%s", args_rc == PLATFORM_ERR_ENCODING
+                           ? _("argumentów nie da się odczytać (niepoprawne kodowanie znaków)")
+                           : _("brak pamięci"));
         return 1;
     }
 

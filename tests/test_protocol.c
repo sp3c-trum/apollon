@@ -88,6 +88,7 @@ static int test_names(void)
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_HELLO), "hello") == 0);
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_SET_VOLUME), "set_volume") == 0);
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_QUIT), "quit") == 0);
+    CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_CLIENT_HANDOVER), "client_handover") == 0);
     CHECK(protocol_cmd_name(PROTOCOL_CMD_COUNT) == NULL);
     CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_VOLUME_CHANGED), "volume_changed") == 0);
     CHECK(protocol_event_name(PROTOCOL_EVENT_COUNT) == NULL);
@@ -746,6 +747,7 @@ static const char *const doc_examples[] = {
     "{\"id\":23,\"ok\":true,\"result\":{\"scan_id\":7}}",
     "{\"id\":24,\"cmd\":\"library_remove_folder\",\"args\":{\"path\":\"C:/Muzyka/Łąka\"}}",
     "{\"id\":25,\"cmd\":\"library_scan_cancel\"}",
+    "{\"id\":87,\"cmd\":\"client_handover\"}",
     "{\"event\":\"state_changed\",\"state\":\"paused\"}",
     "{\"event\":\"track_changed\",\"queue_index\":1,\"track\":{\"uri\":\"local:C:/Muzyka/"
     "b.mp3\",\"duration_ms\":-1,\"sample_rate\":48000,\"channels\":2,\"bits_per_sample\":0,"

@@ -64,6 +64,7 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_TAGGER_DECIDE] = "tagger_decide",
     [PROTOCOL_CMD_TAGGER_UNDO] = "tagger_undo",
     [PROTOCOL_CMD_TAGGER_SET_USER_KEY] = "tagger_set_user_key",
+    [PROTOCOL_CMD_CLIENT_HANDOVER] = "client_handover",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -644,6 +645,7 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_SLEEP_CANCEL:
     case PROTOCOL_CMD_STATUS:
     case PROTOCOL_CMD_QUIT:
+    case PROTOCOL_CMD_CLIENT_HANDOVER:
         return true;
     case PROTOCOL_CMD_COUNT:
         break;

@@ -160,30 +160,30 @@ static int test_idle(void)
     lifecycle_init(&l, IDLE, 100);
 
     /* Zegar rusza przy starcie. */
-    CHECK(lifecycle_idle_deadline(&l) == 100 + IDLE);
+    CHECK(lifecycle_deadline(&l) == 100 + IDLE);
     CHECK(!lifecycle_should_exit(&l, 100 + IDLE - 1));
 
     /* Połączenie (nawet bez hello) kasuje zegar. */
     lifecycle_conn_opened(&l, 200);
-    CHECK(lifecycle_idle_deadline(&l) == -1);
+    CHECK(lifecycle_deadline(&l) == -1);
     CHECK(!lifecycle_should_exit(&l, 100 + 5 * IDLE));
 
     /* Drugie połączenie; zegar rusza dopiero, gdy zniknie ostatnie. */
     lifecycle_conn_opened(&l, 300);
     lifecycle_conn_closed(&l, 400);
-    CHECK(lifecycle_idle_deadline(&l) == -1);
+    CHECK(lifecycle_deadline(&l) == -1);
     lifecycle_conn_closed(&l, 500);
-    CHECK(lifecycle_idle_deadline(&l) == 500 + IDLE);
+    CHECK(lifecycle_deadline(&l) == 500 + IDLE);
 
     /* Odtwarzanie kasuje zegar; pauza (nadal "aktywne") też go nie rusza. */
     lifecycle_conn_opened(&l, 600);
     lifecycle_client_joined(&l, PROTOCOL_ROLE_PERSISTENT); /* wyłącza regułę 3 w tym teście */
     lifecycle_playback_changed(&l, true, 700);
-    CHECK(lifecycle_idle_deadline(&l) == -1);
+    CHECK(lifecycle_deadline(&l) == -1);
 
     /* Gra, ale są połączenia -> zatrzymanie jeszcze nie rusza zegara. */
     lifecycle_playback_changed(&l, false, 800);
-    CHECK(lifecycle_idle_deadline(&l) == -1);
+    CHECK(lifecycle_deadline(&l) == -1);
 
     /* Zegar liczy od chwili, gdy spełnione są oba warunki, nie od wcześniejszej. */
     lifecycle l2;
@@ -192,7 +192,7 @@ static int test_idle(void)
     lifecycle_client_joined(&l2, PROTOCOL_ROLE_TRANSIENT);
     lifecycle_conn_closed(&l2, 20);
     lifecycle_client_left(&l2, PROTOCOL_ROLE_TRANSIENT);
-    CHECK(lifecycle_idle_deadline(&l2) == 20 + IDLE);
+    CHECK(lifecycle_deadline(&l2) == 20 + IDLE);
     CHECK(!lifecycle_should_exit(&l2, 20 + IDLE - 1));
     CHECK(lifecycle_exit_reason(&l2) == LIFECYCLE_RUNNING);
     CHECK(lifecycle_should_exit(&l2, 20 + IDLE));
@@ -206,13 +206,13 @@ static int test_idle(void)
     lifecycle_conn_opened(&l3, 1);
     lifecycle_playback_changed(&l3, true, 2);
     lifecycle_conn_closed(&l3, 3); /* połączenie bez hello */
-    CHECK(lifecycle_idle_deadline(&l3) == -1);
+    CHECK(lifecycle_deadline(&l3) == -1);
     CHECK(!lifecycle_should_exit(&l3, 100 * IDLE));
 
     /* Limit wyłączony: demon bez klientów czeka bez końca. */
     lifecycle l4;
     lifecycle_init(&l4, 0, 0);
-    CHECK(lifecycle_idle_deadline(&l4) == -1);
+    CHECK(lifecycle_deadline(&l4) == -1);
     CHECK(!lifecycle_should_exit(&l4, 1000 * IDLE));
     return 0;
 }
@@ -223,12 +223,12 @@ static int test_busy_idle(void)
     lifecycle l;
     lifecycle_init(&l, IDLE, 0);
     lifecycle_busy_changed(&l, true, 10);
-    CHECK(lifecycle_idle_deadline(&l) == -1);
+    CHECK(lifecycle_deadline(&l) == -1);
     CHECK(!lifecycle_should_exit(&l, 10 + 5 * IDLE));
 
     /* Koniec pracy: zegar rusza od tej chwili, nie od początku. */
     lifecycle_busy_changed(&l, false, 20 * IDLE);
-    CHECK(lifecycle_idle_deadline(&l) == 20 * IDLE + IDLE);
+    CHECK(lifecycle_deadline(&l) == 20 * IDLE + IDLE);
     CHECK(!lifecycle_should_exit(&l, 20 * IDLE + IDLE - 1));
     CHECK(lifecycle_should_exit(&l, 20 * IDLE + IDLE));
     CHECK(lifecycle_exit_reason(&l) == LIFECYCLE_EXIT_IDLE);
@@ -243,9 +243,9 @@ static int test_busy_counts(void)
     lifecycle_busy_changed(&l, true, 1);
     lifecycle_busy_changed(&l, true, 2);
     lifecycle_busy_changed(&l, false, 3);
-    CHECK(lifecycle_idle_deadline(&l) == -1);
+    CHECK(lifecycle_deadline(&l) == -1);
     lifecycle_busy_changed(&l, false, 4);
-    CHECK(lifecycle_idle_deadline(&l) == 4 + IDLE);
+    CHECK(lifecycle_deadline(&l) == 4 + IDLE);
     return 0;
 }
 
@@ -330,7 +330,7 @@ static int test_start_grace(void)
     lifecycle l;
     lifecycle_init(&l, 1 * SEC, 0);
     lifecycle_set_start_grace(&l, 15 * SEC, 0);
-    CHECK(lifecycle_idle_deadline(&l) == 15 * SEC);
+    CHECK(lifecycle_deadline(&l) == 15 * SEC);
     CHECK(!lifecycle_should_exit(&l, 3 * SEC)); /* bez karencji: koniec po 1 s */
     CHECK(!lifecycle_should_exit(&l, 14 * SEC));
     CHECK(lifecycle_should_exit(&l, 15 * SEC)); /* nikt nie przyszedł */
@@ -352,17 +352,60 @@ static int test_start_grace(void)
     lifecycle_conn_opened(&l, 3 * SEC);
     lifecycle_client_joined(&l, PROTOCOL_ROLE_PERSISTENT);
     CHECK(!lifecycle_should_exit(&l, 4 * SEC));
-    CHECK(lifecycle_idle_deadline(&l) == -1);
+    CHECK(lifecycle_deadline(&l) == -1);
 
     /* Długi limit bezczynności wygrywa z krótszą karencją. */
     lifecycle_init(&l, IDLE, 0);
     lifecycle_set_start_grace(&l, 15 * SEC, 0);
-    CHECK(lifecycle_idle_deadline(&l) == IDLE);
+    CHECK(lifecycle_deadline(&l) == IDLE);
 
     /* Bez karencji: jak dawniej. */
     lifecycle_init(&l, 1 * SEC, 0);
     lifecycle_set_start_grace(&l, 0, 0);
     CHECK(lifecycle_should_exit(&l, 1 * SEC));
+    return 0;
+}
+
+/* client_handover: po odejściu ostatniego okna demon czeka na następne, najwyżej 15 s. */
+static int test_handover(void)
+{
+    const int64_t wait = LIFECYCLE_HANDOVER_US;
+    lifecycle l;
+    lifecycle_init(&l, IDLE, 0);
+    lifecycle_conn_opened(&l, 0);
+    lifecycle_client_joined(&l, PROTOCOL_ROLE_PERSISTENT);
+    lifecycle_playback_changed(&l, true, 0);
+    lifecycle_handover(&l, 1 * SEC);
+    CHECK(!lifecycle_should_exit(&l, 1 * SEC));
+    lifecycle_client_left(&l, PROTOCOL_ROLE_PERSISTENT);
+    lifecycle_conn_closed(&l, 2 * SEC);
+    CHECK(lifecycle_deadline(&l) == 1 * SEC + wait);
+    CHECK(!lifecycle_should_exit(&l, wait));
+    /* Nowe okno: dalej zwykłe reguły, następne odejście kończy od razu. */
+    lifecycle_conn_opened(&l, wait);
+    lifecycle_client_joined(&l, PROTOCOL_ROLE_PERSISTENT);
+    CHECK(!lifecycle_should_exit(&l, 5 * wait));
+    lifecycle_client_left(&l, PROTOCOL_ROLE_PERSISTENT);
+    CHECK(lifecycle_should_exit(&l, 5 * wait));
+    CHECK(lifecycle_exit_reason(&l) == LIFECYCLE_EXIT_LAST_PERSISTENT);
+
+    /* Nikt nie wrócił: koniec po czasie, także w trakcie grania. */
+    lifecycle_init(&l, IDLE, 0);
+    lifecycle_client_joined(&l, PROTOCOL_ROLE_PERSISTENT);
+    lifecycle_playback_changed(&l, true, 0);
+    lifecycle_handover(&l, 0);
+    lifecycle_client_left(&l, PROTOCOL_ROLE_PERSISTENT);
+    CHECK(!lifecycle_should_exit(&l, wait - 1));
+    CHECK(lifecycle_should_exit(&l, wait));
+    CHECK(lifecycle_exit_reason(&l) == LIFECYCLE_EXIT_LAST_PERSISTENT);
+
+    /* Zapowiedź bez odejścia przedawnia się i nic nie kończy. */
+    lifecycle_init(&l, IDLE, 0);
+    lifecycle_client_joined(&l, PROTOCOL_ROLE_PERSISTENT);
+    lifecycle_handover(&l, 0);
+    CHECK(!lifecycle_should_exit(&l, 2 * wait));
+    lifecycle_client_left(&l, PROTOCOL_ROLE_PERSISTENT);
+    CHECK(lifecycle_should_exit(&l, 2 * wait));
     return 0;
 }
 
@@ -381,6 +424,7 @@ int main(void)
         test_busy_stop_then_play,
         test_busy_with_persistent,
         test_start_grace,
+        test_handover,
     };
 
     for (unsigned i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {

@@ -14,21 +14,13 @@
 #include "protocol.h"
 
 /*
- * Ustawia gettext dla domeny "apollon": katalog tłumaczeń względem pliku
- * .exe (ui_text_locale_dir) i polski jako ostatni język na liście, bo
- * napisy źródłowe są po polsku. Wołać raz, na początku main().
- * 0 = OK; < 0, gdy nie znaleziono katalogu z tłumaczeniami (GUI działa dalej,
- * ale liczebniki mają tylko dwie formy).
+ * Język automatyczny (common/language.h): dla testów. apollon.exe woła language_init
+ * z ustawieniem z gui.ini. 0 = OK, < 0, gdy nie ma tłumaczeń.
  */
 int ui_text_init(void);
 
-/*
- * Katalog z <język>/LC_MESSAGES/apollon.mo względem bieżącego programu:
- * <katalog .exe>/../share/locale (instalacja), a gdy go nie ma —
- * <katalog .exe>/../po (katalog build: build/client-gtk/ i build/tests/
- * obok build/po/). NULL, gdy żadnego nie ma. g_free().
- */
-char *ui_text_locale_dir(void);
+/* Opis błędu jako samodzielny komunikat: wielka pierwsza litera, chyba że to „apollond”. */
+char *ui_text_error(const char *text);
 
 /*
  * Liczba z odstępami tysięcy jak w makietach: "3 104", "12 345" (twarda

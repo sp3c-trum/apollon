@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include <glib.h>
+#include <glib/gi18n.h>
 #include <sqlite3.h>
 
 #include "db_read.h"
@@ -77,19 +78,19 @@ const char *search_error_text(int rc)
 {
     switch (rc) {
     case SEARCH_OK:
-        return "bez błędu";
+        return _("bez błędu");
     case SEARCH_ERR_INVAL:
-        return "błędny argument";
+        return _("błędny argument");
     case SEARCH_ERR_NOMEM:
-        return "brak pamięci";
+        return _("brak pamięci");
     case SEARCH_ERR_NO_DB:
-        return "biblioteka jest pusta (nie ma jeszcze bazy — dodaj folder i zeskanuj)";
+        return _("biblioteka jest pusta (nie ma jeszcze bazy — dodaj folder i zeskanuj)");
     case SEARCH_ERR_VERSION:
-        return "baza biblioteki jest w innej wersji niż ten program";
+        return _("baza biblioteki jest w innej wersji niż ten program");
     case SEARCH_ERR_SQL:
-        return "błąd odczytu bazy biblioteki";
+        return _("błąd odczytu bazy biblioteki");
     default:
-        return "nieznany błąd";
+        return _("nieznany błąd");
     }
 }
 

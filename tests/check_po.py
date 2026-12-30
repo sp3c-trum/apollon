@@ -116,6 +116,11 @@ def main():
             cwd=root, check=True, stderr=subprocess.DEVNULL,
         )
         wanted = set(catalog(fresh))
+    for line in (root / "docs/THIRD_PARTY.md").read_text(encoding="utf-8").split("\n"):
+        cells = [x.strip() for x in line.split("|")]
+        if len(cells) == 7 and re.search("autorzy|publiczna", cells[2], re.I):
+            if cells[2] not in wanted:
+                errors.append(f"THIRD_PARTY.md: {cells[2]!r} nie ma w about.c (copyright_texts)")
     languages = (root / "po/LINGUAS").read_text(encoding="utf-8").split()
     for name in ["apollon.pot"] + [l + ".po" for l in languages]:
         have = set(catalog(root / "po" / name))
@@ -139,7 +144,10 @@ def main():
         text = json.dumps(now, ensure_ascii=False, indent=0, sort_keys=True)
         golden.write_text(text + "\n", encoding="utf-8", newline="\n")
     else:
+        by_id = {k.split("\x04")[-1]: v for k, v in now.items()}
         for key, before in json.loads(golden.read_text(encoding="utf-8")).items():
+            if key not in now and by_id.get(key) == before:
+                continue  # doszedł kontekst dla tłumaczy, polski tekst ten sam
             if key not in now:
                 errors.append(f"polski napis zniknął: {key[:70]!r}")
             elif now[key] != before:

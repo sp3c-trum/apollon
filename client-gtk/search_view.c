@@ -502,11 +502,13 @@ static void update(ApollonSearchView *view)
         g_free(view->empty_title);
         view->empty_title = ui_text_search_empty(phrase);
         apollon_empty_state_set_title(view->empty_page, view->empty_title);
+        char *description = ui_text_error(search_error_text(rc));
         apollon_empty_state_set_description(
             view->empty_page,
             rc == SEARCH_OK || rc == SEARCH_ERR_NO_DB
                 ? _("Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne.")
-                : search_error_text(rc));
+                : description);
+        g_free(description);
         set_state(view, "empty");
         return;
     }

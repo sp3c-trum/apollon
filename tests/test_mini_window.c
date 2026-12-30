@@ -900,6 +900,54 @@ out:
     return G_SOURCE_REMOVE;
 }
 
+/* ---- ponowne uruchomienie (APOLLON_TEST_RESTART=1, test mini-window-restart) ------ */
+
+static gboolean restart_scenario(gpointer data)
+{
+    (void)data;
+    CHECK(spin_until(mini_connected, NULL, 15000));
+    apollon_app_restart(the_app);
+    apollon_app_restart(the_app); /* dwa kliknięcia to jeden restart */
+    return G_SOURCE_REMOVE;       /* aplikację zamyka odpowiedź demona */
+out:
+    g_application_quit(G_APPLICATION(the_app));
+    return G_SOURCE_REMOVE;
+}
+
+static void ignore_request(void *user, const char *request)
+{
+    (void)request;
+    (void)user;
+}
+
+/* Po zamknięciu: wiersz poleceń nowej kopii, wolna nazwa, demon czeka na okno. */
+static bool restart_done(const char *apollond)
+{
+    char **argv = apollon_app_get_restart(the_app);
+    if (argv == NULL)
+        return false;
+    char *full = g_canonicalize_filename(apollond, NULL);
+    const char *const want[] = {"--ipc-name", ipc_name, "--instance-name", instance, "--apollond",
+                                full,         NULL};
+    const bool same = g_file_test(argv[0], G_FILE_TEST_IS_REGULAR) &&
+                      g_strv_equal((const char *const *)argv + 1, want);
+    g_free(full);
+    g_strfreev(argv);
+    platform_single_instance *again = NULL;
+    const bool free_name =
+        platform_single_instance_acquire(instance, ignore_request, NULL, &again) == PLATFORM_OK;
+    platform_single_instance_free(again);
+    spin_for(1000);
+    const bool waits = !daemon_done;
+    test_client *next = client_open_hello(ipc_name, "persistent", "");
+    const bool joined = next != NULL;
+    client_close(next);
+    if (!same || !free_name || !waits || !joined)
+        fprintf(stderr, "restart: argumenty %d, nazwa %d, demon %d, okno %d\n", same, free_name,
+                waits, joined);
+    return same && free_name && waits && joined;
+}
+
 static void on_activate_after(GApplication *app, gpointer data)
 {
     (void)app;
@@ -908,9 +956,10 @@ static void on_activate_after(GApplication *app, gpointer data)
     if (started)
         return;
     started = TRUE;
-    g_idle_add(g_getenv("APOLLON_TEST_SLEEP") != NULL    ? sleep_scenario
-               : g_getenv("APOLLON_TEST_ACTION") != NULL ? action_scenario
-                                                         : scenario,
+    g_idle_add(g_getenv("APOLLON_TEST_SLEEP") != NULL     ? sleep_scenario
+               : g_getenv("APOLLON_TEST_ACTION") != NULL  ? action_scenario
+               : g_getenv("APOLLON_TEST_RESTART") != NULL ? restart_scenario
+                                                          : scenario,
                NULL);
 }
 
@@ -1015,6 +1064,10 @@ int main(int argc, char **argv)
     const int status = g_application_run(G_APPLICATION(app), 1, gui_args);
     CHECK(status == 0);
     CHECK(!failed);
+    if (g_getenv("APOLLON_TEST_RESTART") != NULL)
+        CHECK(restart_done(missing));
+    else
+        CHECK(apollon_app_get_restart(app) == NULL);
 
     /* 8. GUI zamknięte: rozłączył się ostatni klient persistent → demon kończy pracę. */
     CHECK(spin_until(daemon_exited, NULL, 10000));
