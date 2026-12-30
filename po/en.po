@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 14:44+0100\n"
+"POT-Creation-Date: 2026-12-30 15:04+0100\n"
 "Language: en\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -2947,8 +2947,8 @@ msgid "Serwer jest przeciążony. Spróbuj ponownie za kilka minut."
 msgstr "The server is overloaded. Try again in a few minutes."
 
 #: client-gtk/ui_text.c:772
-msgid "AcoustID odrzucił klucz aplikacji."
-msgstr "AcoustID rejected the application key."
+msgid "AcoustID nie zna klucza aplikacji z pliku keys.ini."
+msgstr "AcoustID doesn't recognize the application key in keys.ini."
 
 #: client-gtk/ui_text.c:774
 msgid "Rozpoznawanie wymaga poprawnego klucza AcoustID."
@@ -4362,6 +4362,10 @@ msgstr "no such output device"
 #: common/error_text.c:132
 msgid "nie da się otworzyć tego urządzenia"
 msgstr "can't open this device"
+
+#: common/home_query.c:317 common/library_query.c:192 common/stats.c:798
+msgid "Różni wykonawcy"
+msgstr "Various artists"
 
 #: common/ipc_client.c:79
 msgid "nie znaleziono programu apollond"

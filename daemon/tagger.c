@@ -313,6 +313,13 @@ static step ask_acoustid(run *r, const char *fp, int64_t duration_ms, GPtrArray 
 
     int error = 0;
     const int rc = mm_parse_acoustid(reply.body, reply.body_len, recordings, &error);
+    if (rc == MUSICMETA_ERR_SERVICE)
+        logfile_write(LOGFILE_WARNING, "rozpoznawanie: AcoustID odmówił, błąd %d%s", error,
+                      error == ACOUSTID_ERROR_BAD_APP_KEY
+                          ? " (nieznany klucz aplikacji: app_key w keys.ini)"
+                      : error == ACOUSTID_ERROR_BAD_USER_KEY      ? " (zły klucz użytkownika)"
+                      : error == ACOUSTID_ERROR_USER_KEY_REQUIRED ? " (brak klucza użytkownika)"
+                                                                  : "");
     if (rc == MUSICMETA_ERR_SERVICE && error == ACOUSTID_ERROR_BAD_APP_KEY) {
         r->halt = HALT_APP_KEY;
         result = STEP_HALT;

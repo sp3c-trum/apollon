@@ -1353,6 +1353,14 @@ test_tagger_logic = executable(
   dependencies: apollond_core_dep,
 )
 test('tagger-logic', test_tagger_logic)
+
+# Które utwory bez wykonawcy albumu tworzą jeden album (reguła bez bazy).
+test_album_group = executable(
+  'test_album_group',
+  'test_album_group.c',
+  dependencies: [apollond_core_dep],
+)
+test('album-group', test_album_group)
 test_credentials = executable(
   'test_credentials',
   'test_credentials.c',

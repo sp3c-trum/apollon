@@ -119,7 +119,19 @@ albums.key = key(album_artist ?: artist) || U+001F || key(album)  -- gdy nie ma
 - Utwór bez tagu album nie ma albumu, nawet gdy ma MBID.
 - Składanka (różni wykonawcy utworów, wspólny `album_artist`, np. „Różni wykonawcy”)
   to jeden album.
-- Ten sam tytuł u dwóch wykonawców bez wspólnego `album_artist` to dwa albumy.
+- **Składanki bez wykonawcy albumu.** Wiele plików nie ma tagu `album_artist`, więc po
+  każdym skanie, który coś zmienił, `db_albums_regroup()` (reguła: `daemon/album_group.c`)
+  patrzy na utwory z jednego katalogu o tym samym tytule albumu; podkatalogi „CD1”,
+  „Disc 2” liczą się do katalogu nad nimi:
+  - jeden `album_artist` w części utworów → cały album należy do niego;
+  - „A” i „A feat. B” → album A; wykonawca ponad połowy utworów → jego album;
+  - poza tym składanka: `artist_id = NULL`, `key = 'va:' || katalog || U+001F || key(album)`.
+    Klienci pokazują wtedy „Różni wykonawcy” (album bez wykonawcy, choć utwory go mają).
+  Różni wykonawcy łączą się tylko, gdy wszystkie utwory mają numer ścieżki i żaden numer nie
+  należy do dwóch wykonawców. Tytuł ucięty do 30 znaków (ID3v1) dołącza do jedynego
+  dłuższego z tego katalogu, którego jest początkiem. Kolumny z tagami (`album`,
+  `album_artist`…) i pliki się nie zmieniają. Utworów z MBID reguła nie dotyczy.
+- Poza tym ten sam tytuł u dwóch wykonawców bez wspólnego `album_artist` to dwa albumy.
 - Utwór bez tagu album (albo z samymi spacjami) ma `album_id = NULL`.
 - Album bez żadnego wykonawcy ma `artist_id = NULL`.
 - Tytuł albumu, jego wykonawca (`artist_id`) i nazwa wykonawcy pochodzą od pierwszego
@@ -439,7 +451,8 @@ Tożsamość:
   wykonawcy albo tytułu łączy tylko `uri`. Zmiana tagów nie rozdziela więc utworu.
 - **Album**: klucz (wykonawca albumu, a bez niego wykonawca; tytuł albumu) z kopii tagów.
   MBID nie ma w `plays`, więc dwa wydania o tych samych tagach to w statystykach jeden
-  album, a zmiana tytułu albumu w tagach rozdziela historię.
+  album, a zmiana tytułu albumu w tagach rozdziela historię. Wyjątek: utwór, którego album
+  biblioteka połączyła (§2, składanki), liczy się do tego połączonego albumu.
 - **Wykonawca**: klucz **pierwszego** wykonawcy utworu, czyli tekstu sprzed `;`, `feat`,
   `feat.`, `ft.` albo `featuring` (`identity_primary_artist()`). „A feat. B” liczy się tylko
   A. `&`, `,` i `/` nie dzielą („AC/DC”). Biblioteka (`artists`) dalej traktuje pole jako

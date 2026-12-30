@@ -1,5 +1,7 @@
 #include "db.h"
 
+#include "album_group.h"
+
 #include <math.h>
 #include <stdbool.h>
 #include <string.h>
@@ -478,6 +480,8 @@ typedef enum {
     STMT_COVER_PUT,
     STMT_ARTIST_PUT,
     STMT_ALBUM_PUT,
+    STMT_ALBUM_TRACKS,
+    STMT_TRACK_SET_ALBUM,
     STMT_TRACK_PUT,
     STMT_TRACK_RETAG,
     STMT_TRACK_REPLAYGAIN,
@@ -555,6 +559,11 @@ static const char *const stmt_sql[STMT_COUNT] = {
                        " ON CONFLICT(key) DO UPDATE SET"
                        "   year = COALESCE(albums.year, excluded.year)"
                        " RETURNING id",
+    [STMT_ALBUM_TRACKS] =
+        "SELECT t.id, t.path, t.artist, t.album_artist, t.album, t.disc_no, t.track_no,"
+        " t.year, t.added_at, a.key FROM tracks t JOIN albums a ON a.id = t.album_id"
+        " WHERE substr(a.key, 1, 3) <> 'mb:' ORDER BY t.path",
+    [STMT_TRACK_SET_ALBUM] = "UPDATE tracks SET album_id = ?2 WHERE id = ?1",
     [STMT_TRACK_PUT] =
         "INSERT INTO tracks(uri, path, folder_id, mtime_us, size, title, artist, album_artist,"
         "  album, artist_id, album_id, track_no, track_total, disc_no, disc_total, year, genre,"
@@ -1462,6 +1471,21 @@ static bool has_text(const char *text)
     return ok;
 }
 
+static int album_upsert(db *d, const char *key, const char *title, int64_t artist_id, int year,
+                        int64_t added_at, const char *mbid, int64_t *id)
+{
+    sqlite3_stmt *stmt = stmt_get(d, STMT_ALBUM_PUT);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_text(stmt, 1, key, -1, SQLITE_STATIC);
+    bind_text(stmt, 2, title);
+    bind_positive(stmt, 3, artist_id);
+    bind_positive(stmt, 4, year);
+    sqlite3_bind_int64(stmt, 5, added_at);
+    bind_text(stmt, 6, mbid);
+    return stmt_run(d, stmt, id);
+}
+
 /*
  * Album utworu. Tożsamość (docs/DATABASE.md): gdy utwór ma MusicBrainz Album Id —
  * "mb:" + klucz MBID; inaczej (wykonawca albumu, a gdy go brak — wykonawca;
@@ -1489,18 +1513,8 @@ static int album_put(db *d, const db_track *t, int64_t now, int64_t *id)
     } else {
         key = identity_album_key(artist_key, title_key);
     }
-    sqlite3_stmt *stmt = rc == DB_OK ? stmt_get(d, STMT_ALBUM_PUT) : NULL;
-    if (rc == DB_OK && stmt == NULL)
-        rc = DB_ERR_SQL;
-    if (rc == DB_OK) {
-        sqlite3_bind_text(stmt, 1, key, -1, SQLITE_STATIC);
-        bind_text(stmt, 2, t->album);
-        bind_positive(stmt, 3, artist_id);
-        bind_positive(stmt, 4, t->year);
-        sqlite3_bind_int64(stmt, 5, now);
-        bind_text(stmt, 6, t->musicbrainz_album_id);
-        rc = stmt_run(d, stmt, id);
-    }
+    if (rc == DB_OK)
+        rc = album_upsert(d, key, t->album, artist_id, t->year, now, t->musicbrainz_album_id, id);
     g_free(key);
     g_free(artist_key);
     g_free(title_key);
@@ -2627,6 +2641,119 @@ int db_get_tags_scanned(db *d, int *version)
     const int rc = db_setting_get(d, TAGS_SCANNED_KEY, &text);
     if (text != NULL)
         *version = (int)g_ascii_strtoll(text, NULL, 10);
+    g_free(text);
+    return rc;
+}
+
+/* ---- łączenie albumów (album_group.h) ------------------------------------ */
+
+typedef struct {
+    int64_t id, added_at;
+    int year;
+    char *path, *artist, *album_artist, *album, *key;
+} group_row;
+
+static void group_row_clear(gpointer p)
+{
+    group_row *r = p;
+    g_free(r->path);
+    g_free(r->artist);
+    g_free(r->album_artist);
+    g_free(r->album);
+    g_free(r->key);
+}
+
+static int regroup_track(db *d, const group_row *r, const album_group_track *t)
+{
+    int64_t artist_id = 0, album_id = 0;
+    char *artist_key = NULL;
+    int rc = artist_put(d, t->owner, &artist_id, &artist_key);
+    g_free(artist_key);
+    if (rc == DB_OK)
+        rc = album_upsert(d, t->key, t->title, artist_id, r->year, r->added_at, NULL, &album_id);
+    sqlite3_stmt *st = rc == DB_OK ? stmt_get(d, STMT_TRACK_SET_ALBUM) : NULL;
+    if (st == NULL)
+        return rc != DB_OK ? rc : DB_ERR_SQL;
+    sqlite3_bind_int64(st, 1, r->id);
+    sqlite3_bind_int64(st, 2, album_id);
+    return stmt_run(d, st, NULL);
+}
+
+int db_albums_regroup(db *d, int64_t *moved)
+{
+    if (moved != NULL)
+        *moved = 0;
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+
+    GArray *rows = g_array_new(FALSE, TRUE, sizeof(group_row));
+    GArray *tracks = g_array_new(FALSE, TRUE, sizeof(album_group_track));
+    g_array_set_clear_func(rows, group_row_clear);
+    sqlite3_stmt *st = stmt_get(d, STMT_ALBUM_TRACKS);
+    if (st == NULL) {
+        rc = DB_ERR_SQL;
+    } else {
+        int step;
+        while ((step = sqlite3_step(st)) == SQLITE_ROW) {
+            const group_row r = {.id = sqlite3_column_int64(st, 0),
+                                 .path = column_dup(st, 1),
+                                 .artist = column_dup(st, 2),
+                                 .album_artist = column_dup(st, 3),
+                                 .album = column_dup(st, 4),
+                                 .year = sqlite3_column_int(st, 7),
+                                 .added_at = sqlite3_column_int64(st, 8),
+                                 .key = column_dup(st, 9)};
+            const album_group_track t = {.path = r.path,
+                                         .artist = r.artist,
+                                         .album_artist = r.album_artist,
+                                         .album = r.album,
+                                         .disc_no = sqlite3_column_int(st, 5),
+                                         .track_no = sqlite3_column_int(st, 6)};
+            g_array_append_val(rows, r);
+            g_array_append_val(tracks, t);
+        }
+        rc = read_done(d, st, step);
+    }
+    album_group_track *all = (album_group_track *)(void *)tracks->data;
+    if (rc == DB_OK)
+        album_group_assign(all, tracks->len);
+    int64_t changed = 0;
+    for (guint i = 0; i < rows->len && rc == DB_OK; i++) {
+        const group_row *r = &g_array_index(rows, group_row, i);
+        if (g_strcmp0(r->key, all[i].key) == 0)
+            continue;
+        rc = regroup_track(d, r, &all[i]);
+        changed++;
+    }
+    album_group_clear(all, tracks->len);
+    g_array_unref(tracks);
+    g_array_unref(rows);
+    rc = write_end(d, own, rc);
+    if (rc == DB_OK && moved != NULL)
+        *moved = changed;
+    return rc;
+}
+
+#define ALBUMS_VERSION_KEY "albums_version"
+
+int db_albums_regroup_once(db *d)
+{
+    char *text = NULL;
+    int rc = db_setting_get(d, ALBUMS_VERSION_KEY, &text);
+    const int64_t known = text != NULL ? g_ascii_strtoll(text, NULL, 10) : 0;
+    g_free(text);
+    if (rc != DB_OK || known >= ALBUM_GROUP_VERSION)
+        return rc;
+    rc = db_albums_regroup(d, NULL);
+    if (rc != DB_OK)
+        return rc;
+    text = g_strdup_printf("%d", ALBUM_GROUP_VERSION);
+    rc = db_setting_set(d, ALBUMS_VERSION_KEY, text);
     g_free(text);
     return rc;
 }

@@ -552,6 +552,20 @@ static int test_identity(void)
     CHECK(r->album_count == 2 && strcmp(r->albums[0].title, "Album") == 0);
     CHECK(r->albums[0].library_id > 0 && g_strcmp0(r->albums[0].cover, "bbbb") == 0);
     CHECK(r->albums[1].library_id == 0 && r->albums[1].cover == NULL);
+    stats_report_free(r);
+    r = NULL;
+
+    /* Maj: album połączony w bibliotece (db_albums_regroup) to jedna pozycja, nie dwie. */
+    const int64_t a = put(d, folder, &(lib){"m1", "Raz", "Ola", "Maj", NULL, NULL, 0});
+    const int64_t b = put(d, folder, &(lib){"m2", "Dwa", "Ola feat. Jan", "Maj", NULL, NULL, 0});
+    CHECK(a > 0 && b > 0 && db_albums_regroup(d, NULL) == DB_OK);
+    const int64_t may = at(SUMMER, 2026, 5, 10, 12, 0, 0);
+    CHECK(play(d, &(entry){may, SUMMER, "m1", a, "Raz", "Ola", "Maj", NULL, 60000, true}));
+    CHECK(play(
+        d, &(entry){may + 99, SUMMER, "m2", b, "Dwa", "Ola feat. Jan", "Maj", NULL, 60000, true}));
+    r = query_period(path, STATS_MONTH, day(2026, 5, 1), STATS_NO_DAY);
+    CHECK(r != NULL && r->album_count == 1 && r->albums[0].library_id > 0);
+    CHECK(item_is(&r->albums[0], "Maj", "Ola", 2, 120000));
 out:
     stats_report_free(r);
     db_close(d);

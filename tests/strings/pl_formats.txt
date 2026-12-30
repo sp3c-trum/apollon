@@ -1746,7 +1746,7 @@ write_state: Czeka na zapis
 tagger_reason: Serwer jest przeciążony. Spróbuj ponownie za kilka minut.
 write_state: Pominięto: plik jest używany
 write_state: Czeka, bo plik jest używany
-tagger_reason: AcoustID odrzucił klucz aplikacji.
+tagger_reason: AcoustID nie zna klucza aplikacji z pliku keys.ini.
 write_state: Pominięto: plik tylko do odczytu
 write_state: Czeka na zapis
 tagger_reason: Rozpoznawanie wymaga poprawnego klucza AcoustID.

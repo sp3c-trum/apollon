@@ -1746,7 +1746,7 @@ write_state: Waiting to be written
 tagger_reason: The server is overloaded. Try again in a few minutes.
 write_state: Skipped: the file is in use
 write_state: Waiting because the file is in use
-tagger_reason: AcoustID rejected the application key.
+tagger_reason: AcoustID doesn't recognize the application key in keys.ini.
 write_state: Skipped: the file is read-only
 write_state: Waiting to be written
 tagger_reason: Identifying files needs a valid AcoustID key.

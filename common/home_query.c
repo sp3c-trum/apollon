@@ -1,6 +1,7 @@
 #include "home_query.h"
 
 #include <glib.h>
+#include <glib/gi18n.h>
 #include <sqlite3.h>
 
 #include "db_read.h"
@@ -298,12 +299,13 @@ int home_query_name(home_query *q, bool playlist, int64_t id, char **title, char
         return HOME_QUERY_ERR_INVAL;
     *title = *artist = NULL;
     sqlite3_stmt *st = NULL;
-    int rc = sqlite3_prepare_v2(
-        q->conn,
-        playlist ? "SELECT name, NULL FROM playlists WHERE id = ?1"
-                 : "SELECT b.title, a.name FROM albums b LEFT JOIN artists a ON a.id = b.artist_id"
-                   " WHERE b.id = ?1",
-        -1, &st, NULL);
+    int rc = sqlite3_prepare_v2(q->conn,
+                                playlist ? "SELECT name, NULL, 0 FROM playlists WHERE id = ?1"
+                                         : "SELECT b.title, a.name, EXISTS (SELECT 1 FROM tracks t"
+                                           "  WHERE t.album_id = b.id AND t.artist_id IS NOT NULL) "
+                                           "FROM albums b LEFT JOIN artists a ON a.id = b.artist_id"
+                                           " WHERE b.id = ?1",
+                                -1, &st, NULL);
     if (rc == SQLITE_OK)
         rc = sqlite3_bind_int64(st, 1, id);
     if (rc == SQLITE_OK)
@@ -311,6 +313,8 @@ int home_query_name(home_query *q, bool playlist, int64_t id, char **title, char
     if (rc == SQLITE_ROW) {
         *title = g_strdup((const char *)sqlite3_column_text(st, 0));
         *artist = g_strdup((const char *)sqlite3_column_text(st, 1));
+        if (*artist == NULL && sqlite3_column_int(st, 2) != 0)
+            *artist = g_strdup(_("Różni wykonawcy"));
         rc = SQLITE_DONE;
     }
     sqlite3_finalize(st);

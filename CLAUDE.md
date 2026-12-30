@@ -107,6 +107,10 @@ bieżącym krokiem i odhacz go po skończeniu.
 - PRAGMA integrity_check w testach tylko na świeżym połączeniu: SQLite 3.55 nie odświeża
   przy niej struktury FTS5 i po zapisie z innego połączenia zgłasza uszkodzenie
   poprawnej bazy (MATCH odświeża, więc wyszukiwanie jest bezpieczne).
+- Album bez wykonawcy albumu: db_track_put patrzy na jeden utwór, więc składankę łączy dopiero
+  db_albums_regroup po skanie (daemon/album_group.c, DATABASE.md §2). Zmiana reguły = podnieś
+  ALBUM_GROUP_VERSION (demon przeliczy raz przy starcie) i test album-group. „Różni wykonawcy”
+  dopisują czytelnicy (library_query, home_query, stats) — w bazie jest artist_id NULL.
 - Historia (daemon/history.c, tabela plays): kontroler zgłasza koniec każdego
   odtworzenia callbackiem played (controller_play, powód z end_reason w
   controller.c); history_record tylko kolejkuje, zapis robi wątek historii

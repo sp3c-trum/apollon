@@ -218,6 +218,10 @@ int library_new(const library_config *config, library **out)
         library_free(lib);
         return LIBRARY_ERR_DB;
     }
+    rc = db_albums_regroup_once(lib->d); /* biblioteka sprzed tej reguły, raz */
+    if (rc != DB_OK)
+        logfile_write(LOGFILE_WARNING, "biblioteka: nie da się połączyć albumów: %s",
+                      db_error_text(rc));
     const scanner_config sc = {
         .db_path = lib->db_path,
         .progress_interval_ms = config->progress_interval_ms,

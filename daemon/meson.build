@@ -73,6 +73,7 @@ apollond_core = static_library(
   'settings_store.c',
   'tagger.c',
   'tagger_logic.c',
+  'album_group.c',
   'tags.c',
   'tagwrite.c',
   'tagwriter.c',

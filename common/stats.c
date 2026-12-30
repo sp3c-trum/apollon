@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include <glib.h>
+#include <glib/gi18n.h>
 
 #include "db_read.h"
 #include "identity.h"
@@ -175,6 +176,17 @@ struct entity {
 };
 
 typedef struct {
+    char *key;
+    const char *title, *artist; /* z puli */
+} grouped_album;
+
+static void grouped_free(gpointer p)
+{
+    g_free(((grouped_album *)p)->key);
+    g_free(p);
+}
+
+typedef struct {
     int64_t id;
     char *title_key, *album; /* klucz albumu liczony tylko przy zgodnym tytule */
 } library_track;
@@ -196,6 +208,7 @@ typedef struct {
     GHashTable *artist_texts; /* napis z puli → entity* */
     GHashTable *library;      /* klucz wykonawcy → GArray library_track */
     sqlite3_stmt *by_uri, *by_artist;
+    GHashTable *grouped; /* tracks.id → grouped_album*: album połączony przez demona */
 
     int64_t base_day; /* dzień days[0] */
     size_t day_count;
@@ -317,6 +330,7 @@ static void collector_init(collector *c, sqlite3 *conn)
     c->by_id = g_hash_table_new(g_direct_hash, g_direct_equal);
     c->album_pairs = g_hash_table_new_full(pair_hash, pair_equal, g_free, NULL);
     c->artist_texts = g_hash_table_new(g_direct_hash, g_direct_equal);
+    c->grouped = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, grouped_free);
     c->library = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, library_list_free);
     c->old_tracks = g_hash_table_new(g_direct_hash, g_direct_equal);
     c->old_artists = g_hash_table_new_full(text_hash, text_equal, g_free, NULL);
@@ -339,6 +353,7 @@ static void collector_clear(collector *c)
     g_hash_table_unref(c->tracks);
     g_hash_table_unref(c->albums);
     g_hash_table_unref(c->artists);
+    g_hash_table_unref(c->grouped);
     g_hash_table_unref(c->library);
     g_hash_table_unref(c->old_tracks);
     g_hash_table_unref(c->old_artists);
@@ -755,6 +770,39 @@ static entity *entity_album(collector *c, const char *owner, const char *album)
     return pair->e;
 }
 
+/*
+ * Utwory, których album w bibliotece nie wynika z ich własnych tagów: składanki i ucięte
+ * tytuły (album_group w demonie). Bez tego każdy wykonawca miałby tu własną kopię albumu.
+ */
+static void load_grouped(collector *c)
+{
+    sqlite3_stmt *st = NULL;
+    if (c->rc == STATS_OK)
+        c->rc = prepare(c->conn,
+                        "SELECT t.id, a.key, a.title, ar.name FROM tracks t"
+                        " JOIN albums a ON a.id = t.album_id LEFT JOIN artists ar ON ar.id ="
+                        " a.artist_id WHERE a.musicbrainz_album_id IS NULL AND"
+                        " (t.album IS NOT a.title OR (COALESCE(t.album_artist, '') = '' AND"
+                        "  t.artist_id IS NOT a.artist_id))",
+                        &st);
+    if (c->rc != STATS_OK)
+        return;
+    int step;
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
+        grouped_album *g = g_new0(grouped_album, 1);
+        g->key = g_strdup((const char *)sqlite3_column_text(st, 1));
+        g->title =
+            g_string_chunk_insert_const(c->strings, (const char *)sqlite3_column_text(st, 2));
+        const char *artist = (const char *)sqlite3_column_text(st, 3);
+        g->artist =
+            g_string_chunk_insert_const(c->strings, artist != NULL ? artist : _("Różni wykonawcy"));
+        g_hash_table_insert(c->grouped, GSIZE_TO_POINTER((gsize)sqlite3_column_int64(st, 0)), g);
+    }
+    if (step != SQLITE_DONE)
+        c->rc = db_read_map(step);
+    sqlite3_finalize(st);
+}
+
 /* `first`: pierwszy wykonawca, napis z puli. */
 static entity *entity_artist(collector *c, const char *first)
 {
@@ -838,11 +886,21 @@ static void resolve(collector *c, variant *v)
     v->track = e;
 
     if (album_key[0] != '\0') {
-        const char *owner = v->text[ALBUM_ARTIST];
+        const char *owner = v->text[ALBUM_ARTIST], *title = v->text[ALBUM];
         if (key_of(c, owner)[0] == '\0')
             owner = v->text[ARTIST];
-        e = entity_album(c, owner, v->text[ALBUM]);
-        entity_add(e, v, v->text[ALBUM], owner);
+        const grouped_album *g =
+            id > 0 ? g_hash_table_lookup(c->grouped, GSIZE_TO_POINTER((gsize)id)) : NULL;
+        char *own_key = g != NULL ? identity_album_key(key_of(c, owner), album_key) : NULL;
+        if (g != NULL && strcmp(own_key, g->key) != 0) {
+            owner = g->artist;
+            title = g->title;
+            e = entity_named(c->names[1], c->albums, g_strdup(g->key));
+        } else { /* zgodny z tagami: pisownia z historii */
+            e = entity_album(c, owner, title);
+        }
+        g_free(own_key);
+        entity_add(e, v, title, owner);
         entity_sample(e, id, v->sum[CUR].plays);
     }
     if (artist_key[0] != '\0') {
@@ -1165,6 +1223,7 @@ static int build(collector *c, const stats_options *o, stats_report *r)
     }
 
     c->rc = read_plays(c, ranges, period_only);
+    load_grouped(c);
     for (guint i = 0; i < c->order->len && c->rc == STATS_OK; i++)
         resolve(c, g_ptr_array_index(c->order, i));
     if (c->rc != STATS_OK)

@@ -314,8 +314,8 @@
 "ALBUM": [
 "ALBUM"
 ],
-"AcoustID odrzucił klucz aplikacji.": [
-"AcoustID odrzucił klucz aplikacji."
+"AcoustID nie zna klucza aplikacji z pliku keys.ini.": [
+"AcoustID nie zna klucza aplikacji z pliku keys.ini."
 ],
 "Akcent i poświata z okładki grającego albumu.": [
 "Akcent i poświata z okładki grającego albumu."
@@ -1335,6 +1335,9 @@
 ],
 "Rozpoznać pliki przez internet?": [
 "Rozpoznać pliki przez internet?"
+],
+"Różni wykonawcy": [
+"Różni wykonawcy"
 ],
 "Serwer jest przeciążony. Spróbuj ponownie za kilka minut.": [
 "Serwer jest przeciążony. Spróbuj ponownie za kilka minut."
@@ -2395,6 +2398,9 @@
 "playlist: nieznane polecenie albo zła liczba argumentów": [
 "playlist: nieznane polecenie albo zła liczba argumentów"
 ],
+"playlista\u0004Usuń": [
+"Usuń"
+],
 "playlista %lld zmieniona": [
 "playlista %lld zmieniona"
 ],
@@ -2468,6 +2474,9 @@
 ],
 "pozycja poza kolejką": [
 "pozycja poza kolejką"
+],
+"pozycja poza kolejką albo podana dwa razy": [
+"pozycja poza kolejką albo podana dwa razy"
 ],
 "pozycja:   %s / %s\n": [
 "pozycja:   %s / %s\n"

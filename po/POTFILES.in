@@ -73,6 +73,9 @@ client-gtk/proposals_dialog.c
 client-gtk/proposals_model.c
 client-gtk/data/proposals_dialog.ui
 common/error_text.c
+common/home_query.c
 common/ipc_client.c
 common/ipc_client_async.c
 common/search.c
+common/library_query.c
+common/stats.c

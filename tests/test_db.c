@@ -546,6 +546,62 @@ static int put_mbid(db *d, const char *uri, const char *artist, const char *albu
     return db_track_put(d, &t, NULL);
 }
 
+static int put_no(db *d, const char *uri, const char *artist, const char *owner, const char *album,
+                  int no)
+{
+    db_track t = empty_track(uri);
+    t.artist = artist;
+    t.album_artist = owner;
+    t.album = album;
+    t.track_no = no;
+    return db_track_put(d, &t, NULL);
+}
+
+/* Składanka bez wykonawcy albumu: jeden album po db_albums_regroup, tagi bez zmian. */
+static int test_album_regroup(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "skladanka.db", NULL);
+    char *text = NULL;
+    db *d = NULL;
+    int64_t moved = 0;
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    /* Prawdziwy przypadek: tytuł ucięty przez ID3v1, wykonawca albumu w jednym pliku. */
+    const char *cut = "The WIRED CD: Rip. Sample. Mas";
+    CHECK(put_no(d, "local:C:/w/1.mp3", "Beastie Boys", "Wired Magazine",
+                 "The WIRED CD: Rip. Sample. Mash. Share.", 1) == DB_OK);
+    CHECK(put_no(d, "local:C:/w/2.mp3", "David Byrne", NULL, cut, 2) == DB_OK);
+    CHECK(put_no(d, "local:C:/w/3.mp3", "Zap Mama", NULL, cut, 3) == DB_OK);
+    CHECK(put_no(d, "local:C:/v/1.mp3", "X", NULL, "Lato", 1) == DB_OK);
+    CHECK(put_no(d, "local:C:/v/2.mp3", "Y", NULL, "Lato", 2) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM albums") == 5);
+    CHECK(db_albums_regroup(d, &moved) == DB_OK && moved == 4);
+    CHECK(q_int(d, "SELECT count(*) FROM albums") == 2);
+    const int64_t wired = album_of(d, "local:C:/w/1.mp3");
+    CHECK(album_of(d, "local:C:/w/2.mp3") == wired && album_of(d, "local:C:/w/3.mp3") == wired);
+    text = q_text(d, "SELECT album FROM tracks WHERE uri = 'local:C:/w/2.mp3'");
+    CHECK(text != NULL && strcmp(text, cut) == 0);
+    const int64_t summer = album_of(d, "local:C:/v/1.mp3");
+    CHECK(album_of(d, "local:C:/v/2.mp3") == summer);
+    CHECK(q_int(d, "SELECT artist_id IS NULL FROM albums WHERE id = %lld", (long long)summer) == 1);
+    /* Drugi raz nic nie robi; ponowny zapis utworu wraca do tego samego albumu. */
+    CHECK(db_albums_regroup(d, &moved) == DB_OK && moved == 0);
+    CHECK(put_no(d, "local:C:/w/3.mp3", "Zap Mama", NULL, cut, 3) == DB_OK);
+    CHECK(db_albums_regroup(d, &moved) == DB_OK && moved == 1);
+    CHECK(album_of(d, "local:C:/w/3.mp3") == wired);
+    /* Znika jeden z dwóch wykonawców: został zwykły album drugiego. */
+    CHECK(db_track_remove(d, "local:C:/v/2.mp3") == DB_OK);
+    CHECK(db_albums_regroup(d, &moved) == DB_OK && moved == 1);
+    CHECK(q_int(d, "SELECT artist_id IS NOT NULL FROM albums WHERE id = %lld",
+                (long long)album_of(d, "local:C:/v/1.mp3")) == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM albums") == 2);
+out:
+    db_close(d);
+    g_free(text);
+    g_free(path);
+    return failed;
+}
+
 static int test_album_mbid(const char *base)
 {
     int failed = 0;
@@ -1596,10 +1652,11 @@ int main(void)
         test_each_version(base) != 0 || test_likes_migration(base) != 0 ||
         test_failed_migration(base) != 0 || test_unsupported_version(base) != 0 ||
         test_uri_unique(base) != 0 || test_album_identity(base) != 0 ||
-        test_album_mbid(base) != 0 || test_folders(base) != 0 || test_cascade(base) != 0 ||
-        test_album_cover(base) != 0 || test_plays(base) != 0 || test_read_only(base) != 0 ||
-        test_paths(base) != 0 || test_folder_queries(base) != 0 || test_two_writers(base) != 0 ||
-        test_replaygain(base) != 0 || test_proposals(base) != 0 || test_tag_writes(base) != 0;
+        test_album_regroup(base) != 0 || test_album_mbid(base) != 0 || test_folders(base) != 0 ||
+        test_cascade(base) != 0 || test_album_cover(base) != 0 || test_plays(base) != 0 ||
+        test_read_only(base) != 0 || test_paths(base) != 0 || test_folder_queries(base) != 0 ||
+        test_two_writers(base) != 0 || test_replaygain(base) != 0 || test_proposals(base) != 0 ||
+        test_tag_writes(base) != 0;
 
     remove_tree(base);
     g_free(base);

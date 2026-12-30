@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include <glib.h>
+#include <glib/gi18n.h>
 
 #include "db_read.h"
 
@@ -22,7 +23,7 @@ struct library_query {
 
 static const char SQL_ALBUMS[] =
     "SELECT a.id, a.title, ar.name, a.year, c.hash, COUNT(t.id), COALESCE(SUM(t.duration_ms), 0),"
-    " a.added_at, a.artist_id, COUNT(DISTINCT COALESCE(t.disc_no, 1))"
+    " a.added_at, a.artist_id, COUNT(DISTINCT COALESCE(t.disc_no, 1)), COUNT(t.artist_id)"
     " FROM albums a JOIN tracks t ON t.album_id = a.id"
     " LEFT JOIN artists ar ON ar.id = a.artist_id LEFT JOIN covers c ON c.id = a.cover_id"
     " GROUP BY a.id ORDER BY a.id";
@@ -186,6 +187,9 @@ static void album_row(sqlite3_stmt *st, void *item)
     a->added_at = sqlite3_column_int64(st, 7);
     a->artist_id = sqlite3_column_int64(st, 8);
     a->discs = sqlite3_column_int(st, 9);
+    /* Album bez wykonawcy, choć utwory go mają: składanka (DATABASE.md). */
+    if (a->artist == NULL && sqlite3_column_int(st, 10) > 0)
+        a->artist = g_strdup(_("Różni wykonawcy"));
 }
 
 int library_query_albums(library_query *q, library_query_album **out, size_t *count)

@@ -1275,6 +1275,13 @@ static bool run_scan(scanner *s, const scan_request *q)
             logfile_write(LOGFILE_WARNING, "skaner: nie da się zapisać czasu skanu %s: %s", f->root,
                           db_error_text(sr));
     }
+    /* Także po przerwanym: zapisane już utwory nie mogą zostać kopiami albumu. */
+    if (q->full || r.loud) {
+        const int gr = db_albums_regroup(s->d, NULL);
+        if (gr != DB_OK)
+            logfile_write(LOGFILE_WARNING, "skaner: nie da się połączyć albumów: %s",
+                          db_error_text(gr));
+    }
     if (!cancelled(&r) && (q->full || r.st.changed + r.st.removed > 0))
         sweep_covers(&r);
     if (!cancelled(&r) && q->full)

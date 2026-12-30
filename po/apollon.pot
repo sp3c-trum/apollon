@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 14:44+0100\n"
+"POT-Creation-Date: 2026-12-30 15:04+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -2894,7 +2894,7 @@ msgid "Serwer jest przeciążony. Spróbuj ponownie za kilka minut."
 msgstr ""
 
 #: client-gtk/ui_text.c:772
-msgid "AcoustID odrzucił klucz aplikacji."
+msgid "AcoustID nie zna klucza aplikacji z pliku keys.ini."
 msgstr ""
 
 #: client-gtk/ui_text.c:774
@@ -4276,6 +4276,10 @@ msgstr ""
 
 #: common/error_text.c:132
 msgid "nie da się otworzyć tego urządzenia"
+msgstr ""
+
+#: common/home_query.c:317 common/library_query.c:192 common/stats.c:798
+msgid "Różni wykonawcy"
 msgstr ""
 
 #: common/ipc_client.c:79

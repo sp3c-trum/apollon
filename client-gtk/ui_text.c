@@ -769,7 +769,7 @@ const char *ui_text_tagger_reason(protocol_tagger_reason reason)
     case PROTOCOL_TAGGER_BUSY:
         return _("Serwer jest przeciążony. Spróbuj ponownie za kilka minut.");
     case PROTOCOL_TAGGER_APP_KEY:
-        return _("AcoustID odrzucił klucz aplikacji.");
+        return _("AcoustID nie zna klucza aplikacji z pliku keys.ini.");
     case PROTOCOL_TAGGER_USER_KEY:
         return _("Rozpoznawanie wymaga poprawnego klucza AcoustID.");
     case PROTOCOL_TAGGER_INTERNAL:

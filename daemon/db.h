@@ -194,6 +194,18 @@ int db_cover_hashes(db *d, void (*fn)(void *user, const char *hash), void *user)
 int db_track_put(db *d, const db_track *t, int64_t *id);
 
 /*
+ * Łączy w jeden album utwory bez wykonawcy albumu z jednego katalogu (album_group.h)
+ * i rozdziela te, które już do siebie nie pasują. db_track_put patrzy na jeden utwór, więc
+ * wołane po skanie. Zmienia tylko tracks.album_id. *moved (może być NULL): ile utworów
+ * zmieniło album. Jedna transakcja.
+ */
+int db_albums_regroup(db *d, int64_t *moved);
+
+/* Wersja reguły łączenia, z którą policzono całą bibliotekę (ustawienie albums_version). */
+#define ALBUM_GROUP_VERSION 1
+int db_albums_regroup_once(db *d);
+
+/*
  * Poprawia w istniejącym utworze same wartości ReplayGain, znacznik „bez tagów”
  * i wersję odczytu tagów; reszty wiersza, okładek i indeksu wyszukiwania nie rusza.
  * Nieistniejące uri to nie błąd.
