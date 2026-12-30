@@ -16,12 +16,12 @@
 typedef struct platform_single_instance platform_single_instance;
 
 /*
- * Prośba drugiej kopii: krótki tekst ASCII w jednej linii. Znaczenie innych niż
- * te dwie zna aplikacja ("action next", client-gtk/launch_action.h).
+ * Prośba drugiej kopii: tekst ASCII w jednej linii. Znaczenie innych niż te dwie zna
+ * aplikacja ("action next", client-gtk/launch_action.h; "open …", client-gtk/open_files.h).
  */
 #define PLATFORM_INSTANCE_ACTIVATE "activate" /* pokaż główne okno */
 #define PLATFORM_INSTANCE_MINI "mini"         /* pokaż miniodtwarzacz (apollon --mini) */
-#define PLATFORM_INSTANCE_REQUEST_MAX 62
+#define PLATFORM_INSTANCE_REQUEST_MAX (256 * 1024)
 
 /*
  * Próbuje zostać jedyną kopią. `name` to nazwa logiczna jak w platform/ipc.h;

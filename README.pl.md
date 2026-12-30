@@ -91,6 +91,7 @@ są wymyślone.</sub>
 
 **Windows**
 
+- Otwieranie plików i folderów: „Otwórz za pomocą”, upuszczenie na okno albo wiersz poleceń.
 - Klawisze multimedialne, nakładka z okładką i powiadomienia o zmianie utworu.
 - Przyciski i postęp utworu na pasku zadań, ostatnie albumy pod prawym klikiem.
 - Motywy: Ciemny, Jasny, Czarny OLED, zgodny z systemem albo [własny plik CSS](docs/THEMES.pl.md).
@@ -127,8 +128,41 @@ Dla ciekawych: [protokół](docs/PROTOCOL.pl.md) · [baza](docs/DATABASE.pl.md) 
 
 ## Uruchomienie
 
-Instalator nie jest jeszcze wydany, więc apollona trzeba zbudować. Potrzebujesz Windowsa 10 lub 11
-i [MSYS2](https://www.msys2.org/).
+Wydanie 0.9.0 dopiero powstaje. Będzie w dwóch postaciach, obie dla Windowsa 10 i 11,
+bez uprawnień administratora:
+
+| | Instalator (`setup.exe`) | Wersja przenośna (`portable.zip`) |
+|---|---|---|
+| Dla kogo | na własny komputer | na pendrive albo na próbę |
+| Start | menu Start, lista skoków na pasku zadań | `bin\apollon.exe` z rozpakowanego folderu |
+| Biblioteka i ustawienia | w profilu użytkownika | w folderze `data` obok programu |
+| „Otwórz za pomocą” dla FLAC, MP3 i M3U | tak (do odznaczenia) | nie |
+| Font Inter | instaluje, jeśli go nie ma | nie, zastępuje go Segoe UI |
+| Aktualizacja | nowy instalator | nowy ZIP w miejsce starego, folder `data` zostaje |
+
+<details>
+<summary><b>Wersja przenośna: co zostaje w systemie</b></summary>
+
+O tym, że wersja jest przenośna, decyduje plik `portable.ini` obok folderu `bin`. Baza, okładki,
+ustawienia, motywy, teksty i dzienniki leżą wtedy w `data`. Rozpakuj ją tam, gdzie wolno Ci
+zapisywać, a więc nie w `Program Files`. Poza folderem programu mogą zostać:
+
+- identyfikator powiadomień w `HKCU\Software\Classes\AppUserModelId` i ich ustawienia Windows
+  (`HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`), oba pod nazwą
+  `io.github.sp3c_trum.Apollon`, dopiero od pierwszego powiadomienia;
+- Twój klucz AcoustID, jeśli go wpiszesz: zawsze w Menedżerze poświadczeń Windows
+  (`apollon/acoustid-user`), nigdy w folderze programu. Na innym komputerze trzeba go wpisać od nowa,
+  a na tym samym ma go też wersja zainstalowana;
+- drobne pliki samego Windowsa i GTK, np. ostatnio używane pliki.
+
+Biblioteka pamięta pełne ścieżki. Gdy pendrive dostanie inną literę dysku, dodaj folder z muzyką
+jeszcze raz. Wersja przenośna i zainstalowana mogą działać obok siebie, każda z własną biblioteką.
+
+</details>
+
+### Budowanie ze źródeł
+
+Potrzebujesz Windowsa 10 lub 11 i [MSYS2](https://www.msys2.org/).
 
 **1.** W terminalu **MSYS2 CLANG64** zainstaluj pakiety:
 
@@ -210,6 +244,8 @@ W polu tekstowym litery, `?`, spacja i strzałki należą do pola.
 ## Z terminala
 
 ```sh
+apollon "D:/Muzyka/a.flac"                  # zagraj plik, kilka plików albo folder
+apollon "D:/Listy/wieczór.m3u8"             # zaimportuj playlistę
 apollonctl play --search "nocne tramwaje"   # zagraj wyniki wyszukiwania
 apollonctl sleep 30                         # zatrzymaj za 30 minut
 apollonctl stats month                      # statystyki miesiąca
@@ -262,7 +298,7 @@ zostaje wtedy tylko przycisk „Szukaj tekstu w LRCLIB” w panelu tekstu.
 Do `https://lrclib.net` trafiają: wykonawca (pierwszy z kilku), tytuł, album i czas
 trwania utworu oraz nazwa i wersja programu. Serwer widzi też Twój adres IP. Nazwy
 plików, foldery i historia odsłuchań nigdzie nie są wysyłane. Pobrane teksty leżą
-w `%LOCALAPPDATA%\apollon\lyrics`; można je skasować w każdej chwili. Do folderów
+w `%LOCALAPPDATA%\apollon\lyrics` (w wersji przenośnej `data\lyrics`); można je skasować w każdej chwili. Do folderów
 z muzyką apollon nic nie zapisuje, chyba że włączysz „Zapisuj pobrane teksty jako
 .lrc obok utworu” albo wybierzesz to w menu panelu tekstu. Drugi wyjątek to tagi,
 które sam zatwierdzisz (niżej).
@@ -279,7 +315,7 @@ Dotyczy wyłącznie plików, które nie mają ani wykonawcy, ani tytułu. Wysył
 Każdy z nich widzi też Twój adres IP. Dźwięk, nazwy plików i foldery nie są wysyłane. Twój
 klucz AcoustID leży tylko w Menedżerze poświadczeń Windows (wpis `apollon/acoustid-user`);
 usuwa go przycisk w Ustawieniach → Biblioteka. Tam też wyłączysz pytanie o rozpoznawanie.
-Pobrane okładki są w `%LOCALAPPDATA%\apollon\tagger` i znikają, gdy nie są już potrzebne.
+Pobrane okładki są w `%LOCALAPPDATA%\apollon\tagger` (w wersji przenośnej `data\tagger`) i znikają, gdy nie są już potrzebne.
 
 **Zapis tagów.** Do pliku trafia tylko to, co zatwierdzisz w oknie przeglądu, i tylko gdy plik
 nadal nie ma wykonawcy ani tytułu. apollon uzupełnia puste pola, istniejących nie rusza.
@@ -298,7 +334,7 @@ Microsoft Store. Wyłączysz je w Ustawieniach → Powiadomienia.
 | | |
 |---|---|
 | ✅ Gotowe | odtwarzanie, biblioteka, playlisty, teksty, motywy, statystyki, tagowanie, integracja z Windowsem, wersja angielska, Opus |
-| 🔜 Dalej | instalator, serwery Subsonic i Navidrome |
+| 🔜 Dalej | pierwsze wydanie, serwery Subsonic i Navidrome |
 | 💭 Później | Linux, kolejne formaty |
 
 Szczegóły w [planie](docs/ROADMAP.pl.md).

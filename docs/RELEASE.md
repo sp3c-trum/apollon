@@ -2,9 +2,9 @@
 
 **English** · [Polski](RELEASE.pl.md)
 
-A release is two things in `dist/`: the package, a folder `apollon-<version>/` that works on Windows
-without MSYS2, and the installer `apollon-<version>-setup.exe`, which puts that whole package on the
-user's computer. The version number is in one place: `project(version: …)` in `meson.build`; from there
+A release is two files in `dist/`, made from the same package, a folder `apollon-<version>/` that works
+on Windows without MSYS2: the installer `apollon-<version>-setup.exe` and the portable version
+`apollon-<version>-portable.zip`. The version number is in one place: `project(version: …)` in `meson.build`; from there
 it goes to VERSIONINFO, "About", `hello`, `--version` and the installer.
 
 ## Release steps
@@ -17,19 +17,21 @@ Git Bash, `C:\msys64\clang64\bin` first in PATH. You need [Inno Setup](https://j
 2. **Version**: `version` in `meson.build`, commit.
 3. **Build** (once, the directory then stays): `meson setup build-dist --buildtype=release
    -Db_ndebug=true -Dstrip=true` (clang 23 also needs `-Dc_args=-Wno-error=unused-but-set-global`).
-4. **Tests, package and installer** with one command:
+4. **Tests, package, ZIP and installer** with one command:
    ```sh
    python tools/make_installer.py --acoustid-keys "$APPDATA/apollon/keys.ini"
    ```
 5. **The package on this computer**: `tools\check_dist.ps1` (below).
-6. **The installer on this computer**: `tools\test_installer.ps1` (below).
+6. **The installer and the ZIP on this computer**: `tools\test_installer.ps1` and
+   `tools\check_portable.ps1` (below).
 7. **A clean system**: Sandbox or a virtual machine (below).
 8. **Tag**: `git tag -a v<version> -m "apollon <version>"`, `git push origin v<version>`.
-9. **Release** on GitHub from that tag: `apollon-<version>-setup.exe` and
-   `apollon-<version>-setup.exe.sha256`. In the description: what's new, the SmartScreen warning, the
+9. **Release** on GitHub from that tag: `apollon-<version>-setup.exe`,
+   `apollon-<version>-portable.zip` and their `.sha256` files. In the description: what's new, who the
+   installer is for and who the ZIP is for (the table in the README), the SmartScreen warning, the
    SHA-256 sum and where to get the libraries' sources (THIRD_PARTY).
 
-After step 4 don't change files in `dist/apollon-<version>/` any more: the installer has a copy of them.
+After step 4 don't change files in `dist/apollon-<version>/` any more: the installer and the ZIP have a copy of them.
 
 ## Putting the package together
 
@@ -85,7 +87,11 @@ packed) and that the names match the code; without a package it runs in `meson t
 - **Inter** is installed for the user only if neither they nor the whole system has it. The uninstaller
   removes the font only if this installer added it (`InterInstalled` in the uninstall entry says whether
   it did).
-- **The uninstaller** removes the program, shortcuts, jump list, AUMID and Inter. It asks about the data
+- **"Open with"** (the `openwith` task, on by default) for `.flac`, `.mp3`, `.m3u` and `.m3u8`: a ProgId
+  `apollon.<extension>`, `OpenWithProgids` and `Applications\apollon.exe` in `HKCU\Software\Classes`. It
+  doesn't change the default application: Windows lets only the user do that. Unticking the task during
+  an update removes the entries, and extension keys that also hold entries of other programs stay.
+- **The uninstaller** removes the program, shortcuts, associations, jump list, AUMID and Inter. It asks about the data
   separately, with "No" as the default. After "Yes", `%APPDATA%\apollon`, `%LOCALAPPDATA%\apollon`, the
   AcoustID key in Credential Manager and the notification settings are gone. It never touches music files
   or `.lrc` files. In silent mode (`/VERYSILENT`) the data stays unless you pass `/DELETEDATA`.
@@ -93,7 +99,29 @@ packed) and that the names match the code; without a package it runs in `meson t
 A new Credential Manager entry, data directory or registry key in the program has to be added to the
 uninstaller too.
 
-### Digital signature and SmartScreen
+## Portable version
+
+`apollon-<version>-portable.zip` is one folder `apollon-<version>/`: the package and `portable.ini` next to
+`bin`. The file alone (its contents don't matter) switches `common/paths.c`: the database, covers,
+settings, themes, lyrics and logs go to `data` next to it. The installer doesn't contain it, and neither
+does the package in `dist/`, so there it behaves like an installed one.
+
+- The daemon's channel and the window's "single instance" have a hash of the directory in their names, so
+  the portable and the installed version don't get mixed up.
+- No associations, jump list or Inter font. The AUMID in `HKCU` is created with the first notification,
+  and the AcoustID key is always in Credential Manager (the README mentions both).
+- A new data directory in the program means a new function in `common/paths.c` and an entry in the
+  `paths` test.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\check_portable.ps1
+```
+
+Half a minute: it unpacks the ZIP into a folder with Polish characters, starts the window without the
+variables that move the data directories, and checks that the data is in `data` and that nothing changed in
+`%APPDATA%\apollon`, `%LOCALAPPDATA%\apollon` and the registry.
+
+## Digital signature and SmartScreen
 
 The installer is **not signed**, because there is no certificate yet. When it was downloaded from the
 internet, Windows shows a blue "Windows protected your PC" window with an unknown publisher. The way on is
@@ -111,14 +139,16 @@ command). Once it is filled in, the script signs the three programs in the packa
 the installer and uninstaller. A signature alone doesn't remove the warning at once: SmartScreen still has
 to build up trust in the publisher.
 
-### Trying it on this computer
+## Trying the installer on this computer
 
 ```powershell
 python tools\make_installer.py --package-only --test-variant
 powershell -ExecutionPolicy Bypass -File tools\test_installer.ps1
 ```
 
-About a minute. Installation, the window and `apollonctl status`, an update while apollon is running,
+`--package-only` takes the package from `dist/` as it is: after a code change do step 4 first.
+
+About a minute. Installation, "Open with", the window and `apollonctl status`, opening a file, an update while apollon is running,
 uninstalling with the data kept, installing again, uninstalling with the data deleted, and a comparison of
 traces on disk and in the registry. The test uses the `apollon-proba` variant: the same script and package,
 but separate names, data directories and `AppId`, so it **doesn't touch your data** (and checks that at the
@@ -168,7 +198,8 @@ Save this as `dist\apollon.wsb`, correct the paths and double-click it. Inside, 
 The installer:
 
 1. The language follows the system (Polish, English elsewhere), the MIT license shows Polish characters
-   correctly, and nothing asks for an administrator. The desktop shortcut is unchecked.
+   correctly, and nothing asks for an administrator. The desktop shortcut is unchecked
+   and "Open with" is checked.
 2. After installation "Launch apollon" opens the window. Pin it to the taskbar and open it again from the
    Start menu: there should be one item, and the jump list works.
 3. Run the installer again with the window open: apollon closes by itself, and the library and settings stay.
@@ -191,3 +222,8 @@ The program (between points 2 and 3):
 8. Lyrics arrive from LRCLIB (certificates come from the Windows store).
 9. "Show in folder" in the track menu opens the folder.
 10. After the window is closed, `apollond.exe` disappears from Task Manager.
+11. Right-click a `.flac` in Explorer → "Open with" → apollon plays the file; several selected files play
+    in the order of their names. The default application is the same as before.
+
+The portable version: unpack the ZIP, start `bin\apollon.exe`, add `C:\Music`, close it. A `data` folder
+appears, and `%APPDATA%\apollon` and `%LOCALAPPDATA%\apollon` don't exist.

@@ -41,6 +41,8 @@ $aumidKey = "HKCU:\Software\Classes\AppUserModelId\$aumid"
 $notifyKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\$aumid"
 $fontsKey = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts'
 $fontsDir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'
+$classes = 'HKCU:\Software\Classes'
+$types = 'flac', 'mp3', 'm3u', 'm3u8'
 $jumpDir = Join-Path $env:APPDATA 'Microsoft\Windows\Recent\CustomDestinations'
 
 Add-Type -TypeDefinition @'
@@ -60,6 +62,32 @@ public static class InstWin {
             return !found;
         }, IntPtr.Zero);
         return found;
+    }
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    static extern int AssocQueryStringW(int flags, int str, string assoc, string extra, StringBuilder o, ref int n);
+    // Program, który Windows otworzy dwuklikiem.
+    public static string DefaultCommand(string ext) {
+        int n = 1024; var b = new StringBuilder(n);
+        return AssocQueryStringW(0, 1, ext, null, b, ref n) == 0 ? b.ToString() : "";
+    }
+    [ComImport, Guid("973810AE-9599-4B88-9E4D-6EE98C9552DA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IEnumHandlers { [PreserveSig] int Next(uint n, out IHandler h, out uint got); }
+    [ComImport, Guid("F04061AC-1659-4A3F-A954-775AA57FC083"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IHandler {
+        void GetName([MarshalAs(UnmanagedType.LPWStr)] out string s);
+        void GetUIName([MarshalAs(UnmanagedType.LPWStr)] out string s);
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern int SHAssocEnumHandlers(string ext, int filter, out IEnumHandlers e);
+    // „Otwórz za pomocą”: „nazwa=program” tak, jak pokazuje je Eksplorator.
+    public static string[] OpenWith(string ext) {
+        var l = new System.Collections.Generic.List<string>();
+        IEnumHandlers e; IHandler h; uint got;
+        if (SHAssocEnumHandlers(ext, 0, out e) != 0) return l.ToArray();
+        while (e.Next(1, out h, out got) == 0 && got == 1) {
+            string path, ui; h.GetName(out path); h.GetUIName(out ui); l.Add(ui + "=" + path);
+        }
+        return l.ToArray();
     }
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern bool CredReadW(string t, uint type, uint f, out IntPtr c);
     [DllImport("advapi32.dll")] static extern void CredFree(IntPtr c);
@@ -144,11 +172,37 @@ function Get-Files([string]$Dir) {
     @(Get-ChildItem $Dir -Recurse -Force -File | ForEach-Object {
             '{0}|{1}|{2}' -f $_.FullName, $_.Length, $_.LastWriteTimeUtc.Ticks } | Sort-Object)
 }
+# Rejestracja „Otwórz za pomocą” wariantu próbnego.
+function Get-Associations {
+    foreach ($k in @($types | ForEach-Object { "$classes\$name.$_" }) + "$classes\Applications\$name.exe") { if (Test-Path $k) { $k } }
+    foreach ($x in $types) {
+        $key = Get-Item "$classes\.$x\OpenWithProgids" -ErrorAction SilentlyContinue
+        if ($key -and $key.GetValueNames() -contains "$name.$x") { "$classes\.$x\OpenWithProgids: $name.$x" }
+    }
+}
+# Klucze rozszerzeń z cudzymi wpisami: mają wyglądać tak samo przed i po.
+function Get-ExtKeys {
+    foreach ($x in $types) {
+        $top = Get-Item "$classes\.$x" -ErrorAction SilentlyContinue
+        if (-not $top) { "$x brak"; continue }
+        foreach ($k in @($top) + @(Get-ChildItem $top.PSPath -Recurse)) {
+            $k.Name
+            foreach ($v in $k.GetValueNames()) { "$($k.Name)|$v|$($k.GetValue($v))" }
+        }
+    }
+}
+function Get-DefaultApps {
+    foreach ($x in $types) {
+        $u = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.$x\UserChoice" -ErrorAction SilentlyContinue
+        "$x $($u.ProgId) $([InstWin]::DefaultCommand(".$x"))"
+    }
+}
 # Wszystkie miejsca, w których apollon-proba może zostawić ślad.
 function Get-Traces {
     $t = @()
     foreach ($p in $roaming, $local, $startLink, $desktopLink, $uninstallKey, $aumidKey, $notifyKey) { if (Test-Path $p) { $t += $p } }
     if ([InstWin]::HasCredential($credential)) { $t += "poświadczenie $credential" }
+    $t += Get-Associations
     $t += Get-Inter | ForEach-Object { "font w rejestrze: $_" }
     if (Test-Path $fontsDir) { $t += Get-ChildItem $fontsDir -Filter 'Inter*' | ForEach-Object { $_.FullName } }
     if (Test-Path $jumpDir) {
@@ -173,9 +227,10 @@ function Test-Same($A, $B) { return (@($A) -join "`n") -ceq (@($B) -join "`n") }
 $left = @(Get-Traces | Where-Object { $_ -like '*proba*' })
 if ($left) {
     if (-not $Clean) { throw "Ślady poprzedniej próby (użyj -Clean): $($left -join '; ')" }
-    foreach ($p in $roaming, $local, $startLink, $desktopLink, $uninstallKey, $aumidKey, $notifyKey) {
+    foreach ($p in @($roaming, $local, $startLink, $desktopLink, $uninstallKey, $aumidKey, $notifyKey, "$classes\Applications\$name.exe") + @($types | ForEach-Object { "$classes\$name.$_" })) {
         if (Test-Path $p) { Remove-Item $p -Recurse -Force }
     }
+    foreach ($x in $types) { Remove-ItemProperty "$classes\.$x\OpenWithProgids" "$name.$x" -ErrorAction SilentlyContinue }
     if ([InstWin]::HasCredential($credential)) { [void](cmdkey "/delete:$credential") }
 }
 
@@ -191,6 +246,8 @@ $musicBefore = Get-Files $music
 $realBefore = Get-Real
 $tracesBefore = Get-Traces
 $interBefore = Get-Inter
+$extBefore = Get-ExtKeys
+$defaultsBefore = Get-DefaultApps
 $gui = $null
 $fakeFont = 'Inter Próba (TrueType)'
 
@@ -235,11 +292,11 @@ function Get-Daemon {
         Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($bin, [StringComparison]::OrdinalIgnoreCase) }
 }
 $step = 0
-function Install([string]$What) {
+function Install([string]$What, [string]$More = '') {
     $script:step++
     $log = Join-Path $work "$script:step-instalacja.log"
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process $setup.FullName -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /LANG=pl /DIR=`"$app`" /LOG=`"$log`""
+    $p = Start-Process $setup.FullName -PassThru -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /LANG=pl /DIR=`"$app`" /LOG=`"$log`" $More"
     if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "instalacja nie skończyła się: $log" }
     Add-Result ($p.ExitCode -eq 0) $What ('kod {0}, {1:N1} s' -f $p.ExitCode, $clock.Elapsed.TotalSeconds)
     return
@@ -290,6 +347,16 @@ try {
         Add-Result ($fonts.Count -eq 3 -and $there.Count -eq 3) 'Inter dla użytkownika' ($fonts -join ', ')
     }
 
+    # „Otwórz za pomocą”: Windows widzi apollona, a domyślna aplikacja jest ta sama.
+    $exe = Join-Path $bin 'apollon.exe'
+    foreach ($x in $types) {
+        $ours = @([InstWin]::OpenWith(".$x") | Where-Object { $_ -like "*$exe" })
+        Add-Result ($ours.Count -eq 1) "Otwórz za pomocą: .$x" ($ours -join ', ')
+    }
+    $command = (Get-ItemProperty "$classes\$name.flac\shell\open\command" -ErrorAction SilentlyContinue).'(default)'
+    Add-Result ($command -ceq "`"$exe`" `"%1`"") 'polecenie z cudzysłowami' $command
+    Add-Result (Test-Same $defaultsBefore (Get-DefaultApps)) 'domyślne aplikacje bez zmian' ((Get-DefaultApps) -join '; ')
+
     # Czy sam skrót wystarcza powiadomieniom, bez klucza AppUserModelId w HKCU?
     [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
     [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]
@@ -321,12 +388,18 @@ try {
     $created = Invoke-Ctl 'playlist create "Zażółć próba"'
     $tracks = Wait-Until { $s = Invoke-Ctl 'search utwór'; if ($s.Out -match 'utwór') { $s } }
     Add-Result ($added.Code -eq 0 -and $created.Code -eq 0 -and $tracks) 'biblioteka i playlista' ''
+    # Plik podany drugiej kopii, jak robi to Eksplorator; działająca ma go zagrać.
+    $second = [Diagnostics.Process]::Start((New-StartInfo $exe "--ipc-name $name --instance-name $name-okno `"$(Join-Path $music 'Żółty utwór.flac')`""))
+    $plays = Wait-Until { $s = Invoke-Ctl 'status'; if ($s.Out -match 'Żółty utwór' -and $s.Out -match 'pozycja:') { $s } } 10000
+    Add-Result ($second.WaitForExit(10000) -and $second.ExitCode -eq 0 -and $plays) 'otwarcie pliku w działającym apollonie' ''
+    [void](Invoke-Ctl 'stop')
     # DLL, której nowa paczka nie zna: aktualizacja ma ją usunąć, a obcego pliku nie ruszać.
     [IO.File]::WriteAllText((Join-Path $bin 'stara-proba.dll'), 'x')
     [IO.File]::WriteAllText((Join-Path $bin 'obca.dll'), 'x')
     [IO.File]::AppendAllText((Join-Path $app 'dlls.txt'), "stara-proba.dll`tproba`n..\obca.dll`tproba`n")
-    Install 'aktualizacja'
+    Install 'aktualizacja' '/MERGETASKS="!openwith"'
     Test-GuiClosed 'aktualizacja'
+    Add-Result (-not (Get-Associations)) 'odznaczone „Otwórz za pomocą” znika przy aktualizacji' ''
     Add-Result (-not (Test-Path (Join-Path $bin 'stara-proba.dll')) -and (Test-Path (Join-Path $bin 'obca.dll'))) 'stara DLL usunięta, obca została' ''
     Remove-Item (Join-Path $bin 'obca.dll')
     $list = Invoke-Ctl "--db `"$local\library.db`" playlist list"
@@ -339,7 +412,8 @@ try {
     Add-Result (Test-Same $interBefore (Get-Inter)) 'Inter jak przed instalacją' ((Get-Inter) -join ', ')
 
     Add-Note 'ponowna instalacja i deinstalacja z usunięciem danych'
-    Install 'ponowna instalacja'
+    Install 'ponowna instalacja' '/MERGETASKS="openwith"'
+    Add-Result (@(Get-Associations).Count -eq 9) 'skojarzenia znów założone' ''
     Start-Gui
     $list = Invoke-Ctl "--db `"$local\library.db`" playlist list"
     Add-Result ($list.Out -match 'Zażółć próba') 'dane są po ponownej instalacji' ''
@@ -377,6 +451,8 @@ try {
 
 Add-Note 'reszta komputera'
 Add-Result (Test-Same $musicBefore (Get-Files $music)) 'muzyka i .lrc nietknięte' ''
+Add-Result (Test-Same $extBefore (Get-ExtKeys)) 'klucze .flac, .mp3, .m3u, .m3u8 jak przed próbą' ''
+Add-Result (Test-Same $defaultsBefore (Get-DefaultApps)) 'domyślne aplikacje jak przed próbą' ''
 Add-Result (Test-Same $realBefore (Get-Real)) 'prawdziwe dane apollona nietknięte' "$($realBefore.Count) pozycji"
 
 $bad = @($results | Where-Object { -not $_.Ok })

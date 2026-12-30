@@ -35,6 +35,8 @@ void apollon_app_install_accels(GtkApplication *app);
  */
 /* Jak --action=…: czeka na połączenie z demonem. */
 void apollon_app_set_action(ApollonApp *app, const char *action);
+/* Jak pliki i foldery w wierszu poleceń (ścieżki bezwzględne). */
+void apollon_app_open(ApollonApp *app, char *const *paths);
 void apollon_app_set_options(ApollonApp *app, const char *ipc_name, const char *apollond,
                              const char *instance_name, gboolean mini);
 

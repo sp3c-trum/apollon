@@ -51,6 +51,7 @@ apollon_gui_text = static_library(
   'notify_logic.c',
   'sleep_logic.c',
   'now_playing.c',
+  'open_files.c',
   'playlist_io.c',
   'playlist_logic.c',
   'playlist_model.c',

@@ -20,6 +20,7 @@ client-gtk/likes_model.c
 client-gtk/lyrics_view.c
 client-gtk/mini_window.c
 client-gtk/now_view.c
+client-gtk/open_files.c
 client-gtk/playback_controls.c
 client-gtk/player_bar.c
 client-gtk/playlist_io.c

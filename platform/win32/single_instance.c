@@ -47,23 +47,24 @@ static int resolve_name(const char *name, char **out)
 static gpointer listen_main(gpointer data)
 {
     platform_single_instance *s = data;
+    const size_t cap = PLATFORM_INSTANCE_REQUEST_MAX + 2;
+    char *buf = g_malloc(cap);
     for (;;) {
         platform_ipc_conn *conn = NULL;
         const int rc = platform_ipc_server_accept(s->server, -1, &conn);
         if (rc == PLATFORM_ERR_CLOSED)
-            return NULL;
+            break;
         if (rc != PLATFORM_OK)
             continue;
 
-        /* Jedna krótka linia; wszystko inne pomijamy. */
-        char buf[PLATFORM_INSTANCE_REQUEST_MAX + 2];
+        /* Jedna linia; wszystko inne pomijamy. */
         size_t have = 0;
-        while (have < sizeof(buf)) {
+        while (have < cap) {
             size_t n = 0;
-            if (platform_ipc_conn_read(conn, buf + have, sizeof(buf) - have, &n) != PLATFORM_OK)
+            if (platform_ipc_conn_read(conn, buf + have, cap - have, &n) != PLATFORM_OK)
                 break;
             have += n;
-            if (memchr(buf, '\n', have) != NULL)
+            if (memchr(buf + have - n, '\n', n) != NULL)
                 break;
         }
         platform_ipc_conn_free(conn);
@@ -74,6 +75,8 @@ static gpointer listen_main(gpointer data)
                 s->on_request(s->user, buf);
         }
     }
+    g_free(buf);
+    return NULL;
 }
 
 int platform_single_instance_acquire(const char *name,

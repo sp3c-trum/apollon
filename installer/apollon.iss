@@ -23,6 +23,9 @@
   #define AppModelId "io.github.sp3c_trum.Apollon"
   ; Początek nazw wpisów w Menedżerze poświadczeń (daemon/keys.h).
   #define CredentialPrefix "apollon/"
+  ; Skojarzenia: ProgId „apollon.flac”… i klucz Applications (nazwa pliku programu).
+  #define ProgIdPrefix "apollon"
+  #define AppExeKey "apollon.exe"
   #define CtlArgs ""
 #endif
 #define Repo "https://github.com/sp3c-trum/apollon"
@@ -52,6 +55,8 @@ WizardStyle=modern
 ShowLanguageDialog=auto
 LanguageDetectionMethod=uilanguage
 CloseApplications=yes
+; „Otwórz za pomocą”: po zmianach w rejestrze Eksplorator czyta skojarzenia od nowa.
+ChangesAssociations=yes
 RestartApplications=no
 ; Blokada dowiązań przeszłaby na apollona uruchomionego z ostatniej strony i nie otworzyłby
 ; muzyki w folderach podpiętych dowiązaniem. Bez uprawnień administratora nic nie chroni.
@@ -80,7 +85,17 @@ pl.StillRunning=apollon nadal działa. Zamknij go i spróbuj ponownie.
 en.Closing=Closing apollon...
 pl.Closing=Zamykanie apollona...
 
+en.FileFlac=FLAC audio
+pl.FileFlac=Muzyka FLAC
+en.FileMp3=MP3 audio
+pl.FileMp3=Muzyka MP3
+en.FileM3u=Playlist
+pl.FileM3u=Playlista
+en.OpenWith=Add apollon to the "Open with" menu for .flac, .mp3, .m3u and .m3u8 files
+pl.OpenWith=Dodaj apollona do „Otwórz za pomocą” dla plików .flac, .mp3, .m3u i .m3u8
+
 [Tasks]
+Name: "openwith"; Description: "{cm:OpenWith}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
@@ -97,6 +112,22 @@ Source: "{#Dist}\share\apollon\fonts\Inter-Bold.ttf"; DestDir: "{userfonts}"; Fo
 ; a powiadomienia mają nazwę i ikonę ze skrótu.
 Name: "{autoprograms}\{#AppTitle}"; Filename: "{app}\bin\apollon.exe"; WorkingDir: "{app}\bin"; AppUserModelID: "{#AppModelId}"
 Name: "{autodesktop}\{#AppTitle}"; Filename: "{app}\bin\apollon.exe"; WorkingDir: "{app}\bin"; AppUserModelID: "{#AppModelId}"; Tasks: desktopicon
+
+[Registry]
+; „Otwórz za pomocą” (zadanie openwith). Nic tu nie zmienia domyślnej aplikacji: Windows
+; pozwala na to tylko użytkownikowi. Usuwa je RemoveAssociations.
+#define Association(str Ext, str Type) \
+  "Root: HKCU; Subkey: ""Software\Classes\" + ProgIdPrefix + "." + Ext + """; ValueType: string; ValueData: ""{cm:" + Type + "}""; Tasks: openwith" + NewLine + \
+  "Root: HKCU; Subkey: ""Software\Classes\" + ProgIdPrefix + "." + Ext + "\DefaultIcon""; ValueType: string; ValueData: ""{app}\bin\apollon.exe,0""; Tasks: openwith" + NewLine + \
+  "Root: HKCU; Subkey: ""Software\Classes\" + ProgIdPrefix + "." + Ext + "\shell\open\command""; ValueType: string; ValueData: """"""{app}\bin\apollon.exe"""" """"%1""""""; Tasks: openwith" + NewLine + \
+  "Root: HKCU; Subkey: ""Software\Classes\." + Ext + "\OpenWithProgids""; ValueType: string; ValueName: """ + ProgIdPrefix + "." + Ext + """; ValueData: """"; Tasks: openwith" + NewLine + \
+  "Root: HKCU; Subkey: ""Software\Classes\Applications\" + AppExeKey + "\SupportedTypes""; ValueType: string; ValueName: ""." + Ext + """; ValueData: """"; Tasks: openwith"
+#emit Association("flac", "FileFlac")
+#emit Association("mp3", "FileMp3")
+#emit Association("m3u", "FileM3u")
+#emit Association("m3u8", "FileM3u")
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExeKey}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#AppTitle}"; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExeKey}\shell\open\command"; ValueType: string; ValueData: """{app}\bin\apollon.exe"" ""%1"""; Tasks: openwith
 
 [Run]
 Filename: "{app}\bin\apollon.exe"; Description: "{cm:LaunchProgram,{#AppTitle}}"; Flags: nowait postinstall skipifsilent
@@ -356,8 +387,32 @@ begin
   end;
 end;
 
+{ „Otwórz za pomocą”: przy deinstalacji i gdy przy aktualizacji odznaczono zadanie. Klucze
+  .flac itd. mogą mieć wpisy innych programów, więc znikają tylko puste. }
+procedure RemoveAssociation(const Ext: String);
+var
+  Key: String;
+begin
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\{#ProgIdPrefix}.' + Ext);
+  Key := 'Software\Classes\.' + Ext;
+  RegDeleteValue(HKCU, Key + '\OpenWithProgids', '{#ProgIdPrefix}.' + Ext);
+  RegDeleteKeyIfEmpty(HKCU, Key + '\OpenWithProgids');
+  RegDeleteKeyIfEmpty(HKCU, Key);
+end;
+
+procedure RemoveAssociations;
+begin
+  RemoveAssociation('flac');
+  RemoveAssociation('mp3');
+  RemoveAssociation('m3u');
+  RemoveAssociation('m3u8');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\Applications\{#AppExeKey}');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if (CurStep = ssInstall) and not WizardIsTaskSelected('openwith') then
+    RemoveAssociations;
   if CurStep = ssInstall then
     LoadStringsFromFile(ExpandConstant('{app}\dlls.txt'), OldDlls)
   else if CurStep = ssPostInstall then
@@ -440,6 +495,7 @@ begin
         Abort;
   end else if CurUninstallStep = usPostUninstall then begin
     DeleteJumpList;
+    RemoveAssociations;
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\AppUserModelId\{#AppModelId}');
     if WantDeleteData then
       DeleteData;

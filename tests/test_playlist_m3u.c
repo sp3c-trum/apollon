@@ -391,7 +391,7 @@ static bool toast_said(void *data)
 {
     ctx *c = data;
     return g_strcmp0(apollon_window_get_last_toast(c->win),
-                     "Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8.") == 0;
+                     "Przeciągnij folder z muzyką, pliki audio albo playlistę .m3u lub .m3u8.") == 0;
 }
 
 static void test_drop(ctx *c)
@@ -413,7 +413,7 @@ static void test_drop(ctx *c)
         const char *const only_txt[] = {txt, NULL};
         CHECK(drop_files(c, only_txt));
         CHECK(spin_until(toast_said, c, 5000));
-        CHECK(toast_is(c, "Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8."));
+        CHECK(toast_is(c, "Przeciągnij folder z muzyką, pliki audio albo playlistę .m3u lub .m3u8."));
     }
     {
         const char *const both[] = {txt, m3u, NULL};

@@ -66,6 +66,17 @@ def check_names(text):
     for name in sorted(names):
         if "CredDelete('{#CredentialPrefix}%s'" % name not in text:
             errors.append("deinstalator nie usuwa wpisu apollon/" + name)
+    # Rozszerzenia: to samo w rejestracji i w usuwaniu, a każde apollon umie otworzyć.
+    added = re.findall(r'^#emit Association\("(\w+)"', text, re.M)
+    removed = re.findall(r"^  RemoveAssociation\('(\w+)'\)", text, re.M)
+    if not added or added != removed:
+        errors.append("skojarzenia dodane %s, usuwane %s" % (added, removed))
+    known = read("client-gtk", "open_files.c") + read("client-gtk", "playlist_io.c")
+    for ext in added:
+        if '".%s"' % ext not in known:
+            errors.append("skojarzenie z .%s, którego program nie otwiera" % ext)
+    if "UserChoice" in text:
+        errors.append("instalator nie może ruszać domyślnej aplikacji")
     icons = section(text, "Icons")
     if len(icons) != 2 or any('AppUserModelID: "{#AppModelId}"' not in l for l in icons):
         errors.append("[Icons]: skrót bez AppUserModelID")

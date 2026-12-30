@@ -13,6 +13,7 @@
 #include "glow.h"
 #include "gui_settings.h"
 #include "home_view.h"
+#include "open_files.h"
 #include "page_fade.h"
 #include "platform/window.h"
 #include "player_bar.h"
@@ -1385,32 +1386,28 @@ static void on_add_folder(ApollonAlbumsView *view, gpointer user)
     apollon_window_choose_folder(user);
 }
 
-/* Czy upuszczone ścieżki to katalogi — dysk, więc poza wątkiem GTK. */
-static void check_dirs(GTask *task, gpointer source, gpointer data, GCancellable *cancel)
-{
-    (void)source;
-    (void)cancel;
-    char **paths = data;
-    GPtrArray *dirs = g_ptr_array_new();
-    for (char **p = paths; *p != NULL; p++) {
-        if (g_file_test(*p, G_FILE_TEST_IS_DIR))
-            g_ptr_array_add(dirs, g_strdup(*p));
-    }
-    g_ptr_array_add(dirs, NULL);
-    g_task_return_pointer(task, g_ptr_array_free(dirs, FALSE), (GDestroyNotify)g_strfreev);
-}
-
-static void dirs_checked(GObject *source, GAsyncResult *res, gpointer user)
+/* Foldery do biblioteki, pliki audio do zagrania (M10.4). */
+static void drop_resolved(GObject *source, GAsyncResult *res, gpointer user)
 {
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(source);
-    char **dirs = g_task_propagate_pointer(G_TASK(res), NULL);
-    if (dirs != NULL && dirs[0] != NULL)
-        emit_add_folders(win, dirs);
-    else
-        apollon_window_toast(win, _("Przeciągnij folder z muzyką albo plik playlisty .m3u lub "
-                                    ".m3u8."));
-    g_strfreev(dirs);
+    open_files_result *r = open_files_resolve_finish(res);
+    if (r == NULL)
+        return;
+    const guint n = g_strv_length(r->uris);
+    if (r->folders[0] != NULL)
+        emit_add_folders(win, r->folders);
+    if (n > 0) {
+        /* Kilka plików to „Odtwórz” bez wskazanego utworu: przy Losowo od losowego. */
+        g_signal_emit(win, signals[SIGNAL_PLAY_URIS], 0, r->uris, n == 1 ? 0 : -1);
+        apollon_window_set_source_playlist(win, 0);
+        if (r->message != NULL)
+            apollon_window_toast(win, r->message);
+    } else if (r->folders[0] == NULL) {
+        apollon_window_toast(win, _("Przeciągnij folder z muzyką, pliki audio albo playlistę .m3u "
+                                    "lub .m3u8."));
+    }
+    open_files_result_free(r);
 }
 
 static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, double y,
@@ -1422,7 +1419,7 @@ static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, do
     ApollonWindow *win = user;
     if (!G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
         return FALSE;
-    /* Playlisty M3U importuje (M6.7), resztę sprawdza jako foldery do biblioteki. */
+    /* Playlisty M3U importuje (M6.7), reszta: foldery do biblioteki, audio gra. */
     GSList *files = gdk_file_list_get_files(g_value_get_boxed(value));
     GPtrArray *paths = g_ptr_array_new();
     for (GSList *l = files; l != NULL; l = l->next) {
@@ -1440,10 +1437,9 @@ static gboolean on_drop(GtkDropTarget *target, const GValue *value, double x, do
         return TRUE;
     }
     g_ptr_array_add(paths, NULL);
-    GTask *task = g_task_new(win, NULL, dirs_checked, NULL);
-    g_task_set_task_data(task, g_ptr_array_free(paths, FALSE), (GDestroyNotify)g_strfreev);
-    g_task_run_in_thread(task, check_dirs);
-    g_object_unref(task);
+    char **list = (char **)g_ptr_array_free(paths, FALSE);
+    open_files_resolve_async(win, list, FALSE, drop_resolved, NULL); /* dysk: poza wątkiem GTK */
+    g_strfreev(list);
     return TRUE;
 }
 
@@ -2409,7 +2405,7 @@ static void apollon_window_init(ApollonWindow *win)
     g_signal_connect(win->home_view, "open-stats", G_CALLBACK(on_home_open_stats), win);
     g_signal_connect(win->home_view, "add-folder", G_CALLBACK(on_add_folder), win);
 
-    /* Folder przeciągnięty na okno = „Dodaj folder z muzyką”, plik .m3u/.m3u8 = import. */
+    /* Folder przeciągnięty na okno = „Dodaj folder z muzyką”, audio = graj, .m3u/.m3u8 = import. */
     GtkDropTarget *drop = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
     g_signal_connect(drop, "drop", G_CALLBACK(on_drop), win);
     gtk_widget_add_controller(GTK_WIDGET(win), GTK_EVENT_CONTROLLER(drop));

@@ -12,7 +12,8 @@ znaczenie kolumny — zmień ten dokument, migrację i test jednocześnie.
 ## 1. Plik i dostęp
 
 - Plik: `%LOCALAPPDATA%\apollon\library.db` na Windowsie,
-  `$XDG_STATE_HOME/apollon/library.db` gdzie indziej (`g_get_user_state_dir()`).
+  `$XDG_STATE_HOME/apollon/library.db` gdzie indziej (`g_get_user_state_dir()`);
+  w wersji przenośnej (`portable.ini`, `common/paths.h`) `<program>\data\library.db`.
   Obok niego SQLite trzyma `library.db-wal` i `library.db-shm`.
 - Nadpisanie ścieżki: `apollond --db <plik>`, a bez tej opcji zmienna środowiska
   `APOLLON_DB`. Testy ustawiają `APOLLON_DB` w `add_test_setup`, więc żaden demon

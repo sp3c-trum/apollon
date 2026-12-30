@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 15:04+0100\n"
+"POT-Creation-Date: 2026-12-30 17:03+0100\n"
 "Language: en\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -607,7 +607,7 @@ msgid "niezrozumiała odpowiedź apollond (inna wersja programu?)"
 msgstr "unexpected reply from apollond (a different version?)"
 
 #: client-cli/main.c:138 client-cli/main.c:1599 common/ipc_client_async.c:357
-#: common/search.c:85
+#: common/search.c:86
 msgid "brak pamięci"
 msgstr "out of memory"
 
@@ -992,7 +992,7 @@ msgstr "Untitled"
 
 #: client-gtk/album_view.c:111 client-gtk/artist_card.c:68
 #: client-gtk/artist_card.c:109 client-gtk/artist_page.c:37
-#: client-gtk/stats_view.c:796 client-gtk/ui_text.c:248 client-gtk/window.c:565
+#: client-gtk/stats_view.c:796 client-gtk/ui_text.c:248 client-gtk/window.c:566
 msgid "Nieznany wykonawca"
 msgstr "Unknown artist"
 
@@ -1001,96 +1001,100 @@ msgstr "Unknown artist"
 msgid "Wróć: %s"
 msgstr "Back: %s"
 
-#: client-gtk/app.c:200
+#: client-gtk/app.c:214
 msgid "Nazwa kanału IPC demona"
 msgstr "Name of the daemon's IPC channel"
 
-#: client-gtk/app.c:200 client-gtk/app.c:203
+#: client-gtk/app.c:214 client-gtk/app.c:217
 msgid "NAZWA"
 msgstr "NAME"
 
-#: client-gtk/app.c:201
+#: client-gtk/app.c:215
 msgid "Ścieżka programu apollond"
 msgstr "Path to the apollond program"
 
-#: client-gtk/app.c:201
+#: client-gtk/app.c:215
 msgid "ŚCIEŻKA"
 msgstr "PATH"
 
-#: client-gtk/app.c:202
+#: client-gtk/app.c:216
 msgid "Nazwa kanału jednej kopii okna"
 msgstr "Name of the single-instance channel"
 
-#: client-gtk/app.c:205
+#: client-gtk/app.c:219
 msgid "Polecenie: play-pause, next, prev, mini, album:<id>, playlist:<id>"
 msgstr "Command: play-pause, next, prev, mini, album:<id>, playlist:<id>"
 
-#: client-gtk/app.c:205
+#: client-gtk/app.c:219
 msgid "POLECENIE"
 msgstr "COMMAND"
 
-#: client-gtk/app.c:206
+#: client-gtk/app.c:220
 msgid "Pokaż miniodtwarzacz zamiast głównego okna"
 msgstr "Show the mini player instead of the main window"
 
-#: client-gtk/app.c:207
+#: client-gtk/app.c:221
 msgid "Motyw (id: nazwa pliku bez .css)"
 msgstr "Theme (id: file name without .css)"
 
-#: client-gtk/app.c:207
+#: client-gtk/app.c:221
 msgid "ID"
 msgstr "ID"
 
-#: client-gtk/app.c:275
+#: client-gtk/app.c:222
+msgid "[PLIK…]"
+msgstr "[FILE…]"
+
+#: client-gtk/app.c:290
 msgid "Aktualizuję bibliotekę…"
 msgstr "Updating library…"
 
-#: client-gtk/app.c:401 client-gtk/app.c:455 client-gtk/app.c:475
-#: client-gtk/app.c:1105 client-gtk/likes_model.c:187
+#: client-gtk/app.c:417 client-gtk/app.c:471 client-gtk/app.c:491
+#: client-gtk/app.c:1121 client-gtk/likes_model.c:187
 #: client-gtk/lyrics_view.c:457 client-gtk/mini_window.c:163
 #: client-gtk/settings_dialog.c:742 client-gtk/track_actions.c:125
 #: client-gtk/proposals_model.c:555
 msgid "Brak połączenia z apollond"
 msgstr "No connection to apollond"
 
-#: client-gtk/app.c:570
+#: client-gtk/app.c:586
 msgid "Nie da się odczytać biblioteki"
 msgstr "Can't read the library"
 
-#: client-gtk/app.c:1086
+#: client-gtk/app.c:1102
 msgid "Zapisano plik .lrc obok utworu."
 msgstr "Saved the .lrc file next to the track."
 
-#: client-gtk/app.c:1366 client-gtk/shortcuts.c:91
+#: client-gtk/app.c:1383 client-gtk/shortcuts.c:91
 #: client-gtk/data/settings_dialog.ui:345 client-gtk/data/sleep_popover.ui:14
 msgid "Wyłącznik czasowy"
 msgstr "Sleep timer"
 
-#: client-gtk/app.c:1367
+#: client-gtk/app.c:1384
 msgid "Wyłącznik zatrzymał muzykę"
 msgstr "The sleep timer stopped the music"
 
-#: client-gtk/app.c:1481
+#: client-gtk/app.c:1498
 msgid "Urządzenie wyjściowe zniknęło. Gram na domyślnym systemu."
 msgstr "The output device disappeared. Playing on the system default."
 
-#: client-gtk/app.c:1556
+#: client-gtk/app.c:1573
 msgid "Tego albumu nie ma już w bibliotece"
 msgstr "This album is no longer in the library"
 
-#: client-gtk/app.c:1566
+#: client-gtk/app.c:1583
 msgid "Tej playlisty już nie ma"
 msgstr "This playlist no longer exists"
 
-#: client-gtk/app.c:1966
+#: client-gtk/app.c:2145
 msgid "Tytuł utworu"
 msgstr "Track title"
 
-#: client-gtk/app.c:1966
+#: client-gtk/app.c:2145
 msgid "Wykonawca · Album"
 msgstr "Artist · Album"
 
-#: client-gtk/app.c:2003
+#: client-gtk/app.c:2182
 msgid "Nie udało się uruchomić ponownie. Zamknij i otwórz apollona."
 msgstr "Couldn't restart. Close apollon and open it again."
 
@@ -1263,7 +1267,7 @@ msgstr "Can't load the lyrics"
 msgid "Nie da się zapisać przesunięcia tekstu"
 msgstr "Can't save the lyrics offset"
 
-#: client-gtk/mini_window.c:166 client-gtk/window.c:889
+#: client-gtk/mini_window.c:166 client-gtk/window.c:890
 msgid "Nic nie gra"
 msgstr "Nothing is playing"
 
@@ -1287,6 +1291,36 @@ msgstr "Close mini player"
 #: client-gtk/mini_window.c:642
 msgid "Zamknij apollon"
 msgstr "Close apollon"
+
+#. Translators: toast; %s to nazwa pliku podanego do otwarcia.
+#: client-gtk/open_files.c:240
+#, c-format
+msgid "Nie ma pliku „%s”."
+msgstr "There is no file “%s”."
+
+#. Translators: toast; liczba plików podanych do otwarcia (zawsze co najmniej 2).
+#: client-gtk/open_files.c:244
+#, c-format
+msgid "Nie znaleziono %s plików."
+msgstr "%s files were not found."
+
+#. Translators: toast; %s to nazwa pliku.
+#: client-gtk/open_files.c:248
+#, c-format
+msgid "apollon nie otwiera plików tego typu: „%s”."
+msgstr "apollon doesn't open files of this type: “%s”."
+
+#. Translators: toast; %s to liczba pominiętych plików.
+#: client-gtk/open_files.c:252
+#, c-format
+msgid "Pominięte pliki, których apollon nie otwiera: %s."
+msgstr "Skipped files that apollon doesn't open: %s."
+
+#. Translators: toast; %s to nazwa folderu.
+#: client-gtk/open_files.c:256
+#, c-format
+msgid "W folderze „%s” nie ma muzyki."
+msgstr "There is no music in the folder “%s”."
 
 #: client-gtk/playback_controls.c:82
 msgid "Wstrzymaj (spacja)"
@@ -1465,7 +1499,7 @@ msgid "Wybierz okładkę playlisty"
 msgstr "Choose a playlist cover"
 
 #. Translators: filtr w oknie wyboru pliku.
-#: client-gtk/playlist_view.c:1143 client-gtk/window.c:1319
+#: client-gtk/playlist_view.c:1143 client-gtk/window.c:1320
 msgid "Playlisty M3U (*.m3u8, *.m3u)"
 msgstr "M3U playlists (*.m3u8, *.m3u)"
 
@@ -1636,7 +1670,7 @@ msgstr ""
 "Files changed since then stay as they are. The suggestions will be back for "
 "review."
 
-#: client-gtk/settings_dialog.c:648 client-gtk/window.c:1522
+#: client-gtk/settings_dialog.c:648 client-gtk/window.c:1518
 #: client-gtk/data/settings_dialog.ui:215
 msgid "Cofnij"
 msgstr "Undo"
@@ -2386,7 +2420,7 @@ msgstr "OLED Black"
 
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
 #: client-gtk/track_actions.c:48 client-gtk/ui_text.c:713
-#: client-gtk/window.c:827
+#: client-gtk/window.c:828
 msgid "Playlista"
 msgstr "Playlist"
 
@@ -2459,7 +2493,7 @@ msgstr "Artist"
 
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
 #: client-gtk/tracks_view.c:676 client-gtk/ui_text.c:694
-#: client-gtk/window.c:536 client-gtk/data/playlist_view.ui:306
+#: client-gtk/window.c:537 client-gtk/data/playlist_view.ui:306
 #: client-gtk/data/settings_dialog.ui:278
 #: client-gtk/data/proposals_dialog.ui:178
 msgid "Album"
@@ -3165,47 +3199,48 @@ msgctxt "data i godzina"
 msgid "%d.%02d.%d, %02d:%02d"
 msgstr "%3$d-%2$02d-%1$02d, %4$02d:%5$02d"
 
-#: client-gtk/window.c:854
+#: client-gtk/window.c:855
 msgid "Grającego utworu nie ma w bibliotece"
 msgstr "The playing track is not in the library"
 
 #. Translators: tytuł okna wyboru plików M3U.
-#: client-gtk/window.c:1317
+#: client-gtk/window.c:1318
 msgid "Importuj playlistę"
 msgstr "Import playlist"
 
-#: client-gtk/window.c:1351
+#: client-gtk/window.c:1352
 msgid "Ten folder nie leży na dysku tego komputera."
 msgstr "This folder is not on this computer's disk."
 
-#: client-gtk/window.c:1367
+#: client-gtk/window.c:1368
 msgid "Wybierz folder z muzyką"
 msgstr "Choose a music folder"
 
-#: client-gtk/window.c:1368
+#: client-gtk/window.c:1369
 msgid "Dodaj folder"
 msgstr "Add folder"
 
-#: client-gtk/window.c:1411
-msgid "Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8."
-msgstr "Drop a folder with music or an .m3u or .m3u8 playlist file."
+#: client-gtk/window.c:1407
 
-#: client-gtk/window.c:1581
+msgid "Przeciągnij folder z muzyką, pliki audio albo playlistę .m3u lub .m3u8."
+msgstr "Drag in a music folder, audio files or an .m3u or .m3u8 playlist."
+
+#: client-gtk/window.c:1577
 msgid "Kolejka zmieniła się — spróbuj jeszcze raz"
 msgstr "The queue has changed. Try again."
 
-#: client-gtk/window.c:2433 client-gtk/data/window.ui:358
+#: client-gtk/window.c:2429 client-gtk/data/window.ui:358
 msgid "Łączę z apollond…"
 msgstr "Connecting to apollond…"
 
 #. Translators: %s to przyczyna, np. „apollond nie działa”.
-#: client-gtk/window.c:2443
+#: client-gtk/window.c:2439
 #, c-format
 msgid "Brak połączenia z apollond (%s) — ponawiam"
 msgstr "No connection to apollond (%s). Retrying"
 
 #. Translators: %s to przyczyna, %d — liczba sekund do następnej próby.
-#: client-gtk/window.c:2446
+#: client-gtk/window.c:2442
 #, c-format
 msgid "Brak połączenia z apollond (%s) — ponawiam za %d s"
 msgstr "No connection to apollond (%s). Retrying in %d s"
@@ -4367,24 +4402,24 @@ msgstr "can't open this device"
 msgid "Różni wykonawcy"
 msgstr "Various artists"
 
-#: common/ipc_client.c:79
+#: common/ipc_client.c:80
 msgid "nie znaleziono programu apollond"
 msgstr "the apollond program was not found"
 
-#: common/ipc_client.c:105
+#: common/ipc_client.c:106
 msgid "nie ma takiego programu"
 msgstr "no such program"
 
-#: common/ipc_client.c:106
+#: common/ipc_client.c:107
 msgid "nie da się uruchomić"
 msgstr "can't be started"
 
-#: common/ipc_client.c:170
+#: common/ipc_client.c:171
 #, c-format
 msgid "%s zakończył pracę z kodem %d, zanim przyjął połączenie"
 msgstr "%s exited with code %d before accepting a connection"
 
-#: common/ipc_client.c:173
+#: common/ipc_client.c:174
 #, c-format
 msgid "%s nie zaczął przyjmować połączeń"
 msgstr "%s didn't start accepting connections"
@@ -4393,26 +4428,26 @@ msgstr "%s didn't start accepting connections"
 msgid "nie udało się uruchomić apollond"
 msgstr "couldn't start apollond"
 
-#: common/search.c:81
+#: common/search.c:82
 msgid "bez błędu"
 msgstr "no error"
 
-#: common/search.c:83
+#: common/search.c:84
 msgid "błędny argument"
 msgstr "invalid argument"
 
-#: common/search.c:87
+#: common/search.c:88
 msgid "biblioteka jest pusta (nie ma jeszcze bazy — dodaj folder i zeskanuj)"
 msgstr "the library is empty (no database yet; add a folder and scan)"
 
-#: common/search.c:89
+#: common/search.c:90
 msgid "baza biblioteki jest w innej wersji niż ten program"
 msgstr "the library database is a different version than this program"
 
-#: common/search.c:91
+#: common/search.c:92
 msgid "błąd odczytu bazy biblioteki"
 msgstr "error reading the library database"
 
-#: common/search.c:93
+#: common/search.c:94
 msgid "nieznany błąd"
 msgstr "unknown error"

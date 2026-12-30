@@ -12,7 +12,8 @@ meaning of a column, change this document, the migration and the test at the sam
 ## 1. File and access
 
 - File: `%LOCALAPPDATA%\apollon\library.db` on Windows,
-  `$XDG_STATE_HOME/apollon/library.db` elsewhere (`g_get_user_state_dir()`).
+  `$XDG_STATE_HOME/apollon/library.db` elsewhere (`g_get_user_state_dir()`);
+  in the portable version (`portable.ini`, `common/paths.h`) `<program>\data\library.db`.
   SQLite keeps `library.db-wal` and `library.db-shm` next to it.
 - Overriding the path: `apollond --db <file>`, or without that option the environment variable
   `APOLLON_DB`. The tests set `APOLLON_DB` in `add_test_setup`, so no daemon started by a test touches

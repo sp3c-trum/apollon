@@ -19,8 +19,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Paczka wydania (docs/RELEASE.md): build-dist (release, b_ndebug=true), potem
   python tools/make_dist.py --acoustid-keys <keys.ini> i
   powershell -ExecutionPolicy Bypass -File tools/check_dist.ps1 (zrzut dist/check_dist.png obejrzyj)
-- Instalator (Inno Setup, docs/RELEASE.md): python tools/make_installer.py --acoustid-keys <keys.ini>
-  (paczka + testy + ISCC); próba: --package-only --test-variant, potem
+- Instalator i wersja przenośna (docs/RELEASE.md): python tools/make_installer.py --acoustid-keys <keys.ini>
+  (paczka + testy + ZIP + ISCC); ZIP sprawdza tools/check_portable.ps1; próba: --package-only --test-variant, potem
   powershell -ExecutionPolicy Bypass -File tools/test_installer.ps1
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
@@ -970,6 +970,13 @@ bieżącym krokiem i odhacz go po skończeniu.
   W [Code] komentarz { … } kończy się na pierwszym „}”, więc {app} w komentarzu tylko po „//”.
   Zamykanie: najpierw okno, potem demon (okno uruchomiłoby go od nowa). Toast nieznanego AUMID też
   trafia do historii; o rejestracji świadczy dopiero klucz Notifications\Settings.
+- --package-only bierze paczkę z dist/ taką, jaka leży: po zmianie kodu najpierw make_dist.py, inaczej
+  próba instalatora sprawdza stary program.
+- Katalogi danych: tylko common/paths.c (M10.4). portable.ini obok bin → <program>/data i osobne nazwy
+  kanału oraz jednej kopii (paths_ipc_name); nie składaj ścieżek z g_get_user_*_dir gdzie indziej. Test: paths.
+- Pliki z wiersza poleceń (M10.4, client-gtk/open_files.c): druga kopia wysyła „open <ścieżki %XX>”.
+  Eksplorator uruchamia proces na każdy zaznaczony plik, więc app.c zbiera prośby 300 ms (queue_open).
+  Nowy format audio = open_files_is_audio (test open-files porównuje z decoder_supports) + skojarzenie w .iss.
 - MIN/MAX/CLAMP z GLib liczą argument dwa razy: losowania i wywołania ze skutkami poza makrem.
 - ninja -C build bez celu nie generuje plików audio testów: dodaj meson-test-prereq albo
   użyj meson test bez --no-rebuild.

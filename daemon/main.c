@@ -53,6 +53,7 @@
 #include "lyrics.h"
 #include "lyrics_auto.h"
 #include "media_link.h"
+#include "paths.h"
 #include "platform/ipc.h"
 #include "platform/startup.h"
 #include "player.h"
@@ -639,7 +640,7 @@ static int run_daemon(const daemon_options *o)
     open_log(o);
 
     char *default_name = NULL;
-    if (o->name == NULL && platform_ipc_default_name(&default_name) != PLATFORM_OK) {
+    if (o->name == NULL && (default_name = paths_ipc_name(NULL)) == NULL) {
         report(o, LOGFILE_ERROR, "nie da się ustalić nazwy kanału IPC");
         logfile_close();
         return 1;

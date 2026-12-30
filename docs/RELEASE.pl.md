@@ -2,9 +2,9 @@
 
 [English](RELEASE.md) · **Polski**
 
-Wydanie to dwie rzeczy w `dist/`: paczka, czyli folder `apollon-<wersja>/`, który działa
-na Windowsie bez MSYS2, i instalator `apollon-<wersja>-setup.exe`, który tę paczkę w całości
-rozkłada u użytkownika. Numer wersji jest w jednym miejscu: `project(version: …)`
+Wydanie to dwa pliki w `dist/`, zrobione z tej samej paczki, czyli folderu `apollon-<wersja>/`,
+który działa na Windowsie bez MSYS2: instalator `apollon-<wersja>-setup.exe` i wersja przenośna
+`apollon-<wersja>-portable.zip`. Numer wersji jest w jednym miejscu: `project(version: …)`
 w `meson.build`; stamtąd idzie do VERSIONINFO, „O programie”, `hello`, `--version`
 i instalatora.
 
@@ -20,19 +20,21 @@ sam znajduje `ISCC.exe` w rejestrze i Program Files.
 3. **Build** (raz, potem katalog zostaje): `meson setup build-dist --buildtype=release
    -Db_ndebug=true -Dstrip=true` (clang 23 wymaga jeszcze
    `-Dc_args=-Wno-error=unused-but-set-global`).
-4. **Testy, paczka i instalator** jednym poleceniem:
+4. **Testy, paczka, ZIP i instalator** jednym poleceniem:
    ```sh
    python tools/make_installer.py --acoustid-keys "$APPDATA/apollon/keys.ini"
    ```
 5. **Paczka na tym komputerze**: `tools\check_dist.ps1` (niżej).
-6. **Instalator na tym komputerze**: `tools\test_installer.ps1` (niżej).
+6. **Instalator i ZIP na tym komputerze**: `tools\test_installer.ps1`
+   i `tools\check_portable.ps1` (niżej).
 7. **Czysty system**: Piaskownica albo maszyna wirtualna (niżej).
 8. **Tag**: `git tag -a v<wersja> -m "apollon <wersja>"`, `git push origin v<wersja>`.
-9. **Wydanie** na GitHubie z tego taga: `apollon-<wersja>-setup.exe`
-   i `apollon-<wersja>-setup.exe.sha256`. W opisie: co nowego, ostrzeżenie SmartScreen, suma
+9. **Wydanie** na GitHubie z tego taga: `apollon-<wersja>-setup.exe`,
+   `apollon-<wersja>-portable.zip` i ich pliki `.sha256`. W opisie: co nowego, dla kogo instalator,
+   a dla kogo ZIP (tabela w README), ostrzeżenie SmartScreen, suma
    SHA-256 i skąd wziąć źródła bibliotek (THIRD_PARTY).
 
-Po kroku 4 nie zmieniaj już plików w `dist/apollon-<wersja>/`: instalator ma ich kopię.
+Po kroku 4 nie zmieniaj już plików w `dist/apollon-<wersja>/`: instalator i ZIP mają ich kopię.
 
 ## Składanie paczki
 
@@ -88,7 +90,12 @@ w `meson test` jako `installer-check`.
 - **Inter** jest instalowany dla użytkownika tylko, gdy nie ma go ani on, ani cały system.
   Deinstalator usuwa font tylko wtedy, gdy dodał go ten instalator (`InterInstalled` we wpisie
   deinstalatora mówi, czy tak było).
-- **Deinstalator** usuwa program, skróty, listę skoków, AUMID i Inter. O dane pyta osobno,
+- **„Otwórz za pomocą”** (zadanie `openwith`, domyślnie włączone) dla `.flac`, `.mp3`, `.m3u`
+  i `.m3u8`: ProgId `apollon.<rozszerzenie>`, `OpenWithProgids` i `Applications\apollon.exe`
+  w `HKCU\Software\Classes`. Domyślnej aplikacji nie zmienia: Windows pozwala na to tylko
+  użytkownikowi. Odznaczenie zadania przy aktualizacji usuwa wpisy, a klucze rozszerzeń,
+  w których są też wpisy innych programów, zostają.
+- **Deinstalator** usuwa program, skróty, skojarzenia, listę skoków, AUMID i Inter. O dane pyta osobno,
   domyślnie „Nie”. Po „Tak” znikają `%APPDATA%\apollon`, `%LOCALAPPDATA%\apollon`, klucz
   AcoustID z Menedżera poświadczeń i ustawienia powiadomień. Plików z muzyką i `.lrc` nie rusza.
   Po cichu (`/VERYSILENT`) dane zostają, chyba że podasz `/DELETEDATA`.
@@ -96,7 +103,28 @@ w `meson test` jako `installer-check`.
 Nowy wpis w Menedżerze poświadczeń, katalog danych albo klucz rejestru w programie musi
 trafić też do deinstalatora.
 
-### Podpis cyfrowy i SmartScreen
+## Wersja przenośna
+
+`apollon-<wersja>-portable.zip` to jeden folder `apollon-<wersja>/`: paczka i `portable.ini` obok
+`bin`. Sam plik (treść nie ma znaczenia) przełącza `common/paths.c`: baza, okładki, ustawienia,
+motywy, teksty i dzienniki idą do `data` obok niego. Instalator go nie zawiera; paczka
+w `dist/` też nie, więc tam działa jak zainstalowana.
+
+- Kanał demona i „jedna kopia” okna mają w nazwie odcisk katalogu, więc wersja przenośna
+  i zainstalowana nie mieszają się.
+- Bez skojarzeń, listy skoków i fontu Inter. AUMID w `HKCU` powstaje przy pierwszym
+  powiadomieniu, a klucz AcoustID zawsze leży w Menedżerze poświadczeń (README mówi o obu).
+- Nowy katalog danych w programie to nowa funkcja w `common/paths.c` i wpis w teście `paths`.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\check_portable.ps1
+```
+
+Pół minuty: rozpakowuje ZIP do folderu z polskimi znakami, uruchamia okno bez zmiennych
+przestawiających katalogi danych i sprawdza, że dane są w `data`, a w `%APPDATA%\apollon`, `%LOCALAPPDATA%\apollon`
+i rejestrze nic się nie zmieniło.
+
+## Podpis cyfrowy i SmartScreen
 
 Instalator **nie jest podpisany**, bo nie ma jeszcze certyfikatu. Po pobraniu z sieci Windows
 pokazuje niebieskie okno „System Windows ochronił ten komputer” z nieznanym wydawcą. Dalej
@@ -115,14 +143,16 @@ Miejsce na podpis jest gotowe i wyłączone: `SIGN_COMMAND` w `tools/make_instal
 instalator i deinstalator. Sam podpis nie usuwa ostrzeżenia od razu: SmartScreen musi jeszcze
 nabrać zaufania do wydawcy.
 
-### Próba na tym komputerze
+## Próba instalatora na tym komputerze
 
 ```powershell
 python tools\make_installer.py --package-only --test-variant
 powershell -ExecutionPolicy Bypass -File tools\test_installer.ps1
 ```
 
-Około minuty. Instalacja, okno i `apollonctl status`, aktualizacja przy działającym apollonie,
+`--package-only` bierze paczkę z `dist/` taką, jaka jest: po zmianie kodu najpierw krok 4.
+
+Około minuty. Instalacja, „Otwórz za pomocą”, okno i `apollonctl status`, otwarcie pliku, aktualizacja przy działającym apollonie,
 deinstalacja z zachowaniem danych, ponowna instalacja, deinstalacja z usunięciem danych
 i porównanie śladów na dysku i w rejestrze. Próba używa wariantu `apollon-proba`: ten sam
 skrypt i paczka, ale osobne nazwy, katalogi danych i `AppId`, więc **Twoich danych nie
@@ -172,7 +202,8 @@ w środku z `C:\wydanie`:
 Instalator:
 
 1. Język zgodny z systemem (polski, w innych angielski), licencja MIT z polskimi znakami,
-   bez pytania o administratora. Skrót na pulpicie jest odznaczony.
+   bez pytania o administratora. Skrót na pulpicie jest odznaczony,
+   „Otwórz za pomocą” zaznaczone.
 2. Po instalacji „Uruchom apollon” otwiera okno. Przypnij je do paska zadań i otwórz ponownie
    z menu Start: to ma być jedna pozycja, a lista skoków działa.
 3. Uruchom instalator jeszcze raz przy otwartym oknie: apollon sam się zamyka, a biblioteka
@@ -197,3 +228,8 @@ Program (między punktami 2 i 3):
 8. Teksty z LRCLIB przychodzą (certyfikaty bierze się z magazynu Windows).
 9. „Pokaż w folderze” w menu utworu otwiera folder.
 10. Po zamknięciu okna `apollond.exe` znika z Menedżera zadań.
+11. Prawy klik na `.flac` w Eksploratorze → „Otwórz za pomocą” → apollon gra plik; kilka
+    zaznaczonych plików gra w kolejności nazw. Domyślna aplikacja jest ta sama co przedtem.
+
+Wersja przenośna: rozpakuj ZIP, uruchom `bin\apollon.exe`, dodaj `C:\Muzyka`, zamknij. Powstaje
+folder `data`, a `%APPDATA%\apollon` i `%LOCALAPPDATA%\apollon` nie istnieją.

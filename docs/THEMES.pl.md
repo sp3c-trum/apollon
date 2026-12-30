@@ -22,7 +22,8 @@ zakłada folder i gdy go otwierasz, a pliku tam nie ma; istniejącego nigdy nie 
   → Kolory). Przełącza na żywo przy zmianie trybu systemu (libadwaita czyta go sama:
   color-scheme DEFAULT i `AdwStyleManager:dark`). Id wbudowanych są zarezerwowane.
   Kontrast wbudowanych sprawdza test theme-contrast (progi w docs/DESIGN.md §2).
-- Własne: `%APPDATA%\apollon\themes\*.css` (katalog tworzy apollon przy starcie).
+- Własne: `%APPDATA%\apollon\themes\*.css` (katalog tworzy apollon przy starcie;
+  w wersji przenośnej `data\themes` obok programu).
   Id motywu to nazwa pliku bez `.css` (`Mój motyw.css` → `Mój motyw`); wielkość liter
   się nie liczy. Plik o id wbudowanego motywu (np. `Ciemny.css`) jest pomijany
   z komunikatem w dzienniku.

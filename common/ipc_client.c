@@ -5,6 +5,7 @@
 #include <glib.h>
 #include <glib/gi18n.h>
 
+#include "paths.h"
 #include "platform/ipc.h"
 #include "platform/process.h"
 
@@ -327,7 +328,7 @@ int ipc_client_connect(const ipc_client_options *o, ipc_client **out, char **det
         return IPC_CLIENT_ERR_INVAL;
 
     char *default_name = NULL;
-    if (o->ipc_name == NULL && platform_ipc_default_name(&default_name) != PLATFORM_OK)
+    if (o->ipc_name == NULL && (default_name = paths_ipc_name(NULL)) == NULL)
         return IPC_CLIENT_ERR_IO;
     const char *name = o->ipc_name != NULL ? o->ipc_name : default_name;
 

@@ -8,6 +8,7 @@
 #include <sqlite3.h>
 
 #include "db_read.h"
+#include "paths.h"
 #include "playlist_read.h"
 
 _Static_assert(SEARCH_OK == DB_READ_OK && SEARCH_ERR_NO_DB == DB_READ_ERR_NO_DB &&
@@ -162,11 +163,7 @@ char *search_fold(const char *text)
 
 char *search_default_db_path(void)
 {
-    const char *forced = g_getenv("APOLLON_DB");
-    if (forced != NULL && forced[0] != '\0')
-        return g_strdup(forced);
-    /* Na Windowsie GLib zwraca tu %LOCALAPPDATA%. */
-    return g_build_filename(g_get_user_state_dir(), "apollon", "library.db", NULL);
+    return paths_db_path();
 }
 
 /* ---- baza ---------------------------------------------------------------- */

@@ -22,7 +22,8 @@ overwrites an existing one. Source: `client-gtk/data/themes/_template.css`.
   It switches live when the system mode changes (libadwaita reads it by itself: color-scheme DEFAULT
   and `AdwStyleManager:dark`). The ids of built-in themes are reserved. The contrast of built-in
   themes is checked by the theme-contrast test (thresholds in docs/DESIGN.md §2).
-- Custom: `%APPDATA%\apollon\themes\*.css` (apollon creates the directory at startup). A theme's id
+- Custom: `%APPDATA%\apollon\themes\*.css` (apollon creates the directory at startup;
+  `data\themes` next to the program in the portable version). A theme's id
   is the file name without `.css` (`My theme.css` → `My theme`); letter case doesn't matter. A file
   with the id of a built-in theme (e.g. `Ciemny.css`) is skipped with a message in the log.
 - Choosing: Settings (Ctrl+,) → Appearance. The thumbnails are drawn from the tokens in the files, so

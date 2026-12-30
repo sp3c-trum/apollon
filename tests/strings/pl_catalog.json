@@ -861,6 +861,9 @@
 "Nie ma czego cofnąć": [
 "Nie ma czego cofnąć"
 ],
+"Nie ma pliku „%s”.": [
+"Nie ma pliku „%s”."
+],
 "Nie ma plików bez tagów": [
 "Nie ma plików bez tagów"
 ],
@@ -920,6 +923,9 @@
 ],
 "Nie zatrzymuj po bieżącym": [
 "Nie zatrzymuj po bieżącym"
+],
+"Nie znaleziono %s plików.": [
+"Nie znaleziono %s plików."
 ],
 "Nieznany album": [
 "Nieznany album"
@@ -1152,6 +1158,9 @@
 "Polubiono": [
 "Polubiono"
 ],
+"Pominięte pliki, których apollon nie otwiera: %s.": [
+"Pominięte pliki, których apollon nie otwiera: %s."
+],
 "Pominięto %s plik": [
 "Pominięto %s plik",
 "Pominięto %s pliki",
@@ -1232,8 +1241,8 @@
 "Propozycje tagów": [
 "Propozycje tagów"
 ],
-"Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8.": [
-"Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8."
+"Przeciągnij folder z muzyką, pliki audio albo playlistę .m3u lub .m3u8.": [
+"Przeciągnij folder z muzyką, pliki audio albo playlistę .m3u lub .m3u8."
 ],
 "Przed tym czasem przechodzi do poprzedniego utworu.": [
 "Przed tym czasem przechodzi do poprzedniego utworu."
@@ -1644,6 +1653,9 @@
 "Utwórz playlistę i ułóż w niej utwory po swojemu.": [
 "Utwórz playlistę i ułóż w niej utwory po swojemu."
 ],
+"W folderze „%s” nie ma muzyki.": [
+"W folderze „%s” nie ma muzyki."
+],
 "W tym okresie wszystko było już wcześniej słuchane.": [
 "W tym okresie wszystko było już wcześniej słuchane."
 ],
@@ -1942,11 +1954,17 @@
 "[%s] %3d%%  %lld/%lld  zmienionych %lld  usuniętych %lld": [
 "[%s] %3d%%  %lld/%lld  zmienionych %lld  usuniętych %lld"
 ],
+"[PLIK…]": [
+"[PLIK…]"
+],
 "album": [
 "album"
 ],
 "albumy pojawiają się na bieżąco": [
 "albumy pojawiają się na bieżąco"
+],
+"apollon nie otwiera plików tego typu: „%s”.": [
+"apollon nie otwiera plików tego typu: „%s”."
 ],
 "apollon — miniodtwarzacz": [
 "apollon — miniodtwarzacz"

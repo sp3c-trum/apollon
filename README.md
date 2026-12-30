@@ -91,6 +91,7 @@ made up.</sub>
 
 **Windows**
 
+- Opening files and folders: "Open with", dropping them on the window, or the command line.
 - Media keys, the media overlay with the cover, and track change notifications.
 - Buttons and track progress on the taskbar, recent albums on right-click.
 - Themes: Dark, Light, OLED Black, matching the system, or [your own CSS file](docs/THEMES.md).
@@ -126,7 +127,41 @@ For the curious: [protocol](docs/PROTOCOL.md) · [database](docs/DATABASE.md) ·
 
 ## Getting it running
 
-The installer hasn't been released yet, so you have to build apollon. You need Windows 10 or 11 and
+Release 0.9.0 is still being prepared. It will come in two forms, both for Windows 10 and 11 and
+without administrator rights:
+
+| | Installer (`setup.exe`) | Portable version (`portable.zip`) |
+|---|---|---|
+| Who it's for | your own computer | a USB stick, or just trying it out |
+| Starting it | Start menu, jump list on the taskbar | `bin\apollon.exe` in the unpacked folder |
+| Library and settings | in the user's profile | in the `data` folder next to the program |
+| "Open with" for FLAC, MP3 and M3U | yes (you can untick it) | no |
+| Inter font | installed if it's missing | no, Segoe UI is used instead |
+| Updating | a new installer | a new ZIP over the old one, the `data` folder stays |
+
+<details>
+<summary><b>Portable version: what stays in the system</b></summary>
+
+What makes a copy portable is the `portable.ini` file next to the `bin` folder. The database, covers,
+settings, themes, lyrics and logs are then kept in `data`. Unpack it somewhere you are allowed to
+write, so not in `Program Files`. These things may stay outside the program's folder:
+
+- the notification identifier in `HKCU\Software\Classes\AppUserModelId` and Windows' settings for it
+  (`HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`), both under the name
+  `io.github.sp3c_trum.Apollon`, only from the first notification on;
+- your AcoustID key, if you enter one: always in Windows Credential Manager
+  (`apollon/acoustid-user`), never in the program's folder. On another computer you have to enter it
+  again, and on the same one the installed version has it too;
+- small files of Windows and GTK themselves, such as recently used files.
+
+The library remembers full paths. If the USB stick gets a different drive letter, add the music folder
+again. The portable and the installed version can run side by side, each with its own library.
+
+</details>
+
+### Building from source
+
+You need Windows 10 or 11 and
 [MSYS2](https://www.msys2.org/).
 
 **1.** In the **MSYS2 CLANG64** terminal, install the packages:
@@ -210,6 +245,8 @@ In a text field, letters, `?`, space and the arrow keys belong to the field.
 ## From the terminal
 
 ```sh
+apollon "D:/Music/a.flac"                   # play a file, several files or a folder
+apollon "D:/Lists/evening.m3u8"             # import a playlist
 apollonctl play --search "night trams"      # play the search results
 apollonctl sleep 30                         # stop in 30 minutes
 apollonctl stats month                      # stats for the month
@@ -263,7 +300,7 @@ remains.
 `https://lrclib.net` receives the artist (the first one, if there are several), the title, album and
 duration of the track, and the name and version of the program. The server also sees your IP address.
 File names, folders and listening history are never sent anywhere. Downloaded lyrics are kept in
-`%LOCALAPPDATA%\apollon\lyrics`; you can delete them at any time. apollon writes nothing to your music
+`%LOCALAPPDATA%\apollon\lyrics` (`data\lyrics` in the portable version); you can delete them at any time. apollon writes nothing to your music
 folders unless you turn on saving downloaded lyrics as `.lrc` files next to the track, or choose that
 in the lyrics panel menu. The other exception is tags you approve yourself (below).
 
@@ -279,7 +316,7 @@ files that have neither an artist nor a title. This is what gets sent:
 Each of them also sees your IP address. Audio, file names and folders are not sent. Your AcoustID key
 is stored only in Windows Credential Manager (entry `apollon/acoustid-user`); a button in Settings →
 Library removes it. You can also turn off the prompt about identifying files there. Downloaded covers
-are in `%LOCALAPPDATA%\apollon\tagger` and disappear when they are no longer needed.
+are in `%LOCALAPPDATA%\apollon\tagger` (`data\tagger` in the portable version) and disappear when they are no longer needed.
 
 **Writing tags.** Only what you approve in the review window goes into a file, and only if the file
 still has no artist or title. apollon fills in empty fields and leaves existing ones alone. It works on
@@ -298,7 +335,7 @@ from the Microsoft Store. You can turn notifications off in Settings → Notific
 | | |
 |---|---|
 | ✅ Done | playback, library, playlists, lyrics, themes, stats, tagging, Windows integration, English version, Opus |
-| 🔜 Next | installer, Subsonic and Navidrome servers |
+| 🔜 Next | first release, Subsonic and Navidrome servers |
 | 💭 Later | Linux, more formats |
 
 Details in the [roadmap](docs/ROADMAP.md).

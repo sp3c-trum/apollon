@@ -2,6 +2,7 @@
  * apollon — okno odtwarzacza (GTK4 + libadwaita), klient demona apollond.
  *
  *   apollon [--ipc-name <nazwa>] [--apollond <ścieżka>] [--instance-name <nazwa>]
+ *           [<plik audio>|<folder>|<playlista .m3u, .m3u8>…]
  *
  * Program bez okna konsoli. Druga kopia przywołuje okno pierwszej i kończy
  * się kodem 0.

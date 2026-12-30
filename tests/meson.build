@@ -74,6 +74,22 @@ test_m3u = executable(
 )
 test('m3u', test_m3u)
 
+# Pliki otwierane apollonem (M10.4): kolejność nazw, prośba do działającej kopii, dysk.
+test_open_files = executable(
+  'test_open_files',
+  'test_open_files.c',
+  dependencies: [apollon_gui_text_dep, apollond_core_dep],
+)
+test('open-files', test_open_files, depends: po_targets[0])
+
+# Katalogi danych i wersja przenośna (portable.ini), z prawdziwym demonem w kopii.
+test_paths = executable(
+  'test_paths',
+  'test_paths.c',
+  dependencies: [common_dep, platform_dep, glib_dep, gio_dep],
+)
+test('paths', test_paths, args: [apollond], is_parallel: false, timeout: 90)
+
 # Teksty LRC (M8.1): znaczniki, offset, słowa, kodowania, limity. Sam CPU.
 test_lrc = executable(
   'test_lrc',
@@ -1098,6 +1114,15 @@ if have_flac_files
   mini_action_env.set('APOLLON_TEST_ACTION', '1')
   test('mini-window-action', test_mini_window, env: mini_action_env, timeout: 60,
     is_parallel: false, depends: [po_targets[0], apollond, sine_long_flac, lrclib_flac])
+  # Otwieranie plików (M10.4): przy starcie i przez prawdziwą drugą kopię apollon.exe.
+  mini_open_env = environment(gui_test_env)
+  mini_open_env.set('APOLLON_TEST_APOLLOND', apollond.full_path())
+  mini_open_env.set('APOLLON_TEST_APOLLON', apollon.full_path())
+  mini_open_env.set('APOLLON_TEST_AUDIO', sine_long_flac.full_path())
+  mini_open_env.set('APOLLON_TEST_TAGGED', lrclib_flac.full_path())
+  mini_open_env.set('APOLLON_TEST_OPEN', '1')
+  test('mini-window-open', test_mini_window, env: mini_open_env, timeout: 90, is_parallel: false,
+    depends: [po_targets[0], apollon, apollond, sine_long_flac, lrclib_flac])
   # Ponowne uruchomienie (zmiana języka, M12.8): demon czeka na następne okno.
   mini_restart_env = environment(gui_test_env)
   mini_restart_env.set('APOLLON_TEST_APOLLOND', apollond.full_path())

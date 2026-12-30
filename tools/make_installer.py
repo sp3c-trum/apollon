@@ -1,9 +1,10 @@
-"""Instalator wydania: build-dist -> make_dist.py -> ISCC -> dist/apollon-<wersja>-setup.exe.
+"""Wydanie: build-dist -> make_dist.py -> dist/apollon-<wersja>-portable.zip i, przez ISCC,
+dist/apollon-<wersja>-setup.exe.
 
     python tools/make_installer.py [--acoustid-keys <keys.ini>] [--package-only] [--test-variant]
 
-Uruchamiać Pythonem z MSYS2 CLANG64 (jak make_dist.py). Obok instalatora powstaje plik
-.sha256. Opis wydania: docs/RELEASE.md.
+Uruchamiać Pythonem z MSYS2 CLANG64 (jak make_dist.py). Obok każdego z nich powstaje
+plik .sha256. Opis wydania: docs/RELEASE.md.
 """
 import argparse
 import hashlib
@@ -12,6 +13,7 @@ import re
 import subprocess
 import sys
 import winreg
+import zipfile
 
 from make_dist import ROOT, fail, introspect, mb
 
@@ -54,6 +56,43 @@ def sign_programs(dist):
         subprocess.run(SIGN_COMMAND.replace("$q", '"').replace("$f", '"%s"' % path), check=True)
 
 
+PORTABLE_INI = """; apollon portable
+; While this file is here, apollon keeps its library, settings, themes, lyrics and logs
+; in the "data" folder next to it. Without it they go to the user's profile.
+;
+; Dopóki ten plik tu leży, apollon trzyma bibliotekę, ustawienia, motywy, teksty i dzienniki
+; w folderze „data” obok niego. Bez niego trafiają do profilu użytkownika.
+"""
+
+
+def write_sha256(path):
+    with open(path, "rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    with open(path + ".sha256", "w", encoding="ascii", newline="\n") as f:
+        f.write("%s *%s\n" % (digest, os.path.basename(path)))
+    return digest
+
+
+def make_portable(dist, version):
+    """Ta sama paczka i portable.ini (common/paths.h); w środku jeden folder."""
+    target = os.path.join(OUT, "apollon-%s-portable.zip" % version)
+    top = "apollon-" + version
+    count = 0
+    with zipfile.ZipFile(target + ".part", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for folder, dirs, names in os.walk(dist):
+            dirs.sort()
+            for name in sorted(names):
+                path = os.path.join(folder, name)
+                z.write(path, "%s/%s" % (top, os.path.relpath(path, dist).replace("\\", "/")))
+                count += 1
+        z.writestr(top + "/portable.ini",
+                   PORTABLE_INI.replace("\n", "\r\n").encode("utf-8-sig"))
+    os.replace(target + ".part", target)
+    digest = write_sha256(target)
+    print("\nWersja przenośna: %s\nRozmiar: %s, plików: %d i portable.ini\nSHA-256: %s"
+          % (target, mb(os.path.getsize(target)), count, digest))
+
+
 def write_generated(folder, version, dist, name, test):
     """Wersja, ścieżki i (dla próby) inne nazwy: installer/apollon.iss dołącza ten plik."""
     os.makedirs(folder, exist_ok=True)
@@ -80,6 +119,8 @@ def write_generated(folder, version, dist, name, test):
             "AppModelId": "io.github.sp3c_trum.Apollon.Proba",
             "CredentialPrefix": "apollon-proba/",
             "CtlArgs": "--ipc-name apollon-proba",
+            "ProgIdPrefix": "apollon-proba",
+            "AppExeKey": "apollon-proba.exe",
         })
     path = os.path.join(folder, "version.iss")
     with open(path, "w", encoding="utf-8-sig", newline="\r\n") as f:
@@ -93,7 +134,7 @@ def write_generated(folder, version, dist, name, test):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="Buduje dist/apollon-<wersja>-setup.exe")
+    parser = argparse.ArgumentParser(description="Buduje dist/apollon-<wersja>-setup.exe i -portable.zip")
     parser.add_argument("--build", default=os.path.join(ROOT, "build-dist"))
     parser.add_argument("--acoustid-keys", metavar="PLIK",
                         help="keys.ini z kluczem aplikacji AcoustID (spoza repozytorium)")
@@ -132,6 +173,8 @@ def main():
     if SIGN_COMMAND and not test:
         sign_programs(dist)
         command += ["/DSign", "/Sapollon=" + SIGN_COMMAND]
+    if not test:
+        make_portable(dist, version)
     command.append(os.path.join(ROOT, "installer", "apollon.iss"))
     log = os.path.join(folder, "iscc.log")
     print("ISCC: " + iscc)
@@ -149,10 +192,7 @@ def main():
         fail("zawartość instalatora nie zgadza się z paczką")
 
     setup = os.path.join(folder if test else OUT, name + ".exe")
-    with open(setup, "rb") as f:
-        digest = hashlib.sha256(f.read()).hexdigest()
-    with open(setup + ".sha256", "w", encoding="ascii", newline="\n") as f:
-        f.write("%s *%s\n" % (digest, os.path.basename(setup)))
+    digest = write_sha256(setup)
     print("\nInstalator: %s\nRozmiar: %s\nSHA-256: %s" % (setup, mb(os.path.getsize(setup)), digest))
     if not SIGN_COMMAND:
         print("Bez podpisu cyfrowego: SmartScreen pokaże ostrzeżenie (docs/RELEASE.md)")

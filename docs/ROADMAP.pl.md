@@ -106,7 +106,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 1a. Katalogi tłumaczeń GTK 4 i libadwaita dla polskiego: `share/locale/pl/LC_MESSAGES/gtk40.mo` i `libadwaita.mo` obok `apollon.mo` (dla `en` nic: angielski jest wbudowany). Bez nich okna wyboru plików i przyciski GTK są po angielsku także w polskim apollonie. Sprawdzone w M12.8: GTK szuka katalogu względem swojej DLL i w buildzie wczytuje go z MSYS2; libadwaita ma na sztywno `/clang64/share/locale`, więc apollon kieruje ją do katalogu GTK (`platform_bind_library_catalogs`, test settings-dialog).
 - [ ] 1b. Przed publicznym wydaniem: FFmpeg z MSYS2 (GPL-3.0) albo okrojony własny (LGPL), brakujące teksty licencji (docs/THIRD_PARTY.md).
 - [x] 3a. Klucz aplikacji AcoustID (M12.7): paczka ma go w `share/apollon/keys.ini` (`make_dist.py --acoustid-keys`, M10.1), więc instalator tylko kopiuje plik. Deinstalator pyta o usunięcie wpisu `apollon/acoustid-user` z Menedżera poświadczeń. (M10.3: razem z resztą danych, jednym pytaniem.)
-- [ ] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3 (usuwa je potem deinstalator: `installer/apollon.iss`).
+- [x] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3 (usuwa je potem deinstalator: `installer/apollon.iss`). (M10.4: `apollon <plik, folder, playlista>…`, upuszczanie audio na okno, „Otwórz za pomocą” bez przejmowania domyślnej aplikacji, `portable.ini` i `common/paths.c`, `tools/check_portable.ps1`; docs/RELEASE.md.)
 
 ## M11 — Statystyki i podsumowanie roku
 

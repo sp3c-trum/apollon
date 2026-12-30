@@ -24,6 +24,7 @@
 #include "mini_window.h"
 #include "notify_logic.h"
 #include "now_playing.h"
+#include "open_files.h"
 #include "paths.h"
 #include "platform/jump_list.h"
 #include "platform/locale.h"
@@ -49,6 +50,7 @@ struct _ApollonApp {
     char *ipc_name;
     char *apollond;
     char *instance_name;
+    char *portable;      /* <program>/data wersji przenośnej albo NULL */
     gboolean start_mini; /* --mini: pierwsze activate pokazuje miniodtwarzacz */
     char *theme_option;  /* --theme <id>: motyw na start (i zapis w gui.ini) */
 
@@ -176,6 +178,14 @@ struct _ApollonApp {
     /* --action czekające na stan demona i bibliotekę; NONE = nic nie czeka. */
     launch_action pending;
     gint64 pending_at;
+    /* Pliki do otwarcia (open_files.h): zbierane OPEN_COLLECT_MS, potem czytane w tle,
+     * a wynik czeka na połączenie z demonem najwyżej PENDING_ACTION_US. */
+    GPtrArray *open_paths;
+    gint64 open_since; /* pierwsza ścieżka zbieranej grupy */
+    guint open_timer;
+    guint open_serial; /* nowsza grupa unieważnia trwający odczyt starszej */
+    open_files_result *open_ready;
+    gint64 open_ready_at;
 
     guint restart_timer;
     char **restart_argv; /* po zamknięciu main() uruchamia tę kopię od nowa */
@@ -186,6 +196,10 @@ struct _ApollonApp {
 
 /* Po takim czasie akcja z listy skoków, której nie dało się wykonać, przepada. */
 #define PENDING_ACTION_US (30 * G_USEC_PER_SEC)
+/* Eksplorator uruchamia proces na każdy zaznaczony plik: tyle ciszy kończy grupę… */
+#define OPEN_COLLECT_MS 300
+/* …ale najpóźniej po tym czasie od pierwszego pliku gramy to, co już jest. */
+#define OPEN_COLLECT_MAX_US (3 * G_USEC_PER_SEC)
 
 /* „albumy pojawiają się na bieżąco”: co tyle sekund odczyt bazy w trakcie skanu. */
 #define SCAN_REFRESH_S 3
@@ -205,6 +219,7 @@ static const GOptionEntry options[] = {
      N_("Polecenie: play-pause, next, prev, mini, album:<id>, playlist:<id>"), N_("POLECENIE")},
     {"mini", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Pokaż miniodtwarzacz zamiast głównego okna"), NULL},
     {"theme", 0, 0, G_OPTION_ARG_STRING, NULL, N_("Motyw (id: nazwa pliku bez .css)"), N_("ID")},
+    {G_OPTION_REMAINING, 0, 0, G_OPTION_ARG_FILENAME_ARRAY, NULL, NULL, N_("[PLIK…]")},
     G_OPTION_ENTRY_NULL,
 };
 
@@ -338,6 +353,7 @@ static void poke_jumps(ApollonApp *self)
 }
 
 static void run_pending(ApollonApp *self);
+static void run_open(ApollonApp *self);
 
 static void sync_windows(ApollonApp *self)
 {
@@ -1221,6 +1237,7 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
                             r->state);
         set_playing(self, r->state);
         trace_check_mini_ready(self);
+        run_open(self);
         run_pending(self);
     }
 }
@@ -1572,6 +1589,114 @@ static void open_and_play(ApollonApp *self, launch_action a)
     apollon_window_set_source_playlist(self->main_win, a.id);
 }
 
+/* ---- otwieranie plików (M10.4) ------------------------------------------------ */
+
+/* Gra i importuje rozpoznane pliki, gdy demon jest już połączony. */
+static void run_open(ApollonApp *self)
+{
+    if (self->open_ready == NULL)
+        return;
+    if (g_get_monotonic_time() - self->open_ready_at > PENDING_ACTION_US) {
+        g_clear_pointer(&self->open_ready, open_files_result_free);
+        return;
+    }
+    if (self->state != IPC_ASYNC_CONNECTED || !self->status_received)
+        return;
+    open_files_result *r = g_steal_pointer(&self->open_ready);
+    const guint n = g_strv_length(r->uris);
+    if (n > 0) {
+        /* Kilka plików to „Odtwórz” bez wskazanego utworu: przy Losowo od losowego. */
+        album_player_play_uris(self->player, r->uris, n == 1 ? 0 : -1);
+        if (self->main_win != NULL)
+            apollon_window_set_source_playlist(self->main_win, 0);
+    }
+    if (r->playlists[0] != NULL) {
+        show_main(self, FALSE);
+        for (char **p = r->playlists; *p != NULL; p++) {
+            GFile *file = g_file_new_for_path(*p);
+            apollon_window_import_playlist(self->main_win, file);
+            g_object_unref(file);
+        }
+    }
+    open_files_result_free(r);
+}
+
+typedef struct {
+    ApollonApp *app;
+    guint serial;
+} open_job;
+
+static void on_open_resolved(GObject *source, GAsyncResult *res, gpointer user)
+{
+    (void)source;
+    open_job *job = user;
+    ApollonApp *self = job->app;
+    open_files_result *r = open_files_resolve_finish(res);
+    /* Po shutdown okien i klienta już nie ma; starsza grupa ustępuje nowszej. */
+    if (r != NULL && self->ipc != NULL && job->serial == self->open_serial) {
+        if (r->message != NULL) {
+            show_main(self, FALSE); /* mini nie ma gdzie pokazać komunikatu */
+            apollon_window_toast(self->main_win, r->message);
+        }
+        g_clear_pointer(&self->open_ready, open_files_result_free);
+        self->open_ready = g_steal_pointer(&r);
+        self->open_ready_at = g_get_monotonic_time();
+        run_open(self);
+    }
+    open_files_result_free(r);
+    g_object_unref(self);
+    g_free(job);
+}
+
+static gboolean open_collected(gpointer user)
+{
+    ApollonApp *self = user;
+    self->open_timer = 0;
+    char **paths = NULL;
+    g_ptr_array_add(self->open_paths, NULL);
+    paths = (char **)g_ptr_array_free(g_steal_pointer(&self->open_paths), FALSE);
+    open_job *job = g_new(open_job, 1);
+    job->app = g_object_ref(self);
+    job->serial = ++self->open_serial;
+    open_files_resolve_async(NULL, paths, TRUE, on_open_resolved, job);
+    g_strfreev(paths);
+    return G_SOURCE_REMOVE;
+}
+
+/* Dokłada ścieżki bezwzględne do zbieranej grupy. */
+static void queue_open(ApollonApp *self, char *const *paths)
+{
+    if (paths[0] == NULL)
+        return;
+    const gint64 now = g_get_monotonic_time();
+    if (self->open_paths == NULL) {
+        self->open_paths = g_ptr_array_new();
+        self->open_since = now;
+    }
+    for (char *const *p = paths; *p != NULL; p++)
+        g_ptr_array_add(self->open_paths, g_strdup(*p));
+    g_clear_handle_id(&self->open_timer, g_source_remove);
+    const gboolean late = now - self->open_since > OPEN_COLLECT_MAX_US;
+    self->open_timer = g_timeout_add(late ? 0 : OPEN_COLLECT_MS, open_collected, self);
+}
+
+/* „open …” od drugiej kopii: okno, które widać, na wierzch. */
+static gboolean open_idle(gpointer data)
+{
+    GObject *holder = data;
+    ApollonApp *self = g_object_get_data(holder, "app");
+    char **paths = open_files_parse_request(g_object_get_data(holder, "request"));
+    if (paths == NULL)
+        return G_SOURCE_REMOVE;
+    if (self->mini != NULL && gtk_widget_get_visible(GTK_WIDGET(self->mini)))
+        gtk_window_present(GTK_WINDOW(self->mini));
+    else
+        show_main(self, FALSE);
+    queue_open(self, paths);
+    g_strfreev(paths);
+    return G_SOURCE_REMOVE;
+}
+
 /* Wykonuje czekającą akcję, gdy jest już z czego: stan z demona, a dla albumu i lista. */
 static void run_pending(ApollonApp *self)
 {
@@ -1648,6 +1773,11 @@ static void on_instance_request(void *user, const char *request)
         g_object_set_data_full(holder, "action", g_strdup(request + strlen(ACTION_REQUEST)),
                                g_free);
         g_idle_add_full(G_PRIORITY_DEFAULT, action_idle, holder, g_object_unref);
+    } else {
+        GObject *holder = g_object_new(G_TYPE_OBJECT, NULL);
+        g_object_set_data_full(holder, "app", g_object_ref(user), g_object_unref);
+        g_object_set_data_full(holder, "request", g_strdup(request), g_free);
+        g_idle_add_full(G_PRIORITY_DEFAULT, open_idle, holder, g_object_unref);
     }
 }
 
@@ -1681,7 +1811,8 @@ static void setup_taskbar(ApollonApp *self)
     self->taskbar_progress = !settings.taskbar_progress_off;
     gui_settings_clear(&settings);
     self->taskbar = taskbar_new(on_taskbar_clicked, self);
-    if (self->taskbar == NULL)
+    /* Lista skoków to wpis w systemie i należy do wersji zainstalowanej. */
+    if (self->taskbar == NULL || self->portable != NULL)
         return;
     const jump_model_options o = {.db_path = apollon_library_get_db_path(self->library),
                                   .app_id = APOLLON_APP_ID};
@@ -1716,6 +1847,50 @@ static void take_option(GVariantDict *opts, const char *name, char **field)
     }
 }
 
+/* Argumenty bez opcji jako ścieżki bezwzględne: działająca kopia ma inny katalog roboczy. */
+static char **option_files(GVariantDict *opts)
+{
+    GPtrArray *paths = g_ptr_array_new();
+    char **args = NULL;
+    if (g_variant_dict_lookup(opts, G_OPTION_REMAINING, "^a&ay", &args)) {
+        for (char **a = args; *a != NULL; a++) {
+            char *path = open_files_absolute(*a, NULL);
+            if (path != NULL)
+                g_ptr_array_add(paths, path);
+            else
+                g_printerr("apollon: to nie jest plik: %s\n", *a);
+        }
+        g_free(args);
+    }
+    g_ptr_array_add(paths, NULL);
+    return (char **)g_ptr_array_free(paths, FALSE);
+}
+
+/* Inna kopia już działa: niech zrobi, o co prosimy. */
+static void ask_running_copy(ApollonApp *self, const char *name, launch_action launch,
+                             char *const *files)
+{
+    char **requests = NULL;
+    if (files[0] != NULL) {
+        requests = open_files_requests(files, PLATFORM_INSTANCE_REQUEST_MAX);
+    } else {
+        char *text = launch_action_format(launch);
+        requests = g_new0(char *, 2);
+        requests[0] = text != NULL ? g_strconcat(ACTION_REQUEST, text, NULL)
+                                   : g_strdup(self->start_mini ? PLATFORM_INSTANCE_MINI
+                                                               : PLATFORM_INSTANCE_ACTIVATE);
+        g_free(text);
+    }
+    int rc = PLATFORM_OK;
+    if (files[0] != NULL && self->start_mini)
+        rc = platform_single_instance_signal(name, PLATFORM_INSTANCE_MINI);
+    for (char **r = requests; *r != NULL && rc == PLATFORM_OK; r++)
+        rc = platform_single_instance_signal(name, *r);
+    if (rc != PLATFORM_OK)
+        g_warning("apollon: nie da się przywołać działającego okna");
+    g_strfreev(requests);
+}
+
 static gint apollon_app_handle_local_options(GApplication *app, GVariantDict *opts)
 {
     ApollonApp *self = APOLLON_APP(app);
@@ -1739,26 +1914,30 @@ static gint apollon_app_handle_local_options(GApplication *app, GVariantDict *op
         launch.kind = LAUNCH_ACTION_NONE;
     }
 
-    const int rc = platform_single_instance_acquire(self->instance_name, on_instance_request, self,
-                                                    &self->instance);
+    /* Wersja przenośna to osobna aplikacja: inne dane, więc i inna „jedna kopia”. */
+    self->portable = paths_portable_dir();
+    char *name = self->instance_name != NULL ? g_strdup(self->instance_name)
+                 : self->portable != NULL    ? paths_ipc_name("gui")
+                                             : NULL;
+    char **files = option_files(opts);
+    const int rc =
+        platform_single_instance_acquire(name, on_instance_request, self, &self->instance);
     if (rc == PLATFORM_ERR_BUSY) {
-        /* Inna kopia już działa: niech zrobi, o co prosimy, a my kończymy. */
-        char *text = launch_action_format(launch);
-        char *req = text != NULL ? g_strconcat(ACTION_REQUEST, text, NULL)
-                                 : g_strdup(self->start_mini ? PLATFORM_INSTANCE_MINI
-                                                             : PLATFORM_INSTANCE_ACTIVATE);
-        if (platform_single_instance_signal(self->instance_name, req) != PLATFORM_OK)
-            g_warning("apollon: nie da się przywołać działającego okna");
-        g_free(req);
-        g_free(text);
+        ask_running_copy(self, name, launch, files);
+        g_strfreev(files);
+        g_free(name);
         return 0;
     }
+    g_free(name);
     if (rc == PLATFORM_OK) {
         /* Jedną kopię pilnuje platform/, nie D-Bus (którego na Windowsie nie ma). */
         g_application_set_flags(app, g_application_get_flags(app) | G_APPLICATION_NON_UNIQUE);
     }
-    if (launch.kind != LAUNCH_ACTION_NONE)
+    if (files[0] != NULL)
+        queue_open(self, files);
+    else if (launch.kind != LAUNCH_ACTION_NONE)
         set_pending(self, launch);
+    g_strfreev(files);
     /* Tożsamość okien na pasku zadań: przed pierwszym oknem. */
     if (taskbar_wanted(self))
         platform_app_id_set(APOLLON_APP_ID);
@@ -2556,6 +2735,12 @@ static void apollon_app_shutdown(GApplication *app)
     g_clear_pointer(&self->player, album_player_free);
     g_clear_handle_id(&self->updating_timer, g_source_remove);
     g_clear_handle_id(&self->restart_timer, g_source_remove);
+    g_clear_handle_id(&self->open_timer, g_source_remove);
+    if (self->open_paths != NULL) {
+        g_ptr_array_set_free_func(self->open_paths, g_free);
+        g_clear_pointer(&self->open_paths, g_ptr_array_unref);
+    }
+    g_clear_pointer(&self->open_ready, open_files_result_free);
     if (self->scan_timer != 0) {
         g_source_remove(self->scan_timer);
         self->scan_timer = 0;
@@ -2581,6 +2766,7 @@ static void apollon_app_finalize(GObject *object)
     g_free(self->ipc_name);
     g_free(self->apollond);
     g_free(self->instance_name);
+    g_free(self->portable);
     g_free(self->log_dir);
     g_free(self->server);
     g_free(self->detail);
@@ -2647,6 +2833,12 @@ void apollon_app_set_action(ApollonApp *app, const char *action)
     launch_action a;
     if (launch_action_parse(action, &a))
         set_pending(app, a);
+}
+
+void apollon_app_open(ApollonApp *app, char *const *paths)
+{
+    g_return_if_fail(APOLLON_IS_APP(app) && paths != NULL);
+    queue_open(app, paths);
 }
 
 void apollon_app_set_options(ApollonApp *app, const char *ipc_name, const char *apollond,

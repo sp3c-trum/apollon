@@ -738,6 +738,131 @@ out:
     return G_SOURCE_REMOVE;
 }
 
+/* ---- otwieranie plików (APOLLON_TEST_OPEN=1, test mini-window-open) ---------------- */
+
+static char *open_dir; /* „Płyta ł” z 2.flac, 10.flac i lista ą.m3u8 */
+
+/* Prawdziwa druga kopia: apollon.exe z argumentami względem open_dir. Kod wyjścia. */
+static int run_apollon(const char *const *files)
+{
+    GSubprocessLauncher *l = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE);
+    g_subprocess_launcher_set_cwd(l, open_dir);
+    GPtrArray *argv = g_ptr_array_new();
+    g_ptr_array_add(argv, (char *)g_getenv("APOLLON_TEST_APOLLON"));
+    g_ptr_array_add(argv, "--instance-name");
+    g_ptr_array_add(argv, instance);
+    for (const char *const *f = files; *f != NULL; f++)
+        g_ptr_array_add(argv, (char *)*f);
+    g_ptr_array_add(argv, NULL);
+    GSubprocess *p = g_subprocess_launcher_spawnv(l, (const char *const *)argv->pdata, NULL);
+    const int code = p != NULL && g_subprocess_wait(p, NULL, NULL) && g_subprocess_get_if_exited(p)
+                         ? g_subprocess_get_exit_status(p)
+                         : -1;
+    g_ptr_array_unref(argv);
+    g_clear_object(&p);
+    g_object_unref(l);
+    return code;
+}
+
+typedef struct {
+    const char *title;
+} open_want;
+
+static bool open_plays(gpointer data)
+{
+    const open_want *w = data;
+    ApollonWindow *win = apollon_app_get_main_window(the_app);
+    return win != NULL && gtk_widget_get_mapped(GTK_WIDGET(win)) && bar_plays(win) &&
+           strcmp(bar_label(win, "title_label"), w->title) == 0;
+}
+
+static bool open_toast(gpointer data)
+{
+    ApollonWindow *win = apollon_app_get_main_window(the_app);
+    return win != NULL && g_strcmp0(apollon_window_get_last_toast(win), data) == 0;
+}
+
+static bool playlist_opened(gpointer data)
+{
+    (void)data;
+    return apollon_window_get_playlist_page(apollon_app_get_main_window(the_app)) != NULL;
+}
+
+static char *open_file(const char *name)
+{
+    return g_build_filename(open_dir, name, NULL);
+}
+
+static bool open_prepare(ApollonApp *app)
+{
+    char *base = g_path_get_dirname(tagged_path);
+    open_dir = g_build_filename(base, "Płyta ł", NULL);
+    g_free(base);
+    bool ok = g_mkdir(open_dir, 0700) == 0;
+    static const char *const names[] = {"2 'drugi' & ż.flac", "10 ostatni.flac"};
+    for (size_t i = 0; ok && i < G_N_ELEMENTS(names); i++) {
+        char *path = open_file(names[i]);
+        GFile *from = g_file_new_for_path(audio_path), *to = g_file_new_for_path(path);
+        ok = g_file_copy(from, to, G_FILE_COPY_NONE, NULL, NULL, NULL, NULL);
+        g_object_unref(from);
+        g_object_unref(to);
+        g_free(path);
+    }
+    char *list = open_file("lista ą.m3u8");
+    FILE *f = g_fopen(list, "wb");
+    if (f != NULL) {
+        fputs("10 ostatni.flac\n", f);
+        fclose(f);
+    }
+    g_free(list);
+    /* Start z plikiem: dwa procesy Eksploratora, 10 przed 2. */
+    char *a = open_file(names[1]), *b = open_file(names[0]);
+    char *const first[] = {a, NULL}, *const second[] = {b, NULL};
+    apollon_app_open(app, first);
+    apollon_app_open(app, second);
+    g_free(a);
+    g_free(b);
+    return ok && f != NULL;
+}
+
+static gboolean open_scenario(gpointer data)
+{
+    (void)data;
+    open_want two = {.title = "2 'drugi' & ż"}, ten = {.title = "10 ostatni"};
+    /* Pliki ze startu poczekały na demona i zagrały w kolejności nazw; po 2 jest 10. */
+    CHECK(spin_until(mini_connected, NULL, 15000));
+    CHECK(spin_until(mini_playing, apollon_app_get_mini_window(the_app), 10000));
+    CHECK(strcmp(apollon_mini_window_get_title(apollon_app_get_mini_window(the_app)), two.title) ==
+          0);
+    CHECK(command("next", NULL));
+    CHECK(spin_until(mini_playing, apollon_app_get_mini_window(the_app), 5000));
+    g_action_group_activate_action(G_ACTION_GROUP(the_app), "show-main", NULL);
+    CHECK(spin_until(open_plays, &ten, 10000));
+
+    /* Druga kopia: względna nazwa z apostrofami, spacją i polskim znakiem. */
+    const char *const one[] = {"2 'drugi' & ż.flac", NULL};
+    CHECK(run_apollon(one) == 0);
+    CHECK(spin_until(open_plays, &two, 10000));
+    CHECK(command("next", NULL)); /* kolejka z jednego utworu się kończy */
+    CHECK(spin_until(bar_idle, apollon_app_get_main_window(the_app), 5000));
+
+    /* Folder (kropka = katalog roboczy tamtej kopii), brakujący plik i obcy typ. */
+    const char *const mixed[] = {".", "nie ma ą.flac", NULL};
+    CHECK(run_apollon(mixed) == 0);
+    CHECK(spin_until(open_plays, &two, 10000));
+    CHECK(open_toast("Nie ma pliku „nie ma ą.flac”."));
+
+    /* Sama playlista: import i jej strona, granie bez zmian. */
+    const char *const list[] = {"lista ą.m3u8", NULL};
+    CHECK(run_apollon(list) == 0);
+    CHECK(spin_until(playlist_opened, NULL, 10000));
+    CHECK(spin_until(open_toast, "Zaimportowano 1 utwór", 5000));
+    CHECK(open_plays(&two));
+out:
+    g_application_quit(G_APPLICATION(the_app));
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean scenario(gpointer data)
 {
     (void)data;
@@ -958,6 +1083,7 @@ static void on_activate_after(GApplication *app, gpointer data)
     started = TRUE;
     g_idle_add(g_getenv("APOLLON_TEST_SLEEP") != NULL     ? sleep_scenario
                : g_getenv("APOLLON_TEST_ACTION") != NULL  ? action_scenario
+               : g_getenv("APOLLON_TEST_OPEN") != NULL    ? open_scenario
                : g_getenv("APOLLON_TEST_RESTART") != NULL ? restart_scenario
                                                           : scenario,
                NULL);
@@ -1060,6 +1186,8 @@ int main(int argc, char **argv)
         CHECK(action_prepare());
         apollon_app_set_action(app, "play-pause");
     }
+    if (g_getenv("APOLLON_TEST_OPEN") != NULL)
+        CHECK(open_prepare(app));
     char *gui_args[] = {"apollon", NULL};
     const int status = g_application_run(G_APPLICATION(app), 1, gui_args);
     CHECK(status == 0);
@@ -1089,6 +1217,7 @@ out:
     fake_lrclib_free(server);
     remove_tree(base);
     g_free(tagged_path);
+    g_free(open_dir);
     g_free(base);
     g_free(db_path);
     g_free(cfg);

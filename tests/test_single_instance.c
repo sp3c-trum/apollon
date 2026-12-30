@@ -62,17 +62,16 @@ static int run_hold(const char *name, int ms)
     while (activations == 0 && g_cond_wait_until(&cond, &lock, deadline)) {
     }
     const int got = activations;
-    char request[sizeof(last_request)];
-    memcpy(request, last_request, sizeof(request));
+    char *request = g_strdup(last_request);
     g_mutex_unlock(&lock);
     platform_single_instance_free(s);
-    if (got == 0)
-        return 1;
-    if (strcmp(request, "action album:12") == 0)
-        return 8;
-    return strcmp(request, PLATFORM_INSTANCE_MINI) == 0       ? 7
-           : strcmp(request, PLATFORM_INSTANCE_ACTIVATE) == 0 ? 0
-                                                              : 9;
+    const int code = got == 0                                           ? 1
+                     : strcmp(request, "action album:12") == 0          ? 8
+                     : strcmp(request, PLATFORM_INSTANCE_MINI) == 0     ? 7
+                     : strcmp(request, PLATFORM_INSTANCE_ACTIVATE) == 0 ? 0
+                                                                        : 9;
+    g_free(request);
+    return code;
 }
 
 static int run_second(const char *name, const char *request)
@@ -160,16 +159,38 @@ static int run_test(const char *self)
     in = g_data_input_stream_new(g_subprocess_get_stdout_pipe(first));
     line = g_data_input_stream_read_line_utf8(in, NULL, NULL, NULL);
     CHECK(line != NULL && g_str_has_prefix(line, "ready"));
-    /* Prośby niemieszczącej się w jednej krótkiej linii nie da się wysłać. */
+    /* Prośby niemieszczącej się w jednej linii nie da się wysłać. */
     CHECK(platform_single_instance_signal(name, "") == PLATFORM_ERR_INVAL);
     CHECK(platform_single_instance_signal(name, "mini\nmini") == PLATFORM_ERR_INVAL);
-    CHECK(platform_single_instance_signal(
-              name, "action 0123456789012345678901234567890123456789012345678901234567890") ==
-          PLATFORM_ERR_INVAL);
+    {
+        char *long_request = g_strnfill(PLATFORM_INSTANCE_REQUEST_MAX + 1, 'x');
+        const int long_rc = platform_single_instance_signal(name, long_request);
+        g_free(long_request);
+        CHECK(long_rc == PLATFORM_ERR_INVAL);
+    }
     const char *second_action[] = {self, "second", name, "action album:12", NULL};
     CHECK(run_helper(self, second_action) == 0);
     CHECK(g_subprocess_wait(first, NULL, NULL));
     CHECK(g_subprocess_get_if_exited(first) && g_subprocess_get_exit_status(first) == 8);
+
+    /* F: lista plików — najdłuższa prośba dociera w całości (pomocnik sprawdza każdy znak). */
+    {
+        platform_single_instance *s = NULL;
+        activations = 0;
+        CHECK(platform_single_instance_acquire(name, on_activate, NULL, &s) == PLATFORM_OK);
+        char *big = g_strnfill(PLATFORM_INSTANCE_REQUEST_MAX, 'x');
+        memcpy(big, "open ", 5);
+        const int big_rc = platform_single_instance_signal(name, big);
+        const gint64 deadline = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
+        g_mutex_lock(&lock);
+        while (activations == 0 && g_cond_wait_until(&cond, &lock, deadline)) {
+        }
+        const bool whole = strcmp(last_request, big) == 0;
+        g_mutex_unlock(&lock);
+        platform_single_instance_free(s);
+        g_free(big);
+        CHECK(big_rc == PLATFORM_OK && whole);
+    }
 
     /* Bez pierwszej kopii sygnał nie ma dokąd iść. */
     CHECK(platform_single_instance_signal(name, PLATFORM_INSTANCE_ACTIVATE) ==
