@@ -1620,6 +1620,14 @@ static void on_settings_notifications(ApollonSettingsDialog *d, gboolean enabled
     notify_logic_set_enabled(&self->notify, enabled && self->notifier != NULL);
 }
 
+static void on_settings_sleep_button(ApollonSettingsDialog *d, gboolean show, gpointer user)
+{
+    (void)d;
+    ApollonApp *self = user;
+    if (self->main_win != NULL)
+        apollon_window_show_sleep_button(self->main_win, show);
+}
+
 static void on_settings_sample(ApollonSettingsDialog *d, gpointer user)
 {
     (void)d;
@@ -1661,6 +1669,7 @@ static void on_preferences(GSimpleAction *action, GVariant *param, gpointer user
     g_signal_connect(d, "cancel-scan", G_CALLBACK(on_cancel_scan), self);
     g_signal_connect(d, "folders-changed", G_CALLBACK(on_settings_folders_changed), self);
     g_signal_connect(d, "notifications-changed", G_CALLBACK(on_settings_notifications), self);
+    g_signal_connect(d, "sleep-button-changed", G_CALLBACK(on_settings_sleep_button), self);
     g_signal_connect(d, "notification-sample", G_CALLBACK(on_settings_sample), self);
     g_signal_connect(d, "closed", G_CALLBACK(on_settings_closed), self);
     apollon_settings_dialog_set_scan(d, self->scanning && !self->scan_background, self->scanned,

@@ -1362,23 +1362,6 @@ sleepbutton > menubutton > button label {
   font-feature-settings: "tnum";
 }
 
-.player-bar sleepbutton > menubutton > button image {
-  -gtk-icon-size: 16px;
-}
-
-.mini-body sleepbutton > menubutton > button {
-  min-width: 28px;
-  min-height: 36px;
-}
-
-.mini-body sleepbutton > menubutton > button image {
-  -gtk-icon-size: 16px;
-}
-
-.mini-body sleepbutton.counting > menubutton > button {
-  padding: 0 8px;
-}
-
 .sleep-popover > contents {
   padding: 16px;
 }

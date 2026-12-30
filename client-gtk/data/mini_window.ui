@@ -109,12 +109,6 @@
                               </object>
                             </child>
                             <child>
-                              <!-- Tylko przy ustawionym wyłączniku; reszta w menu (prawy klik). -->
-                              <object class="ApollonSleepButton" id="sleep_button">
-                                <property name="valign">end</property>
-                              </object>
-                            </child>
-                            <child>
                               <object class="ApollonHeartButton" id="heart">
                                 <!-- Pod przyciskami okna, które pokazują się na najechaniu. -->
                                 <property name="valign">end</property>

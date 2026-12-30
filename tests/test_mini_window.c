@@ -546,20 +546,25 @@ out:
 
 /* ---- wyłącznik czasowy (APOLLON_TEST_SLEEP=1, osobny test mini-window-sleep) ---- */
 
+static protocol_sleep_mode sleep_mode(gpointer mini)
+{
+    return apollon_sleep_get_mode(apollon_sleep_find(GTK_WIDGET(mini)));
+}
+
 static bool mini_counts(gpointer data)
 {
-    return strcmp(apollon_sleep_button_get_text(apollon_mini_window_get_sleep_button(data)),
-                  "30 min") == 0;
+    return sleep_mode(data) == PROTOCOL_SLEEP_MINUTES &&
+           apollon_sleep_get_minutes(apollon_sleep_find(GTK_WIDGET(data))) == 30;
 }
 
-static bool mini_sleep_shown(gpointer data)
+static bool mini_sleep_set(gpointer data)
 {
-    return gtk_widget_get_visible(GTK_WIDGET(apollon_mini_window_get_sleep_button(data)));
+    return sleep_mode(data) != PROTOCOL_SLEEP_NONE;
 }
 
-static bool mini_sleep_hidden(gpointer data)
+static bool mini_sleep_none(gpointer data)
 {
-    return !mini_sleep_shown(data);
+    return !mini_sleep_set(data);
 }
 
 static bool mini_stopped(gpointer data)
@@ -593,20 +598,20 @@ static gboolean sleep_scenario(gpointer data)
     replace = g_strdup_printf("{\"uris\":[\"%s\"],\"play_index\":0}", uri);
     CHECK(command("queue_replace", replace));
     CHECK(spin_until(mini_playing, mini, 10000));
-    CHECK(mini_sleep_hidden(mini));
+    CHECK(mini_sleep_none(mini));
     CHECK(command("sleep_set", "{\"mode\":\"minutes\",\"minutes\":30}"));
     CHECK(spin_until(mini_counts, mini, 5000));
     CHECK(command("pause", NULL));
-    CHECK(spin_until(mini_sleep_hidden, mini, 5000));
+    CHECK(spin_until(mini_sleep_none, mini, 5000));
     CHECK(command("resume", NULL));
     CHECK(spin_until(mini_playing, mini, 5000));
     spin_for(100); /* menu widzi granie dopiero po state_changed */
 
     CHECK(gtk_widget_activate_action(GTK_WIDGET(mini), "mini.stop-after", NULL));
-    CHECK(spin_until(mini_sleep_shown, mini, 5000));
+    CHECK(spin_until(mini_sleep_set, mini, 5000));
     CHECK(command("seek", "{\"position_ms\":4500}"));
     CHECK(spin_until(mini_stopped, NULL, 10000));
-    CHECK(spin_until(mini_sleep_hidden, mini, 5000));
+    CHECK(spin_until(mini_sleep_none, mini, 5000));
     spin_for(300);
     CHECK(apollon_app_get_mini_window(the_app) == mini && !daemon_done);
 

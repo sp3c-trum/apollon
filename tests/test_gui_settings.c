@@ -266,6 +266,17 @@ int main(int argc, char **argv)
     CHECK(!s.sleep_quit);
     gui_settings_clear(&s);
 
+    /* [sleep] button: bez wpisu przycisk jest; zapis okna go nie rusza. */
+    CHECK(!s.sleep_button_off && gui_settings_save_sleep_button(path, false) == 0);
+    CHECK(gui_settings_save_main(path, &visits) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.sleep_button_off && !s.sleep_quit && s.width == 900);
+    gui_settings_clear(&s);
+    CHECK(gui_settings_save_sleep_button(path, true) == 0);
+    gui_settings_load(path, &s);
+    CHECK(!s.sleep_button_off);
+    gui_settings_clear(&s);
+
     /* Domyślna ścieżka: APOLLON_CONFIG_DIR. */
     g_setenv("APOLLON_CONFIG_DIR", dir, TRUE);
     char *def = gui_settings_path();

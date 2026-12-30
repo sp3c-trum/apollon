@@ -24,7 +24,7 @@
  *
  * Okna i ustawienia piszą ten sam plik: każde zmienia tylko swoje pola
  * (gui_settings_save_main, _save_mini, _save_appearance, _save_notifications,
- * _save_start, _save_sleep_quit),
+ * _save_start, _save_sleep_quit, _save_sleep_button),
  * resztę bierze z pliku.
  *
  * Brak pliku, uszkodzony plik albo brakujący klucz = wartość „brak”
@@ -48,13 +48,14 @@ typedef struct {
     bool queue_panel;
     bool has_position;
     int x, y;
-    char *view;         /* NULL = brak */
-    bool start_last;    /* [view] start; brak = „Start” */
-    char *home_visits;  /* NULL = brak */
-    bool sleep_quit;    /* [sleep] quit; brak = nie */
-    char *albums_sort;  /* NULL = brak */
-    char *artists_sort; /* NULL = brak */
-    char *tracks_sort;  /* NULL = brak */
+    char *view;            /* NULL = brak */
+    bool start_last;       /* [view] start; brak = „Start” */
+    char *home_visits;     /* NULL = brak */
+    bool sleep_quit;       /* [sleep] quit; brak = nie */
+    bool sleep_button_off; /* [sleep] button=false; brak = przycisk widoczny */
+    char *albums_sort;     /* NULL = brak */
+    char *artists_sort;    /* NULL = brak */
+    char *tracks_sort;     /* NULL = brak */
     bool tracks_descending;
     char *stats_period;     /* NULL = brak */
     int volume_before_mute; /* 0 = brak */
@@ -105,6 +106,8 @@ int gui_settings_save_notifications(const char *path, bool enabled);
 int gui_settings_save_start(const char *path, bool last);
 /* Ustawienia: tylko [sleep] quit. */
 int gui_settings_save_sleep_quit(const char *path, bool quit);
+/* Ustawienia: tylko [sleep] button. */
+int gui_settings_save_sleep_button(const char *path, bool show);
 
 void gui_settings_clear(gui_settings *s); /* NULL dozwolony */
 

@@ -5,7 +5,6 @@
 #include <glib/gi18n.h>
 
 #include "playback_controls.h"
-#include "track_logic.h"
 #include "ui_text.h"
 
 struct _ApollonPlayerBar {
@@ -16,10 +15,9 @@ struct _ApollonPlayerBar {
     GtkWidget *now_box, *cover_button;
     GtkImage *cover_image, *cover_placeholder;
     ApollonHeartButton *heart;
-    GtkLabel *title_label, *subtitle_label, *time_label, *duration_label, *format_badge;
+    GtkLabel *title_label, *subtitle_label, *time_label, *duration_label;
     GtkToggleButton *shuffle_button, *repeat_button;
     GtkWidget *queue_button, *mini_button, *lyrics_button;
-    ApollonSleepButton *sleep_button;
     GtkWidget *prev_button, *play_button, *next_button, *mute_button;
     GtkRange *progress_scale, *volume_scale;
 
@@ -33,7 +31,6 @@ struct _ApollonPlayerBar {
     protocol_state state;
     char *uri; /* NULL = żaden utwór */
     int64_t album_id;
-    gboolean has_badge;
     gboolean compact;
 };
 
@@ -80,10 +77,7 @@ static void update_compact(ApollonPlayerBar *self)
     gtk_widget_set_visible(GTK_WIDGET(self->shuffle_button), !self->compact);
     gtk_widget_set_visible(GTK_WIDGET(self->repeat_button), !self->compact);
     gtk_widget_set_visible(self->lyrics_button, !self->compact);
-    apollon_sleep_button_set_mode(self->sleep_button, self->compact ? APOLLON_SLEEP_BUTTON_NARROW
-                                                                    : APOLLON_SLEEP_BUTTON_NORMAL);
     gtk_widget_set_visible(GTK_WIDGET(self->volume_scale), !self->compact);
-    gtk_widget_set_visible(GTK_WIDGET(self->format_badge), self->has_badge && !self->compact);
 }
 
 /* ---- okładka ---------------------------------------------------------------- */
@@ -265,14 +259,6 @@ void apollon_player_bar_set_track(ApollonPlayerBar *bar, const protocol_track *t
     gtk_widget_set_has_tooltip(bar->now_box, bar->album_id > 0);
     set_cover(bar, item != NULL ? apollon_track_item_get_cover(item) : NULL);
 
-    char *badge =
-        track != NULL
-            ? track_logic_badge_one(track->codec, track->sample_rate, track->bits_per_sample,
-                                    item != NULL ? apollon_track_item_get_bitrate_kbps(item) : 0)
-            : NULL;
-    gtk_label_set_text(bar->format_badge, badge != NULL ? badge : "");
-    bar->has_badge = badge != NULL;
-    g_free(badge);
     apollon_heart_button_set_uri(bar->heart, uri);
     update_compact(bar);
     update_page(bar);
@@ -295,12 +281,6 @@ void apollon_player_bar_set_modes(ApollonPlayerBar *bar, gboolean shuffle, proto
 {
     g_return_if_fail(APOLLON_IS_PLAYER_BAR(bar));
     apollon_playback_controls_set_modes(bar->controls, shuffle, repeat);
-}
-
-ApollonSleepButton *apollon_player_bar_get_sleep_button(ApollonPlayerBar *bar)
-{
-    g_return_val_if_fail(APOLLON_IS_PLAYER_BAR(bar), NULL);
-    return bar->sleep_button;
 }
 
 int apollon_player_bar_get_volume_before_mute(ApollonPlayerBar *bar)
@@ -513,7 +493,6 @@ static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
     gtk_widget_class_set_css_name(widget_class, "playerbar");
     widget_class->focus = bar_focus;
     g_type_ensure(APOLLON_TYPE_HEART_BUTTON);
-    g_type_ensure(APOLLON_TYPE_SLEEP_BUTTON);
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/player_bar.ui");
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, bar_stack);
@@ -527,12 +506,10 @@ static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, time_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, duration_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, heart);
-    gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, format_badge);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, shuffle_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, repeat_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, queue_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, lyrics_button);
-    gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, sleep_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, mini_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, prev_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, play_button);

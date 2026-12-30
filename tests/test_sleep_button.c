@@ -1,11 +1,11 @@
 /*
- * Wyłącznik czasowy w GUI (M12.4) w prawdziwych oknach: pasek, „Teraz odtwarzane”,
+ * Wyłącznik czasowy w GUI (M12.4) w prawdziwych oknach: „Teraz odtwarzane”,
  * mini i menu utworu. Polecenia idą do fake_send, stan „z demona” podaje test.
  *  1. bez grania opcje nieaktywne; wybór wysyła polecenie i nic nie zmienia sam;
- *  2. ustawiony: klasa .active, odliczanie w każdym miejscu, podpowiedź; po upływie
+ *  2. ustawiony: klasa .active, odliczanie, podpowiedź; po upływie
  *     czasu napis zmienia się bez zdarzenia z demona; anulowanie;
  *  3. własny czas (też wpisany z klawiatury), koniec utworu, albumu i kolejki, błąd;
- *  4. wąski pasek: „…” z jedną pozycją, a przy ustawionym wyłączniku księżyc;
+ *  4. Ctrl+T bez przycisku (biblioteka, przycisk wyłączony): okienko nad oknem;
  *  5. Ctrl+T w obu oknach, menu mini; menu grającego utworu, także w kolejce.
  * APOLLON_TEST_SLEEP_PNG=<katalog>: obrazy okien i okienek (podgląd ręczny).
  * Ostrzeżenia i critical GTK są fatalne. Bez ekranu: SKIP.
@@ -228,15 +228,13 @@ static void state(protocol_sleep_mode mode, int minutes, int64_t remaining_ms)
     apollon_sleep_set_state(model, &s);
 }
 
-static void test_buttons(ApollonSleepButton *const *all, size_t n)
+static void test_button(ApollonSleepButton *b)
 {
-    ApollonSleepButton *bar = all[0];
-    ApollonSleepPopover *p = apollon_sleep_button_get_popover(bar);
+    ApollonSleepPopover *p = apollon_sleep_button_get_popover(b);
 
     /* Pauza: przycisk jest, wybór nieaktywny z powodem. */
     apollon_sleep_set_playing(model, NULL);
-    CHECK(!gtk_widget_get_visible(GTK_WIDGET(all[n - 1]))); /* mini: tylko ustawiony */
-    CHECK(tip_is(bar, "Wyłącznik czasowy (Ctrl+T)"));
+    CHECK(tip_is(b, "Wyłącznik czasowy (Ctrl+T)"));
     CHECK(run_shortcut(GTK_WIDGET(win), "<Control>t"));
     CHECK(spin_until(is_mapped, p, 5000));
     CHECK(!gtk_widget_get_sensitive(child(p, "options")));
@@ -252,38 +250,32 @@ static void test_buttons(ApollonSleepButton *const *all, size_t n)
     click(preset(p, "30"));
     CHECK(sent_mode(PROTOCOL_SLEEP_MINUTES, 30));
     CHECK(!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(preset(p, "30"))));
-    CHECK(!gtk_widget_has_css_class(GTK_WIDGET(bar), "active"));
+    CHECK(!gtk_widget_has_css_class(GTK_WIDGET(b), "active"));
     CHECK(spin_until(is_unmapped, p, 5000)); /* wybór zamyka okienko */
 
     state(PROTOCOL_SLEEP_MINUTES, 30, 28 * 60000 - 500);
-    for (size_t i = 0; i < n; i++) {
-        CHECK(gtk_widget_get_visible(GTK_WIDGET(all[i])));
-        CHECK(gtk_widget_has_css_class(GTK_WIDGET(all[i]), "active"));
-        CHECK(strcmp(apollon_sleep_button_get_text(all[i]), "28 min") == 0);
-        CHECK(tip_is(all[i], "Muzyka zatrzyma się za 28 minut"));
-    }
-    CHECK(apollon_sleep_button_open(bar) && spin_until(is_mapped, p, 5000));
+    CHECK(gtk_widget_has_css_class(GTK_WIDGET(b), "active"));
+    CHECK(strcmp(apollon_sleep_button_get_text(b), "28 min") == 0);
+    CHECK(tip_is(b, "Muzyka zatrzyma się za 28 minut"));
+    CHECK(apollon_sleep_button_open(b) && spin_until(is_mapped, p, 5000));
     CHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(preset(p, "30"))));
     CHECK(!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(preset(p, "45"))));
     dump(GTK_WIDGET(p), "okienko-minuty");
     dump(GTK_WIDGET(win), "okno");
-    dump(GTK_WIDGET(mini), "mini");
 
     /* Upływ czasu widać bez zdarzeń z demona. */
     state(PROTOCOL_SLEEP_MINUTES, 30, 60400);
-    CHECK(strcmp(apollon_sleep_button_get_text(bar), "2 min") == 0);
-    CHECK(spin_until(text_1min, bar, 3000));
+    CHECK(strcmp(apollon_sleep_button_get_text(b), "2 min") == 0);
+    CHECK(spin_until(text_1min, b, 3000));
 
     CHECK(gtk_widget_get_visible(child(p, "cancel_button")));
     click(child(p, "cancel_button"));
     CHECK(sent.done != NULL && sent.cmd.cmd == PROTOCOL_CMD_SLEEP_CANCEL);
     answer(NULL);
-    CHECK(gtk_widget_has_css_class(GTK_WIDGET(bar), "active"));
+    CHECK(gtk_widget_has_css_class(GTK_WIDGET(b), "active"));
     apollon_sleep_set_state(model, NULL);
-    for (size_t i = 0; i < n; i++) {
-        CHECK(!gtk_widget_has_css_class(GTK_WIDGET(all[i]), "active"));
-        CHECK(strcmp(apollon_sleep_button_get_text(all[i]), "") == 0);
-    }
+    CHECK(!gtk_widget_has_css_class(GTK_WIDGET(b), "active"));
+    CHECK(strcmp(apollon_sleep_button_get_text(b), "") == 0);
 
     /* Własny czas: domyślny i wpisany (jeszcze niezatwierdzony Enterem). */
     click(child(p, "set_button"));
@@ -308,8 +300,8 @@ static void test_buttons(ApollonSleepButton *const *all, size_t n)
         click(child(p, goals[i].name));
         CHECK(sent_mode(goals[i].mode, 0));
         state(goals[i].mode, 0, 0);
-        CHECK(tip_is(bar, goals[i].tip));
-        CHECK(strcmp(apollon_sleep_button_get_text(bar), "") == 0); /* bez liczby */
+        CHECK(tip_is(b, goals[i].tip));
+        CHECK(strcmp(apollon_sleep_button_get_text(b), "") == 0); /* bez liczby */
         for (size_t k = 0; k < G_N_ELEMENTS(goals); k++)
             CHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(child(p, goals[k].name))) ==
                   (i == k));
@@ -323,32 +315,24 @@ out:
     return;
 }
 
-static void test_narrow(ApollonPlayerBar *bar, ApollonSleepButton *b)
+/* Ctrl+T poza „Teraz odtwarzane” i z przyciskiem wyłączonym w ustawieniach. */
+static bool window_has_chooser(void *data)
 {
-    GtkMenuButton *mb = apollon_sleep_button_get_menu_button(b);
-    GtkWidget *p = GTK_WIDGET(apollon_sleep_button_get_popover(b));
-    spin_until(is_unmapped, p, 5000);
-    apollon_player_bar_set_compact(bar, TRUE);
-    CHECK(tip_is(b, "Więcej"));
-    dump(GTK_WIDGET(bar), "pasek-waski");
-    gtk_menu_button_popup(mb);
-    GtkWidget *menu = GTK_WIDGET(gtk_menu_button_get_popover(mb));
-    CHECK(GTK_IS_POPOVER_MENU(menu) && spin_until(is_mapped, menu, 5000));
-    CHECK(gtk_widget_activate_action(menu, "sleep.open", NULL));
-    CHECK(spin_until(is_mapped, p, 5000));
-    /* Ustawiony: księżyc z czasem zamiast „…”, klik otwiera od razu okienko. */
-    state(PROTOCOL_SLEEP_MINUTES, 90, 90 * 60000);
-    CHECK(strcmp(apollon_sleep_button_get_text(b), "90 min") == 0);
-    gtk_menu_button_popdown(mb);
+    (void)data;
+    GtkPopover *p = apollon_window_get_sleep_popover(win);
+    return p != NULL && gtk_widget_get_mapped(GTK_WIDGET(p));
+}
+
+static void test_floating(const char *name)
+{
+    CHECK(run_shortcut(GTK_WIDGET(win), "<Control>t"));
+    CHECK(spin_until(window_has_chooser, NULL, 5000));
+    ApollonSleepPopover *p = APOLLON_SLEEP_POPOVER(apollon_window_get_sleep_popover(win));
+    CHECK(gtk_widget_get_sensitive(child(p, "options")));
+    dump(GTK_WIDGET(win), name);
+    click(preset(p, "45"));
+    CHECK(sent_mode(PROTOCOL_SLEEP_MINUTES, 45));
     CHECK(spin_until(is_unmapped, p, 5000));
-    spin_for(50);
-    CHECK(GTK_WIDGET(gtk_menu_button_get_popover(mb)) == p);
-    dump(GTK_WIDGET(bar), "pasek-waski-ustawiony");
-    apollon_sleep_set_state(model, NULL);
-    CHECK(GTK_IS_POPOVER_MENU(gtk_menu_button_get_popover(mb)));
-    apollon_player_bar_set_compact(bar, FALSE);
-    CHECK(GTK_WIDGET(gtk_menu_button_get_popover(mb)) == p);
-    CHECK(tip_is(b, "Wyłącznik czasowy (Ctrl+T)"));
 out:
     return;
 }
@@ -373,17 +357,13 @@ static void test_mini(void)
     gtk_popover_popdown(apollon_mini_window_get_popover(mini));
     CHECK(spin_until(mini_has_nothing, NULL, 5000));
 
-    /* Ustawiony: księżyc w wierszu tytułu ma własne okienko; okno nie rośnie. */
-    state(PROTOCOL_SLEEP_MINUTES, 180, 180 * 60000);
-    ApollonSleepButton *b = apollon_mini_window_get_sleep_button(mini);
-    CHECK(spin_until(is_mapped, b, 5000));
-    spin_for(100);
-    CHECK(gtk_widget_get_width(GTK_WIDGET(mini)) == 380);
-    CHECK(gtk_widget_get_height(GTK_WIDGET(mini)) == 140);
+    /* Ustawiony: okienko pokazuje stan, w samym mini nic nie przybywa. */
+    state(PROTOCOL_SLEEP_MINUTES, 45, 28 * 60000);
     CHECK(run_shortcut(GTK_WIDGET(mini), "<Control>t"));
-    CHECK(spin_until(is_mapped, apollon_sleep_button_get_popover(b), 5000));
-    CHECK(apollon_mini_window_get_popover(mini) == NULL);
-    gtk_popover_popdown(GTK_POPOVER(apollon_sleep_button_get_popover(b)));
+    CHECK(spin_until(mini_has_chooser, NULL, 5000));
+    CHECK(gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(
+        preset(APOLLON_SLEEP_POPOVER(apollon_mini_window_get_popover(mini)), "45"))));
+    gtk_popover_popdown(apollon_mini_window_get_popover(mini));
     apollon_sleep_set_state(model, NULL);
 out:
     return;
@@ -496,18 +476,21 @@ int main(int argc, char **argv)
 
     ApollonPlayerBar *bar = apollon_window_get_player_bar(win);
     ApollonNowView *now = apollon_window_get_now_view(win);
-    ApollonSleepButton *const all[] = {apollon_player_bar_get_sleep_button(bar),
-                                       apollon_now_view_get_sleep_button(now),
-                                       apollon_mini_window_get_sleep_button(mini)};
+    ApollonSleepButton *button = apollon_now_view_get_sleep_button(now);
     const protocol_track t = {.uri = (char *)URI, .duration_ms = 50000, .codec = "flac"};
     apollon_player_bar_set_connected(bar, TRUE);
     gtk_window_present(GTK_WINDOW(win));
     gtk_window_present(GTK_WINDOW(mini));
     CHECK(spin_until(is_mapped, win, 10000) && spin_until(is_mapped, mini, 10000));
 
-    /* Nic nie jest bieżące: przycisku nie ma, Ctrl+T mówi dlaczego. */
+    /* Nic nie jest bieżące: okienko mówi dlaczego. */
     CHECK(run_shortcut(GTK_WIDGET(win), "<Control>t"));
-    CHECK(g_strcmp0(apollon_window_get_last_toast(win), "Najpierw włącz muzykę") == 0);
+    CHECK(spin_until(window_has_chooser, NULL, 5000));
+    ApollonSleepPopover *floating = APOLLON_SLEEP_POPOVER(apollon_window_get_sleep_popover(win));
+    CHECK(!gtk_widget_get_sensitive(child(floating, "options")));
+    CHECK(gtk_widget_get_visible(child(floating, "status_label")));
+    gtk_popover_popdown(GTK_POPOVER(floating));
+    CHECK(spin_until(is_unmapped, floating, 5000));
 
     apollon_player_bar_set_state(bar, PROTOCOL_STATE_PLAYING);
     apollon_player_bar_set_track(bar, &t, NULL);
@@ -517,11 +500,16 @@ int main(int argc, char **argv)
     apollon_mini_window_set_connected(mini, TRUE);
     apollon_mini_window_set_state(mini, PROTOCOL_STATE_PLAYING);
     apollon_mini_window_set_track(mini, &t);
-    CHECK(spin_until(is_mapped, all[0], 5000));
-
-    test_buttons(all, G_N_ELEMENTS(all));
+    apollon_sleep_set_playing(model, URI);
+    test_floating("okno-ctrl-t");
+    apollon_window_open_now_playing(win, FALSE);
+    CHECK(!failed && spin_until(is_mapped, button, 5000));
+    test_button(button);
+    apollon_window_show_sleep_button(win, FALSE);
+    apollon_sleep_set_playing(model, URI);
     if (!failed)
-        test_narrow(bar, all[0]);
+        test_floating("teraz-bez-przycisku");
+    apollon_window_show_sleep_button(win, TRUE);
     if (!failed)
         test_mini();
     if (!failed)

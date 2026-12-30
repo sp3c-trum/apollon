@@ -88,6 +88,10 @@ void gui_settings_load(const char *path, gui_settings *out)
         g_free(start);
         out->home_visits = get_name(kf, GROUP_HOME, "playlists");
         out->sleep_quit = g_key_file_get_boolean(kf, GROUP_SLEEP, "quit", NULL);
+        /* Brak albo śmieci: przycisk jest. */
+        char *button = get_name(kf, GROUP_SLEEP, "button");
+        out->sleep_button_off = g_strcmp0(button, "false") == 0;
+        g_free(button);
         out->albums_sort = get_name(kf, GROUP_ALBUMS, "sort");
         out->artists_sort = get_name(kf, GROUP_ARTISTS, "sort");
         out->tracks_sort = get_name(kf, GROUP_TRACKS, "sort");
@@ -158,6 +162,8 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_string(kf, GROUP_VIEW, "start", "last");
     if (s->sleep_quit)
         g_key_file_set_boolean(kf, GROUP_SLEEP, "quit", TRUE);
+    if (s->sleep_button_off)
+        g_key_file_set_boolean(kf, GROUP_SLEEP, "button", FALSE);
     if (s->home_visits != NULL)
         g_key_file_set_string(kf, GROUP_HOME, "playlists", s->home_visits);
     if (s->albums_sort != NULL)
@@ -234,6 +240,7 @@ int gui_settings_save_main(const char *path, const gui_settings *s)
     merged.animations = old.animations;
     merged.start_last = old.start_last; /* jw. */
     merged.sleep_quit = old.sleep_quit; /* jw. */
+    merged.sleep_button_off = old.sleep_button_off;
     const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&old);
     return rc;
@@ -294,6 +301,16 @@ int gui_settings_save_sleep_quit(const char *path, bool quit)
     gui_settings merged;
     gui_settings_load(path, &merged);
     merged.sleep_quit = quit;
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
+    return rc;
+}
+
+int gui_settings_save_sleep_button(const char *path, bool show)
+{
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    merged.sleep_button_off = !show;
     const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&merged);
     return rc;

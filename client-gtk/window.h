@@ -94,6 +94,10 @@ ApollonPlayerBar *apollon_window_get_player_bar(ApollonWindow *win);
  * w tym samym miejscu. Właściwość "now-open" (tylko odczyt, notify).
  */
 ApollonNowView *apollon_window_get_now_view(ApollonWindow *win);
+/* Przycisk wyłącznika czasowego w „Teraz odtwarzane” (Ustawienia; [sleep] button). */
+void apollon_window_show_sleep_button(ApollonWindow *win, gboolean show);
+/* Okienko Ctrl+T poza tym przyciskiem; NULL do pierwszego użycia (do testów). */
+GtkPopover *apollon_window_get_sleep_popover(ApollonWindow *win);
 void apollon_window_open_now_playing(ApollonWindow *win, gboolean queue);
 /* To samo od razu z tekstem utworu (przycisk „Tekst utworu” w pasku). */
 void apollon_window_open_lyrics(ApollonWindow *win);

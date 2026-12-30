@@ -171,11 +171,8 @@ struct _ApollonSleepButton {
     GtkWidget parent;
     ApollonSleep *model;
     gulong changed_id;
-    ApollonSleepButtonMode mode;
     GtkWidget *menu_button, *icon, *label;
     GtkWidget *chooser; /* ApollonSleepPopover */
-    GtkWidget *menu;    /* „…” z jedną pozycją (NARROW) */
-    guint open_id, swap_id;
 };
 
 G_DEFINE_FINAL_TYPE(ApollonSleepButton, apollon_sleep_button, GTK_TYPE_WIDGET)
@@ -183,22 +180,6 @@ G_DEFINE_FINAL_TYPE(ApollonSleepButton, apollon_sleep_button, GTK_TYPE_WIDGET)
 static gboolean is_active(ApollonSleepButton *b)
 {
     return b->model != NULL && apollon_sleep_get_mode(b->model) != PROTOCOL_SLEEP_NONE;
-}
-
-static gboolean shows_menu(ApollonSleepButton *b)
-{
-    return b->mode == APOLLON_SLEEP_BUTTON_NARROW && !is_active(b);
-}
-
-/* Otwartego okienka się nie podmienia: zrobi to jego "closed". */
-static void take_popover(ApollonSleepButton *b)
-{
-    GtkMenuButton *mb = GTK_MENU_BUTTON(b->menu_button);
-    GtkPopover *now = gtk_menu_button_get_popover(mb);
-    GtkWidget *want = shows_menu(b) ? b->menu : b->chooser;
-    if (GTK_WIDGET(now) == want || (now != NULL && gtk_widget_get_visible(GTK_WIDGET(now))))
-        return;
-    gtk_menu_button_set_popover(mb, want);
 }
 
 static void button_update(ApollonSleepButton *b)
@@ -220,51 +201,13 @@ static void button_update(ApollonSleepButton *b)
         gtk_widget_add_css_class(GTK_WIDGET(b), "active");
     else
         gtk_widget_remove_css_class(GTK_WIDGET(b), "active");
-    gtk_image_set_from_icon_name(
-        GTK_IMAGE(b->icon), shows_menu(b) ? "view-more-symbolic" : "weather-clear-night-symbolic");
 
     char *goal = sleep_logic_long(mode, left);
-    const char *name = goal != NULL    ? goal
-                       : shows_menu(b) ? _("Więcej")
-                                       : _("Wyłącznik czasowy (Ctrl+T)");
+    const char *name = goal != NULL ? goal : _("Wyłącznik czasowy (Ctrl+T)");
     gtk_widget_set_tooltip_text(b->menu_button, name);
     gtk_accessible_update_property(GTK_ACCESSIBLE(b->menu_button), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    name, -1);
     g_free(goal);
-    gtk_widget_set_visible(GTK_WIDGET(b), active || b->mode != APOLLON_SLEEP_BUTTON_ACTIVE_ONLY);
-    take_popover(b);
-}
-
-static gboolean swap_later(gpointer user)
-{
-    ApollonSleepButton *b = user;
-    b->swap_id = 0;
-    take_popover(b);
-    return G_SOURCE_REMOVE;
-}
-
-/* Akcja z menu idzie po "closed", więc podmiana dopiero w idle. */
-static void on_closed(ApollonSleepButton *b)
-{
-    if (b->swap_id == 0)
-        b->swap_id = g_idle_add(swap_later, b);
-}
-
-static gboolean open_later(gpointer user)
-{
-    ApollonSleepButton *b = user;
-    b->open_id = 0;
-    apollon_sleep_button_open(b);
-    return G_SOURCE_REMOVE;
-}
-
-static void on_menu_open(GtkWidget *widget, const char *action, GVariant *param)
-{
-    (void)action;
-    (void)param;
-    ApollonSleepButton *b = APOLLON_SLEEP_BUTTON(widget);
-    if (b->open_id == 0)
-        b->open_id = g_idle_add(open_later, b);
 }
 
 gboolean apollon_sleep_button_open(ApollonSleepButton *b)
@@ -272,23 +215,8 @@ gboolean apollon_sleep_button_open(ApollonSleepButton *b)
     g_return_val_if_fail(APOLLON_IS_SLEEP_BUTTON(b), FALSE);
     if (!gtk_widget_get_mapped(GTK_WIDGET(b)) || !gtk_widget_is_sensitive(GTK_WIDGET(b)))
         return FALSE;
-    g_clear_handle_id(&b->swap_id, g_source_remove);
-    GtkMenuButton *mb = GTK_MENU_BUTTON(b->menu_button);
-    if (GTK_WIDGET(gtk_menu_button_get_popover(mb)) != b->chooser) {
-        gtk_menu_button_popdown(mb);
-        gtk_menu_button_set_popover(mb, b->chooser);
-    }
-    gtk_menu_button_popup(mb);
+    gtk_menu_button_popup(GTK_MENU_BUTTON(b->menu_button));
     return TRUE;
-}
-
-void apollon_sleep_button_set_mode(ApollonSleepButton *b, ApollonSleepButtonMode mode)
-{
-    g_return_if_fail(APOLLON_IS_SLEEP_BUTTON(b));
-    if (b->mode == mode)
-        return;
-    b->mode = mode;
-    button_update(b);
 }
 
 void apollon_sleep_button_set_model(ApollonSleepButton *b, ApollonSleep *model)
@@ -338,19 +266,12 @@ static void button_unroot(GtkWidget *widget)
 static void apollon_sleep_button_dispose(GObject *object)
 {
     ApollonSleepButton *b = APOLLON_SLEEP_BUTTON(object);
-    g_clear_handle_id(&b->open_id, g_source_remove);
-    g_clear_handle_id(&b->swap_id, g_source_remove);
     if (b->model != NULL) {
         g_signal_handler_disconnect(b->model, b->changed_id);
         g_clear_object(&b->model);
     }
-    if (b->chooser != NULL)
-        g_signal_handlers_disconnect_by_data(b->chooser, b);
-    if (b->menu != NULL)
-        g_signal_handlers_disconnect_by_data(b->menu, b);
     g_clear_pointer(&b->menu_button, gtk_widget_unparent);
     g_clear_object(&b->chooser);
-    g_clear_object(&b->menu);
     G_OBJECT_CLASS(apollon_sleep_button_parent_class)->dispose(object);
 }
 
@@ -362,13 +283,12 @@ static void apollon_sleep_button_class_init(ApollonSleepButtonClass *klass)
     wc->unroot = button_unroot;
     gtk_widget_class_set_layout_manager_type(wc, GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(wc, "sleepbutton");
-    gtk_widget_class_install_action(wc, "sleep.open", NULL, on_menu_open);
 }
 
 static void apollon_sleep_button_init(ApollonSleepButton *b)
 {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    b->icon = gtk_image_new();
+    b->icon = gtk_image_new_from_icon_name("weather-clear-night-symbolic");
     b->label = gtk_label_new(NULL);
     gtk_widget_set_hexpand(b->icon, TRUE); /* bez napisu ikona na środku przycisku */
     gtk_box_append(GTK_BOX(box), b->icon);
@@ -379,11 +299,6 @@ static void apollon_sleep_button_init(ApollonSleepButton *b)
     gtk_widget_set_valign(GTK_WIDGET(b), GTK_ALIGN_CENTER);
 
     b->chooser = g_object_ref_sink(apollon_sleep_popover_new());
-    GMenu *menu = g_menu_new();
-    g_menu_append(menu, _("Wyłącznik czasowy…"), "sleep.open");
-    b->menu = g_object_ref_sink(gtk_popover_menu_new_from_model(G_MENU_MODEL(menu)));
-    g_object_unref(menu);
-    g_signal_connect_swapped(b->chooser, "closed", G_CALLBACK(on_closed), b);
-    g_signal_connect_swapped(b->menu, "closed", G_CALLBACK(on_closed), b);
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(b->menu_button), b->chooser);
     button_update(b);
 }

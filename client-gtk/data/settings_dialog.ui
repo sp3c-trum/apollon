@@ -264,6 +264,12 @@
           <object class="AdwPreferencesGroup">
             <property name="title" translatable="yes">Wyłącznik czasowy</property>
             <child>
+              <object class="AdwSwitchRow" id="sleep_button_row">
+                <property name="title" translatable="yes">Przycisk w „Teraz odtwarzane”</property>
+                <property name="subtitle" translatable="yes">Bez niego wyłącznik otwiera Ctrl+T.</property>
+              </object>
+            </child>
+            <child>
               <object class="AdwSwitchRow" id="sleep_quit_row">
                 <property name="title" translatable="yes">Po wyłączniku zamknij apollona</property>
                 <property name="subtitle" translatable="yes">Gdy wyłącznik zatrzyma muzykę, apollon się zakończy.</property>

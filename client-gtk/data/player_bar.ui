@@ -261,15 +261,6 @@
                       <class name="side-zone"/>
                     </style>
                     <child>
-                      <object class="GtkLabel" id="format_badge">
-                        <property name="valign">center</property>
-                        <property name="visible">False</property>
-                        <style>
-                          <class name="format-badge"/>
-                        </style>
-                      </object>
-                    </child>
-                    <child>
                       <object class="GtkButton" id="mute_button">
                         <property name="icon-name">audio-volume-high-symbolic</property>
                         <property name="tooltip-text" translatable="yes">Wycisz</property>
@@ -329,10 +320,6 @@
                           <class name="icon-button"/>
                         </style>
                       </object>
-                    </child>
-                    <!-- Wyłącznik czasowy (Ctrl+T); w wąskim oknie „…”. -->
-                    <child>
-                      <object class="ApollonSleepButton" id="sleep_button"/>
                     </child>
                     <!-- Panel kolejki okna. -->
                     <child>

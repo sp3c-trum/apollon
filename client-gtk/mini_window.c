@@ -19,7 +19,6 @@ struct _ApollonMiniWindow {
     GtkImage *cover_image, *cover_placeholder;
     GtkLabel *title_label, *artist_label, *time_label;
     ApollonHeartButton *heart;
-    ApollonSleepButton *sleep_button;
     GtkWidget *popover; /* menu albo okienko wyłącznika, dziecko okna */
     guint popover_id;
     GSimpleAction *stop_after; /* w grupie akcji okna */
@@ -291,8 +290,6 @@ static void show_popover(ApollonMiniWindow *self, GtkWidget *popover, double x, 
 
 static void open_sleep(ApollonMiniWindow *self)
 {
-    if (apollon_sleep_button_open(self->sleep_button))
-        return;
     GtkWidget *popover = apollon_sleep_popover_new();
     apollon_sleep_popover_set_model(APOLLON_SLEEP_POPOVER(popover),
                                     apollon_sleep_find(GTK_WIDGET(self)));
@@ -373,7 +370,6 @@ static void install_menu(ApollonMiniWindow *self)
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
     g_signal_connect(click, "pressed", G_CALLBACK(on_secondary), self);
     gtk_widget_add_controller(GTK_WIDGET(self), GTK_EVENT_CONTROLLER(click));
-    apollon_sleep_button_set_mode(self->sleep_button, APOLLON_SLEEP_BUTTON_ACTIVE_ONLY);
 }
 
 /* ---- skróty ----------------------------------------------------------------- */
@@ -583,11 +579,6 @@ void apollon_mini_window_set_main_visible(ApollonMiniWindow *win, gboolean visib
                                    text, -1);
 }
 
-ApollonSleepButton *apollon_mini_window_get_sleep_button(ApollonMiniWindow *win)
-{
-    return win->sleep_button;
-}
-
 GtkPopover *apollon_mini_window_get_popover(ApollonMiniWindow *win)
 {
     return win->popover != NULL ? GTK_POPOVER(win->popover) : NULL;
@@ -724,7 +715,6 @@ static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
                      G_TYPE_NONE, 1, G_TYPE_INT);
 
     g_type_ensure(APOLLON_TYPE_HEART_BUTTON);
-    g_type_ensure(APOLLON_TYPE_SLEEP_BUTTON);
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/mini_window.ui");
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, glow_overlay);
@@ -734,7 +724,6 @@ static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, cover_placeholder);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, title_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, heart);
-    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, sleep_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, artist_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, time_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, prev_button);

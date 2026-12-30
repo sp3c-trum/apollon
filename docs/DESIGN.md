@@ -175,20 +175,19 @@ liczbowe), mają `font-feature-settings: "tnum"`.
   bez karty skanu i bez zmiany wysokości stopki.
 - Pasek odtwarzania w trzech strefach: lewa (okładka 56 px z poświatą w akcencie, tytuł,
   „wykonawca · album”, klik → widok albumu), środek (losowo, poprzedni, play/pauza,
-  następny, powtarzaj; pod spodem czas, suwak, czas całkowity), prawa (plakietka formatu,
-  głośność, przyciski „Miniodtwarzacz”, „Tekst utworu”, wyłącznik czasowy i kolejka).
+  następny, powtarzaj; pod spodem czas, suwak, czas całkowity), prawa (głośność,
+  przyciski „Miniodtwarzacz”, „Tekst utworu” i kolejka). Formatu pliku pasek nie pokazuje.
 - Panel kolejki (M6.5) po prawej, 340 px, przełączany przyciskiem kolejki w pasku
   i Ctrl+Q (wyjście z aplikacji: Ctrl+Shift+Q); stan w gui.ini. Opis w §7.
 - Punkty przełamania (`AdwBreakpoint`): poniżej 1180 px panel kolejki jest nakładką
   nad treścią (240 + 340 + treść ≥ 600 px); poniżej 900 px panel boczny chowa się
   (przycisk w nagłówku go wysuwa); poniżej 640 px pasek ukrywa losowo/powtarzaj,
-  plakietkę, „Tekst utworu” i suwak głośności, a wyłącznik czasowy zmienia się w „…”
-  z pozycją „Wyłącznik czasowy…” (gdy jest ustawiony, zostaje księżyc z czasem).
+  „Tekst utworu” i suwak głośności.
 
 ### Wyłącznik czasowy (bez makiety, M12.4)
 
 ```
- pasek:  … [mini] [tekst] [☾ 28 min] [kolejka]
+ „Teraz odtwarzane”:  … ♡ [☾ 28 min] 🔊 ───●──
 
  ┌ Wyłącznik czasowy ───────────────────┐
  │ Muzyka zatrzyma się za 28 minut      │  ← tylko ustawiony
@@ -201,13 +200,14 @@ liczbowe), mają `font-feature-settings: "tnum"`.
  └──────────────────────────────────────┘
 ```
 
-Jeden przycisk (`ApollonSleepButton`) w pasku, w „Teraz odtwarzane” (za sercem, w rozmiarze
-ikony głośności) i w mini. Bez wyłącznika to zwykła ikona księżyca. Ustawiony: ikona
+Przycisk (`ApollonSleepButton`) jest tylko w „Teraz odtwarzane”, za sercem, w rozmiarze
+ikony głośności; Ustawienia → Odtwarzanie → „Przycisk w „Teraz odtwarzane”” go chowa
+(domyślnie widoczny; gui.ini `[sleep] button`). Bez wyłącznika to zwykła ikona księżyca. Ustawiony: ikona
 w akcencie, a przy minutach obok liczba — pełne minuty w górę („28 min”), w ostatniej
 minucie sekundy („45 s”). Przy utworze, albumie i kolejce liczby nie ma; cel mówi
 podpowiedź. Zaznaczenie w okienku pochodzi z demona, wybór zamyka okienko. Gdy nic nie
 gra, opcje są nieaktywne z napisem „Najpierw włącz muzykę”. Ctrl+T otwiera okienko w obu
-oknach. Menu grającego utworu ma „Zatrzymaj po bieżącym” albo „Nie zatrzymuj po bieżącym”.
+oknach: przy przycisku, a gdy go nie ma, nad paskiem odtwarzania albo na środku mini. Menu grającego utworu ma „Zatrzymaj po bieżącym” albo „Nie zatrzymuj po bieżącym”.
 
 Ustawienia → Odtwarzanie → „Po wyłączniku zamknij apollona” (domyślnie nie; gui.ini
 `[sleep] quit`). Bez tego, gdy żadne okno nie ma fokusu, powiadomienie „Wyłącznik zatrzymał
@@ -591,7 +591,7 @@ Od M8.5 rząd przycisków ma pięć pozycji (czego makieta nie pokazuje): losowo
 play, następny, powtarzaj — przełączniki 36 px po bokach, rozmiar okna bez zmian.
 
 Od M12.4 prawy klik albo Shift+F10 otwiera menu: „Wyłącznik czasowy…” i „Zatrzymaj po
-bieżącym”. Ustawiony wyłącznik pokazuje przed sercem mały księżyc z czasem.
+bieżącym”. Stan wyłącznika widać w okienku.
 
 ### Powiadomienie o zmianie utworu (M5)
 Toast systemu: tytuł, w drugiej linii „wykonawca · album” (jak podtytuł paska), okładka

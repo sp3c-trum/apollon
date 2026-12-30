@@ -3,7 +3,7 @@
  * poświaty w prawdziwym oknie GTK:
  *  - strony: offline (wyszarzony, przyciski nieaktywne), empty, playing;
  *    tytuł i podtytuł z biblioteki, z nazwy pliku dla uri spoza niej,
- *    plakietka formatu, czasy, nieznana długość;
+ *    czasy, nieznana długość;
  *  - suwak pozycji: position w trakcie przeciągania nie rusza suwaka, po
  *    puszczeniu jeden seek, stare position po seek nie cofa suwaka; seek
  *    z klawiatury ograniczony, ostatnia wartość wysłana;
@@ -378,8 +378,6 @@ static void test_bar(ApollonLibrary *lib, cover_cache *covers)
     CHECK(g_strcmp0(page_of(bar), "playing") == 0);
     CHECK(strcmp(label_of(bar, "title_label"), "Sygnał") == 0);
     CHECK(strcmp(label_of(bar, "subtitle_label"), "Ania · Pole") == 0);
-    CHECK(strcmp(label_of(bar, "format_badge"), "FLAC 24/96") == 0);
-    CHECK(gtk_widget_get_visible(GTK_WIDGET(bar_child(bar, "format_badge"))));
     CHECK(strcmp(gtk_button_get_icon_name(GTK_BUTTON(bar_child(bar, "play_button"))),
                  "media-playback-pause-symbolic") == 0);
     apollon_player_bar_set_state(bar, PROTOCOL_STATE_PAUSED);
@@ -476,19 +474,16 @@ static void test_bar(ApollonLibrary *lib, cover_cache *covers)
     CHECK(strcmp(label_of(bar, "title_label"), "Żółw") == 0);
     CHECK(!gtk_widget_get_visible(GTK_WIDGET(bar_child(bar, "subtitle_label"))));
     CHECK(!gtk_widget_has_css_class(now, "clickable"));
-    CHECK(strcmp(label_of(bar, "format_badge"), "MP3") == 0);
     /* Nieznana długość: suwak nieaktywny, „–:––”. */
     CHECK(strcmp(label_of(bar, "duration_label"), "–:––") == 0);
     CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(bar_child(bar, "progress_scale"))));
 
-    /* Wąskie okno: bez losowo/powtarzaj, plakietki i suwaka głośności. */
+    /* Wąskie okno: bez losowo/powtarzaj i suwaka głośności. */
     apollon_player_bar_set_compact(bar, TRUE);
     CHECK(!gtk_widget_get_visible(GTK_WIDGET(bar_child(bar, "shuffle_button"))));
     CHECK(!gtk_widget_get_visible(GTK_WIDGET(bar_child(bar, "repeat_button"))));
-    CHECK(!gtk_widget_get_visible(GTK_WIDGET(bar_child(bar, "format_badge"))));
     CHECK(!gtk_widget_get_visible(GTK_WIDGET(bar_child(bar, "volume_scale"))));
     apollon_player_bar_set_compact(bar, FALSE);
-    CHECK(gtk_widget_get_visible(GTK_WIDGET(bar_child(bar, "format_badge"))));
 
     /* Zerwane połączenie. */
     apollon_player_bar_set_connected(bar, FALSE);

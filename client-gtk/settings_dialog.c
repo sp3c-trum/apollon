@@ -31,7 +31,7 @@ struct _ApollonSettingsDialog {
     AdwPreferencesGroup *device_group, *queue_group;
     AdwComboRow *device_row, *prev_row;
     AdwSwitchRow *restore_row;
-    AdwSwitchRow *sleep_quit_row;
+    AdwSwitchRow *sleep_button_row, *sleep_quit_row;
     AdwPreferencesGroup *lyrics_group;
     AdwSwitchRow *lyrics_row;
     AdwSwitchRow *save_lrc_row;
@@ -84,6 +84,7 @@ enum {
     SIGNAL_CANCEL_SCAN,
     SIGNAL_FOLDERS_CHANGED,
     SIGNAL_NOTIFICATIONS_CHANGED,
+    SIGNAL_SLEEP_BUTTON_CHANGED,
     SIGNAL_NOTIFICATION_SAMPLE,
     N_SIGNALS
 };
@@ -290,6 +291,16 @@ static void on_start_changed(ApollonSettingsDialog *d)
     if (gui_settings_save_start(d->settings_path, adw_combo_row_get_selected(d->start_row) == 1) !=
         0)
         apollon_settings_dialog_toast(d, _("Nie udało się zapisać ustawień"));
+}
+
+static void on_sleep_button_changed(ApollonSettingsDialog *d)
+{
+    if (d->updating)
+        return;
+    const gboolean show = adw_switch_row_get_active(d->sleep_button_row);
+    if (gui_settings_save_sleep_button(d->settings_path, show) != 0)
+        apollon_settings_dialog_toast(d, _("Nie udało się zapisać ustawień"));
+    g_signal_emit(d, signals[SIGNAL_SLEEP_BUTTON_CHANGED], 0, show);
 }
 
 static void on_sleep_quit_changed(ApollonSettingsDialog *d)
@@ -922,6 +933,9 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     signals[SIGNAL_NOTIFICATIONS_CHANGED] =
         g_signal_new("notifications-changed", APOLLON_TYPE_SETTINGS_DIALOG, G_SIGNAL_RUN_LAST, 0,
                      NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
+    signals[SIGNAL_SLEEP_BUTTON_CHANGED] =
+        g_signal_new("sleep-button-changed", APOLLON_TYPE_SETTINGS_DIALOG, G_SIGNAL_RUN_LAST, 0,
+                     NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
 
     g_type_ensure(APOLLON_TYPE_SCAN_CARD);
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
@@ -943,6 +957,7 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, device_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, prev_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, restore_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, sleep_button_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, sleep_quit_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, lyrics_group);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, lyrics_row);
@@ -984,6 +999,7 @@ static void apollon_settings_dialog_init(ApollonSettingsDialog *d)
         {d->device_row, "notify::selected", G_CALLBACK(on_device_changed)},
         {d->prev_row, "notify::selected", G_CALLBACK(on_prev_changed)},
         {d->restore_row, "notify::active", G_CALLBACK(on_restore_changed)},
+        {d->sleep_button_row, "notify::active", G_CALLBACK(on_sleep_button_changed)},
         {d->sleep_quit_row, "notify::active", G_CALLBACK(on_sleep_quit_changed)},
         {d->lyrics_row, "notify::active", G_CALLBACK(on_lyrics_changed)},
         {d->save_lrc_row, "notify::active", G_CALLBACK(on_save_lrc_changed)},
@@ -1020,6 +1036,7 @@ ApollonSettingsDialog *apollon_settings_dialog_new(const settings_dialog_deps *d
     adw_combo_row_set_selected(d->animations_row, (guint)s.animations);
     adw_combo_row_set_selected(d->start_row, s.start_last ? 1 : 0);
     adw_switch_row_set_active(d->notifications_row, !s.notifications_off);
+    adw_switch_row_set_active(d->sleep_button_row, !s.sleep_button_off);
     adw_switch_row_set_active(d->sleep_quit_row, s.sleep_quit);
     d->updating = FALSE;
     gui_settings_clear(&s);

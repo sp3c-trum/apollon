@@ -83,7 +83,8 @@ struct _ApollonWindow {
     gui_sender sender;
     /* Menu utworu i albumu (context_menu → grupa akcji "track"). */
     ApollonTrackActions *track_actions;
-    char *last_toast; /* do testów */
+    GtkWidget *sleep_popover; /* Ctrl+T poza „Teraz odtwarzane”; NULL do pierwszego użycia */
+    char *last_toast;         /* do testów */
     GtkButton *import_playlist_button;
     guint imports_pending; /* importy M3U w toku (odczyt albo wysyłka) */
 
@@ -161,6 +162,7 @@ static void load_settings(ApollonWindow *win)
     adw_overlay_split_view_set_show_sidebar(win->queue_split, s.queue_panel);
     if (s.now_panel != NULL)
         apollon_now_view_set_panel(win->now_view, apollon_now_panel_from_name(s.now_panel), TRUE);
+    apollon_window_show_sleep_button(win, !s.sleep_button_off);
     apollon_home_load_visits(win->home, s.home_visits);
     /* Bez [view] start = last zostaje pierwszy wiersz panelu: „Start”. */
     if (s.start_last && s.view != NULL)
@@ -1577,6 +1579,18 @@ ApollonNowView *apollon_window_get_now_view(ApollonWindow *win)
     return win->now_view;
 }
 
+void apollon_window_show_sleep_button(ApollonWindow *win, gboolean show)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    gtk_widget_set_visible(GTK_WIDGET(apollon_now_view_get_sleep_button(win->now_view)), show);
+}
+
+GtkPopover *apollon_window_get_sleep_popover(ApollonWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
+    return win->sleep_popover != NULL ? GTK_POPOVER(win->sleep_popover) : NULL;
+}
+
 static void on_bar_open_now(ApollonPlayerBar *bar, gboolean queue, gpointer user)
 {
     (void)bar;
@@ -1696,7 +1710,25 @@ static gboolean shortcut_like(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE;
 }
 
-/* Bez grającego albo wstrzymanego utworu przycisku nie ma, więc zostaje napis dlaczego. */
+/* Wyłącznik poza przyciskiem: okienko nad dolnym brzegiem okna. */
+static void open_sleep_popover(ApollonWindow *win)
+{
+    GtkWidget *self = GTK_WIDGET(win);
+    if (win->sleep_popover == NULL) {
+        win->sleep_popover = apollon_sleep_popover_new();
+        gtk_popover_set_position(GTK_POPOVER(win->sleep_popover), GTK_POS_TOP);
+        gtk_popover_set_has_arrow(GTK_POPOVER(win->sleep_popover), FALSE);
+        gtk_widget_set_parent(win->sleep_popover, self);
+    }
+    apollon_sleep_popover_set_model(APOLLON_SLEEP_POPOVER(win->sleep_popover),
+                                    apollon_sleep_find(self));
+    const int bar = win->now_open ? 0 : gtk_widget_get_height(GTK_WIDGET(win->player_bar));
+    const GdkRectangle at = {gtk_widget_get_width(self) / 2, gtk_widget_get_height(self) - bar, 1,
+                             1};
+    gtk_popover_set_pointing_to(GTK_POPOVER(win->sleep_popover), &at);
+    gtk_popover_popup(GTK_POPOVER(win->sleep_popover));
+}
+
 static gboolean shortcut_sleep(GtkWidget *widget, GVariant *args, gpointer user)
 {
     (void)args;
@@ -1704,11 +1736,9 @@ static gboolean shortcut_sleep(GtkWidget *widget, GVariant *args, gpointer user)
     ApollonWindow *win = APOLLON_WINDOW(widget);
     if (dialog_open(win))
         return FALSE;
-    ApollonSleepButton *button = win->now_open
-                                     ? apollon_now_view_get_sleep_button(win->now_view)
-                                     : apollon_player_bar_get_sleep_button(win->player_bar);
-    if (!apollon_sleep_button_open(button))
-        apollon_window_toast(win, _("Najpierw włącz muzykę"));
+    if (!win->now_open ||
+        !apollon_sleep_button_open(apollon_now_view_get_sleep_button(win->now_view)))
+        open_sleep_popover(win);
     return TRUE;
 }
 
@@ -1847,6 +1877,7 @@ static void apollon_window_dispose(GObject *object)
         apollon_track_actions_detach(win->track_actions);
         g_clear_object(&win->track_actions);
     }
+    g_clear_pointer(&win->sleep_popover, gtk_widget_unparent);
     release_queue(win);
     if (win->search != NULL)
         g_signal_handlers_disconnect_by_data(win->search, win);
