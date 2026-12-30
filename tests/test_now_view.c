@@ -3,9 +3,7 @@
  *  - otwarcie z okładki paska (strona "now", mocniejsza poświata), bez
  *    utworu nic; Esc, „Zwiń” i Ctrl+F zwijają; strona albumu w Albumach
  *    zostaje na stosie; track NULL zwija sam;
- *  - etykiety: tytuł, nagłówek z albumem, „UTWÓR 1 Z 2 · PŁYTA 1” (album
- *    wielopłytowy, liczba z bazy), „UTWÓR 1 Z 1”, plakietki z ReplayGain
- *    z bazy, czas pozostały „−2:24”;
+ *  - etykiety: tytuł, nagłówek z albumem, plakietki z ReplayGain, czas pozostały „−2:24”;
  *  - kolejka: DALEJ jako wycinek od queue_index + 1, nagłówek „DALEJ · N”,
  *    activate wiersza → play-index z indeksem w całej kolejce;
  *  - odświeżenie kolejki (queue_add albumu) przy przewiniętej liście:
@@ -249,17 +247,6 @@ static bool is_closed(ApollonWindow *win)
            !apollon_glow_get_strong(glow_of(win));
 }
 
-typedef struct {
-    ApollonNowView *view;
-    guint want;
-} reads_req;
-
-static bool detail_read(void *data)
-{
-    reads_req *r = data;
-    return apollon_now_view_get_detail_reads(r->view) >= r->want;
-}
-
 static GtkShortcutAction *shortcut_action(GtkWidget *win, const char *trigger)
 {
     GtkShortcutAction *action = NULL;
@@ -497,13 +484,12 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     apollon_now_view_set_modes(view, FALSE, PROTOCOL_REPEAT_OFF);
     CHECK(!gtk_toggle_button_get_active(shuffle) && !gtk_toggle_button_get_active(repeat));
 
-    /* Etykiety: album dwupłytowy, liczba utworów płyty z bazy, ReplayGain od demona. */
-    reads_req r1 = {view, 1};
-    CHECK(spin_until(detail_read, &r1, 10000));
+    /* Etykiety; ReplayGain od demona. Serce stoi w rzędzie głośności. */
+    CHECK(gtk_widget_get_parent(child(win, "heart")) ==
+          gtk_widget_get_parent(child(win, "mute_button")));
     CHECK(strcmp(text_of(win, "title_label"), "Sygnał") == 0);
     CHECK(strstr(gtk_label_get_label(GTK_LABEL(child(win, "header_label"))),
                  "z albumu <b>Pole</b>") != NULL);
-    CHECK(strcmp(text_of(win, "position_label"), "UTWÓR 1 Z 2 · PŁYTA 1") == 0);
     CHECK(strcmp(text_of(win, "codec_badge"), "FLAC") == 0);
     CHECK(strcmp(text_of(win, "format_badge"), "24 bit / 96 kHz") == 0);
     CHECK(strcmp(text_of(win, "channels_badge"), "Stereo") == 0);
@@ -523,11 +509,8 @@ static void test_view(ApollonLibrary *lib, cover_cache *covers, ApollonNowPlayin
     CHECK(strcmp(text_of(win, "time_label"), "2:14") == 0);
     CHECK(strcmp(text_of(win, "duration_label"), "−2:24") == 0);
 
-    /* Album jednopłytowy: liczba od razu, bez płyty; bez ReplayGain. */
+    /* Następny utwór bez ReplayGain. */
     play(&c, "b1");
-    CHECK(strcmp(text_of(win, "position_label"), "UTWÓR 1 Z 1") == 0);
-    reads_req r2 = {view, 2};
-    CHECK(spin_until(detail_read, &r2, 10000));
     CHECK(!shown(win, "rg_badge"));
     CHECK(strcmp(text_of(win, "title_label"), "Las") == 0);
 

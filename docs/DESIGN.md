@@ -218,8 +218,8 @@ przechodzi Tabem główne ekrany w trzech motywach i szuka pierścienia w piksel
 Jeden przycisk wszędzie. W wierszach (album, Utwory, playlista, kolejka, wyniki) stoi przed
 „…” i pokazuje się jak „…”: przy najechaniu na wiersz i na zaznaczonym wierszu, a polubiony
 zawsze. Miejsce zajmuje stale, więc nic się nie przesuwa; nie bierze fokusu (klawiatura ma
-menu i Ctrl+L). W pasku stoi za tytułem, w „Teraz odtwarzane” i w miniodtwarzaczu przy
-tytule, z fokusem; bez utworu albo bez połączenia nieaktywny.
+menu i Ctrl+L). W pasku stoi za tytułem, w miniodtwarzaczu przy tytule, a w „Teraz
+odtwarzane” przed głośnością i w tym samym rozmiarze co jej ikona; tam bierze fokus; bez utworu albo bez połączenia nieaktywny.
 Zmienia się od razu po kliknięciu, a błąd demona go cofa (toast z treścią błędu). Kliknięcie
 i Ctrl+L nie pokazują toastu, menu i upuszczenie pokazują. Dla czytnika ekranu to
 przełącznik: stan „wciśnięty” i nazwa „Dodaj do Polubionych” / „Usuń z Polubionych”,
@@ -355,9 +355,9 @@ Pełny widok bez panelu bocznego i bez paska odtwarzania (sterowanie jest w śro
 Tło: mocniejsza poświata (krycie 30–35%) + `scrim_view`, nad nimi rozmyta okładka
 (M7, §8) z własnym `scrim_view`. U góry: „˅ Zwiń”, napis „Teraz odtwarzane ·
 z albumu X”, przełącznik panelu Kolejka/Tekst. Środek: okładka 400 px (miniatura 1024 px,
-promień 18, duży cień), obok etykieta „UTWÓR 4 Z 8 · PŁYTA 1”, tytuł `.display`, „Wykonawca ·
+promień 18, duży cień), obok tytuł `.display`, „Wykonawca ·
 Album · rok” (linki), plakietki (FLAC, 24 bit / 96 kHz, Stereo, ReplayGain), duży suwak
-z gałką, czasy (pozostały czas ze znakiem minus), przyciski (play 68 px), głośność.
+z gałką, czasy (pozostały czas ze znakiem minus), przyciski (play 68 px), serce i głośność.
 Po prawej panel kolejki 300 px na półprzezroczystym tle: „TERAZ” (wiersz w `accent_tint`)
 i „DALEJ · N UTWORÓW”.
 Plakietka ReplayGain pokazuje wzmocnienie zastosowane przez demona, po ograniczeniu

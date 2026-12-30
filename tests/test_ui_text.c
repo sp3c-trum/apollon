@@ -238,15 +238,6 @@ int main(int argc, char **argv)
     expect(ui_text_remaining(134000, 278000), "−2:24", "pozostało");
     expect(ui_text_remaining(300000, 278000), "−0:00", "pozostało");
     expect(ui_text_remaining(5000, -1), "–:––", "pozostało bez długości");
-    expect(ui_text_track_position(4, 8, 1, false), "UTWÓR 4 Z 8", "pozycja utworu");
-    expect(ui_text_track_position(4, 8, 2, true), "UTWÓR 4 Z 8 · PŁYTA 2", "pozycja utworu");
-    expect(ui_text_track_position(4, 0, 0, false), "UTWÓR 4", "pozycja utworu");
-    char *none = ui_text_track_position(0, 8, 1, true);
-    if (none != NULL) {
-        fprintf(stderr, "pozycja utworu bez numeru: %s\n", none);
-        failed = 1;
-    }
-    g_free(none);
     expect(ui_text_sample_format(24, 96000, 0), "24 bit / 96 kHz", "próbkowanie");
     expect(ui_text_sample_format(16, 44100, 900), "16 bit / 44,1 kHz", "próbkowanie");
     expect(ui_text_sample_format(0, 44100, 320), "320 kbps / 44,1 kHz", "próbkowanie");

@@ -445,7 +445,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   w main_stack okna (biblioteka z paskiem to "library", nie jest niszczona).
   Przyciski i suwaki paska i widoku to ApollonPlaybackControls
   (playback_controls.c) — poprawki sterowania tylko tam. Okładka 1024 px
-  i szczegóły z bazy (library_query_track_detail) dopiero przy pokazaniu;
+  dopiero przy pokazaniu;
   kolejkę pobiera app.c przez queue_fetch.c (jedno queue_list naraz, tylko
   przy otwartym widoku). DALEJ to własny model ApollonQueueTail, nie
   GtkSliceListModel: set_offset slice'a zgłasza items_changed całości

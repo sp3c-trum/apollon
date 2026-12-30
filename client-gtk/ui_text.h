@@ -173,13 +173,6 @@ char *ui_text_export_done(int64_t n, const char *file);
 char *ui_text_disc(int disc);
 
 /*
- * Etykieta w „Teraz odtwarzane”, wersalikami: "UTWÓR 4 Z 8", przy albumie
- * wielopłytowym "UTWÓR 4 Z 8 · PŁYTA 1"; bez liczby utworów "UTWÓR 4".
- * track_no <= 0 → NULL. g_free().
- */
-char *ui_text_track_position(int track_no, int64_t of, int disc_no, bool multi_disc);
-
-/*
  * Plakietka próbkowania: "24 bit / 96 kHz", "44,1 kHz" (bez głębi), przy
  * kodeku stratnym z bitrate "320 kbps / 44,1 kHz". Bez częstotliwości NULL.
  * g_free().

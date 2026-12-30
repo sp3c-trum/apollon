@@ -92,8 +92,6 @@ ApollonQueuePanel *apollon_now_view_get_queue_panel(ApollonNowView *view);
 /* Do testów. */
 GtkWidget *apollon_now_view_get_cover(ApollonNowView *view);
 GtkWidget *apollon_now_view_get_child(ApollonNowView *view, const char *name);
-/* Liczba zakończonych odczytów szczegółów z bazy (utwory płyty). */
-guint apollon_now_view_get_detail_reads(ApollonNowView *view);
 
 G_END_DECLS
 

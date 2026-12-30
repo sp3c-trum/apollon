@@ -586,27 +586,6 @@ static char *upper_free(char *text)
     return upper;
 }
 
-char *ui_text_track_position(int track_no, int64_t of, int disc_no, bool multi_disc)
-{
-    if (track_no <= 0)
-        return NULL;
-    char *text;
-    if (of >= track_no)
-        /* Translators: „Teraz odtwarzane”, wersalikami: "UTWÓR 4 Z 8". */
-        text = g_strdup_printf(_("Utwór %d z %d"), track_no, count_of(of));
-    else
-        /* Translators: „Teraz odtwarzane” bez liczby utworów, wersalikami: "UTWÓR 4". */
-        text = g_strdup_printf(_("Utwór %d"), track_no);
-    if (multi_disc) {
-        char *disc = g_strdup_printf(_("Płyta %d"), disc_no > 0 ? disc_no : 1);
-        char *both = g_strdup_printf("%s · %s", text, disc);
-        g_free(disc);
-        g_free(text);
-        text = both;
-    }
-    return upper_free(text);
-}
-
 /* Liczba z jednym miejscem po przecinku (polski zapis), bez zbędnego ",0" gdy `trim`. */
 static char *decimal(double value, gboolean trim)
 {

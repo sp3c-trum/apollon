@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 02:22+0100\n"
+"POT-Creation-Date: 2026-12-30 03:05+0100\n"
 "Language: pl\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -136,11 +136,11 @@ msgstr "Więcej"
 #
 #
 #
-#: client-gtk/heart_button.c:39 client-gtk/track_actions.c:632
+#: client-gtk/heart_button.c:40 client-gtk/track_actions.c:632
 msgid "Usuń z Polubionych"
 msgstr "Usuń z Polubionych"
 
-#: client-gtk/heart_button.c:39 client-gtk/track_actions.c:630
+#: client-gtk/heart_button.c:40 client-gtk/track_actions.c:630
 msgid "Dodaj do Polubionych"
 msgstr "Dodaj do Polubionych"
 
@@ -223,7 +223,7 @@ msgid "Wstrzymaj (spacja)"
 msgstr "Wstrzymaj (spacja)"
 
 #: client-gtk/playback_controls.c:82 client-gtk/data/mini_window.ui:153
-#: client-gtk/data/now_view.ui:340 client-gtk/data/player_bar.ui:172
+#: client-gtk/data/now_view.ui:320 client-gtk/data/player_bar.ui:172
 msgid "Odtwórz (spacja)"
 msgstr "Odtwórz (spacja)"
 
@@ -234,7 +234,7 @@ msgstr "Wstrzymaj"
 #. klawiatura: Enter na wierszu
 #: client-gtk/playback_controls.c:85 client-gtk/track_row.c:254
 #: client-gtk/track_thumb.c:192 client-gtk/data/album_view.ui:178
-#: client-gtk/data/mini_window.ui:156 client-gtk/data/now_view.ui:343
+#: client-gtk/data/mini_window.ui:156 client-gtk/data/now_view.ui:323
 #: client-gtk/data/player_bar.ui:175 client-gtk/data/playlist_view.ui:213
 #: client-gtk/data/search_view.ui:123
 msgid "Odtwórz"
@@ -245,8 +245,8 @@ msgid "Losowo: włączone"
 msgstr "Losowo: włączone"
 
 #: client-gtk/playback_controls.c:102 client-gtk/data/mini_window.ui:128
-#: client-gtk/data/mini_window.ui:130 client-gtk/data/now_view.ui:315
-#: client-gtk/data/now_view.ui:317 client-gtk/data/player_bar.ui:147
+#: client-gtk/data/mini_window.ui:130 client-gtk/data/now_view.ui:295
+#: client-gtk/data/now_view.ui:297 client-gtk/data/player_bar.ui:147
 #: client-gtk/data/player_bar.ui:149
 msgid "Losowo: wyłączone"
 msgstr "Losowo: wyłączone"
@@ -260,14 +260,14 @@ msgid "Powtarzaj: wszystko"
 msgstr "Powtarzaj: wszystko"
 
 #: client-gtk/playback_controls.c:110 client-gtk/data/mini_window.ui:181
-#: client-gtk/data/mini_window.ui:183 client-gtk/data/now_view.ui:368
-#: client-gtk/data/now_view.ui:370 client-gtk/data/player_bar.ui:199
+#: client-gtk/data/mini_window.ui:183 client-gtk/data/now_view.ui:348
+#: client-gtk/data/now_view.ui:350 client-gtk/data/player_bar.ui:199
 #: client-gtk/data/player_bar.ui:201
 msgid "Powtarzaj: wyłączone"
 msgstr "Powtarzaj: wyłączone"
 
-#: client-gtk/playback_controls.c:120 client-gtk/data/now_view.ui:388
-#: client-gtk/data/now_view.ui:391 client-gtk/data/player_bar.ui:275
+#: client-gtk/playback_controls.c:120 client-gtk/data/now_view.ui:371
+#: client-gtk/data/now_view.ui:374 client-gtk/data/player_bar.ui:275
 #: client-gtk/data/player_bar.ui:278
 msgid "Wycisz"
 msgstr "Wycisz"
@@ -281,8 +281,8 @@ msgstr "Przywróć dźwięk"
 msgid "Nowa playlista %d"
 msgstr "Nowa playlista %d"
 
-#: client-gtk/playlist_model.c:581 client-gtk/playlist_view.c:134
-#: client-gtk/playlist_view.c:288 client-gtk/playlist_view.c:297
+#: client-gtk/playlist_model.c:581 client-gtk/playlist_view.c:135
+#: client-gtk/playlist_view.c:309 client-gtk/playlist_view.c:318
 #: client-gtk/search_model.c:116
 msgid "Polubione"
 msgstr "Polubione"
@@ -315,91 +315,91 @@ msgstr "Poza biblioteką: %s"
 msgid "Brak pliku"
 msgstr "Brak pliku"
 
-#: client-gtk/playlist_view.c:198
+#: client-gtk/playlist_view.c:199
 msgid "Sortowanie malejące"
 msgstr "Sortowanie malejące"
 
-#: client-gtk/playlist_view.c:199
+#: client-gtk/playlist_view.c:200
 msgid "Sortowanie rosnące"
 msgstr "Sortowanie rosnące"
 
-#: client-gtk/playlist_view.c:304 client-gtk/data/playlist_view.ui:31
+#: client-gtk/playlist_view.c:325 client-gtk/data/playlist_view.ui:31
 msgid "Eksportuj…"
 msgstr "Eksportuj…"
 
-#: client-gtk/playlist_view.c:308
+#: client-gtk/playlist_view.c:329
 msgid "Nie masz jeszcze polubionych utworów"
 msgstr "Nie masz jeszcze polubionych utworów"
 
-#: client-gtk/playlist_view.c:309
+#: client-gtk/playlist_view.c:330
 msgid "Kliknij serce przy utworze albo naciśnij Ctrl+L, gdy gra."
 msgstr "Kliknij serce przy utworze albo naciśnij Ctrl+L, gdy gra."
 
-#: client-gtk/playlist_view.c:311
+#: client-gtk/playlist_view.c:332
 msgid "Polubiono"
 msgstr "Polubiono"
 
-#: client-gtk/playlist_view.c:904
+#: client-gtk/playlist_view.c:925
 #, c-format
 msgid "Usunąć playlistę „%s”?"
 msgstr "Usunąć playlistę „%s”?"
 
-#: client-gtk/playlist_view.c:906
+#: client-gtk/playlist_view.c:927
 msgid "Playlista zniknie razem z kolejnością utworów. Pliki muzyki zostają."
 msgstr "Playlista zniknie razem z kolejnością utworów. Pliki muzyki zostają."
 
-#: client-gtk/playlist_view.c:908 client-gtk/playlist_view.c:1132
+#: client-gtk/playlist_view.c:929 client-gtk/playlist_view.c:1153
 #: client-gtk/settings_dialog.c:350
 msgid "Anuluj"
 msgstr "Anuluj"
 
-#: client-gtk/playlist_view.c:909 client-gtk/settings_dialog.c:351
+#: client-gtk/playlist_view.c:930 client-gtk/settings_dialog.c:351
 msgid "Usuń"
 msgstr "Usuń"
 
 #. np. telefon podłączony przez MTP
-#: client-gtk/playlist_view.c:941
+#: client-gtk/playlist_view.c:962
 msgid "Ten plik nie leży na dysku"
 msgstr "Ten plik nie leży na dysku"
 
 #. Translators: filtr w oknie wyboru pliku.
-#: client-gtk/playlist_view.c:975
+#: client-gtk/playlist_view.c:996
 msgid "Obrazy JPEG i PNG"
 msgstr "Obrazy JPEG i PNG"
 
 #
 #
 #. Translators: tytuł okna wyboru pliku.
-#: client-gtk/playlist_view.c:984
+#: client-gtk/playlist_view.c:1005
 msgid "Wybierz okładkę playlisty"
 msgstr "Wybierz okładkę playlisty"
 
 #. Translators: filtr w oknie wyboru pliku.
-#: client-gtk/playlist_view.c:1070 client-gtk/window.c:1162
+#: client-gtk/playlist_view.c:1091 client-gtk/window.c:1162
 msgid "Playlisty M3U (*.m3u8, *.m3u)"
 msgstr "Playlisty M3U (*.m3u8, *.m3u)"
 
 #
 #. Translators: tytuł okna zapisu pliku.
-#: client-gtk/playlist_view.c:1091
+#: client-gtk/playlist_view.c:1112
 msgid "Eksportuj playlistę"
 msgstr "Eksportuj playlistę"
 
 #. Translators: %s to nazwa playlisty.
-#: client-gtk/playlist_view.c:1116
+#: client-gtk/playlist_view.c:1137
 #, c-format
 msgid "Eksportuj „%s”"
 msgstr "Eksportuj „%s”"
 
-#: client-gtk/playlist_view.c:1118
+#: client-gtk/playlist_view.c:1139
 msgid "Plik M3U8 otworzą inne odtwarzacze. Tagi przychodzą z biblioteki."
 msgstr "Plik M3U8 otworzą inne odtwarzacze. Tagi przychodzą z biblioteki."
 
-#: client-gtk/playlist_view.c:1124
+#: client-gtk/playlist_view.c:1145
 msgid "Ścieżki względne"
 msgstr "Ścieżki względne"
 
-#: client-gtk/playlist_view.c:1127
+#: client-gtk/playlist_view.c:1148
 msgid ""
 "Gdy plik playlisty leży razem z muzyką, np. na pendrivie. Utwory z innego "
 "dysku dostaną pełną ścieżkę."
@@ -407,7 +407,7 @@ msgstr ""
 "Gdy plik playlisty leży razem z muzyką, np. na pendrivie. Utwory z innego "
 "dysku dostaną pełną ścieżkę."
 
-#: client-gtk/playlist_view.c:1133
+#: client-gtk/playlist_view.c:1154
 msgid "Wybierz plik…"
 msgstr "Wybierz plik…"
 
@@ -614,7 +614,7 @@ msgid "kwiecień"
 msgstr "kwiecień"
 
 #: client-gtk/stats_logic.c:114 client-gtk/stats_logic.c:124
-#: client-gtk/ui_text.c:724
+#: client-gtk/ui_text.c:703
 msgid "maj"
 msgstr "maj"
 
@@ -695,47 +695,47 @@ msgid "grudnia"
 msgstr "grudnia"
 
 #. Translators: skróty miesięcy w kolumnie „Dodano” (12 sty, 3 lut…).
-#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:724
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:703
 msgid "sty"
 msgstr "sty"
 
-#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:724
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:703
 msgid "lut"
 msgstr "lut"
 
-#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:724
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:703
 msgid "mar"
 msgstr "mar"
 
-#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:724
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:703
 msgid "kwi"
 msgstr "kwi"
 
-#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:724
+#: client-gtk/stats_logic.c:124 client-gtk/ui_text.c:703
 msgid "cze"
 msgstr "cze"
 
-#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:725
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:704
 msgid "lip"
 msgstr "lip"
 
-#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:725
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:704
 msgid "sie"
 msgstr "sie"
 
-#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:725
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:704
 msgid "wrz"
 msgstr "wrz"
 
-#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:725
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:704
 msgid "paź"
 msgstr "paź"
 
-#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:725
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:704
 msgid "lis"
 msgstr "lis"
 
-#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:725
+#: client-gtk/stats_logic.c:125 client-gtk/ui_text.c:704
 msgid "gru"
 msgstr "gru"
 
@@ -1088,7 +1088,7 @@ msgstr "Czarny OLED"
 
 #
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
-#: client-gtk/track_actions.c:47 client-gtk/ui_text.c:782
+#: client-gtk/track_actions.c:47 client-gtk/ui_text.c:761
 #: client-gtk/window.c:758
 msgid "Playlista"
 msgstr "Playlista"
@@ -1138,7 +1138,7 @@ msgid "Przejdź do albumu"
 msgstr "Przejdź do albumu"
 
 #: client-gtk/track_actions.c:640 client-gtk/data/album_view.ui:123
-#: client-gtk/data/now_view.ui:180
+#: client-gtk/data/now_view.ui:160
 msgid "Przejdź do wykonawcy"
 msgstr "Przejdź do wykonawcy"
 
@@ -1170,13 +1170,13 @@ msgid "Tytuł"
 msgstr "Tytuł"
 
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
-#: client-gtk/tracks_view.c:645 client-gtk/ui_text.c:775
+#: client-gtk/tracks_view.c:645 client-gtk/ui_text.c:754
 #: client-gtk/data/albums_view.ui:68 client-gtk/data/playlist_view.ui:295
 msgid "Wykonawca"
 msgstr "Wykonawca"
 
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
-#: client-gtk/tracks_view.c:646 client-gtk/ui_text.c:763
+#: client-gtk/tracks_view.c:646 client-gtk/ui_text.c:742
 #: client-gtk/window.c:512 client-gtk/data/playlist_view.ui:306
 #: client-gtk/data/settings_dialog.ui:154
 msgid "Album"
@@ -1515,50 +1515,38 @@ msgstr[1] "%s (%s niedostępne)"
 msgstr[2] "%s (%s niedostępnych)"
 
 #. Translators: nagłówek płyty w albumie wielopłytowym; wyświetlany wersalikami.
-#: client-gtk/ui_text.c:576 client-gtk/ui_text.c:601
+#: client-gtk/ui_text.c:576
 #, c-format
 msgid "Płyta %d"
 msgstr "Płyta %d"
 
-#. Translators: „Teraz odtwarzane”, wersalikami: "UTWÓR 4 Z 8".
-#: client-gtk/ui_text.c:596
-#, c-format
-msgid "Utwór %d z %d"
-msgstr "Utwór %d z %d"
-
-#. Translators: „Teraz odtwarzane” bez liczby utworów, wersalikami: "UTWÓR 4".
-#: client-gtk/ui_text.c:599
-#, c-format
-msgid "Utwór %d"
-msgstr "Utwór %d"
-
 #. Translators: plakietka: "24 bit / 96 kHz".
-#: client-gtk/ui_text.c:633
+#: client-gtk/ui_text.c:612
 #, c-format
 msgid "%d bit / %s kHz"
 msgstr "%d bit / %s kHz"
 
 #. Translators: plakietka kodeka stratnego: "320 kbps / 44,1 kHz".
-#: client-gtk/ui_text.c:636
+#: client-gtk/ui_text.c:615
 #, c-format
 msgid "%d kbps / %s kHz"
 msgstr "%d kbps / %s kHz"
 
-#: client-gtk/ui_text.c:638
+#: client-gtk/ui_text.c:617
 #, c-format
 msgid "%s kHz"
 msgstr "%s kHz"
 
-#: client-gtk/ui_text.c:648
+#: client-gtk/ui_text.c:627
 msgid "Mono"
 msgstr "Mono"
 
-#: client-gtk/ui_text.c:650
+#: client-gtk/ui_text.c:629
 msgid "Stereo"
 msgstr "Stereo"
 
 #. Translators: liczba kanałów dźwięku, np. "6 kanałów".
-#: client-gtk/ui_text.c:652
+#: client-gtk/ui_text.c:631
 #, c-format
 msgid "%d kanał"
 msgid_plural "%d kanałów"
@@ -1566,33 +1554,33 @@ msgstr[0] "%d kanał"
 msgstr[1] "%d kanały"
 msgstr[2] "%d kanałów"
 
-#: client-gtk/ui_text.c:663
+#: client-gtk/ui_text.c:642
 #, c-format
 msgid "ReplayGain %s dB · album"
 msgstr "ReplayGain %s dB · album"
 
-#: client-gtk/ui_text.c:665
+#: client-gtk/ui_text.c:644
 #, c-format
 msgid "ReplayGain %s dB · utwór"
 msgstr "ReplayGain %s dB · utwór"
 
-#: client-gtk/ui_text.c:666
+#: client-gtk/ui_text.c:645
 #, c-format
 msgid "ReplayGain %s dB · bez tagów"
 msgstr "ReplayGain %s dB · bez tagów"
 
-#: client-gtk/ui_text.c:678
+#: client-gtk/ui_text.c:657
 #, c-format
 msgid "%s s"
 msgstr "%s s"
 
-#: client-gtk/ui_text.c:687
+#: client-gtk/ui_text.c:666
 #, c-format
 msgid "Połóż obok utworu plik „%s.lrc”."
 msgstr "Połóż obok utworu plik „%s.lrc”."
 
 #. Translators: na końcu bardzo długiego tekstu piosenki.
-#: client-gtk/ui_text.c:695
+#: client-gtk/ui_text.c:674
 #, c-format
 msgid "Tekst jest dłuższy. Widać tylko %s linię."
 msgid_plural "Tekst jest dłuższy. Widać tylko pierwsze %s linii."
@@ -1600,7 +1588,7 @@ msgstr[0] "Tekst jest dłuższy. Widać tylko %s linię."
 msgstr[1] "Tekst jest dłuższy. Widać tylko pierwsze %s linie."
 msgstr[2] "Tekst jest dłuższy. Widać tylko pierwsze %s linii."
 
-#: client-gtk/ui_text.c:705
+#: client-gtk/ui_text.c:684
 #, c-format
 msgid "Dalej · %s utwór"
 msgid_plural "Dalej · %s utworów"
@@ -1608,35 +1596,35 @@ msgstr[0] "Dalej · %s utwór"
 msgstr[1] "Dalej · %s utwory"
 msgstr[2] "Dalej · %s utworów"
 
-#: client-gtk/ui_text.c:711 client-gtk/data/player_bar.ui:60
+#: client-gtk/ui_text.c:690 client-gtk/data/player_bar.ui:60
 #: client-gtk/data/player_bar.ui:62
 msgid "Teraz odtwarzane"
 msgstr "Teraz odtwarzane"
 
 #. Translators: napis nad „Teraz odtwarzane”; %s to tytuł albumu (pogrubiony).
-#: client-gtk/ui_text.c:714
+#: client-gtk/ui_text.c:693
 #, c-format
 msgid "Teraz odtwarzane · z albumu %s"
 msgstr "Teraz odtwarzane · z albumu %s"
 
 #. Translators: widok „Wyniki” bez wyników; %s = wpisana fraza.
-#: client-gtk/ui_text.c:749
+#: client-gtk/ui_text.c:728
 #, c-format
 msgid "Brak wyników dla „%s”"
 msgstr "Brak wyników dla „%s”"
 
 #
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
-#: client-gtk/ui_text.c:769 client-gtk/data/settings_dialog.ui:153
+#: client-gtk/ui_text.c:748 client-gtk/data/settings_dialog.ui:153
 msgid "Utwór"
 msgstr "Utwór"
 
-#: client-gtk/ui_text.c:789
+#: client-gtk/ui_text.c:768
 #, c-format
 msgid "Błąd w motywie %s, linia %d"
 msgstr "Błąd w motywie %s, linia %d"
 
-#: client-gtk/ui_text.c:790
+#: client-gtk/ui_text.c:769
 #, c-format
 msgid "Nie można wczytać motywu %s"
 msgstr "Nie można wczytać motywu %s"
@@ -1810,27 +1798,27 @@ msgstr "Tekst: LRCLIB"
 msgid "apollon — miniodtwarzacz"
 msgstr "apollon — miniodtwarzacz"
 
-#: client-gtk/data/mini_window.ui:140 client-gtk/data/now_view.ui:327
+#: client-gtk/data/mini_window.ui:140 client-gtk/data/now_view.ui:307
 #: client-gtk/data/player_bar.ui:159
 msgid "Poprzedni (Ctrl+←)"
 msgstr "Poprzedni (Ctrl+←)"
 
-#: client-gtk/data/mini_window.ui:143 client-gtk/data/now_view.ui:330
+#: client-gtk/data/mini_window.ui:143 client-gtk/data/now_view.ui:310
 #: client-gtk/data/player_bar.ui:162
 msgid "Poprzedni"
 msgstr "Poprzedni"
 
-#: client-gtk/data/mini_window.ui:167 client-gtk/data/now_view.ui:354
+#: client-gtk/data/mini_window.ui:167 client-gtk/data/now_view.ui:334
 #: client-gtk/data/player_bar.ui:185
 msgid "Następny (Ctrl+→)"
 msgstr "Następny (Ctrl+→)"
 
-#: client-gtk/data/mini_window.ui:170 client-gtk/data/now_view.ui:357
+#: client-gtk/data/mini_window.ui:170 client-gtk/data/now_view.ui:337
 #: client-gtk/data/player_bar.ui:188
 msgid "Następny"
 msgstr "Następny"
 
-#: client-gtk/data/mini_window.ui:209 client-gtk/data/now_view.ui:273
+#: client-gtk/data/mini_window.ui:209 client-gtk/data/now_view.ui:253
 #: client-gtk/data/player_bar.ui:236
 msgid "Pozycja w utworze"
 msgstr "Pozycja w utworze"
@@ -1864,11 +1852,11 @@ msgstr "Kolejka"
 msgid "Pokaż albo ukryj tekst utworu"
 msgstr "Pokaż albo ukryj tekst utworu"
 
-#: client-gtk/data/now_view.ui:203 client-gtk/data/player_bar.ui:99
+#: client-gtk/data/now_view.ui:183 client-gtk/data/player_bar.ui:99
 msgid "Pokaż album"
 msgstr "Pokaż album"
 
-#: client-gtk/data/now_view.ui:410 client-gtk/data/player_bar.ui:297
+#: client-gtk/data/now_view.ui:393 client-gtk/data/player_bar.ui:297
 msgid "Głośność"
 msgstr "Głośność"
 
@@ -2350,6 +2338,14 @@ msgstr "apollond nie może wystartować"
 #: client-gtk/data/window.ui:574
 msgid "Szczegóły są w dzienniku demona:"
 msgstr "Szczegóły są w dzienniku demona:"
+
+#, c-format
+#~ msgid "Utwór %d z %d"
+#~ msgstr "Utwór %d z %d"
+
+#, c-format
+#~ msgid "Utwór %d"
+#~ msgstr "Utwór %d"
 
 #~ msgid "Szukaj brakujących tekstów w LRCLIB"
 #~ msgstr "Szukaj brakujących tekstów w LRCLIB"

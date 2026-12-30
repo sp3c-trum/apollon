@@ -28,8 +28,7 @@ struct _ApollonNowView {
     ApollonNowPanel panel, saved_panel;
     gboolean syncing_toggles;
     ApollonHeartButton *heart;
-    GtkLabel *header_label, *position_label, *title_label, *artist_label, *album_label, *year_label,
-        *sep1_label;
+    GtkLabel *header_label, *title_label, *artist_label, *album_label, *year_label, *sep1_label;
     GtkWidget *artist_button, *album_button;
     GtkLabel *codec_badge, *format_badge, *channels_badge, *rg_badge;
     ApollonBackdrop *backdrop;
@@ -52,22 +51,11 @@ struct _ApollonNowView {
     char *uri; /* NULL = żaden */
     char *cover_hash;
     int64_t album_id, artist_id;
-    int track_no, disc_no;
-    gboolean multi_disc;
-    int64_t album_tracks; /* utwory albumu jednopłytowego; 0 = nie wiadomo */
 
     /* Duża okładka: hash wczytany (albo w drodze) i rozmiar ostatniego żądania. */
     char *big_hash;
     guint big_request;
     int big_size;
-
-    /* Szczegóły z bazy (GTask): wynik starszego zlecenia jest wyrzucany. */
-    GCancellable *detail_cancel;
-    guint detail_serial;
-    char *detail_uri; /* uri, dla którego są (albo idą) szczegóły */
-    gboolean detail_ready;
-    int64_t disc_tracks;
-    guint detail_reads;
 };
 
 enum { PROP_0, PROP_VOLUME_BEFORE_MUTE, PROP_NARROW, PROP_COMPACT, PROP_PANEL, N_PROPS };
@@ -193,36 +181,6 @@ static void load_big_cover(ApollonNowView *self)
     request_big(self, COVER_LARGE);
 }
 
-/* ---- szczegóły z bazy -------------------------------------------------------- */
-
-typedef struct {
-    char *db_path, *uri;
-    library_query_detail detail;
-    int rc;
-} detail_job;
-
-static void detail_job_free(gpointer data)
-{
-    detail_job *j = data;
-    library_query_detail_clear(&j->detail);
-    g_free(j->db_path);
-    g_free(j->uri);
-    g_free(j);
-}
-
-static void detail_thread(GTask *task, gpointer source, gpointer data, GCancellable *cancel)
-{
-    (void)source;
-    (void)cancel;
-    detail_job *j = data;
-    library_query *q = NULL;
-    j->rc = library_query_open(j->db_path, &q);
-    if (j->rc == LIBRARY_QUERY_OK)
-        j->rc = library_query_track_detail(q, j->uri, &j->detail);
-    library_query_close(q);
-    g_task_return_boolean(task, TRUE);
-}
-
 /* Plakietka bez tekstu znika (np. ReplayGain, gdy utwór go nie ma). */
 static void set_badge(GtkLabel *badge, const char *text)
 {
@@ -230,75 +188,11 @@ static void set_badge(GtkLabel *badge, const char *text)
     gtk_widget_set_visible(GTK_WIDGET(badge), text != NULL && text[0] != '\0');
 }
 
-static void update_position_label(ApollonNowView *self)
-{
-    int64_t of = 0;
-    if (self->multi_disc)
-        of = self->detail_ready ? self->disc_tracks : -1;
-    else
-        of = self->album_tracks;
-    /* Album wielopłytowy przed odczytem z bazy: bez etykiety, zamiast „UTWÓR 4” → „UTWÓR 4 Z 8”. */
-    char *text = of >= 0
-                     ? ui_text_track_position(self->track_no, of, self->disc_no, self->multi_disc)
-                     : NULL;
-    gtk_label_set_text(self->position_label, text != NULL ? text : "");
-    gtk_widget_set_visible(GTK_WIDGET(self->position_label), text != NULL);
-    g_free(text);
-}
-
-static void on_detail(GObject *source, GAsyncResult *res, gpointer user)
-{
-    (void)source;
-    GTask *task = G_TASK(res);
-    detail_job *j = g_task_get_task_data(task);
-    const guint serial = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(task), "serial"));
-    if (g_task_had_error(task) || g_cancellable_is_cancelled(g_task_get_cancellable(task)))
-        return; /* widok mógł już zniknąć: user nieważny */
-    ApollonNowView *self = user;
-    if (serial != self->detail_serial)
-        return;
-    g_clear_object(&self->detail_cancel);
-    self->detail_reads++;
-    self->detail_ready = TRUE;
-    const gboolean found = j->rc == LIBRARY_QUERY_OK && j->detail.found;
-    self->disc_tracks = found ? j->detail.disc_tracks : 0;
-    update_position_label(self);
-}
-
-static void cancel_detail(ApollonNowView *self)
-{
-    if (self->detail_cancel != NULL)
-        g_cancellable_cancel(self->detail_cancel);
-    g_clear_object(&self->detail_cancel);
-    self->detail_serial++;
-}
-
-static void load_detail(ApollonNowView *self)
-{
-    if (self->uri == NULL || g_strcmp0(self->detail_uri, self->uri) == 0 || self->library == NULL)
-        return;
-    cancel_detail(self);
-    g_free(self->detail_uri);
-    self->detail_uri = g_strdup(self->uri);
-    self->detail_ready = FALSE;
-
-    detail_job *j = g_new0(detail_job, 1);
-    j->db_path = g_strdup(apollon_library_get_db_path(self->library));
-    j->uri = g_strdup(self->uri);
-    self->detail_cancel = g_cancellable_new();
-    GTask *task = g_task_new(NULL, self->detail_cancel, on_detail, self);
-    g_object_set_data(G_OBJECT(task), "serial", GUINT_TO_POINTER(self->detail_serial));
-    g_task_set_task_data(task, j, detail_job_free);
-    g_task_run_in_thread(task, detail_thread);
-    g_object_unref(task);
-}
-
 static void load_heavy(ApollonNowView *self)
 {
     if (!self->active)
         return;
     load_big_cover(self);
-    load_detail(self);
 }
 
 /* ---- sygnały -----------------------------------------------------------------
@@ -398,9 +292,7 @@ void apollon_now_view_set_library(ApollonNowView *view, ApollonLibrary *lib, cov
 {
     g_return_if_fail(APOLLON_IS_NOW_VIEW(view));
     cancel_covers(view);
-    cancel_detail(view);
     g_clear_pointer(&view->big_hash, g_free);
-    g_clear_pointer(&view->detail_uri, g_free);
     g_set_object(&view->library, lib);
     view->covers = covers;
     apollon_queue_panel_set_library(view->queue_panel, lib, covers);
@@ -457,7 +349,6 @@ void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *trac
         apollon_playback_controls_reset_track(view->controls,
                                               track != NULL ? track->duration_ms : -1);
         apollon_lyrics_view_set_track(view->lyrics_view, uri);
-        view->detail_ready = FALSE;
     }
 
     apollon_heart_button_set_uri(view->heart, uri);
@@ -472,14 +363,6 @@ void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *trac
 
     view->album_id = item != NULL ? apollon_track_item_get_album_id(item) : 0;
     view->artist_id = item != NULL ? apollon_track_item_get_artist_id(item) : 0;
-    view->track_no = item != NULL ? apollon_track_item_get_track_no(item) : 0;
-    view->disc_no = item != NULL ? apollon_track_item_get_disc_no(item) : 0;
-    ApollonAlbumItem *a = view->album_id > 0 && view->library != NULL
-                              ? apollon_library_find_album(view->library, view->album_id)
-                              : NULL;
-    view->multi_disc = a != NULL && apollon_album_item_get_discs(a) > 1;
-    view->album_tracks = a != NULL ? apollon_album_item_get_tracks(a) : 0;
-    update_position_label(view);
 
     /* „Wykonawca · Album · rok”: linki tylko tam, dokąd da się przejść. */
     const gboolean has_artist = artist != NULL && artist[0] != '\0';
@@ -646,12 +529,6 @@ GtkWidget *apollon_now_view_get_child(ApollonNowView *view, const char *name)
     return GTK_IS_WIDGET(o) ? GTK_WIDGET(o) : NULL;
 }
 
-guint apollon_now_view_get_detail_reads(ApollonNowView *view)
-{
-    g_return_val_if_fail(APOLLON_IS_NOW_VIEW(view), 0);
-    return view->detail_reads;
-}
-
 /* ---- klasa ------------------------------------------------------------------- */
 
 static void apollon_now_view_get_property(GObject *object, guint id, GValue *value,
@@ -707,7 +584,6 @@ static void apollon_now_view_dispose(GObject *object)
 {
     ApollonNowView *self = APOLLON_NOW_VIEW(object);
     cancel_covers(self);
-    cancel_detail(self);
     self->covers = NULL;
     g_clear_object(&self->controls);
     g_clear_object(&self->library);
@@ -721,7 +597,6 @@ static void apollon_now_view_finalize(GObject *object)
     g_free(self->uri);
     g_free(self->cover_hash);
     g_free(self->big_hash);
-    g_free(self->detail_uri);
     G_OBJECT_CLASS(apollon_now_view_parent_class)->finalize(object);
 }
 
@@ -792,7 +667,6 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
     BIND(queue_toggle);
     BIND(lyrics_toggle);
     BIND(header_label);
-    BIND(position_label);
     BIND(title_label);
     BIND(heart);
     BIND(artist_label);
