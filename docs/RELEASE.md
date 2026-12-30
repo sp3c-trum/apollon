@@ -14,24 +14,53 @@ Git Bash, `C:\msys64\clang64\bin` first in PATH. You need [Inno Setup](https://j
 
 1. **Licenses.** A package with FFmpeg from MSYS2 is as a whole subject to GPL-3.0: this has to be settled
    before the first public release (ROADMAP M10.1b, [THIRD_PARTY](THIRD_PARTY.md)).
-2. **Version**: `version` in `meson.build`, commit.
+2. **Version**: `version` in `meson.build` and a new section in `CHANGELOG.md` (in Polish, with a short
+   summary in English). File names and screenshots in the README.
 3. **Build** (once, the directory then stays): `meson setup build-dist --buildtype=release
    -Db_ndebug=true -Dstrip=true` (clang 23 also needs `-Dc_args=-Wno-error=unused-but-set-global`).
 4. **Tests, package, ZIP and installer** with one command:
    ```sh
    python tools/make_installer.py --acoustid-keys "$APPDATA/apollon/keys.ini"
    ```
+   Also `meson test -C build` (ASan) and the measurements `meson test -C build-rel --suite perf`, with
+   nothing else running. Compare the results with "Measurements" below only on the same computer.
 5. **The package on this computer**: `tools\check_dist.ps1` (below).
 6. **The installer and the ZIP on this computer**: `tools\test_installer.ps1` and
    `tools\check_portable.ps1` (below).
 7. **A clean system**: Sandbox or a virtual machine (below).
-8. **Tag**: `git tag -a v<version> -m "apollon <version>"`, `git push origin v<version>`.
-9. **Release** on GitHub from that tag: `apollon-<version>-setup.exe`,
+8. **Tag** on `main`, after merging: `git tag -a v<version> -F <description> --cleanup=whitespace`,
+   `git push origin v<version>`. The description is the section from `CHANGELOG.md`.
+9. **Release** on GitHub from that tag (the website or `gh release create v<version> <files>
+   --verify-tag --notes-file <description>`): `apollon-<version>-setup.exe`,
    `apollon-<version>-portable.zip` and their `.sha256` files. In the description: what's new, who the
    installer is for and who the ZIP is for (the table in the README), the SmartScreen warning, the
    SHA-256 sum and where to get the libraries' sources (THIRD_PARTY).
 
 After step 4 don't change files in `dist/apollon-<version>/` any more: the installer and the ZIP have a copy of them.
+
+## Measurements
+
+The `perf` suite, build-rel, medians. Both versions were measured on the same day on the same laptop
+(Ryzen 3 5300U, 8 GB, 60 Hz screen). The numbers in `M4 cycle` come from another computer (144 Hz) and
+can't be compared with these.
+
+| Measurement | M4.8 | 0.9.0 |
+| --- | --- | --- |
+| GUI startup, cold (window with the library) | 1779 ms | 1571 ms |
+| GUI startup, warm | 1727 ms | 1544 ms |
+| Mini player startup, cold | — | 1208 ms |
+| **Loading a queue of 3000 tracks** | 172 ms | **780 ms** |
+| Attaching and sorting 20,000 tracks | 263 ms | 386 ms |
+| Track filter, a completely different query | 154 ms | 225 ms |
+| Reading the library from the database | 70.7 ms | 69.9 ms |
+| Scrolling Albums down / up (p95 interval) | 24.4 / 23.6 ms | 24.7 / 23.9 ms |
+| Scrolling Tracks down / up (p95 interval) | 19.1 / 18.1 ms | 19.5 / 18.4 ms |
+| Searching 20,000 tracks, slowest phrase | — | 18.3 ms |
+| Stats: year / all time (150,000 plays) | — | 80.2 / 95.7 ms |
+
+The long queue, sorting and the filter got slower (repeated three times, alternating). On this laptop
+`gui-frames-perf` also fails with the M4.8 code: at 60 Hz (16.7 ms per frame) little is left before the
+22.2 ms threshold.
 
 ## Putting the package together
 

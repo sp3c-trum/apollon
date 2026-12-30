@@ -16,7 +16,8 @@ sam znajduje `ISCC.exe` w rejestrze i Program Files.
 
 1. **Licencje.** Paczka z FFmpeg z MSYS2 podlega jako całość GPL-3.0: przed pierwszym
    publicznym wydaniem trzeba to rozstrzygnąć (ROADMAP M10.1b, [THIRD_PARTY](THIRD_PARTY.pl.md)).
-2. **Wersja**: `version` w `meson.build`, commit.
+2. **Wersja**: `version` w `meson.build` i nowy rozdział w `CHANGELOG.md` (po polsku, z krótkim
+   streszczeniem po angielsku). Nazwy plików i zrzuty w README.
 3. **Build** (raz, potem katalog zostaje): `meson setup build-dist --buildtype=release
    -Db_ndebug=true -Dstrip=true` (clang 23 wymaga jeszcze
    `-Dc_args=-Wno-error=unused-but-set-global`).
@@ -24,17 +25,44 @@ sam znajduje `ISCC.exe` w rejestrze i Program Files.
    ```sh
    python tools/make_installer.py --acoustid-keys "$APPDATA/apollon/keys.ini"
    ```
+   Do tego `meson test -C build` (ASan) i pomiary `meson test -C build-rel --suite perf`, te
+   bez niczego działającego obok. Wyniki porównuj z „Pomiary” niżej tylko na tym samym komputerze.
 5. **Paczka na tym komputerze**: `tools\check_dist.ps1` (niżej).
 6. **Instalator i ZIP na tym komputerze**: `tools\test_installer.ps1`
    i `tools\check_portable.ps1` (niżej).
 7. **Czysty system**: Piaskownica albo maszyna wirtualna (niżej).
-8. **Tag**: `git tag -a v<wersja> -m "apollon <wersja>"`, `git push origin v<wersja>`.
-9. **Wydanie** na GitHubie z tego taga: `apollon-<wersja>-setup.exe`,
+8. **Tag** na `main`, po scaleniu: `git tag -a v<wersja> -F <opis> --cleanup=whitespace`,
+   `git push origin v<wersja>`. Opis to rozdział z `CHANGELOG.md`.
+9. **Wydanie** na GitHubie z tego taga (strona albo `gh release create v<wersja> <pliki>
+   --verify-tag --notes-file <opis>`): `apollon-<wersja>-setup.exe`,
    `apollon-<wersja>-portable.zip` i ich pliki `.sha256`. W opisie: co nowego, dla kogo instalator,
    a dla kogo ZIP (tabela w README), ostrzeżenie SmartScreen, suma
    SHA-256 i skąd wziąć źródła bibliotek (THIRD_PARTY).
 
 Po kroku 4 nie zmieniaj już plików w `dist/apollon-<wersja>/`: instalator i ZIP mają ich kopię.
+
+## Pomiary
+
+Suite `perf`, build-rel, mediany. Oba kody mierzone tego samego dnia na tym samym laptopie
+(Ryzen 3 5300U, 8 GB, ekran 60 Hz). Liczby w `M4 cycle` są z innego komputera (144 Hz) i nie nadają
+się do porównania z tymi.
+
+| Pomiar | M4.8 | 0.9.0 |
+| --- | --- | --- |
+| Start GUI, zimny (okno z biblioteką) | 1779 ms | 1571 ms |
+| Start GUI, ciepły | 1727 ms | 1544 ms |
+| Start miniodtwarzacza, zimny | — | 1208 ms |
+| **Wczytanie kolejki 3000 utworów** | 172 ms | **780 ms** |
+| Podpięcie i sortowanie 20 000 utworów | 263 ms | 386 ms |
+| Filtr Utworów, zupełnie inne zapytanie | 154 ms | 225 ms |
+| Odczyt biblioteki z bazy | 70,7 ms | 69,9 ms |
+| Przewijanie Albumów w dół / w górę (p95 odstępu) | 24,4 / 23,6 ms | 24,7 / 23,9 ms |
+| Przewijanie Utworów w dół / w górę (p95 odstępu) | 19,1 / 18,1 ms | 19,5 / 18,4 ms |
+| Wyszukiwanie w 20 000 utworów, najwolniejsza fraza | — | 18,3 ms |
+| Statystyki: rok / cały czas (150 000 wpisów) | — | 80,2 / 95,7 ms |
+
+Długa kolejka, sortowanie i filtr zwolniły (powtórzone trzy razy na przemian). `gui-frames-perf` kończy się
+na tym laptopie błędem także w kodzie M4.8: przy 60 Hz (16,7 ms na klatkę) niewiele zostaje do progu 22,2 ms.
 
 ## Składanie paczki
 

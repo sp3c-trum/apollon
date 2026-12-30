@@ -98,15 +98,15 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [ ] 4. Utwory z serwera na tych samych playlistach co lokalne.
 - [ ] 5. Konfiguracja serwerów w ustawieniach.
 
-## M10 — Instalator dla Windows
+## M10 — Instalator dla Windows (0.9.0, zrobione)
 
 - [x] 1. Skrypt, który zbiera apollon.exe, apollond.exe i apollonctl.exe razem ze wszystkimi potrzebnymi DLL z MSYS2 (GTK, GLib, FFmpeg) oraz zasobami GTK (ikony, schematy). Pierwszą wersję zrób już po M4. (M10.1: `tools/make_dist.py`, `tools/check_dist.ps1`, docs/RELEASE.md; wersja 0.9.0.)
 - [x] 2. Ikona aplikacji i informacje o wersji w plikach .exe. (Zrobione w M5.1.)
 - [x] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem. Instalator instaluje Inter (third_party/inter) dla bieżącego użytkownika: plik w %LOCALAPPDATA%\Microsoft\Windows\Fonts i wpis w HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts; deinstalator usuwa oba. Aplikacja sama fontów nie instaluje (docs/M4 cycle.md „Start GUI”). Skrót w menu Start musi mieć AppUserModelID `io.github.sp3c_trum.Apollon` (Inno Setup: `AppUserModelID` w [Icons]), inaczej przypięta ikona i okno to dwie pozycje na pasku zadań; deinstalator usuwa też listę skoków (`platform_jump_list_delete`). (M10.3: `installer/apollon.iss`, `tools/make_installer.py`, `tools/check_installer.py`, `tools/test_installer.ps1`, docs/RELEASE.md. Inter tylko, gdy go nie było; bez podpisu cyfrowego.)
 - [x] 1a. Katalogi tłumaczeń GTK 4 i libadwaita dla polskiego: `share/locale/pl/LC_MESSAGES/gtk40.mo` i `libadwaita.mo` obok `apollon.mo` (dla `en` nic: angielski jest wbudowany). Bez nich okna wyboru plików i przyciski GTK są po angielsku także w polskim apollonie. Sprawdzone w M12.8: GTK szuka katalogu względem swojej DLL i w buildzie wczytuje go z MSYS2; libadwaita ma na sztywno `/clang64/share/locale`, więc apollon kieruje ją do katalogu GTK (`platform_bind_library_catalogs`, test settings-dialog).
-- [ ] 1b. Przed publicznym wydaniem: FFmpeg z MSYS2 (GPL-3.0) albo okrojony własny (LGPL), brakujące teksty licencji (docs/THIRD_PARTY.md).
 - [x] 3a. Klucz aplikacji AcoustID (M12.7): paczka ma go w `share/apollon/keys.ini` (`make_dist.py --acoustid-keys`, M10.1), więc instalator tylko kopiuje plik. Deinstalator pyta o usunięcie wpisu `apollon/acoustid-user` z Menedżera poświadczeń. (M10.3: razem z resztą danych, jednym pytaniem.)
 - [x] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3 (usuwa je potem deinstalator: `installer/apollon.iss`). (M10.4: `apollon <plik, folder, playlista>…`, upuszczanie audio na okno, „Otwórz za pomocą” bez przejmowania domyślnej aplikacji, `portable.ini` i `common/paths.c`, `tools/check_portable.ps1`; docs/RELEASE.md.)
+- [x] 5. Wydanie 0.9.0: `CHANGELOG.md`, pełny przebieg z docs/RELEASE.md, README z instalacją i zrzutami w obu motywach. (M10.5. Punkt 1b, licencja FFmpeg, przeszedł do „Po 0.9”.)
 
 ## M11 — Statystyki i podsumowanie roku
 
@@ -115,7 +115,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 3. Mapa nawyków: w które dni tygodnia i o których godzinach słuchasz najwięcej. (common/stats, client-gtk/heatmap; DESIGN.md §6 „Mapa nawyków”.)
 - [x] 4. Odkrycia: utwory i wykonawcy słuchani po raz pierwszy w danym okresie, najdłuższa seria dni ze słuchaniem. (Definicje: DATABASE.md „Statystyki”.)
 
-(Podsumowanie roku, eksport i import ze Spotify: sekcja „Później”, M11.4–M11.6.)
+(Podsumowanie roku, eksport i import ze Spotify: sekcja „Po 0.9”, M11.4–M11.6.)
 
 ## M12 — Szlif i codzienna wygoda
 
@@ -132,7 +132,24 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 8. Wersja angielska i język wg systemu: polskie teksty źródłowe + `po/en.po`, Ustawienia → Wygląd → „Język” (Automatyczny, Polski, English) z ponownym uruchomieniem bez przerwy w graniu (`client_handover`), formaty liczb i dat według języka, błędy demona tłumaczone po kodzie (`common/error_text.c`), `apollonctl` w obu językach. (DESIGN.md §11.)
 - [x] 9. Opus (`.opus`): odtwarzanie bez przerw, skanowanie, tagi, okładki i głośność z tagów R128. Rozpoznane tagi trafiają tylko do biblioteki; zapis do plików Ogg na później.
 
-## Później
+## Po 0.9
+
+Przed pierwszym publicznym wydaniem:
+
+- [ ] M10.1b. FFmpeg z MSYS2 (GPL-3.0) albo okrojony własny (LGPL), brakujące teksty licencji (docs/THIRD_PARTY.pl.md).
+
+### Pomysły na 1.0
+
+Propozycje, jeszcze bez decyzji:
+
+- [ ] Serwery Subsonic i Navidrome (M9).
+- [ ] Podpis cyfrowy programów i instalatora (`SIGN_COMMAND` jest gotowe), żeby zniknęło ostrzeżenie SmartScreen.
+- [ ] Informacja o nowej wersji, tylko za zgodą, bo to kolejne połączenie z siecią.
+- [ ] Automatyczna kopia bazy i zrzuty pamięci przy awarii (niżej), zanim z programu skorzysta więcej osób.
+- [ ] Szybsze wczytanie długiej kolejki: 3000 utworów to 780 ms, w M4.8 było 172 ms (docs/RELEASE.pl.md „Pomiary”).
+- [ ] Próba na czystym Windowsie 10 i 11 oraz z czytnikiem ekranu.
+
+### Później
 
 Bez ustalonej kolejności; każdy punkt dostanie własny krok, gdy przyjdzie jego pora.
 
@@ -144,5 +161,5 @@ Bez ustalonej kolejności; każdy punkt dostanie własny krok, gdy przyjdzie jeg
 - [ ] Automatyczna kopia bazy.
 - [ ] Zasobnik systemowy i zamykanie do zasobnika.
 - [ ] Okno „Właściwości utworu”.
-- [ ] Granie plików upuszczonych z Eksploratora.
+- [x] Granie plików upuszczonych z Eksploratora. (M10.4.)
 - [ ] Zrzuty pamięci przy awarii.

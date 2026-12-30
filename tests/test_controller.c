@@ -2282,14 +2282,22 @@ static protocol_sleep sleep_of(controller *ctl)
     return s;
 }
 
-/* Amplituda wyjścia w najbliższych 100 ms, gdy kontroler zdążył zobaczyć zegar. */
-static float peak_at(int64_t clock_s)
+/*
+ * Przestawia zegar i mierzy amplitudę wyjścia oknami po 100 ms, aż któreś zmieści się
+ * między `above` a `below` (najwyżej 3 s). Stałe czekanie zawodziło: obrót kontrolera
+ * i bufor wyjścia potrafią się spóźnić, a rampa zaczyna od starej głośności.
+ */
+static float peak_at(int64_t clock_s, float above, float below)
 {
+    const gint64 deadline = g_get_monotonic_time() + 3 * G_USEC_PER_SEC;
+    float peak;
     atomic_store(&fake_now, clock_s * 1000000);
-    sleep_ms(150);
-    atomic_store(&tap_peak, 0.0f);
-    sleep_ms(100);
-    return atomic_load(&tap_peak);
+    do {
+        atomic_store(&tap_peak, 0.0f);
+        sleep_ms(100);
+        peak = atomic_load(&tap_peak);
+    } while (!(peak > above && peak < below) && g_get_monotonic_time() < deadline);
+    return peak;
 }
 
 /* Odtwarza kolejkę od `index` i pomija zdarzenia startu. */
@@ -2320,10 +2328,10 @@ static int test_sleep_minutes(void)
     CHECK(expect_sleep(&h, PROTOCOL_SLEEP_MINUTES, false));
     protocol_sleep s = sleep_of(c);
     CHECK(s.mode == PROTOCOL_SLEEP_MINUTES && s.minutes == 5 && s.remaining_ms == 300000);
-    const float full = peak_at(289);
-    const float at7 = peak_at(293);
-    const float at3 = peak_at(297);
-    const float at1 = peak_at(299);
+    const float full = peak_at(289, 0.05f, 1.0f);
+    const float at7 = peak_at(293, 0.0f, full * 0.5f);
+    const float at3 = peak_at(297, 0.0f, at7 * 0.5f);
+    const float at1 = peak_at(299, 0.0f, at3 * 0.5f);
     fprintf(stderr, "wyciszanie: %.4f %.4f %.4f %.5f\n", (double)full, (double)at7, (double)at3,
             (double)at1);
     CHECK(full > 0.05f && at7 < full * 0.5f && at3 < at7 * 0.5f && at1 < at3 * 0.5f && at1 > 0.0f);
@@ -2344,15 +2352,15 @@ static int test_sleep_minutes(void)
     CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
     CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
     CHECK(expect_playback(&h, true));
-    CHECK(fabsf(peak_at(400) - full) < 0.01f);
+    CHECK(fabsf(peak_at(400, full - 0.01f, full + 0.01f) - full) < 0.01f);
 
     /* Anulowanie w trakcie wyciszania od razu je cofa; głośność użytkownika działa. */
     CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_MINUTES, 5)));
     CHECK(expect_sleep(&h, PROTOCOL_SLEEP_MINUTES, false));
-    CHECK(peak_at(697) < full * 0.1f);
+    CHECK(peak_at(697, 0.0f, full * 0.1f) < full * 0.1f);
     CHECK(ok(c, cmd_of(PROTOCOL_CMD_SLEEP_CANCEL)));
     CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, false));
-    CHECK(fabsf(peak_at(800) - full) < 0.01f);
+    CHECK(fabsf(peak_at(800, full - 0.01f, full + 0.01f) - full) < 0.01f);
     CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 1));
 
 out:

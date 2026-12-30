@@ -43,28 +43,47 @@ Natywny odtwarzacz dla Windowsa, napisany w C i GTK 4.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/img/teraz.png" alt="Teraz odtwarzane z tekstem utworu"></td>
-<td width="50%"><img src="docs/img/albumy.png" alt="Siatka albumów"></td>
+<th width="50%">Ciemny motyw</th>
+<th width="50%">Jasny motyw</th>
 </tr>
 <tr>
-<td align="center"><sub><b>Teraz odtwarzane</b>: tekst przewija się w rytm utworu</sub></td>
-<td align="center"><sub><b>Albumy</b>: cała kolekcja w jednej siatce</sub></td>
+<td><img src="docs/img/teraz.png" alt="Teraz odtwarzane z tekstem utworu, ciemny motyw"></td>
+<td><img src="docs/img/teraz-jasny.png" alt="Teraz odtwarzane z tekstem utworu, jasny motyw"></td>
 </tr>
 <tr>
-<td><img src="docs/img/statystyki.png" alt="Statystyki słuchania"></td>
-<td><img src="docs/img/szukaj.png" alt="Wyniki wyszukiwania"></td>
+<td colspan="2" align="center"><sub><b>Teraz odtwarzane</b>: tekst przewija się w rytm utworu</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/albumy.png" alt="Siatka albumów, ciemny motyw"></td>
+<td><img src="docs/img/albumy-jasny.png" alt="Siatka albumów, jasny motyw"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub><b>Albumy</b>: cała kolekcja w jednej siatce</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/album.png" alt="Widok albumu, ciemny motyw"></td>
+<td><img src="docs/img/album-jasny.png" alt="Widok albumu, jasny motyw"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub><b>Album</b>: akcent wzięty z okładki</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/img/mini.png" alt="Miniodtwarzacz, ciemny motyw" width="380"></td>
+<td align="center"><img src="docs/img/mini-jasny.png" alt="Miniodtwarzacz, jasny motyw" width="380"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub><b>Miniodtwarzacz</b>: małe okno, może być zawsze na wierzchu</sub></td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/img/statystyki.png" alt="Statystyki słuchania"></td>
+<td width="50%"><img src="docs/img/szukaj.png" alt="Wyniki wyszukiwania"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>Statystyki</b>: ile, kiedy i czego słuchasz</sub></td>
-<td align="center"><sub><b>Szukanie</b>: wyniki na żywo, także bez polskich znaków</sub></td>
-</tr>
-<tr>
-<td><img src="docs/img/album-jasny.png" alt="Widok albumu w jasnym motywie"></td>
-<td align="center"><img src="docs/img/mini.png" alt="Miniodtwarzacz" width="380"></td>
-</tr>
-<tr>
-<td align="center"><sub><b>Jasny motyw</b> i akcent wzięty z okładki</sub></td>
-<td align="center"><sub><b>Miniodtwarzacz</b>: małe okno, może być zawsze na wierzchu</sub></td>
+<td align="center"><sub><b>Wyszukiwanie</b>: wyniki na żywo, także bez polskich znaków</sub></td>
 </tr>
 </table>
 
@@ -126,10 +145,29 @@ flowchart LR
 Dla ciekawych: [protokół](docs/PROTOCOL.pl.md) · [baza](docs/DATABASE.pl.md) ·
 [wygląd](docs/DESIGN.pl.md) · [specyfikacja](docs/SPEC.pl.md)
 
-## Uruchomienie
+## Instalacja
 
-Wydanie 0.9.0 dopiero powstaje. Będzie w dwóch postaciach, obie dla Windowsa 10 i 11,
-bez uprawnień administratora:
+**Wymagania:** Windows 10 (od wersji 1809) albo Windows 11, 64-bitowy (x64). Uprawnienia
+administratora nie są potrzebne.
+
+Pobierz jeden z plików z [wydań na GitHubie](https://github.com/sp3c-trum/apollon/releases):
+
+- **Instalator** `apollon-0.9.0-setup.exe`: uruchom go i przejdź przez kilka okien.
+- **Wersja przenośna** `apollon-0.9.0-portable.zip`: rozpakuj cały ZIP i uruchom `bin\apollon.exe`.
+
+Potem wskaż folder z muzyką. Resztą apollon zajmie się sam. Co nowego: [CHANGELOG](CHANGELOG.md).
+
+> [!IMPORTANT]
+> apollon nie ma jeszcze podpisu cyfrowego, więc przy pierwszym uruchomieniu Windows pokaże
+> „System Windows ochronił ten komputer”. Wybierz **Więcej informacji → Uruchom mimo to**.
+> Komputer z włączoną Inteligentną kontrolą aplikacji (Windows 11) może go zablokować całkiem.
+
+Czy plik jest oryginalny, sprawdzisz w PowerShellu. Wynik ma być taki sam jak w pliku `.sha256`
+obok wydania:
+
+```powershell
+Get-FileHash apollon-0.9.0-setup.exe
+```
 
 | | Instalator (`setup.exe`) | Wersja przenośna (`portable.zip`) |
 |---|---|---|
@@ -279,12 +317,12 @@ Pełna lista: `apollonctl` bez argumentów. Komunikaty są po polsku albo angiel
 
 ## Prywatność
 
-apollon łączy się z siecią tylko w dwóch celach:
+apollon działa w całości bez internetu. Z siecią łączy się tylko w dwóch celach i oba są opcjonalne:
 
-1. **Tekst utworu.** Gdy go brakuje, po 2 s grania pyta LRCLIB. Wysyła wykonawcę, tytuł, album
-   i czas trwania. Można to wyłączyć w Ustawieniach → Odtwarzanie.
-2. **Rozpoznawanie plików bez tagów.** Tylko po Twoim kliknięciu i zgodzie. Wysyła odcisk
-   dźwięku, a nie samo nagranie.
+| Po co | Dokąd | Kiedy | Co wysyła |
+|---|---|---|---|
+| Tekst utworu | LRCLIB | sam, po 2 s grania utworu bez tekstu; **domyślnie włączone**, wyłączysz w Ustawieniach → Odtwarzanie | wykonawca, tytuł, album, czas trwania |
+| Rozpoznawanie plików bez tagów | AcoustID, MusicBrainz, Cover Art Archive | **tylko** po kliknięciu „Rozpoznaj” i Twojej zgodzie | odcisk dźwięku i długość, potem identyfikatory nagrań i wydań |
 
 Nazwy plików, foldery i historia słuchania nigdzie nie są wysyłane.
 
@@ -334,7 +372,7 @@ Microsoft Store. Wyłączysz je w Ustawieniach → Powiadomienia.
 | | |
 |---|---|
 | ✅ Gotowe | odtwarzanie, biblioteka, playlisty, teksty, motywy, statystyki, tagowanie, integracja z Windowsem, wersja angielska, Opus |
-| 🔜 Dalej | pierwsze wydanie, serwery Subsonic i Navidrome |
+| 🔜 Dalej | serwery Subsonic i Navidrome, podpis cyfrowy |
 | 💭 Później | Linux, kolejne formaty |
 
 Szczegóły w [planie](docs/ROADMAP.pl.md).
@@ -358,6 +396,10 @@ Szczegóły w [planie](docs/ROADMAP.pl.md).
 
 ## Licencja
 
-[MIT](LICENSE) © 2026 Mikołaj Koper. Font Inter: SIL Open Font License 1.1
-([third_party/inter/OFL.txt](third_party/inter/OFL.txt)). Użyte biblioteki:
-[docs/THIRD_PARTY.pl.md](docs/THIRD_PARTY.pl.md).
+Kod apollona: [MIT](LICENSE) © 2026 Mikołaj Koper. Font Inter: SIL Open Font License 1.1
+([third_party/inter/OFL.txt](third_party/inter/OFL.txt)).
+
+Instalator i ZIP zawierają też biblioteki innych autorów. FFmpeg jest w nich w wersji
+z częściami GPL, więc gotowe paczki podlegają jako całość **GPL-3.0**. Spis bibliotek, ich licencje
+i strony: [docs/THIRD_PARTY.pl.md](docs/THIRD_PARTY.pl.md); teksty licencji są w paczce
+w `share/licenses`.

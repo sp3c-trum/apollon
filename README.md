@@ -44,28 +44,47 @@ A native music player for Windows, written in C and GTK 4.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/img/en/now-playing.png" alt="Now playing with lyrics"></td>
-<td width="50%"><img src="docs/img/en/albums.png" alt="Album grid"></td>
+<th width="50%">Dark theme</th>
+<th width="50%">Light theme</th>
 </tr>
 <tr>
-<td align="center"><sub><b>Now playing</b>: lyrics scroll in time with the track</sub></td>
-<td align="center"><sub><b>Albums</b>: the whole collection in one grid</sub></td>
+<td><img src="docs/img/en/now-playing.png" alt="Now playing with lyrics, dark theme"></td>
+<td><img src="docs/img/en/now-playing-light.png" alt="Now playing with lyrics, light theme"></td>
 </tr>
 <tr>
-<td><img src="docs/img/en/stats.png" alt="Listening stats"></td>
-<td><img src="docs/img/en/search.png" alt="Search results"></td>
+<td colspan="2" align="center"><sub><b>Now playing</b>: lyrics scroll in time with the track</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/en/albums.png" alt="Album grid, dark theme"></td>
+<td><img src="docs/img/en/albums-light.png" alt="Album grid, light theme"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub><b>Albums</b>: the whole collection in one grid</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/en/album.png" alt="Album view, dark theme"></td>
+<td><img src="docs/img/en/album-light.png" alt="Album view, light theme"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub><b>Album</b>: an accent taken from the cover</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/img/en/mini.png" alt="Mini player, dark theme" width="380"></td>
+<td align="center"><img src="docs/img/en/mini-light.png" alt="Mini player, light theme" width="380"></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><sub><b>Mini player</b>: a small window that can stay always on top</sub></td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/img/en/stats.png" alt="Listening stats"></td>
+<td width="50%"><img src="docs/img/en/search.png" alt="Search results"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>Stats</b>: how much, when and what you listen to</sub></td>
 <td align="center"><sub><b>Search</b>: live results, even if you leave out accents and diacritics</sub></td>
-</tr>
-<tr>
-<td><img src="docs/img/en/album-light.png" alt="Album view in the light theme"></td>
-<td align="center"><img src="docs/img/en/mini.png" alt="Mini player" width="380"></td>
-</tr>
-<tr>
-<td align="center"><sub><b>Light theme</b> with an accent taken from the cover</sub></td>
-<td align="center"><sub><b>Mini player</b>: a small window that can stay always on top</sub></td>
 </tr>
 </table>
 
@@ -125,10 +144,29 @@ flowchart LR
 For the curious: [protocol](docs/PROTOCOL.md) · [database](docs/DATABASE.md) ·
 [design](docs/DESIGN.md) · [specification](docs/SPEC.md)
 
-## Getting it running
+## Installation
 
-Release 0.9.0 is still being prepared. It will come in two forms, both for Windows 10 and 11 and
-without administrator rights:
+**Requirements:** Windows 10 (version 1809 or newer) or Windows 11, 64-bit (x64). You don't need
+administrator rights.
+
+Download one of the files from the [GitHub releases](https://github.com/sp3c-trum/apollon/releases):
+
+- **Installer** `apollon-0.9.0-setup.exe`: run it and go through a few windows.
+- **Portable version** `apollon-0.9.0-portable.zip`: unpack the whole ZIP and start `bin\apollon.exe`.
+
+Then choose your music folder. apollon does the rest. What's new: [CHANGELOG](CHANGELOG.md#english-summary).
+
+> [!IMPORTANT]
+> apollon has no digital signature yet, so the first time you run it Windows shows "Windows protected
+> your PC". Choose **More info → Run anyway**. A computer with Smart App Control turned on (Windows 11)
+> may block it completely.
+
+To check that a file is genuine, use PowerShell. The result should match the `.sha256` file next to the
+release:
+
+```powershell
+Get-FileHash apollon-0.9.0-setup.exe
+```
 
 | | Installer (`setup.exe`) | Portable version (`portable.zip`) |
 |---|---|---|
@@ -280,12 +318,12 @@ For the full list, run `apollonctl` without arguments. Messages are in English o
 
 ## Privacy
 
-apollon connects to the network for only two reasons:
+apollon works entirely offline. It connects to the internet for two purposes only, and both are optional:
 
-1. **Lyrics.** When a track has none, apollon asks LRCLIB after 2 s of playback. It sends the artist,
-   title, album and duration. You can turn this off in Settings → Playback.
-2. **Identifying untagged files.** Only after you click and agree. It sends an audio fingerprint, not
-   the recording itself.
+| What for | Where | When | What it sends |
+|---|---|---|---|
+| Lyrics | LRCLIB | by itself, after 2 s of a track without lyrics; **on by default**, you can turn it off in Settings → Playback | artist, title, album, duration |
+| Identifying untagged files | AcoustID, MusicBrainz, Cover Art Archive | **only** after you click "Identify" and agree | an audio fingerprint and the length, then recording and release identifiers |
 
 File names, folders and your listening history are never sent anywhere.
 
@@ -335,7 +373,7 @@ from the Microsoft Store. You can turn notifications off in Settings → Notific
 | | |
 |---|---|
 | ✅ Done | playback, library, playlists, lyrics, themes, stats, tagging, Windows integration, English version, Opus |
-| 🔜 Next | first release, Subsonic and Navidrome servers |
+| 🔜 Next | Subsonic and Navidrome servers, a digital signature |
 | 💭 Later | Linux, more formats |
 
 Details in the [roadmap](docs/ROADMAP.md).
@@ -362,6 +400,10 @@ are in Polish.
 
 ## License
 
-[MIT](LICENSE) © 2026 Mikołaj Koper. Inter typeface: SIL Open Font License 1.1
-([third_party/inter/OFL.txt](third_party/inter/OFL.txt)). Libraries used:
-[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
+apollon's code: [MIT](LICENSE) © 2026 Mikołaj Koper. The Inter font: SIL Open Font License 1.1
+([third_party/inter/OFL.txt](third_party/inter/OFL.txt)).
+
+The installer and the ZIP also contain libraries by other authors. The FFmpeg in them includes GPL parts,
+so the ready-made packages are as a whole subject to **GPL-3.0**. The libraries, their licenses and
+websites are listed in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md); the license texts are in the package in
+`share/licenses`.

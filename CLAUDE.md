@@ -78,7 +78,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Nowe zależności tylko po zapytaniu.
 - Wygląd GUI: docs/DESIGN.md (rozstrzyga) + docs/mockups/*.png.
 - README i dokumenty w docs/ mają dwie wersje: X.md (angielska) i X.pl.md (polska).
-  Zmieniasz jedną, zmień drugą w tym samym commicie.
+  Zmieniasz jedną, zmień drugą w tym samym commicie. Wyjątek: CHANGELOG.md to jeden plik
+  po polsku ze streszczeniem po angielsku.
 
 ## Pułapki (nie widać ich w kodzie)
 - Stan projektu, API modułów i znane ograniczenia: docs/M6 cycle.md (M6:
@@ -249,6 +250,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   apollon-*-symbolic wymagają gtk_icon_theme_add_resource_path.
 - Zrzuty w README (docs/img po polsku, docs/img/en z LANGUAGE=en): theme_shots.exe --demo <katalog> ciemny jasny — wymyślona biblioteka
   z tests/demo_library.c (nigdy biblioteka użytkownika); po większej zmianie wyglądu zrób je od nowa.
+  Każdy motyw osobnym uruchomieniem: przy dwóch naraz „Tekst utworu” w drugim zostaje na „Wczytuję tekst…”.
 - Jedna kopia GUI: GApplication robi to przez D-Bus, którego na Windowsie
   nie ma, więc platform/single_instance.h (pipe apollon-gui-<użytkownik>) +
   G_APPLICATION_NON_UNIQUE. Druga kopia wysyła linię z prośbą i wychodzi z kodem 0

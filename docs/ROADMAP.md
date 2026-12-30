@@ -98,15 +98,15 @@ Before you start: mockups of the main window in `docs/mockups/`.
 - [ ] 4. Tracks from the server on the same playlists as local ones.
 - [ ] 5. Server configuration in settings.
 
-## M10 — Windows installer
+## M10 — Windows installer (0.9.0, done)
 
 - [x] 1. A script that collects apollon.exe, apollond.exe and apollonctl.exe together with all the DLLs they need from MSYS2 (GTK, GLib, FFmpeg) and the GTK resources (icons, schemas). Make the first version right after M4. (M10.1: `tools/make_dist.py`, `tools/check_dist.ps1`, docs/RELEASE.md; version 0.9.0.)
 - [x] 2. Application icon and version information in the .exe files. (Done in M5.1.)
 - [x] 3. An installer (e.g. Inno Setup) with a Start menu shortcut and an uninstaller. The installer installs Inter (third_party/inter) for the current user: a file in %LOCALAPPDATA%\Microsoft\Windows\Fonts and an entry in HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts; the uninstaller removes both. The application itself doesn't install fonts (docs/M4 cycle.md "GUI startup"). The Start menu shortcut must have the AppUserModelID `io.github.sp3c_trum.Apollon` (Inno Setup: `AppUserModelID` in [Icons]), otherwise the pinned icon and the window are two items on the taskbar; the uninstaller also removes the jump list (`platform_jump_list_delete`). (M10.3: `installer/apollon.iss`, `tools/make_installer.py`, `tools/check_installer.py`, `tools/test_installer.ps1`, docs/RELEASE.md. Inter only if it wasn't there; no digital signature.)
 - [x] 1a. GTK 4 and libadwaita translation catalogs for Polish: `share/locale/pl/LC_MESSAGES/gtk40.mo` and `libadwaita.mo` next to `apollon.mo` (nothing for `en`: English is built in). Without them, file choosers and GTK buttons are in English even in a Polish apollon. Checked in M12.8: GTK looks for the catalog relative to its DLL and in the build loads it from MSYS2; libadwaita has `/clang64/share/locale` hard-coded, so apollon points it at GTK's directory (`platform_bind_library_catalogs`, the settings-dialog test).
-- [ ] 1b. Before a public release: FFmpeg from MSYS2 (GPL-3.0) or our own trimmed one (LGPL), the missing license texts (docs/THIRD_PARTY.md).
 - [x] 3a. AcoustID application key (M12.7): the package has it in `share/apollon/keys.ini` (`make_dist.py --acoustid-keys`, M10.1), so the installer just copies the file. The uninstaller asks whether to remove the `apollon/acoustid-user` entry from Credential Manager. (M10.3: together with the other data, in one question.)
 - [x] 4. Optional: a portable ZIP version and file associations for .flac and .mp3 (the uninstaller then removes them: `installer/apollon.iss`). (M10.4: `apollon <file, folder, playlist>…`, dropping audio on the window, "Open with" without taking over the default application, `portable.ini` and `common/paths.c`, `tools/check_portable.ps1`; docs/RELEASE.md.)
+- [x] 5. Release 0.9.0: `CHANGELOG.md`, the full run from docs/RELEASE.md, a README with installation and screenshots in both themes. (M10.5. Item 1b, the FFmpeg license, moved to "After 0.9".)
 
 ## M11 — Stats and year in review
 
@@ -115,7 +115,7 @@ Before you start: mockups of the main window in `docs/mockups/`.
 - [x] 3. Habit map: on which days of the week and at what hours you listen the most. (common/stats, client-gtk/heatmap; DESIGN.md §6 "Habit map".)
 - [x] 4. Discoveries: tracks and artists played for the first time in the period, the longest streak of days with music. (Definitions: DATABASE.md "Stats".)
 
-(Year in review, export and import from Spotify: the "Later" section, M11.4–M11.6.)
+(Year in review, export and import from Spotify: the "After 0.9" section, M11.4–M11.6.)
 
 ## M12 — Polish and everyday comfort
 
@@ -132,7 +132,24 @@ Before you start: mockups of the main window in `docs/mockups/`.
 - [x] 8. English version and language following the system: Polish source strings + `po/en.po`, Settings → Appearance → "Language" (Automatic, Polski, English) with a restart that doesn't interrupt playback (`client_handover`), number and date formats by language, daemon errors translated by code (`common/error_text.c`), `apollonctl` in both languages. (DESIGN.md §11.)
 - [x] 9. Opus (`.opus`): gapless playback, scanning, tags, covers and volume from R128 tags. Identified tags go only to the library; writing to Ogg files is for later.
 
-## Later
+## After 0.9
+
+Before the first public release:
+
+- [ ] M10.1b. FFmpeg from MSYS2 (GPL-3.0) or our own trimmed one (LGPL), the missing license texts (docs/THIRD_PARTY.md).
+
+### Ideas for 1.0
+
+Suggestions, not decided yet:
+
+- [ ] Subsonic and Navidrome servers (M9).
+- [ ] A digital signature for the programs and the installer (`SIGN_COMMAND` is ready), so that the SmartScreen warning goes away.
+- [ ] A notice about a new version, only with consent, because it is one more network connection.
+- [ ] Automatic database backup and crash dumps (below) before more people use the program.
+- [ ] Faster loading of a long queue: 3000 tracks take 780 ms, in M4.8 it was 172 ms (docs/RELEASE.md "Measurements").
+- [ ] A trial on a clean Windows 10 and 11 and with a screen reader.
+
+### Later
 
 In no particular order; each item will get its own step when its time comes.
 
@@ -144,5 +161,5 @@ In no particular order; each item will get its own step when its time comes.
 - [ ] Automatic database backup.
 - [ ] System tray and closing to the tray.
 - [ ] "Track properties" window.
-- [ ] Playing files dropped from Explorer.
+- [x] Playing files dropped from Explorer. (M10.4.)
 - [ ] Crash dumps.
