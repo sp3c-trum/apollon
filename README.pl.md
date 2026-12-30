@@ -127,7 +127,7 @@ Dla ciekawych: [protokół](docs/PROTOCOL.pl.md) · [baza](docs/DATABASE.pl.md) 
 
 ## Uruchomienie
 
-Instalatora jeszcze nie ma, więc apollona trzeba zbudować. Potrzebujesz Windowsa 10 lub 11
+Instalator nie jest jeszcze wydany, więc apollona trzeba zbudować. Potrzebujesz Windowsa 10 lub 11
 i [MSYS2](https://www.msys2.org/).
 
 **1.** W terminalu **MSYS2 CLANG64** zainstaluj pakiety:

@@ -2,22 +2,45 @@
 
 [English](RELEASE.md) · **Polski**
 
-Paczka to folder `dist/apollon-<wersja>/`, który działa na Windowsie bez MSYS2. Instalator
-(M10.3) weźmie go w całości. Numer wersji jest w jednym miejscu: `project(version: …)`
-w `meson.build`; stamtąd idzie do VERSIONINFO, „O programie”, `hello` i `--version`.
+Wydanie to dwie rzeczy w `dist/`: paczka, czyli folder `apollon-<wersja>/`, który działa
+na Windowsie bez MSYS2, i instalator `apollon-<wersja>-setup.exe`, który tę paczkę w całości
+rozkłada u użytkownika. Numer wersji jest w jednym miejscu: `project(version: …)`
+w `meson.build`; stamtąd idzie do VERSIONINFO, „O programie”, `hello`, `--version`
+i instalatora.
 
-## Składanie
+## Kroki wydania
 
-Git Bash, `C:\msys64\clang64\bin` na początku PATH (skrypt potrzebuje Pythona z clang64):
+Git Bash, `C:\msys64\clang64\bin` na początku PATH. Potrzebny
+[Inno Setup](https://jrsoftware.org/isdl.php) 6.7 albo nowszy (sprawdzone na 7.1.1); skrypt
+sam znajduje `ISCC.exe` w rejestrze i Program Files.
+
+1. **Licencje.** Paczka z FFmpeg z MSYS2 podlega jako całość GPL-3.0: przed pierwszym
+   publicznym wydaniem trzeba to rozstrzygnąć (ROADMAP M10.1b, [THIRD_PARTY](THIRD_PARTY.pl.md)).
+2. **Wersja**: `version` w `meson.build`, commit.
+3. **Build** (raz, potem katalog zostaje): `meson setup build-dist --buildtype=release
+   -Db_ndebug=true -Dstrip=true` (clang 23 wymaga jeszcze
+   `-Dc_args=-Wno-error=unused-but-set-global`).
+4. **Testy, paczka i instalator** jednym poleceniem:
+   ```sh
+   python tools/make_installer.py --acoustid-keys "$APPDATA/apollon/keys.ini"
+   ```
+5. **Paczka na tym komputerze**: `tools\check_dist.ps1` (niżej).
+6. **Instalator na tym komputerze**: `tools\test_installer.ps1` (niżej).
+7. **Czysty system**: Piaskownica albo maszyna wirtualna (niżej).
+8. **Tag**: `git tag -a v<wersja> -m "apollon <wersja>"`, `git push origin v<wersja>`.
+9. **Wydanie** na GitHubie z tego taga: `apollon-<wersja>-setup.exe`
+   i `apollon-<wersja>-setup.exe.sha256`. W opisie: co nowego, ostrzeżenie SmartScreen, suma
+   SHA-256 i skąd wziąć źródła bibliotek (THIRD_PARTY).
+
+Po kroku 4 nie zmieniaj już plików w `dist/apollon-<wersja>/`: instalator ma ich kopię.
+
+## Składanie paczki
+
+`make_installer.py` uruchamia `make_dist.py`; samą paczkę robi się tak:
 
 ```sh
-meson setup build-dist --buildtype=release -Db_ndebug=true -Dstrip=true
-meson compile -C build-dist
-meson test -C build-dist --print-errorlogs
 python tools/make_dist.py --acoustid-keys "$APPDATA/apollon/keys.ini"
 ```
-
-(clang 23 wymaga jeszcze `-Dc_args=-Wno-error=unused-but-set-global`.)
 
 - Bez świeżego, pełnego wyniku testów (wszystkie poza `perf`, nowsze od programów) skrypt
   sam uruchamia `meson test`, a przy błędzie paczki nie robi. Test powtórzony osobno liczy
@@ -46,7 +69,67 @@ Programy znajdują to względem siebie, a GTK, GLib i GdkPixbuf względem swoich
 folder można przenieść. Celowo nie ma `gdbus.exe`: apollon nie używa D-Bus, a GIO wypisuje
 tylko ostrzeżenie, którego nikt nie widzi.
 
-## Sprawdzenie na tym komputerze
+## Instalator
+
+`installer/apollon.iss` to cały instalator i deinstalator. Wersję, ścieżki i nazwy dostaje
+z `dist/installer/version.iss`, które pisze `make_installer.py`. `tools/check_installer.py`
+pilnuje, że w `[Files]` jest cała paczka i nic poza nią (porównuje też z listą plików
+naprawdę spakowanych przez ISCC), a nazwy zgadzają się z kodem; bez paczki idzie
+w `meson test` jako `installer-check`.
+
+- **Dla jednego użytkownika**, bez administratora: `%LOCALAPPDATA%\Programs\apollon`. `AppId` jest
+  stały: po nim Windows poznaje aktualizację, więc nigdy go nie zmieniaj.
+- **Aktualizacja** podmienia pliki w miejscu i usuwa DLL, których nowa paczka już nie ma.
+  Dane zostają, a bazę migruje demon przy pierwszym starcie.
+- **Działający apollon** jest najpierw zamykany po dobroci (okna, potem `apollonctl quit`),
+  do 15 s. Potem próbuje Restart Manager Windows.
+- **Skrót w menu Start** ma AppUserModelID aplikacji. Powiadomienia działają wtedy bez klucza
+  `HKCU\Software\Classes\AppUserModelId`; program zakłada go nadal, dla wersji bez instalatora.
+- **Inter** jest instalowany dla użytkownika tylko, gdy nie ma go ani on, ani cały system.
+  Deinstalator usuwa font tylko wtedy, gdy dodał go ten instalator (`InterInstalled` we wpisie
+  deinstalatora mówi, czy tak było).
+- **Deinstalator** usuwa program, skróty, listę skoków, AUMID i Inter. O dane pyta osobno,
+  domyślnie „Nie”. Po „Tak” znikają `%APPDATA%\apollon`, `%LOCALAPPDATA%\apollon`, klucz
+  AcoustID z Menedżera poświadczeń i ustawienia powiadomień. Plików z muzyką i `.lrc` nie rusza.
+  Po cichu (`/VERYSILENT`) dane zostają, chyba że podasz `/DELETEDATA`.
+
+Nowy wpis w Menedżerze poświadczeń, katalog danych albo klucz rejestru w programie musi
+trafić też do deinstalatora.
+
+### Podpis cyfrowy i SmartScreen
+
+Instalator **nie jest podpisany**, bo nie ma jeszcze certyfikatu. Po pobraniu z sieci Windows
+pokazuje niebieskie okno „System Windows ochronił ten komputer” z nieznanym wydawcą. Dalej
+idzie się przez „Więcej informacji” → „Uruchom mimo to”. Przeglądarka też może ostrzec, że
+plik jest rzadko pobierany. Napisz o tym w opisie wydania i podaj sumę SHA-256 do porównania:
+
+```powershell
+Get-FileHash apollon-0.9.0-setup.exe
+```
+
+Komputer z włączoną Inteligentną kontrolą aplikacji (Windows 11) może niepodpisany program
+zablokować bez możliwości ominięcia.
+
+Miejsce na podpis jest gotowe i wyłączone: `SIGN_COMMAND` w `tools/make_installer.py`
+(polecenie `signtool`). Po jego wpisaniu skrypt podpisze trzy programy w paczce, a Inno Setup
+instalator i deinstalator. Sam podpis nie usuwa ostrzeżenia od razu: SmartScreen musi jeszcze
+nabrać zaufania do wydawcy.
+
+### Próba na tym komputerze
+
+```powershell
+python tools\make_installer.py --package-only --test-variant
+powershell -ExecutionPolicy Bypass -File tools\test_installer.ps1
+```
+
+Około minuty. Instalacja, okno i `apollonctl status`, aktualizacja przy działającym apollonie,
+deinstalacja z zachowaniem danych, ponowna instalacja, deinstalacja z usunięciem danych
+i porównanie śladów na dysku i w rejestrze. Próba używa wariantu `apollon-proba`: ten sam
+skrypt i paczka, ale osobne nazwy, katalogi danych i `AppId`, więc **Twoich danych nie
+dotyka** (i sprawdza to na końcu). Wspólny jest tylko font Inter, który na chwilę się
+pojawia. Raport: `dist/test_installer.txt`. Po przerwanej próbie dodaj `-Clean`.
+
+## Sprawdzenie paczki na tym komputerze
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\check_dist.ps1
@@ -64,16 +147,17 @@ To nie zastępuje czystego systemu: ten komputer ma np. sterowniki i biblioteki 
 
 Piaskownica jest w Windows Pro, Enterprise i Education („Włącz lub wyłącz funkcje systemu
 Windows” → „Piaskownica systemu Windows”). **W wersji Home jej nie ma**: tam użyj maszyny
-wirtualnej (np. VirtualBox) albo skopiuj folder paczki na inny komputer bez MSYS2.
+wirtualnej (np. VirtualBox) albo innego komputera bez MSYS2.
 
-Zapisz jako `dist\apollon.wsb`, popraw ścieżki i otwórz dwuklikiem:
+Zapisz jako `dist\apollon.wsb`, popraw ścieżki i otwórz dwuklikiem. Instalator uruchom
+w środku z `C:\wydanie`:
 
 ```xml
 <Configuration>
   <MappedFolders>
     <MappedFolder>
-      <HostFolder>C:\Users\Admin\Desktop\apollon-main\dist\apollon-0.9.0</HostFolder>
-      <SandboxFolder>C:\apollon</SandboxFolder>
+      <HostFolder>C:\Users\Admin\Desktop\apollon-main\dist</HostFolder>
+      <SandboxFolder>C:\wydanie</SandboxFolder>
       <ReadOnly>true</ReadOnly>
     </MappedFolder>
     <MappedFolder>
@@ -82,15 +166,25 @@ Zapisz jako `dist\apollon.wsb`, popraw ścieżki i otwórz dwuklikiem:
       <ReadOnly>true</ReadOnly>
     </MappedFolder>
   </MappedFolders>
-  <LogonCommand>
-    <Command>C:\apollon\bin\apollon.exe</Command>
-  </LogonCommand>
 </Configuration>
 ```
 
-Do sprawdzenia:
+Instalator:
 
-1. Okno startuje bez komunikatu o brakującej DLL; tekst jest ostry (bez Inter: Segoe UI).
+1. Język zgodny z systemem (polski, w innych angielski), licencja MIT z polskimi znakami,
+   bez pytania o administratora. Skrót na pulpicie jest odznaczony.
+2. Po instalacji „Uruchom apollon” otwiera okno. Przypnij je do paska zadań i otwórz ponownie
+   z menu Start: to ma być jedna pozycja, a lista skoków działa.
+3. Uruchom instalator jeszcze raz przy otwartym oknie: apollon sam się zamyka, a biblioteka
+   i ustawienia zostają.
+4. Deinstalacja z Ustawień Windows: pytanie o dane ma domyślne „Nie”. Po „Nie” i ponownej
+   instalacji biblioteka jest na miejscu.
+5. Deinstalacja z „Tak”: nie ma `%APPDATA%\apollon`, `%LOCALAPPDATA%\apollon`, Inter
+   w Ustawieniach czcionek ani skrótów, a pliki w `C:\Muzyka` są nietknięte.
+
+Program (między punktami 2 i 3):
+
+1. Okno startuje bez komunikatu o brakującej DLL; tekst jest ostry i krojem Inter.
 2. Wszystkie ikony są narysowane (panel, pasek, serca, tryby), nigdzie „brak obrazu”.
 3. „Dodaj folder z muzyką” otwiera systemowe okno; po wyborze `C:\Muzyka` pojawiają się
    albumy z okładkami.

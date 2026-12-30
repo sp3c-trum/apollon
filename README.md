@@ -126,7 +126,7 @@ For the curious: [protocol](docs/PROTOCOL.md) · [database](docs/DATABASE.md) ·
 
 ## Getting it running
 
-There is no installer yet, so you have to build apollon. You need Windows 10 or 11 and
+The installer hasn't been released yet, so you have to build apollon. You need Windows 10 or 11 and
 [MSYS2](https://www.msys2.org/).
 
 **1.** In the **MSYS2 CLANG64** terminal, install the packages:

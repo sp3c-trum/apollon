@@ -1,10 +1,11 @@
 Inter — krój interfejsu apollon (docs/DESIGN.md §3)
 
 Aplikacja nie instaluje ani nie ładuje tych plików: oczekuje Inter jako
-fontu systemowego (bez niego Segoe UI). Pliki są tu dla instalatora (M10),
-który instaluje je dla użytkownika (plik w %LOCALAPPDATA%\Microsoft\Windows\Fonts
-+ wpis w HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts),
-a deinstalator usuwa oba.
+fontu systemowego (bez niego Segoe UI). Pliki są tu dla instalatora
+(installer/apollon.iss), który instaluje je dla użytkownika (plik
+w %LOCALAPPDATA%\Microsoft\Windows\Fonts + wpis w HKCU\Software\Microsoft\
+Windows NT\CurrentVersion\Fonts), ale tylko, gdy Inter jeszcze nie ma. Deinstalator
+usuwa oba, jeśli to instalator apollona je dodał.
 
 Wersja:   4.1 (przypięta; nie podmieniaj bez aktualizacji sum poniżej)
 Źródło:   https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip

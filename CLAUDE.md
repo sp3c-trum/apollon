@@ -19,6 +19,9 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Paczka wydania (docs/RELEASE.md): build-dist (release, b_ndebug=true), potem
   python tools/make_dist.py --acoustid-keys <keys.ini> i
   powershell -ExecutionPolicy Bypass -File tools/check_dist.ps1 (zrzut dist/check_dist.png obejrzyj)
+- Instalator (Inno Setup, docs/RELEASE.md): python tools/make_installer.py --acoustid-keys <keys.ini>
+  (paczka + testy + ISCC); próba: --package-only --test-variant, potem
+  powershell -ExecutionPolicy Bypass -File tools/test_installer.ps1
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
 - GUI z katalogu build: ASAN_OPTIONS=malloc_context_size=0 ./build/client-gtk/apollon.exe
@@ -41,7 +44,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   Wymyślona historia do podglądu: build-rel/tests/gen_library.exe <baza> 300, potem
   build-rel/tests/gen_plays.exe <baza> [--years N] [--plays N] [--seed N] [--replace]
   (odmawia bazie, która nie jest z gen_library)
-- Sprzątanie rejestracji powiadomień (ręcznie; w M10 zrobi to deinstalator):
+- Sprzątanie rejestracji powiadomień (ręcznie, po buildzie; po instalacji robi to deinstalator):
   reg delete "HKCU\Software\Classes\AppUserModelId\io.github.sp3c_trum.Apollon" /f
   reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.sp3c_trum.Apollon" /f
 - Ikona po zmianie data/icons/apollon.svg: python tools/make_icon.py
@@ -960,6 +963,13 @@ bieżącym krokiem i odhacz go po skończeniu.
   kończyć się pustą linią, inaczej GdkPixbuf po cichu gubi ostatni loader (SVG) i ikony są
   „brakiem obrazu”. gtk_icon_theme_has_icon mówi wtedy nadal „jest” — sprawdzaj lookup.
   Nowa ikona symboliczna: check_dist.ps1 sam bierze nazwy z kodu.
+- Instalator (M10.3, installer/apollon.iss): AppId stały na zawsze. Nowy wpis poświadczeń, katalog
+  danych, klucz rejestru albo skojarzenie plików w programie = dopisz też w deinstalatorze.
+  Usuwanie danych próbuj TYLKO wariantem --test-variant (nazwy apollon-proba): {userappdata}
+  i {localappdata} nie dają się przekierować zmienną, a na tym komputerze są prawdziwe dane.
+  W [Code] komentarz { … } kończy się na pierwszym „}”, więc {app} w komentarzu tylko po „//”.
+  Zamykanie: najpierw okno, potem demon (okno uruchomiłoby go od nowa). Toast nieznanego AUMID też
+  trafia do historii; o rejestracji świadczy dopiero klucz Notifications\Settings.
 - MIN/MAX/CLAMP z GLib liczą argument dwa razy: losowania i wywołania ze skutkami poza makrem.
 - ninja -C build bez celu nie generuje plików audio testów: dodaj meson-test-prereq albo
   użyj meson test bez --no-rebuild.

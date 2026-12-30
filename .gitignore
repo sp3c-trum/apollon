@@ -21,3 +21,6 @@ docs/*-png.zip
 
 # Paczki wydania (tools/make_dist.py)
 /dist/
+
+# Python (skrypty w tools/)
+__pycache__/

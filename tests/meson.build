@@ -655,6 +655,10 @@ endforeach
 test('po-check', find_program('python3', 'python'),
   args: [files('check_po.py'), meson.project_source_root()], env: {'PYTHONUTF8': '1'})
 
+# Instalator: źródła tylko z paczki, stały AppId, nazwy zgodne z kodem (całość: test_installer.ps1).
+test('installer-check', find_program('python3', 'python'),
+  args: [files('../tools/check_installer.py')], env: {'PYTHONUTF8': '1'})
+
 # Statystyki bez GTK: słupki, podziałka osi, okresy i napisy z pl.mo.
 test_stats_logic = executable(
   'test_stats_logic',
