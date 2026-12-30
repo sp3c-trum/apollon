@@ -109,6 +109,32 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 2. Widok „Statystyki” w GUI: wybór okresu, liczniki, rankingi z okładkami, wykres czasu słuchania w kolejnych dniach. (client-gtk/stats_view, stats_model, stats_logic, bar_chart; DESIGN.md §7 „Statystyki”.)
 - [x] 3. Mapa nawyków: w które dni tygodnia i o których godzinach słuchasz najwięcej. (common/stats, client-gtk/heatmap; DESIGN.md §6 „Mapa nawyków”.)
 - [x] 4. Odkrycia: utwory i wykonawcy słuchani po raz pierwszy w danym okresie, najdłuższa seria dni ze słuchaniem. (Definicje: DATABASE.md „Statystyki”.)
-- [ ] 5. Podsumowanie roku: animowany ciąg kart w stylu Wrapped, z możliwością zapisania kart jako obrazów PNG.
-- [ ] 6. Eksport statystyk i historii do JSON i CSV z okna ustawień.
-- [ ] 7. Opcjonalnie: import historii ze Spotify (plik „Extended streaming history” z ustawień prywatności Spotify), dopasowanie do utworów z biblioteki po tytule i wykonawcy; wiersze bez dopasowania zostają z samymi tagami.
+
+(Podsumowanie roku, eksport i import ze Spotify: sekcja „Później”, M11.4–M11.6.)
+
+## M12 — Szlif i codzienna wygoda
+
+- [x] 0. Poprawki po M8 (po używaniu): demon sam pobiera brakujący tekst, `lyrics_save_lrc`, „Odtwórz” przy włączonym Losowo od losowego utworu, stały rozmiar okładek w nagłówkach.
+- [ ] 1. Polubione utwory: tabela `likes`, polecenia `like_add` / `like_remove`, serce przy utworach i w sterowaniu, Ctrl+L, playlista „Polubione”.
+- [ ] 2. Obserwowanie folderów z muzyką: nowe, zmienione i usunięte pliki trafiają do biblioteki bez ręcznego skanu. Do tego rozpoznawanie przeniesionych plików: plik zniknął z jednej ścieżki i pojawił się w innej (w tym samym skanie albo oknie obserwowania) z tym samym rozmiarem i tagami/odciskiem → aktualizacja URI w `likes`, `playlist_items` i `queue_items` (i w `plays` — do decyzji w planie 12.2) zamiast niedostępnej pozycji.
+- [ ] 3. Strona startowa.
+- [ ] 4. Wyłącznik czasowy i „Zatrzymaj po bieżącym”.
+- [ ] 5. Pasek zadań Windows.
+- [ ] 6. Skróty klawiszowe.
+- [ ] 7. Rozpoznawanie i tagowanie plików bez tagów.
+- [ ] 8. Wersja angielska i język wg systemu.
+
+## Później
+
+Bez ustalonej kolejności; każdy punkt dostanie własny krok, gdy przyjdzie jego pora.
+
+- [ ] Discord Rich Presence.
+- [ ] Scrobbling Last.fm.
+- [ ] M11.4. Podsumowanie roku: animowany ciąg kart w stylu Wrapped, z możliwością zapisania kart jako obrazów PNG.
+- [ ] M11.5. Eksport statystyk i historii do JSON i CSV z okna ustawień.
+- [ ] M11.6. Opcjonalnie: import historii ze Spotify (plik „Extended streaming history” z ustawień prywatności Spotify), dopasowanie do utworów z biblioteki po tytule i wykonawcy; wiersze bez dopasowania zostają z samymi tagami.
+- [ ] Automatyczna kopia bazy.
+- [ ] Zasobnik systemowy i zamykanie do zasobnika.
+- [ ] Okno „Właściwości utworu”.
+- [ ] Granie plików upuszczonych z Eksploratora.
+- [ ] Zrzuty pamięci przy awarii.

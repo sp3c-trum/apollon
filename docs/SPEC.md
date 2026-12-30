@@ -117,7 +117,7 @@ Decyzja: apollon gra w trybie współdzielonym. Tryb wyłączny WASAPI dojdzie p
 
 ## Roadmapa krok po kroku
 
-Dwanaście kamieni milowych, od M0 do M11. Każdy kończy się działającym programem. Kroki wewnątrz kamienia to osobne zadania dla Claude Code, każde z własnym commitem. Każdy krok przechodzisz tym samym cyklem, opisanym w [Praca z Claude Code](#mn1jjz5tt68.8151).
+Trzynaście kamieni milowych, od M0 do M12 (kroki M12 i lista „Później”: docs/ROADMAP.md). Każdy kończy się działającym programem. Kroki wewnątrz kamienia to osobne zadania dla Claude Code, każde z własnym commitem. Każdy krok przechodzisz tym samym cyklem, opisanym w [Praca z Claude Code](#mn1jjz5tt68.8151).
 
 Przy każdym kamieniu: **Kroki** to lista zadań, **Prompt** to przykładowe polecenie na start sesji, **Gotowe, gdy** to kryterium, które Claude ma spełnić, a **Sprawdź sam** to to, czego żaden test nie wyłapie.
 
