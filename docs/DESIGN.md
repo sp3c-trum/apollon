@@ -170,7 +170,9 @@ liczbowe), mają `font-feature-settings: "tnum"`.
   (Albumy, Wykonawcy, Utwory, Playlisty, Statystyki), sekcja „TWOJE PLAYLISTY”,
   na dole stan biblioteki („C:/Muzyka · 3 104 utwory · zeskanowano dziś”), a obok niego
   po prawej przycisk ikony „Ustawienia” (Ctrl+,) — zawsze w tym samym miejscu, także
-  gdy nic nie gra i bez połączenia z demonem.
+  gdy nic nie gra i bez połączenia z demonem. Mały skan w tle (kopiowanie albumu) widać
+  tylko tu: ostatni wiersz zmienia się na „Aktualizuję bibliotekę…” na co najmniej 1,2 s,
+  bez karty skanu i bez zmiany wysokości stopki.
 - Pasek odtwarzania w trzech strefach: lewa (okładka 56 px z poświatą w akcencie, tytuł,
   „wykonawca · album”, klik → widok albumu), środek (losowo, poprzedni, play/pauza,
   następny, powtarzaj; pod spodem czas, suwak, czas całkowity), prawa (plakietka formatu,
@@ -533,6 +535,8 @@ nagłówki grup 16/700.
   i animacje: jak w systemie („Efekty animacji” Windowsa), ograniczone, pełne.
 - **Biblioteka:** foldery (ścieżka, liczba utworów, ostatni skan), Dodaj, Usuń
   z potwierdzeniem, „Skanuj teraz” i ta sama karta skanu co w pustej bibliotece.
+  Niżej „Odświeżanie biblioteki”: od razu po zmianie plików (domyślnie), co pewien czas
+  (wtedy pod spodem odstęp 15–1440 minut) albo tylko ręcznie.
 - **Odtwarzanie:** urządzenie wyjściowe, próg „Poprzedni”, grupa „Wyrównywanie
   głośności” (tryb ReplayGain, przedwzmocnienie i pliki bez tagów w dB; oba wiersze dB
   nieaktywne przy „Wyłączone”), pamięć kolejki, grupa „Teksty”:

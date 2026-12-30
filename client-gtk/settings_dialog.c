@@ -34,6 +34,8 @@ struct _ApollonSettingsDialog {
     AdwPreferencesGroup *lyrics_group;
     AdwSwitchRow *lyrics_row;
     AdwSwitchRow *save_lrc_row;
+    AdwComboRow *watch_row;
+    AdwSpinRow *interval_row;
     AdwPreferencesGroup *gain_group;
     AdwComboRow *gain_row; /* pozycje w kolejności protocol_replaygain_mode */
     AdwSpinRow *preamp_row, *untagged_row;
@@ -63,6 +65,9 @@ struct _ApollonSettingsDialog {
     gboolean restore_queue;
     gboolean lyrics_online;
     gboolean lyrics_save_lrc;
+    protocol_library_watch library_watch;
+    int scan_interval_min;
+    guint interval_timer;
     protocol_replaygain_mode replaygain;
     double preamp_db, untagged_db;
     guint preamp_timer, untagged_timer; /* wartość z wiersza czeka na wysłanie */
@@ -497,7 +502,14 @@ static void update_playback(ApollonSettingsDialog *d)
     gtk_widget_set_sensitive(GTK_WIDGET(d->device_group), ready && d->device_ids->len > 0);
     adw_preferences_group_set_description(d->device_group,
                                           d->connected ? NULL : _("Brak połączenia z apollond"));
+    const gboolean interval = d->library_watch == PROTOCOL_LIBRARY_WATCH_INTERVAL;
+    gtk_widget_set_sensitive(GTK_WIDGET(d->watch_row), ready);
+    gtk_widget_set_sensitive(GTK_WIDGET(d->interval_row), ready);
+    gtk_widget_set_visible(GTK_WIDGET(d->interval_row), interval);
     if (d->has_settings) {
+        adw_combo_row_set_selected(d->watch_row, (guint)d->library_watch);
+        if (d->interval_timer == 0)
+            adw_spin_row_set_value(d->interval_row, (double)d->scan_interval_min);
         for (guint i = 0; i < G_N_ELEMENTS(prev_values); i++) {
             if (prev_values[i] == d->prev_restart_ms)
                 adw_combo_row_set_selected(d->prev_row, i);
@@ -527,6 +539,8 @@ static void take_settings(ApollonSettingsDialog *d, const protocol_settings *s)
     d->restore_queue = s->restore_queue;
     d->lyrics_online = s->lyrics_online;
     d->lyrics_save_lrc = s->lyrics_save_lrc;
+    d->library_watch = s->library_watch;
+    d->scan_interval_min = s->library_scan_interval_min;
     d->replaygain = s->replaygain;
     d->preamp_db = s->replaygain_preamp_db;
     d->untagged_db = s->replaygain_untagged_db;
@@ -655,6 +669,36 @@ static void on_gain_changed(ApollonSettingsDialog *d)
     send_setting(d, PROTOCOL_SETTING_REPLAYGAIN, &s);
 }
 
+/* Kolejność pozycji = protocol_library_watch. */
+static void on_watch_changed(ApollonSettingsDialog *d)
+{
+    const guint i = adw_combo_row_get_selected(d->watch_row);
+    if (d->updating || i >= PROTOCOL_LIBRARY_WATCH_COUNT || i == (guint)d->library_watch)
+        return;
+    protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
+    s.library_watch = (protocol_library_watch)i;
+    send_setting(d, PROTOCOL_SETTING_LIBRARY_WATCH, &s);
+}
+
+static gboolean send_interval(gpointer user)
+{
+    ApollonSettingsDialog *d = user;
+    d->interval_timer = 0;
+    protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
+    s.library_scan_interval_min = (int)adw_spin_row_get_value(d->interval_row);
+    if (s.library_scan_interval_min != d->scan_interval_min)
+        send_setting(d, PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN, &s);
+    return G_SOURCE_REMOVE;
+}
+
+static void on_interval_changed(ApollonSettingsDialog *d)
+{
+    if (d->updating)
+        return;
+    g_clear_handle_id(&d->interval_timer, g_source_remove);
+    d->interval_timer = g_timeout_add(SPIN_DELAY_MS, send_interval, d);
+}
+
 static gboolean send_preamp(gpointer user)
 {
     ApollonSettingsDialog *d = user;
@@ -703,6 +747,10 @@ static void on_closed(ApollonSettingsDialog *d)
     if (d->untagged_timer != 0) {
         g_clear_handle_id(&d->untagged_timer, g_source_remove);
         send_untagged(d);
+    }
+    if (d->interval_timer != 0) {
+        g_clear_handle_id(&d->interval_timer, g_source_remove);
+        send_interval(d);
     }
 }
 
@@ -813,6 +861,7 @@ static void settings_dialog_dispose(GObject *object)
         g_signal_handlers_disconnect_by_data(d->library, d);
     g_clear_handle_id(&d->preamp_timer, g_source_remove);
     g_clear_handle_id(&d->untagged_timer, g_source_remove);
+    g_clear_handle_id(&d->interval_timer, g_source_remove);
     d->updating = TRUE; /* sprzątanie widżetów niczego nie zapisuje */
     g_clear_weak_pointer(&d->remove_dialog);
     gtk_widget_dispose_template(GTK_WIDGET(d), APOLLON_TYPE_SETTINGS_DIALOG);
@@ -877,6 +926,8 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, lyrics_group);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, lyrics_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, save_lrc_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, watch_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, interval_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, gain_group);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, gain_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, preamp_row);
@@ -913,6 +964,8 @@ static void apollon_settings_dialog_init(ApollonSettingsDialog *d)
         {d->restore_row, "notify::active", G_CALLBACK(on_restore_changed)},
         {d->lyrics_row, "notify::active", G_CALLBACK(on_lyrics_changed)},
         {d->save_lrc_row, "notify::active", G_CALLBACK(on_save_lrc_changed)},
+        {d->watch_row, "notify::selected", G_CALLBACK(on_watch_changed)},
+        {d->interval_row, "notify::value", G_CALLBACK(on_interval_changed)},
         {d->gain_row, "notify::selected", G_CALLBACK(on_gain_changed)},
         {d->preamp_row, "notify::value", G_CALLBACK(on_preamp_changed)},
         {d->untagged_row, "notify::value", G_CALLBACK(on_untagged_changed)},

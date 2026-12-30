@@ -129,6 +129,9 @@ struct _ApollonApp {
 
     /* Skan: karta skanu i odświeżanie list co SCAN_REFRESH_S, gdy przybyło zmian. */
     gboolean scanning;
+    gboolean scan_background; /* mały skan w tle: bez karty, tylko napis w panelu */
+    gint64 updating_since;    /* µs monotoniczne; 0 = napisu nie ma */
+    guint updating_timer;     /* napis zostaje chwilę, żeby nie mignął */
     int64_t scan_id, scanned, total, changed;
     int64_t last_finished_scan; /* zdarzenie końca może wyprzedzić odpowiedź na library_scan */
     int64_t refreshed_changed;
@@ -155,6 +158,8 @@ struct _ApollonApp {
 
 /* „albumy pojawiają się na bieżąco”: co tyle sekund odczyt bazy w trakcie skanu. */
 #define SCAN_REFRESH_S 3
+/* Najkrócej tyle wisi „Aktualizuję bibliotekę…” w stopce panelu. */
+#define UPDATING_MIN_MS 1200
 /* Ile razy ponowić status, gdy zdarzenia wyprzedzają odpowiedź (stan ciągle się zmienia). */
 #define STATUS_RETRIES_MAX 5
 
@@ -229,11 +234,22 @@ static void sync_window(ApollonApp *self, ApollonWindow *win)
     apollon_window_set_cover_theme(
         win, FALSE,
         self->cover_theme != NULL ? apollon_cover_theme_get_backdrop(self->cover_theme) : NULL);
-    apollon_window_set_library_text(win, self->library_text);
+    if (self->updating_since != 0) {
+        /* Zamiast ostatniego wiersza (liczba i data): stopka nie zmienia wysokości. */
+        const char *all = self->library_text != NULL ? self->library_text : "";
+        const char *last = strrchr(all, '\n');
+        char *text = g_strdup_printf("%.*s%s", last != NULL ? (int)(last + 1 - all) : 0, all,
+                                     _("Aktualizuję bibliotekę…"));
+        apollon_window_set_library_text(win, text);
+        g_free(text);
+    } else {
+        apollon_window_set_library_text(win, self->library_text);
+    }
     sync_players(self, win);
 
     ApollonAlbumsView *albums = apollon_window_get_albums_view(win);
-    apollon_albums_view_set_scan(albums, self->scanning, self->scanned, self->total, self->changed);
+    apollon_albums_view_set_scan(albums, self->scanning && !self->scan_background, self->scanned,
+                                 self->total, self->changed);
 }
 
 /* Bieżący utwór dla widoków: tylko przy połączeniu i graniu albo pauzie. */
@@ -282,8 +298,8 @@ static void sync_windows(ApollonApp *self)
     }
     sync_mini(self);
     if (self->settings != NULL)
-        apollon_settings_dialog_set_scan(self->settings, self->scanning, self->scanned, self->total,
-                                         self->changed);
+        apollon_settings_dialog_set_scan(self->settings, self->scanning && !self->scan_background,
+                                         self->scanned, self->total, self->changed);
     pump_lyrics(self);
 }
 
@@ -423,9 +439,37 @@ static gboolean scan_tick(gpointer data)
     return G_SOURCE_CONTINUE;
 }
 
+static gboolean on_updating_shown(gpointer data)
+{
+    ApollonApp *self = data;
+    self->updating_timer = 0;
+    self->updating_since = 0;
+    sync_windows(self);
+    return G_SOURCE_REMOVE;
+}
+
+/* „Aktualizuję bibliotekę…” w stopce panelu: w trakcie małego skanu w tle i co najmniej
+ * UPDATING_MIN_MS, bo taki skan trwa zwykle ułamek sekundy. */
+static void set_updating(ApollonApp *self, gboolean on)
+{
+    if (on) {
+        g_clear_handle_id(&self->updating_timer, g_source_remove);
+        if (self->updating_since == 0)
+            self->updating_since = g_get_monotonic_time();
+    } else if (self->updating_since != 0 && self->updating_timer == 0) {
+        const gint64 shown = (g_get_monotonic_time() - self->updating_since) / 1000;
+        if (shown >= UPDATING_MIN_MS)
+            self->updating_since = 0;
+        else
+            self->updating_timer =
+                g_timeout_add((guint)(UPDATING_MIN_MS - shown), on_updating_shown, self);
+    }
+}
+
 static void set_scanning(ApollonApp *self, gboolean scanning)
 {
     self->scanning = scanning;
+    set_updating(self, scanning && self->scan_background);
     if (scanning && self->scan_timer == 0) {
         self->refreshed_changed = 0;
         self->scan_timer = g_timeout_add_seconds(SCAN_REFRESH_S, scan_tick, self);
@@ -453,6 +497,7 @@ static void on_scan_reply(int rc, const protocol_message *reply, void *user)
         self->scan_id = id;
         self->scanned = self->total = self->changed = 0;
     }
+    self->scan_background = FALSE; /* zlecony stąd: z kartą postępu */
     set_scanning(self, TRUE);
 }
 
@@ -1218,6 +1263,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->scanned = ev->scan.scanned;
         self->total = ev->scan.total;
         self->changed = ev->scan.changed;
+        self->scan_background = ev->scan.background;
         set_scanning(self, TRUE);
         break;
     case PROTOCOL_EVENT_LYRICS_CHANGED:
@@ -1572,7 +1618,8 @@ static void on_preferences(GSimpleAction *action, GVariant *param, gpointer user
     g_signal_connect(d, "notifications-changed", G_CALLBACK(on_settings_notifications), self);
     g_signal_connect(d, "notification-sample", G_CALLBACK(on_settings_sample), self);
     g_signal_connect(d, "closed", G_CALLBACK(on_settings_closed), self);
-    apollon_settings_dialog_set_scan(d, self->scanning, self->scanned, self->total, self->changed);
+    apollon_settings_dialog_set_scan(d, self->scanning && !self->scan_background, self->scanned,
+                                     self->total, self->changed);
     adw_dialog_present(ADW_DIALOG(d), GTK_WIDGET(self->main_win));
 }
 
@@ -1969,6 +2016,7 @@ static void apollon_app_shutdown(GApplication *app)
     g_clear_object(&self->cover_theme);
     g_slist_free_full(g_steal_pointer(&self->add_batches), g_free);
     g_clear_pointer(&self->player, album_player_free);
+    g_clear_handle_id(&self->updating_timer, g_source_remove);
     if (self->scan_timer != 0) {
         g_source_remove(self->scan_timer);
         self->scan_timer = 0;

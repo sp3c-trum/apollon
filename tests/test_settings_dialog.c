@@ -177,6 +177,10 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
                 c->settings.lyrics_online = cmd->setting.lyrics_online;
             else if (cmd->setting_key == PROTOCOL_SETTING_LYRICS_SAVE_LRC)
                 c->settings.lyrics_save_lrc = cmd->setting.lyrics_save_lrc;
+            else if (cmd->setting_key == PROTOCOL_SETTING_LIBRARY_WATCH)
+                c->settings.library_watch = cmd->setting.library_watch;
+            else if (cmd->setting_key == PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN)
+                c->settings.library_scan_interval_min = cmd->setting.library_scan_interval_min;
             else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN)
                 c->settings.replaygain = cmd->setting.replaygain;
             else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB)
@@ -199,6 +203,12 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
     }
     c->pending++;
     g_idle_add(deliver, r);
+}
+
+static bool one_more_sent(void *data)
+{
+    ctx *c = data;
+    return c->sent->len > c->wait_len && c->pending == 0;
 }
 
 static bool settled(void *data)
@@ -435,6 +445,30 @@ static void test_library(ctx *c)
     apollon_settings_dialog_set_scan(c->dlg, FALSE, 0, 0, 0);
     CHECK(!gtk_widget_get_visible(child(c, "scan_card")));
 
+    /* Odświeżanie: wartość z demona, odstęp widać tylko w „Co pewien czas”. */
+    AdwComboRow *watch = child(c, "watch_row");
+    AdwSpinRow *interval = child(c, "interval_row");
+    const guint sent = c->sent->len;
+    CHECK(adw_combo_row_get_selected(watch) == PROTOCOL_LIBRARY_WATCH_WATCH);
+    CHECK(!gtk_widget_get_visible(GTK_WIDGET(interval)));
+    adw_combo_row_set_selected(watch, PROTOCOL_LIBRARY_WATCH_INTERVAL);
+    CHECK(c->sent->len == sent + 1 && c->last_key == PROTOCOL_SETTING_LIBRARY_WATCH &&
+          c->last_value.library_watch == PROTOCOL_LIBRARY_WATCH_INTERVAL);
+    CHECK(spin_until(settled, c, 5000) && gtk_widget_get_visible(GTK_WIDGET(interval)));
+    CHECK(adw_spin_row_get_value(interval) == 60);
+    adw_spin_row_set_value(interval, 90);
+    adw_spin_row_set_value(interval, 120); /* seria kliknięć = jedno polecenie */
+    c->wait_len = sent + 1;
+    CHECK(spin_until(one_more_sent, c, 5000));
+    CHECK(spin_until(settled, c, 5000));
+    CHECK(c->sent->len == sent + 2 && c->last_key == PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN &&
+          c->last_value.library_scan_interval_min == 120);
+    c->refuse = true;
+    adw_combo_row_set_selected(watch, PROTOCOL_LIBRARY_WATCH_MANUAL);
+    CHECK(spin_until(settled, c, 5000) &&
+          adw_combo_row_get_selected(watch) == PROTOCOL_LIBRARY_WATCH_INTERVAL); /* odmowa */
+    c->refuse = false;
+
     /* Usunięcie dopiero po potwierdzeniu. */
     const guint before = c->sent->len;
     click(find(group, has_path, folder_paths[1]));
@@ -549,12 +583,6 @@ out:
 
 /* ---- 4.–6. -------------------------------------------------------------------------------------
  */
-
-static bool one_more_sent(void *data)
-{
-    ctx *c = data;
-    return c->sent->len > c->wait_len && c->pending == 0;
-}
 
 static void test_gain(ctx *c)
 {

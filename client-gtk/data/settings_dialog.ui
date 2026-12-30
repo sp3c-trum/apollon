@@ -119,6 +119,36 @@
                 </style>
               </object>
             </child>
+            <child>
+              <object class="AdwComboRow" id="watch_row">
+                <property name="title" translatable="yes">Odświeżanie biblioteki</property>
+                <property name="subtitle" translatable="yes">Na dyskach sieciowych i USB system może nie zgłaszać zmian od razu.</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">Od razu po zmianie plików</item>
+                      <item translatable="yes">Co pewien czas</item>
+                      <item translatable="yes">Tylko ręcznie</item>
+                    </items>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSpinRow" id="interval_row">
+                <property name="title" translatable="yes">Odstęp (minuty)</property>
+                <property name="subtitle" translatable="yes">Od 15 minut do doby.</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">15</property>
+                    <property name="upper">1440</property>
+                    <property name="step-increment">15</property>
+                    <property name="page-increment">60</property>
+                    <property name="value">60</property>
+                  </object>
+                </property>
+              </object>
+            </child>
           </object>
         </child>
       </object>
