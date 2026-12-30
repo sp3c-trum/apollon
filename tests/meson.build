@@ -217,9 +217,11 @@ ffmpeg = find_program('ffmpeg', required: false)
 have_flac_files = ffmpeg.found()
 lrclib_test_args = [] # utwór z tagami bez tekstu i plik bez tagów; pusto bez ffmpeg
 have_mp3_files = false
+have_opus_files = false
 if ffmpeg.found()
   encoders = run_command(ffmpeg, '-hide_banner', '-encoders', check: false)
   have_mp3_files = encoders.returncode() == 0 and encoders.stdout().contains('libmp3lame')
+  have_opus_files = encoders.returncode() == 0 and encoders.stdout().contains('libopus')
 endif
 
 if have_flac_files
@@ -371,6 +373,34 @@ else
   test('decoder-mp3', test_decoder, args: ['--skip'])
 endif
 
+if have_opus_files
+  # Opus zawsze ma 48 kHz: 3 s stereo, 0,25 s mono i sinus 2 s pocięty na ramce 60000.
+  opus_sine = 'sine=frequency=440:sample_rate=48000:duration=2'
+  opus_files = {}
+  foreach name, o : {
+    'sine_48': ['sine=frequency=440:sample_rate=48000:duration=3', 'anull', '2'],
+    'sine_mono_48': ['sine=frequency=440:sample_rate=48000:duration=0.25', 'anull', '1'],
+    'gapless_a': [opus_sine, 'atrim=end_sample=60000', '2'],
+    'gapless_b': [opus_sine, 'atrim=start_sample=60000,asetpts=PTS-STARTPTS', '2'],
+  }
+    opus_files += {name: custom_target(
+      name + '.opus',
+      output: name + '.opus',
+      command: ffmpeg_gen + [
+        '-i', o[0], '-af', o[1], '-ac', o[2], '-c:a', 'libopus', '-b:a', '128k', '@OUTPUT@',
+      ],
+    )}
+  endforeach
+  test(
+    'decoder-opus',
+    test_decoder,
+    args: ['opus', opus_files['sine_48'], opus_files['sine_mono_48'], opus_files['gapless_a']],
+  )
+else
+  warning('ffmpeg z enkoderem libopus nie znaleziony: test decoder-opus zostanie pominięty (SKIP)')
+  test('decoder-opus', test_decoder, args: ['--skip'])
+endif
+
 # Odtwarzacz: dekoder -> ring buffer -> wyjście "null". Zależy od zegara,
 # więc nie biegnie równolegle z innymi testami.
 test_player = executable(
@@ -420,6 +450,9 @@ if have_flac_files
   endforeach
   if have_mp3_files
     gapless_files += [gapless_a_mp3, gapless_b_mp3]
+    if have_opus_files
+      gapless_files += [opus_files['gapless_a'], opus_files['gapless_b']]
+    endif
   endif
   test('gapless', test_gapless, args: gapless_files, is_parallel: false, timeout: 90)
 else
@@ -1299,6 +1332,18 @@ if have_flac_files
     )
   endif
   test('tags', test_tags, args: tags_test_args)
+  if have_opus_files
+    tags_opus = custom_target(
+      'tags_pl.opus',
+      input: 'tags/opus.ffmeta',
+      output: 'tags_pl.opus',
+      command: ffmpeg_gen + tags_sine + [
+        '-i', '@INPUT@', '-map', '0:a', '-map_metadata', '1',
+        '-ac', '2', '-c:a', 'libopus', '-b:a', '128k', '@OUTPUT@',
+      ],
+    )
+    test('tags-opus', test_tags, args: ['--opus', tags_opus])
+  endif
 else
   test('tags', test_tags, args: ['--skip'])
 endif
@@ -1400,7 +1445,15 @@ if have_flac_files
     'test_tagwriter.c',
     dependencies: [apollond_core_dep, sqlite_dep],
   )
-  test('tagwriter', test_tagwriter, args: [tags_none_flac, cover_jpg, tags_pl_flac],
+  tagwriter_args = [tags_none_flac, cover_jpg, tags_pl_flac]
+  if have_opus_files
+    tagwriter_args += custom_target(
+      'tags_none.opus',
+      output: 'tags_none.opus',
+      command: ffmpeg_gen + tags_sine + ['-map_metadata', '-1', '-c:a', 'libopus', '@OUTPUT@'],
+    )
+  endif
+  test('tagwriter', test_tagwriter, args: tagwriter_args,
     is_parallel: false, timeout: 180)
   test_tagger = executable(
     'test_tagger',

@@ -1,7 +1,7 @@
 /*
  * scanner — przyrostowy skan biblioteki w osobnym wątku.
  *
- * Przegląda rekurencyjnie foldery z tabeli `folders` (pliki .flac i .mp3, bez
+ * Przegląda rekurencyjnie foldery z tabeli `folders` (pliki .flac, .mp3 i .opus, bez
  * ukrytych, systemowych i dowiązań). Plik o tej samej ścieżce, czasie
  * modyfikacji i rozmiarze co w bazie jest pomijany bez otwierania; nowy albo
  * zmieniony idzie przez tags_read() i trafia do bazy paczkami w transakcjach.

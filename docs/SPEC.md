@@ -9,7 +9,7 @@ apollon to szybki, natywny odtwarzacz na Windowsa (później także na Linuksa),
 - **Natychmiastowe odtwarzanie.** Proponowany cel: poniżej 100 ms od kliknięcia do dźwięku dla pliku lokalnego. Aplikacja startuje bez ekranu ładowania także przy bibliotece z ponad 10 000 utworów.
 - **Biblioteka lokalna jako priorytet.** Poprawnie odczytane tagi i okładki. Sortowanie po artyście, albumie, roku, numerze ścieżki i dacie dodania. Szybkie wyszukiwanie.
 - **Playlisty jak w Spotify.** Dodawanie z menu kontekstowego, przeciąganie, zmiana kolejności, okładka-mozaika, opcja „odtwórz następne” i kolejka.
-- **FLAC jako format pierwszej klasy**, do 24 bit / 192 kHz. Do tego MP3, a później Opus, Vorbis, AAC i ALAC.
+- **FLAC jako format pierwszej klasy**, do 24 bit / 192 kHz. Do tego MP3 i Opus, a później Vorbis, AAC i ALAC.
 - **Teksty utworów**, w tym synchronizowane (.lrc).
 - **Gotowość na źródła sieciowe.** Serwer z plikami FLAC, a w przyszłości Spotify i YouTube Music, dodawane bez przebudowy rdzenia.
 

@@ -17,6 +17,7 @@ struct decoder {
 static const decoder_backend *const decoder_backends[] = {
     &decoder_backend_flac,
     &decoder_backend_mp3,
+    &decoder_backend_opus,
 };
 
 static const decoder_backend *decoder_find_backend(const char *path)
@@ -33,6 +34,11 @@ static const decoder_backend *decoder_find_backend(const char *path)
         }
     }
     return NULL;
+}
+
+bool decoder_supports(const char *name)
+{
+    return name != NULL && decoder_find_backend(name) != NULL;
 }
 
 int decoder_open(const char *path, decoder **out)

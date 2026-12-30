@@ -3,6 +3,7 @@
  *
  *   test_decoder flac <sine_16_44.flac> <sine_24_96.flac> <sine_mono_48.flac>
  *   test_decoder mp3  <sine_44.mp3> <sine_mono_48.mp3> <sine_44_noxing.mp3>
+ *   test_decoder opus <sine_48.opus> <sine_mono_48.opus> <gapless_a.opus>
  *   test_decoder --skip
  */
 #include <math.h>
@@ -432,6 +433,63 @@ static int run_mp3(char **paths, const char *tmp_dir)
     return failed;
 }
 
+/* Przewijanie w Opusie: dekoder dochodzi do stanu ciągłego w 200 ms (−60 dBFS). */
+#define OPUS_SEEK_TOLERANCE 1e-3f
+
+/*
+ * Dwa pliki Ogg sklejone w jeden (stereo i mono): błąd albo koniec, nigdy zawieszenie,
+ * a przewinięcie na początek przywraca dekoder do życia.
+ */
+static int test_opus_chained(const char *stereo, const char *mono, const char *tmp_dir)
+{
+    char *a = NULL, *b = NULL;
+    gsize a_len = 0, b_len = 0;
+    CHECK(g_file_get_contents(stereo, &a, &a_len, NULL));
+    CHECK(g_file_get_contents(mono, &b, &b_len, NULL));
+    char *joined = g_malloc(a_len + b_len);
+    memcpy(joined, a, a_len);
+    memcpy(joined + a_len, b, b_len);
+    char *path = g_build_filename(tmp_dir, "sklejka.opus", NULL);
+    CHECK(g_file_set_contents(path, joined, (gssize)(a_len + b_len), NULL));
+    g_free(a);
+    g_free(b);
+    g_free(joined);
+
+    decoder *d = NULL;
+    CHECK(decoder_open(path, &d) == DECODER_OK);
+    float *pcm = malloc(200000 * 2 * sizeof(float));
+    CHECK(pcm != NULL);
+    size_t got = 0;
+    const int rc = decoder_read(d, pcm, 200000, &got);
+    CHECK(rc == DECODER_OK || rc == DECODER_ERR_FORMAT);
+    CHECK(got > 0 && got < 200000);
+    CHECK(decoder_seek(d, 0) == DECODER_OK);
+    CHECK(decoder_read(d, pcm, 1000, &got) == DECODER_OK && got == 1000);
+    free(pcm);
+    decoder_close(d);
+    CHECK(g_remove(path) == 0);
+    g_free(path);
+    return 0;
+}
+
+static int run_opus(char **paths, const char *tmp_dir)
+{
+    int failed = 0;
+    CHECK(decoder_supports("a.opus") && decoder_supports("C:/Łąka/B.OPUS"));
+    CHECK(decoder_supports("a.flac") && decoder_supports("a.mp3"));
+    CHECK(!decoder_supports("a.ogg") && !decoder_supports("opus") && !decoder_supports(NULL));
+    /* Długość bez próbek rozbiegowych i dopełnienia: tyle, ile miało źródło. */
+    failed |= test_decode(paths[0], "opus", 48000, 2, 0, 144000);
+    failed |= test_decode(paths[1], "opus", 48000, 1, 0, 12000);
+    failed |= test_decode(paths[2], "opus", 48000, 2, 0, 60000);
+    failed |= test_seek(paths[0], OPUS_SEEK_TOLERANCE);
+    failed |= test_errors_file(tmp_dir, "opus");
+    failed |= test_polish_path(paths[0], tmp_dir, "OPUS", 144000);
+    failed |= test_trailing_junk(paths[0], tmp_dir, "opus", 144000);
+    failed |= test_opus_chained(paths[0], paths[1], tmp_dir);
+    return failed;
+}
+
 /* Argumenty w UTF-8 (platform_args_utf8); zwalniane przy wyjściu z programu. */
 static char **utf8_args;
 
@@ -457,9 +515,11 @@ int main(int argc, char **argv)
 
     const bool flac = argc == 5 && strcmp(argv[1], "flac") == 0;
     const bool mp3 = argc == 5 && strcmp(argv[1], "mp3") == 0;
-    if (!flac && !mp3) {
+    const bool opus = argc == 5 && strcmp(argv[1], "opus") == 0;
+    if (!flac && !mp3 && !opus) {
         fprintf(stderr, "użycie: test_decoder flac <16/44> <24/96> <mono>\n"
-                        "        test_decoder mp3 <stereo 44,1> <mono 48> <bez Xing>\n");
+                        "        test_decoder mp3 <stereo 44,1> <mono 48> <bez Xing>\n"
+                        "        test_decoder opus <stereo> <mono> <60000 ramek>\n");
         return 2;
     }
 
@@ -472,7 +532,9 @@ int main(int argc, char **argv)
     char *tmp_dir = g_dir_make_tmp("apollon-test-XXXXXX", NULL);
     CHECK(tmp_dir != NULL);
 
-    const int failed = flac ? run_flac(paths, tmp_dir) : run_mp3(paths, tmp_dir);
+    const int failed = flac   ? run_flac(paths, tmp_dir)
+                       : opus ? run_opus(paths, tmp_dir)
+                              : run_mp3(paths, tmp_dir);
 
     g_rmdir(tmp_dir);
     g_free(tmp_dir);

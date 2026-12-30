@@ -282,6 +282,7 @@ static bool lib_command(fixture *f, const protocol_command *c)
 /* Świeża baza, pliki bez tagów i propozycje. */
 static bool start(fixture *f)
 {
+    library_stop(f->lib); /* skan w toku woła taggera (on_library) */
     tagger_free(f->t);
     f->t = NULL;
     library_free(f->lib);
@@ -424,6 +425,34 @@ static int test_library_only(fixture *f)
     CHECK(same(f->paths[0], f->plain) && same(f->paths[1], f->tagged));
 out:
     platform_file_set_read_only(f->paths[2], false);
+    return failed;
+}
+
+static void remove_tree(const char *path);
+
+/* Opus: tagi zawsze tylko w bibliotece, choć ustawienie każe pisać do plików. */
+static int test_opus(fixture *f, GBytes *opus)
+{
+    int failed = 0;
+    remove_tree(f->music);
+    for (int i = 0; i < FILES; i++) {
+        char *dot = strrchr(f->paths[i], '.');
+        strcpy(dot, ".opus"); /* tyle samo znaków co „.flac” */
+        strcpy(strrchr(f->uris[i], '.'), ".opus");
+    }
+    GBytes *flac = f->plain;
+    f->plain = opus;
+    CHECK(start(f));
+    CHECK(decide(f, 7, PROTOCOL_DECISION_ACCEPT, 0, 3) && event_is(f, "zapis 0 3 0 0 none"));
+    CHECK(q_becomes(f, STATES, "218,218,218"));
+    CHECK(q_becomes(f, ROWS, IN_LIBRARY("Gęśl") ";" IN_LIBRARY("Źdźbło") ";" IN_LIBRARY("Żółw")));
+    CHECK(undo(f, 3) && event_is(f, "cofnięte 3 0 0 0 none"));
+    CHECK(q_becomes(f, "SELECT group_concat(untagged || tags_origin) FROM tracks", "10,10,10"));
+    for (int i = 0; i < FILES; i++)
+        CHECK(same(f->paths[i], opus));
+    CHECK(dir_clean(f));
+out:
+    f->plain = flac;
     return failed;
 }
 
@@ -647,6 +676,12 @@ int main(int argc, char **argv)
         f.plain == NULL || f.cover == NULL || f.tagged == NULL || logfile_open(&log) != LOGFILE_OK;
     failed = failed || test_write_and_undo(&f) || test_library_only(&f) || test_waiting(&f) ||
              test_never_tagged(&f) || test_crash(&f) || test_own_change(&f) || test_cloud(&f);
+    GBytes *opus = argc > 4 ? load(args[4]) : NULL;
+    if (!failed && argc > 4)
+        failed = opus == NULL || test_opus(&f, opus);
+    if (opus != NULL)
+        g_bytes_unref(opus);
+    library_stop(f.lib);
     tagger_free(f.t);
     library_free(f.lib);
     db_close(f.d);

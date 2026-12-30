@@ -29,10 +29,10 @@
  * Wersja reguł odczytu tagów, zapisywana przy każdym utworze (tracks.tags_version).
  * Podnieść, gdy zmienia się to, jak czytamy ReplayGain: następny skan przeczyta go
  * jeszcze raz w plikach bez zmian. 1 = przecinek dziesiętny, odrzucanie śmieci;
- * 2 = znacznik „bez tagów” (tags_read_retag).
+ * 2 = znacznik „bez tagów” (tags_read_retag); 3 = R128 w Opusie.
  * Zmiana reguł innych pól wymaga też rozszerzenia db_track_retag().
  */
-#define TAGS_VERSION 2
+#define TAGS_VERSION 3
 
 enum {
     TAGS_OK = 0,

@@ -10,14 +10,11 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/dict.h>
-#include <libavutil/log.h>
 #include <libavutil/mathematics.h>
-#include <libavutil/mem.h>
 
+#include "media_file.h"
 #include "platform/file.h"
 #include "tags_internal.h"
-
-#define AVIO_BUFFER_SIZE 32768
 
 /* Wartości ReplayGain spoza tych granic to śmieci, nie pomiar. */
 #define RG_MAX_GAIN_DB 60.0
@@ -69,6 +66,11 @@ static const char *const KEYS_RG_TRACK_GAIN[] = {"REPLAYGAIN_TRACK_GAIN", NULL};
 static const char *const KEYS_RG_TRACK_PEAK[] = {"REPLAYGAIN_TRACK_PEAK", NULL};
 static const char *const KEYS_RG_ALBUM_GAIN[] = {"REPLAYGAIN_ALBUM_GAIN", NULL};
 static const char *const KEYS_RG_ALBUM_PEAK[] = {"REPLAYGAIN_ALBUM_PEAK", NULL};
+/* Opus (RFC 7845 §5.2.1): zysk względem −23 LUFS w 1/256 dB. */
+static const char *const KEYS_R128_TRACK_GAIN[] = {"R128_TRACK_GAIN", NULL};
+static const char *const KEYS_R128_ALBUM_GAIN[] = {"R128_ALBUM_GAIN", NULL};
+/* ReplayGain 2 celuje w −18 LUFS, więc zysk R128 jest o tyle mniejszy. */
+#define R128_TO_RG_DB 5.0
 
 const char *tags_error_text(int rc)
 {
@@ -248,6 +250,19 @@ double tags_parse_peak(const char *text)
     const char *rest = "";
     const double value = parse_decimal(text, &rest);
     return only_space(rest) && value > 0.0 && value <= RG_MAX_PEAK ? value : NAN;
+}
+
+double tags_parse_r128(const char *text)
+{
+    if (text == NULL)
+        return NAN;
+    const char *rest = "";
+    const double value = parse_decimal(text, &rest);
+    /* Liczba całkowita ze znakiem, 16 bitów. */
+    if (!only_space(rest) || value != floor(value) || value < INT16_MIN || value > INT16_MAX)
+        return NAN;
+    const double gain = value / 256.0 + R128_TO_RG_DB;
+    return fabs(gain) <= RG_MAX_GAIN_DB ? gain : NAN;
 }
 
 /* ---- Zgadywanie ze ścieżki ---------------------------------------------- */
@@ -442,34 +457,10 @@ void tags_guess_from_path(tags_info *t, const char *path, const char *root)
 #define TAGS_PROBE_SIZE (256 * 1024)
 #define TAGS_ANALYZE_US (500 * 1000)
 
-static int io_read(void *opaque, uint8_t *buf, int size)
-{
-    FILE *file = opaque;
-    const size_t n = fread(buf, 1, (size_t)size, file);
-    if (n == 0)
-        return ferror(file) ? AVERROR(EIO) : AVERROR_EOF;
-    return (int)n;
-}
-
-static int64_t io_seek(void *opaque, int64_t offset, int whence)
-{
-    FILE *file = opaque;
-    if (whence & AVSEEK_SIZE) {
-        const int64_t here = platform_file_tell(file);
-        if (here < 0 || platform_file_seek(file, 0, SEEK_END) != 0)
-            return -1;
-        const int64_t size = platform_file_tell(file);
-        platform_file_seek(file, here, SEEK_SET);
-        return size;
-    }
-    whence &= ~AVSEEK_FORCE;
-    if (platform_file_seek(file, offset, whence) != 0)
-        return -1;
-    return platform_file_tell(file);
-}
-
 static int map_av_error(int err)
 {
+    if (err == 0)
+        return TAGS_OK;
     if (err == AVERROR(ENOMEM))
         return TAGS_ERR_NOMEM;
     if (err == AVERROR(EIO))
@@ -519,12 +510,22 @@ static double read_number(const AVFormatContext *fmt, const AVStream *st, const 
 
 static replaygain_tags read_replaygain(const AVFormatContext *fmt, const AVStream *st)
 {
-    return (replaygain_tags){
+    replaygain_tags rg = {
         .track_gain = read_number(fmt, st, KEYS_RG_TRACK_GAIN, tags_parse_gain),
         .track_peak = read_number(fmt, st, KEYS_RG_TRACK_PEAK, tags_parse_peak),
         .album_gain = read_number(fmt, st, KEYS_RG_ALBUM_GAIN, tags_parse_gain),
         .album_peak = read_number(fmt, st, KEYS_RG_ALBUM_PEAK, tags_parse_peak),
     };
+    if (st->codecpar->codec_id == AV_CODEC_ID_OPUS) {
+        /* Tagi R128 są w Opusie właściwe; REPLAYGAIN_* tylko, gdy ich nie ma. */
+        const double track = read_number(fmt, st, KEYS_R128_TRACK_GAIN, tags_parse_r128);
+        const double album = read_number(fmt, st, KEYS_R128_ALBUM_GAIN, tags_parse_r128);
+        if (!isnan(track))
+            rg.track_gain = track;
+        if (!isnan(album))
+            rg.album_gain = album;
+    }
+    return rg;
 }
 
 static void read_metadata(const AVFormatContext *fmt, const AVStream *st, tags_info *t)
@@ -690,9 +691,13 @@ static void read_technical(AVFormatContext *fmt, const AVStream *st, tags_info *
     const AVCodecParameters *par = st->codecpar;
 
     /* Najpierw strumień (dokładny z nagłówka), potem oszacowanie z find_stream_info. */
-    if (st->duration > 0 && st->duration != AV_NOPTS_VALUE)
-        t->duration_ms = av_rescale_q(st->duration, st->time_base, (AVRational){1, 1000});
-    else if (fmt->duration > 0 && fmt->duration != AV_NOPTS_VALUE)
+    if (st->duration > 0 && st->duration != AV_NOPTS_VALUE) {
+        /* Długość Opusa z Ogg obejmuje próbki rozbiegowe (pre-skip), których się nie gra. */
+        const bool padded =
+            par->codec_id == AV_CODEC_ID_OPUS && st->duration > par->initial_padding;
+        t->duration_ms = av_rescale_q(st->duration - (padded ? par->initial_padding : 0),
+                                      st->time_base, (AVRational){1, 1000});
+    } else if (fmt->duration > 0 && fmt->duration != AV_NOPTS_VALUE)
         t->duration_ms = av_rescale(fmt->duration, 1000, AV_TIME_BASE);
 
     t->codec = g_strdup(avcodec_get_name(par->codec_id));
@@ -718,69 +723,6 @@ static void read_technical(AVFormatContext *fmt, const AVStream *st, tags_info *
     read_cover(fmt, t);
 }
 
-static gpointer silence_ffmpeg(gpointer unused)
-{
-    (void)unused;
-    av_log_set_level(AV_LOG_QUIET);
-    return NULL;
-}
-
-/* Plik otwarty dla libavformat; po file_close() (także po błędzie) nic nie zostaje. */
-typedef struct {
-    FILE *file;
-    AVIOContext *avio;
-    AVFormatContext *fmt;
-} media_file;
-
-static void file_close(media_file *m)
-{
-    avformat_close_input(&m->fmt);
-    if (m->avio != NULL) {
-        /* FFmpeg mógł podmienić bufor: zwalniamy ten, który ma kontekst. */
-        av_freep(&m->avio->buffer);
-        avio_context_free(&m->avio);
-    }
-    if (m->file != NULL)
-        fclose(m->file);
-    memset(m, 0, sizeof(*m));
-}
-
-/* Otwiera plik i czyta nagłówek (z nim tagi). Przy błędzie *m trzeba nadal zamknąć. */
-static int file_open(const char *path, media_file *m)
-{
-    memset(m, 0, sizeof(*m));
-
-    static GOnce quiet = G_ONCE_INIT;
-    g_once(&quiet, silence_ffmpeg, NULL);
-
-    /* g_fopen, nie fopen ani ścieżka dla FFmpeg: UTF-8 z polskimi znakami. */
-    m->file = g_fopen(path, "rb");
-    if (m->file == NULL)
-        return TAGS_ERR_IO;
-
-    unsigned char *buffer = av_malloc(AVIO_BUFFER_SIZE);
-    if (buffer != NULL)
-        m->avio = avio_alloc_context(buffer, AVIO_BUFFER_SIZE, 0, m->file, io_read, NULL, io_seek);
-    if (m->avio == NULL) {
-        av_free(buffer);
-        return TAGS_ERR_NOMEM;
-    }
-
-    m->fmt = avformat_alloc_context();
-    if (m->fmt == NULL)
-        return TAGS_ERR_NOMEM;
-    m->fmt->pb = m->avio;
-    m->fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
-
-    /* Ścieżka idzie tylko jako podpowiedź formatu (rozszerzenie); pliku nie otwiera. */
-    const int err = avformat_open_input(&m->fmt, path, NULL, NULL);
-    if (err < 0) {
-        m->fmt = NULL; /* avformat_open_input zwalnia kontekst przy błędzie */
-        return map_av_error(err);
-    }
-    return TAGS_OK;
-}
-
 int tags_read(const char *path, const char *root, tags_info **out)
 {
     if (out == NULL)
@@ -790,7 +732,7 @@ int tags_read(const char *path, const char *root, tags_info **out)
         return TAGS_ERR_INVAL;
 
     media_file m;
-    int rc = file_open(path, &m);
+    int rc = map_av_error(media_file_open(path, &m));
     if (rc != TAGS_OK)
         goto out;
 
@@ -825,7 +767,7 @@ int tags_read(const char *path, const char *root, tags_info **out)
     *out = t;
 
 out:
-    file_close(&m);
+    media_file_close(&m);
     return rc;
 }
 
@@ -846,7 +788,7 @@ int tags_read_retag(const char *path, replaygain_tags *rg, bool *untagged)
         return TAGS_ERR_INVAL;
 
     media_file m;
-    int rc = file_open(path, &m);
+    int rc = map_av_error(media_file_open(path, &m));
     if (rc == TAGS_OK) {
         /*
          * Nie av_find_best_stream: bez avformat_find_stream_info pomija strumień,
@@ -864,7 +806,7 @@ int tags_read_retag(const char *path, replaygain_tags *rg, bool *untagged)
         if (audio != NULL && untagged != NULL)
             *untagged = is_untagged(m.fmt, audio, m.file);
     }
-    file_close(&m);
+    media_file_close(&m);
     return rc;
 }
 
@@ -888,7 +830,7 @@ int tags_read_lyrics(const char *path, char ***out)
         return TAGS_ERR_INVAL;
 
     media_file m;
-    const int rc = file_open(path, &m);
+    const int rc = map_av_error(media_file_open(path, &m));
     if (rc == TAGS_OK) {
         /*
          * Ramka USLT z ID3v2 przychodzi jako "lyrics" (język "und") albo
@@ -912,7 +854,7 @@ int tags_read_lyrics(const char *path, char ***out)
         g_ptr_array_add(texts, NULL);
         *out = (char **)g_ptr_array_free(texts, FALSE);
     }
-    file_close(&m);
+    media_file_close(&m);
     return rc;
 }
 
@@ -934,7 +876,7 @@ int tags_read_dump(const char *path, tags_dump *out)
     if (path == NULL || path[0] == '\0')
         return TAGS_ERR_INVAL;
     media_file m;
-    const int rc = file_open(path, &m);
+    const int rc = map_av_error(media_file_open(path, &m));
     if (rc == TAGS_OK) {
         out->pairs = g_ptr_array_new_with_free_func(g_free);
         out->pictures = g_ptr_array_new_with_free_func(g_free);
@@ -949,7 +891,7 @@ int tags_read_dump(const char *path, tags_dump *out)
                 dump_dict(out->pairs, st->metadata);
         }
     }
-    file_close(&m);
+    media_file_close(&m);
     return rc;
 }
 

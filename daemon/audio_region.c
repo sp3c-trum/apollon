@@ -211,6 +211,8 @@ int audio_region_read(const char *path, audio_region *out)
     out->size = rc == AUDIO_REGION_OK ? platform_file_tell(f) : 0;
     if (rc == AUDIO_REGION_OK && (out->size < 10 || !read_at(f, 0, head, 10)))
         rc = AUDIO_REGION_ERR_FORMAT;
+    if (rc == AUDIO_REGION_OK && memcmp(head, "OggS", 4) == 0)
+        rc = AUDIO_REGION_ERR_FORMAT; /* Opus: tagów w Ogg nie zapisujemy */
     if (rc == AUDIO_REGION_OK) {
         out->format = memcmp(head, "fLaC", 4) == 0 ? AUDIO_REGION_FLAC : AUDIO_REGION_MP3;
         rc = out->format == AUDIO_REGION_FLAC ? read_flac(f, out, parts)

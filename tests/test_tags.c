@@ -85,6 +85,10 @@ static int test_clean_and_parse(void)
     CHECK(tags_parse_year("brak") == 0);
     CHECK(tags_parse_year(NULL) == 0);
 
+    CHECK(near(tags_parse_r128("-1664"), -1.5) && near(tags_parse_r128("0"), 5.0));
+    CHECK(near(tags_parse_r128(" 256 "), 6.0) && isnan(tags_parse_r128("-6.5")));
+    CHECK(isnan(tags_parse_r128("40000")) && isnan(tags_parse_r128("256 dB")));
+    CHECK(isnan(tags_parse_r128("")) && isnan(tags_parse_r128(NULL)));
     CHECK(near(tags_parse_gain("-6.50 dB"), -6.5));
     CHECK(near(tags_parse_gain("+1.25 dB"), 1.25));
     CHECK(near(tags_parse_gain("-6,50 dB"), -6.5));
@@ -322,6 +326,34 @@ static int test_mp3(const char *path, const char *label)
     /* MP3 ma opóźnienie enkodera i dopełnienie ramki: długość tylko z grubsza. */
     CHECK(t->duration_ms >= 150 && t->duration_ms <= 300);
     CHECK(!t->has_cover && t->guessed == 0);
+
+out:
+    tags_free(t);
+    return failed;
+}
+
+static int test_opus(const char *path)
+{
+    int failed = 0;
+    tags_info *t = NULL;
+
+    fprintf(stderr, "Opus\n");
+    CHECK(tags_read(path, NULL, &t) == TAGS_OK);
+    CHECK(same_text(t->title, "Żółta łódź") && same_text(t->artist, "Wykonawca Ąę"));
+    CHECK(same_text(t->album_artist, "Różni wykonawcy") && same_text(t->album, "Album Opus"));
+    CHECK(t->year == 2019 && t->track_no == 3 && t->track_total == 12);
+    CHECK(t->disc_no == 1 && t->disc_total == 2);
+    CHECK(same_text(t->codec, "opus") && t->bits_per_sample == 0);
+    CHECK(t->sample_rate == 48000 && t->channels == 2 && t->bitrate_kbps > 0);
+    CHECK(t->duration_ms == 200); /* bez próbek rozbiegowych */
+    CHECK(t->has_cover && same_text(t->cover_mime, "image/png"));
+    CHECK(t->cover_size > 8 && memcmp(t->cover_data, "\x89PNG", 4) == 0);
+    CHECK(!t->untagged && t->guessed == 0);
+    /* R128 przed REPLAYGAIN_*; album ma tylko ten drugi. */
+    CHECK(near(t->rg_track_gain, -1.5) && near(t->rg_album_gain, -2.0));
+    replaygain_tags rg;
+    CHECK(tags_read_replaygain(path, &rg) == TAGS_OK);
+    CHECK(near(rg.track_gain, -1.5) && near(rg.album_gain, -2.0) && isnan(rg.track_peak));
 
 out:
     tags_free(t);
@@ -626,6 +658,12 @@ int main(int argc, char **argv)
 
     int failed =
         test_clean_and_parse() != 0 || test_title_from_filename() != 0 || test_guess_paths() != 0;
+    /* Osobno: --opus <plik>. */
+    if (argc == 3 && strcmp(args[1], "--opus") == 0) {
+        const int rc = test_opus(args[2]);
+        g_strfreev(args);
+        return rc;
+    }
     const bool skip = argc == 2 && strcmp(args[1], "--skip") == 0;
     if (!skip && argc != 7 && argc != 11) {
         fprintf(stderr, "użycie: test_tags --skip | <pl.flac> <split.flac> <comp.flac> "

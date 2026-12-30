@@ -30,6 +30,12 @@ int tags_parse_year(const char *text);
  */
 double tags_parse_gain(const char *text);
 
+/*
+ * Zysk z tagu R128_*_GAIN (Opus): liczba całkowita w 1/256 dB względem −23 LUFS, oddana
+ * jako zysk ReplayGain (−18 LUFS, czyli +5 dB). NAN, gdy to nie taka liczba.
+ */
+double tags_parse_r128(const char *text);
+
 /* Szczyt ReplayGain (współczynnik amplitudy, "0.988" albo "0,988"): 0 < x <= 100; inaczej NAN. */
 double tags_parse_peak(const char *text);
 

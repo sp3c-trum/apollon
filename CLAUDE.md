@@ -89,6 +89,12 @@ bieżącym krokiem i odhacz go po skończeniu.
   poleceń ffmpeg; okładkę testową wkładaj z pliku PNG, nie z lavfi (inaczej
   FLAC traci długość). avformat_find_stream_info idzie tylko, gdy nagłówek
   nie daje długości (MP3 bez Xing) — test tags to sprawdza.
+- Opus (daemon/decoder_opus.c, FFmpeg): st->duration z Ogg zawiera pre-skip, więc długość =
+  duration − initial_padding (tak samo w tags.c); pkt_timebase dekodera musi być ustawione,
+  bo z pts liczymy pozycję po przewinięciu. Zysk z nagłówka (output gain) stosuje libavcodec,
+  R128_*_GAIN to tagi (tags_parse_r128, +5 dB). Pliki dla libavformat otwiera media_file.c.
+  Tagów w Ogg nie zapisujemy: tagwriter kieruje je do biblioteki (tagwrite_supports). Nowy format = backend
+  w decoder.c; skaner i obserwator pytają decoder_supports.
 - Okładki (daemon/covers.c): miniatury 256/512/1024 w <katalog bazy>/covers,
   więc baza testowa ma własny katalog miniatur. Dekoduje i skaluje FFmpeg
   (libavcodec + libswscale). albums.cover_id ustawiają wyłącznie triggery

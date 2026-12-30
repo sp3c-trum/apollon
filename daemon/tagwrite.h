@@ -110,6 +110,9 @@ void tagwrite_names(const char *path, char **copy, char **backup);
  */
 int tagwrite_check(const char *path, const platform_file_stamp *before);
 
+/* Czy do plików o tym rozszerzeniu umiemy pisać tagi (FLAC, MP3); Opus zostaje bez zmian. */
+bool tagwrite_supports(const char *path);
+
 /*
  * Dopisuje brakujące pola. Po TAGWRITE_OK plik zapasowy z oryginałem zostaje: wołający
  * zapisuje wynik i woła tagwrite_finish().

@@ -1,7 +1,7 @@
 /*
  * decoder — wspólny interfejs dekoderów audio.
  *
- * Każdy dekoder (FLAC, MP3, później FFmpeg) oddaje dźwięk w jednym formacie:
+ * Każdy dekoder (FLAC, MP3, Opus) oddaje dźwięk w jednym formacie:
  * float32, kanały przeplecione, w częstotliwości i układzie kanałów pliku.
  * Pełna skala to [-1.0, 1.0). Próbki całkowite do 24 bitów mieszczą się we
  * float32 bez strat.
@@ -45,6 +45,9 @@ typedef struct decoder_format {
     bool seekable;     /* false np. dla strumienia bez indeksu */
     const char *codec; /* krótka nazwa, np. "flac"; żyje tak długo jak dekoder */
 } decoder_format;
+
+/* Czy po rozszerzeniu nazwy albo ścieżki to plik, który gramy. Tego słucha też skaner. */
+bool decoder_supports(const char *name);
 
 /*
  * Otwiera plik (ścieżka w UTF-8) i wybiera dekoder. Przy sukcesie *out wskazuje

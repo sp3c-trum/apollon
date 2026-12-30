@@ -19,7 +19,7 @@ Pliki lokalne w centrum, FLAC jako format pierwszej klasy, dźwięk od razu po k
 ---
 
 > **In English:** apollon is a fast, native music player for Windows, written in C with GTK 4.
-> It plays local FLAC and MP3 files gaplessly, keeps its library up to date by itself, and shows
+> It plays local FLAC, MP3 and Opus files gaplessly, keeps its library up to date by itself, and shows
 > synced lyrics and listening stats. A background process (`apollond`) plays the music, so the
 > window and the `apollonctl` command line are only remote controls. The interface is in English
 > or Polish: it follows the system language, and you can change it in Settings → Appearance →
@@ -33,7 +33,7 @@ prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
 10 000 utworów. Wygląd jest nowoczesny, inspirowany Sonorą: ciemny, jasny albo
 własny motyw.
 
-- **FLAC i MP3**, do 24 bit / 192 kHz, odtwarzanie **bez przerw (gapless)**.
+- **FLAC** (do 24 bit / 192 kHz), **MP3** i **Opus** (`.opus`), odtwarzanie **bez przerw (gapless)**.
 - **Biblioteka**: odświeża się sama po zmianach w folderach, tagi, okładki w trzech rozmiarach,
   historia odsłuchań, wyszukiwanie pełnotekstowe.
 - **Start**: ostatnio słuchane albumy i playlisty, nowości w bibliotece, Twój tydzień,
@@ -82,7 +82,7 @@ własny motyw.
 - **Pliki bez tagów**: apollon znajduje je sam i po Twojej zgodzie rozpoznaje po dźwięku
   (AcoustID, MusicBrainz, Cover Art Archive) albo z nazw plików. Propozycje przeglądasz,
   poprawiasz i zatwierdzasz, a apollon zapisuje je do plików FLAC i MP3 (albo tylko do
-  biblioteki). Ostatnie tagowanie można cofnąć.
+  biblioteki; tagi Opusa zawsze trafiają tylko tam). Ostatnie tagowanie można cofnąć.
 - **apollonctl** — pełne sterowanie z terminala.
 
 ## Skróty klawiszowe
@@ -176,7 +176,7 @@ połączeniem z demonem.
                             │       klawisze multimedialne
    kolejka (z pamięcią) · playlisty · kontroler · skaner · historia · SQLite
                             │
-   dekoder (FLAC / MP3) → ring buffer → miniaudio (WASAPI)
+   dekoder (FLAC / MP3 / Opus) → ring buffer → miniaudio (WASAPI)
 ```
 
 - GUI uruchamia demona samo, równolegle ze startem okna, i łączy się, gdy ten

@@ -659,6 +659,13 @@ static bool job_valid(const tagwrite_job *job, const tagwrite_tags *tags,
            job->backup != NULL;
 }
 
+bool tagwrite_supports(const char *path)
+{
+    const char *dot = path != NULL ? strrchr(path, '.') : NULL;
+    return dot != NULL &&
+           (g_ascii_strcasecmp(dot, ".flac") == 0 || g_ascii_strcasecmp(dot, ".mp3") == 0);
+}
+
 int tagwrite_apply(const tagwrite_job *job, const tagwrite_tags *tags, tagwrite_result *out)
 {
     if (!job_valid(job, tags, out) || tags->artist == NULL || tags->artist[0] == '\0' ||

@@ -9,6 +9,7 @@
 
 #include "covers.h"
 #include "db.h"
+#include "decoder.h"
 #include "logfile.h"
 #include "platform/file.h"
 #include "protocol.h"
@@ -225,13 +226,6 @@ static void maybe_report(scan_run *r)
 
 /* ---- przegląd katalogów ------------------------------------------------ */
 
-static bool is_audio_name(const char *name)
-{
-    const char *dot = strrchr(name, '.');
-    return dot != NULL &&
-           (g_ascii_strcasecmp(dot, ".flac") == 0 || g_ascii_strcasecmp(dot, ".mp3") == 0);
-}
-
 /* Ukryte (atrybut albo nazwa od kropki), systemowe i dowiązania (także junction). */
 static bool skip_entry(GFileInfo *info, const char *name)
 {
@@ -315,7 +309,7 @@ static void read_dir(scan_run *r, folder_scan *f, const char *dir, bool is_root,
         const GFileType type = g_file_info_get_file_type(info);
         if (type == G_FILE_TYPE_DIRECTORY && dirs != NULL)
             g_queue_push_tail(dirs, join_path(dir, name));
-        else if (type == G_FILE_TYPE_REGULAR && is_audio_name(name)) {
+        else if (type == G_FILE_TYPE_REGULAR && decoder_supports(name)) {
             char *path = join_path(dir, name);
             add_found(f, path, info);
             g_free(path);

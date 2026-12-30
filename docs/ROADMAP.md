@@ -127,6 +127,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
   - [x] Część A: skaner oznacza pliki bez tagów, demon rozpoznaje je po zgodzie (Chromaprint, AcoustID, MusicBrainz, Cover Art Archive, zapas z nazwy pliku), a propozycje czekają w `tag_proposals`. Pasek, okno przeglądu z poprawkami i klucz AcoustID w ustawieniach. Pliki się nie zmieniają. `platform/credentials.h` (Menedżer poświadczeń) powstał tu zamiast w M9.
   - [x] Część B: zapis przyjętych propozycji do plików (TagLib): kopia, sprawdzenie, podmiana, dziennik w `tag_writes`, „Cofnij ostatnie tagowanie”, zajęty plik czeka, „Zapisuj tagi do plików” (wyłączone albo plik tylko do odczytu → tagi w bibliotece).
 - [x] 8. Wersja angielska i język wg systemu: polskie teksty źródłowe + `po/en.po`, Ustawienia → Wygląd → „Język” (Automatyczny, Polski, English) z ponownym uruchomieniem bez przerwy w graniu (`client_handover`), formaty liczb i dat według języka, błędy demona tłumaczone po kodzie (`common/error_text.c`), `apollonctl` w obu językach. (DESIGN.md §11.)
+- [x] 9. Opus (`.opus`): odtwarzanie bez przerw, skanowanie, tagi, okładki i głośność z tagów R128. Rozpoznane tagi trafiają tylko do biblioteki; zapis do plików Ogg na później.
 
 ## Później
 

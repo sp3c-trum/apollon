@@ -53,6 +53,8 @@ static const char *path_gain_b;
 static const char *path_gain_full;
 static const char *path_a_mp3;
 static const char *path_b_mp3;
+static const char *path_a_opus;
+static const char *path_b_opus;
 
 static float *reference; /* zdekodowany gapless_full.flac */
 static size_t reference_len;
@@ -252,21 +254,22 @@ static int test_repeat_gapless(void)
 }
 
 /* MP3: stratnie, więc bez równości, ale bez ciszy na styku i z dokładną długością. */
-static int test_mp3_gapless(void)
+static int test_lossy_gapless(const char *a, const char *b, size_t rate, int64_t split,
+                              int64_t total)
 {
     rec_reset();
     player *p = NULL;
-    CHECK(player_open(path_a_mp3, "null", &p) == PLAYER_OK);
+    CHECK(player_open(a, "null", &p) == PLAYER_OK);
     player_set_tap(p, on_tap, &rec);
-    CHECK(status_of(p).total_frames == SPLIT);
-    CHECK(player_set_next(p, path_b_mp3, NULL) == PLAYER_OK);
+    CHECK(status_of(p).total_frames == split);
+    CHECK(player_set_next(p, b, NULL) == PLAYER_OK);
     CHECK(player_play(p) == PLAYER_OK);
     CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
 
     const player_status st = status_of(p);
     CHECK(st.track_serial == 1);
-    CHECK(st.previous_end_frames == SPLIT);
-    CHECK(st.total_frames == TOTAL - SPLIT);
+    CHECK(st.previous_end_frames == split);
+    CHECK(st.total_frames == total - split);
     CHECK(st.underruns == 0);
     player_close(p);
     p = NULL;
@@ -278,7 +281,7 @@ static int test_mp3_gapless(void)
     while (last > 0 && rec.buf[last - 1] == 0.0f)
         last--;
     last /= CHANNELS;
-    const size_t window = RATE / 200;
+    const size_t window = rate / 200;
     /* Sinus z lavfi ma amplitudę 1/8: RMS = 0,125 / √2. */
     const double floor_rms = 0.5 * 0.125 / sqrt(2.0);
     size_t windows = 0;
@@ -293,7 +296,7 @@ static int test_mp3_gapless(void)
         windows++;
     }
     /* Całość trwa 2 s: (TOTAL / window) okien bez kilku na brzegach. */
-    CHECK(windows + 2 >= TOTAL / window);
+    CHECK(windows + 2 >= (size_t)total / window);
     return 0;
 }
 
@@ -903,10 +906,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "test_gapless: pominięty, brak plików testowych (ffmpeg)\n");
         return 77;
     }
-    if (argc != 8 && argc != 10) {
+    if (argc != 8 && argc != 10 && argc != 12) {
         fprintf(stderr, "użycie: test_gapless <full.flac> <a.flac> <b.flac> <mono_48.flac> "
                         "<gain_a.flac> <gain_b.flac> <gain_full.flac> "
-                        "[<a.mp3> <b.mp3>]\n");
+                        "[<a.mp3> <b.mp3> [<a.opus> <b.opus>]]\n");
         return 2;
     }
     path_full = argv[1];
@@ -916,9 +919,13 @@ int main(int argc, char **argv)
     path_gain_a = argv[5];
     path_gain_b = argv[6];
     path_gain_full = argv[7];
-    if (argc == 10) {
+    if (argc >= 10) {
         path_a_mp3 = argv[8];
         path_b_mp3 = argv[9];
+    }
+    if (argc == 12) {
+        path_a_opus = argv[10];
+        path_b_opus = argv[11];
     }
 
     reference = decode_all(path_full, &reference_len);
@@ -940,7 +947,9 @@ int main(int argc, char **argv)
         test_gain_change_at_boundary() != 0 || test_gain_seek() != 0 || test_gain_skip() != 0 ||
         test_gain_probe() != 0 || test_gain_probe_overridden() != 0 || test_gain_clipping() != 0;
     if (!failed && path_a_mp3 != NULL)
-        failed = test_mp3_gapless() != 0;
+        failed = test_lossy_gapless(path_a_mp3, path_b_mp3, RATE, SPLIT, TOTAL) != 0;
+    if (!failed && path_a_opus != NULL)
+        failed = test_lossy_gapless(path_a_opus, path_b_opus, 48000, 60000, 96000) != 0;
 
     g_free(rec.buf);
     g_free(reference);

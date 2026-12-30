@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "covers.h"
+#include "decoder.h"
 #include "logfile.h"
 #include "platform/folder_watch.h"
 #include "watch_logic.h"
@@ -27,13 +28,6 @@ bool library_watch_enabled(void)
     return g_strcmp0(g_getenv(LIBRARY_WATCH_ENV), "off") != 0;
 }
 
-static bool is_audio(const char *name)
-{
-    const char *dot = strrchr(name, '.');
-    return dot != NULL &&
-           (g_ascii_strcasecmp(dot, ".flac") == 0 || g_ascii_strcasecmp(dot, ".mp3") == 0);
-}
-
 /*
  * Wątek obserwatora. Plik audio: jego katalog. Plik okładki: katalog i nowe
  * czytanie okładki. Nowy katalog: całe drzewo (system nie zgłasza tego, co przyszło
@@ -52,7 +46,7 @@ static void on_event(void *user, platform_watch_event event, const char *root, c
         return;
     }
     char *name = g_path_get_basename(path);
-    const bool audio = is_audio(name);
+    const bool audio = decoder_supports(name);
     const bool cover = covers_is_folder_image(name);
     const bool other = !audio && !cover && event != PLATFORM_WATCH_MODIFIED && name[0] != '.' &&
                        (event == PLATFORM_WATCH_REMOVED ? !g_str_has_suffix(name, ".lrc")

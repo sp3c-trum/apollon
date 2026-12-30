@@ -292,7 +292,8 @@ static void write_row(run *r, const db_write *row, const char *path, const tagwr
     tags.cover = (const uint8_t *)cover;
     tags.cover_len = cover_len;
     tagwrite_result result = {0};
-    const bool files = g_atomic_int_get(&w->files) != 0;
+    const bool wanted = g_atomic_int_get(&w->files) != 0;
+    const bool files = wanted && tagwrite_supports(path);
     int rc = files ? tagwrite_apply(job, &tags, &result) : tagwrite_check(path, &job->before);
     /* Plik zostaje nietknięty, więc to, że nie da się go zmienić, nie przeszkadza. */
     if (!files && (rc == TAGWRITE_BUSY || rc == TAGWRITE_READ_ONLY || rc == TAGWRITE_LINKED))
@@ -308,7 +309,8 @@ static void write_row(run *r, const db_write *row, const char *path, const tagwr
         skipped(r, path, rc);
         add_dir(r, path); /* zmieniony plik: niech biblioteka zobaczy, co w nim jest */
     } else if (!files) {
-        write_library(r, row, path, PROTOCOL_WRITE_NONE, cover, cover_len);
+        write_library(r, row, path, wanted ? PROTOCOL_WRITE_FORMAT : PROTOCOL_WRITE_NONE, cover,
+                      cover_len);
     } else {
         /* Bez „done”, dopóki zostaje plik zapasowy: jego nazwę zna tylko dziennik. */
         if (finish(path, job->backup))

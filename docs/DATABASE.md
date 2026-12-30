@@ -78,6 +78,8 @@ W C wszystko to robi `db_open(path, DB_READ_ONLY, &d)` w demonie, a w klientach
   reguła co dla folderów niżej); na Windowsie demon dodatkowo bierze pisownię wielkości
   liter z `tracks.uri`, gdy utwór biblioteki różni się tylko nią (`PROTOCOL.md` §3).
   Dlatego `uri` w `tracks`, `plays` i `playlist_items` porównuje się zwykłym `=`.
+- W Opusie zysk pochodzi z tagów `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` (przeliczony na skalę
+  ReplayGain: wartość / 256 + 5 dB), a bez nich z `REPLAYGAIN_*`; szczyt zwykle jest nieznany.
 - ReplayGain: zysk w dB (`REAL`, np. `-6.5`), szczyt jako współczynnik amplitudy
   (`REAL`, 1.0 = pełna skala). Wartości niepoprawne w tagach (śmieci po liczbie,
   |zysk| > 60 dB, szczyt ≤ 0 albo > 100) to `NULL`. Zastosowane wzmocnienie liczy demon
