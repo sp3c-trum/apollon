@@ -1160,7 +1160,7 @@ test('gui-frames-perf', test_gui_frames, env: gui_test_env, suite: 'perf', timeo
 # motyw do przeglądu (M7.5) — build-rel/tests/theme_shots.exe <katalog> [motyw…].
 theme_shots = executable(
   'theme_shots',
-  'theme_shots.c',
+  'theme_shots.c', 'demo_library.c',
   'library_gen.c',
   'plays_gen.c',
   dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],

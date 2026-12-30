@@ -237,6 +237,8 @@ bieżącym krokiem i odhacz go po skończeniu.
   zasłaniaj go w trakcie). Popover to osobny HWND (zrzucany osobno, przycięty do węzła
   contents — margines cienia z GL wychodzi czarny). Bez GtkApplication ikony
   apollon-*-symbolic wymagają gtk_icon_theme_add_resource_path.
+- Zrzuty w README (docs/img): theme_shots.exe --demo <katalog> ciemny jasny — wymyślona biblioteka
+  z tests/demo_library.c (nigdy biblioteka użytkownika); po większej zmianie wyglądu zrób je od nowa.
 - Jedna kopia GUI: GApplication robi to przez D-Bus, którego na Windowsie
   nie ma, więc platform/single_instance.h (pipe apollon-gui-<użytkownik>) +
   G_APPLICATION_NON_UNIQUE. Druga kopia wysyła linię z prośbą i wychodzi z kodem 0

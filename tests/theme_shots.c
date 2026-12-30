@@ -1,8 +1,9 @@
 /*
  * theme_shots — przegląd wyglądu motywów (M7.5), narzędzie, nie test:
  *
- *   build-rel/tests/theme_shots.exe <katalog> [id motywu…]
+ *   build-rel/tests/theme_shots.exe [--demo] <katalog> [id motywu…]
  *
+ * --demo: wymyślona biblioteka z demo_library (zrzuty do README, docs/img).
  * Buduje okno apollon na bibliotece z library_gen (stan „gra”, kolejka,
  * playlista — bez demona) i dla każdego motywu (domyślnie ciemny, jasny,
  * oled) zrzuca samo okno (platform_native_capture: PrintWindow, menu
@@ -32,6 +33,7 @@
 #include "cover_colors.h"
 #include "cover_theme.h"
 #include "db.h"
+#include "demo_library.h"
 #include "heart_button.h"
 #include "library_gen.h"
 #include "library_model.h"
@@ -59,6 +61,10 @@
 #define THUMB_W 620
 #define LABEL_H 34
 #define GAP 18
+
+/* uri utworu z biblioteki, na której robimy zrzuty (library_gen albo demo_library). */
+static char *(*track_uri)(int album, int track) = library_gen_uri;
+static bool demo; /* --demo */
 
 static void run_for(int ms)
 {
@@ -380,8 +386,8 @@ static void play(ApollonWindow *win, ApollonLibrary *lib, ApollonNowPlaying *np,
     ApollonTrackItem *item = apollon_library_find_track(lib, uri);
     const protocol_track t = {.uri = (char *)uri,
                               .duration_ms = 278000,
-                              .sample_rate = 44100,
-                              .bits_per_sample = 16,
+                              .sample_rate = demo ? 96000 : 44100,
+                              .bits_per_sample = demo ? 24 : 16,
                               .channels = 2,
                               .codec = "flac"};
     ApollonPlayerBar *bar = apollon_window_get_player_bar(win);
@@ -392,6 +398,10 @@ static void play(ApollonWindow *win, ApollonLibrary *lib, ApollonNowPlaying *np,
     apollon_now_view_set_state(view, PROTOCOL_STATE_PLAYING);
     apollon_player_bar_set_track(bar, &t, item);
     apollon_now_view_set_track(view, &t, item);
+    if (demo) {
+        apollon_player_bar_set_volume(bar, 70);
+        apollon_now_view_set_volume(view, 70);
+    }
     apollon_player_bar_set_position(bar, 97000, 278000);
     apollon_now_view_set_position(view, 97000, 278000);
     apollon_now_playing_set(np, uri, FALSE, item ? apollon_track_item_get_album_id(item) : 0,
@@ -410,7 +420,7 @@ static void fill_queue(ApollonQueue *q, ApollonLibrary *lib)
     protocol_queue_item items[14];
     char *uris[G_N_ELEMENTS(items)];
     for (size_t i = 0; i < G_N_ELEMENTS(items); i++) {
-        uris[i] = library_gen_uri((int)(i / 5), (int)(i % 5));
+        uris[i] = track_uri((int)(i / 5), (int)(i % 5));
         ApollonTrackItem *it = apollon_library_find_track(lib, uris[i]);
         items[i] = (protocol_queue_item){
             .uri = uris[i],
@@ -644,10 +654,19 @@ int main(int argc, char **argv)
     if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
         return 1;
     if (argc < 2) {
-        fprintf(stderr, "użycie: theme_shots <katalog> [motyw…]\n");
+        fprintf(stderr, "użycie: theme_shots [--demo] <katalog> [motyw…]\n");
         return 1;
     }
-    out_root = args[1];
+    demo = strcmp(args[1], "--demo") == 0;
+    char **rest = args + (demo ? 2 : 1); /* katalog i motywy */
+    const int rest_count = argc - (demo ? 2 : 1);
+    if (rest_count < 1) {
+        fprintf(stderr, "użycie: theme_shots [--demo] <katalog> [motyw…]\n");
+        return 1;
+    }
+    if (demo)
+        track_uri = demo_library_uri;
+    out_root = rest[0];
     g_mkdir_with_parents(out_root, 0755);
     if (!gtk_init_check()) {
         printf("theme_shots: brak ekranu\n");
@@ -676,7 +695,8 @@ int main(int argc, char **argv)
         g_mkdir_with_parents(d, 0700);
         g_free(d);
     }
-    if (library_gen_create(db_path, ALBUMS, PER_ALBUM) != 0 ||
+    if ((demo ? demo_library_create(db_path) : library_gen_create(db_path, ALBUMS, PER_ALBUM)) !=
+            0 ||
         library_gen_create(empty_db, 0, 0) != 0)
         return 1;
 
@@ -688,18 +708,33 @@ int main(int argc, char **argv)
                                &playlist_id) == DB_OK) {
             char *uris[12];
             for (int i = 0; i < 12; i++)
-                uris[i] = library_gen_uri(i % 3 + 2, i / 3);
+                uris[i] = track_uri(i % 3 + 2, i / 3);
             db_playlist_add(d, playlist_id, uris, 12, -1);
             db_like_add(d, uris, 9, NULL);
             for (int i = 0; i < 12; i++)
                 g_free(uris[i]);
         }
+        if (demo) {
+            static const char *const names[] = {"Do pracy", "Na rower", "Odkrycia 2026"};
+            for (int p = 0; p < (int)G_N_ELEMENTS(names); p++) {
+                int64_t id = 0;
+                char *uris[14];
+                for (int i = 0; i < 14; i++)
+                    uris[i] = track_uri(p * 5 + i % 4 + 4, i / 4 + p);
+                if (db_playlist_create(d, names[p], NULL, &id) == DB_OK)
+                    db_playlist_add(d, id, uris, 14, -1);
+                for (int i = 0; i < 14; i++)
+                    g_free(uris[i]);
+            }
+        }
         /* Historia do wczoraj: Statystyki mają treść. */
-        const plays_gen_options history = {
-            .end = g_get_real_time() / G_USEC_PER_SEC, .days = 800, .plays = 26000, .seed = 1};
+        const plays_gen_options history = {.end = g_get_real_time() / G_USEC_PER_SEC,
+                                           .days = demo ? 730 : 800,
+                                           .plays = demo ? 9000 : 26000,
+                                           .seed = 1};
         if (plays_gen_run(d, &history) != 0)
             return 1;
-        char *liked = library_gen_uri(0, 2); /* grający utwór */
+        char *liked = track_uri(0, 2); /* grający utwór */
         db_like_add(d, &liked, 1, NULL);
         g_free(liked);
         db_close(d);
@@ -757,22 +792,39 @@ int main(int argc, char **argv)
     platform_window_set_topmost(GTK_WINDOW(win), true);
     run_for(1500);
     ApollonTrackItem *first = NULL;
-    char *uri = library_gen_uri(0, 2);
+    char *uri = track_uri(0, 2);
     first = apollon_library_find_track(lib, uri);
     play(win, lib, np, ct, mini, uri);
     scene sc = {win,         empty, mini, lib, first ? apollon_track_item_get_album_id(first) : 1,
                 playlist_id, uri};
+    if (demo) { /* jak przy działającym demonie: stopka panelu i brak fokusu w wyszukiwarce */
+        const ipc_async_status connected = {.state = IPC_ASYNC_CONNECTED};
+        apollon_window_show_status(win, &connected, NULL);
+        const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
+        char *footer = ui_text_library(1, "C:/Muzyka", 144, now, now);
+        apollon_window_set_library_text(win, footer);
+        g_free(footer);
+        apollon_window_set_playing(win, TRUE);
+        gtk_window_set_focus(GTK_WINDOW(win), NULL);
+    }
     run_for(1500);
 
     static const char *const defaults[] = {"ciemny", "jasny", "oled"};
-    const int n = argc > 2 ? argc - 2 : (int)G_N_ELEMENTS(defaults);
+    const int n = rest_count > 1 ? rest_count - 1 : (int)G_N_ELEMENTS(defaults);
     for (int i = 0; i < n; i++) {
-        theme_id = argc > 2 ? args[i + 2] : defaults[i];
+        theme_id = rest_count > 1 ? rest[i + 1] : defaults[i];
         GError *error = NULL;
         if (!apollon_theme_manager_apply(themes, theme_id, &error)) {
             fprintf(stderr, "motyw %s: %s\n", theme_id, error->message);
             g_error_free(error);
             continue;
+        }
+        if (demo && i > 0) { /* inna okładka w każdym motywie: widać akcent z okładki */
+            char *other = track_uri(i * 5, 2);
+            play(win, lib, np, ct, mini, other);
+            ApollonTrackItem *item = apollon_library_find_track(lib, other);
+            sc.album_id = item != NULL ? apollon_track_item_get_album_id(item) : sc.album_id;
+            g_free(other);
         }
         run_for(1200);
         shots = g_ptr_array_new_with_free_func(shot_free);

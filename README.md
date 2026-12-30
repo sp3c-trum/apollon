@@ -1,93 +1,179 @@
 <div align="center">
 
+<img src="data/icons/apollon.svg" alt="" width="96">
+
 # apollon
 
-**Szybki, natywny odtwarzacz muzyki dla Windowsa, napisany w C.**
-Pliki lokalne w centrum, FLAC jako format pierwszej klasy, dźwięk od razu po kliknięciu.
+**Twoja muzyka, z Twojego dysku. Szybko, ładnie i bez przerw między utworami.**
 
+Natywny odtwarzacz dla Windowsa, napisany w C i GTK 4.
+
+![Napisane z Claude](https://img.shields.io/badge/napisane%20z-Claude-d97757?logo=claude&logoColor=white)
 ![C17](https://img.shields.io/badge/C-17-555?logo=c)
 ![GTK 4](https://img.shields.io/badge/GTK-4%20%2B%20libadwaita-4a86cf)
-![Windows](https://img.shields.io/badge/Windows-MSYS2%20CLANG64-0078d4?logo=windows)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4)
 ![Licencja MIT](https://img.shields.io/badge/licencja-MIT-green)
-
-<img src="docs/mockups/albumy.png" alt="Makieta widoku Albumy" width="820">
-
-<sub>Makieta widoku „Albumy” z <code>docs/mockups</code> — projekt wyglądu, według którego powstaje GUI.</sub>
 
 </div>
 
----
+> [!NOTE]
+> 🤖 **Ten projekt powstał z pomocą [Claude](https://claude.com/claude-code).** Kod, testy
+> i dokumentację pisał Claude Code na podstawie specyfikacji, decyzji i uwag autora.
 
-> **In English:** apollon is a fast, native music player for Windows, written in C with GTK 4.
-> It plays local FLAC, MP3 and Opus files gaplessly, keeps its library up to date by itself, and shows
-> synced lyrics and listening stats. A background process (`apollond`) plays the music, so the
-> window and the `apollonctl` command line are only remote controls. The interface is in English
-> or Polish: it follows the system language, and you can change it in Settings → Appearance →
-> Language. `apollonctl` follows `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`, then the system.
-> The rest of this page and the documentation are in Polish.
+<div align="center">
 
-## Co to jest
+<img src="docs/img/start.png" alt="Widok Start: ostatnio słuchane albumy, nowości w bibliotece i podsumowanie tygodnia" width="860">
 
-apollon to odtwarzacz dla tych, którzy trzymają muzykę na dysku i chcą, żeby po
-prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
-10 000 utworów. Wygląd jest nowoczesny, inspirowany Sonorą: ciemny, jasny albo
-własny motyw.
+</div>
 
-- **FLAC** (do 24 bit / 192 kHz), **MP3** i **Opus** (`.opus`), odtwarzanie **bez przerw (gapless)**.
-- **Biblioteka**: odświeża się sama po zmianach w folderach, tagi, okładki w trzech rozmiarach,
-  historia odsłuchań, wyszukiwanie pełnotekstowe.
-- **Start**: ostatnio słuchane albumy i playlisty, nowości w bibliotece, Twój tydzień,
-  albumy dawno niesłuchane i ostatnio polubione utwory.
-- **GUI** w GTK 4 + libadwaita: Albumy, Wykonawcy, Utwory, widok albumu,
-  „Teraz odtwarzane”, pasek odtwarzania i skróty klawiszowe.
-- **Motywy**: Ciemny, Jasny, Czarny OLED i Automatyczny (wg trybu Windows) oraz
-  własne pliki CSS przeładowywane na żywo. Akcent, poświata i tło „Teraz
-  odtwarzane” biorą kolory z okładki, z pilnowanym kontrastem tekstu.
-- **Ustawienia** (Ctrl+,): wygląd, foldery biblioteki, urządzenie wyjściowe
-  przełączane w trakcie grania, pamięć kolejki, powiadomienia, lista skrótów.
-- **Playlisty**: mozaika okładek albo własna okładka z pliku JPEG/PNG, zmiana kolejności przeciąganiem, menu
-  kontekstowe „Dodaj do playlisty” w każdym widoku, przeciąganie utworów
-  i albumów na playlistę w panelu. Import i eksport **M3U/M3U8** (także stare
-  .m3u w CP1250); pliki spoza biblioteki z importu też grają.
-- **Polubione**: serce przy każdym utworze, w pasku i w miniodtwarzaczu, Ctrl+L dla
-  grającego utworu i stała playlista „Polubione” z sortowaniem i eksportem M3U.
-- **Kolejka**: panel po prawej (Ctrl+Q), „Odtwórz następne”, przestawianie,
-  „Wyczyść” i usuwanie z cofnięciem. Demon pamięta kolejkę i miejsce
-  w utworze po restarcie (startuje w pauzie). **Losowo** (Ctrl+S) i **Powtarzaj**
-  (Ctrl+R: wszystko albo jeden utwór) bez przerw na stykach; wyłączenie Losowo
-  oddaje pierwotną kolejność. Przy włączonym Losowo „Odtwórz” na albumie albo
-  playliście zaczyna od losowego utworu, a dwuklik od wybranego.
-- **Wyszukiwanie globalne** (Ctrl+F) z wynikami na żywo: najlepszy wynik,
-  utwory, albumy, wykonawcy i playlisty, bez polskich znaków („lzy” znajduje
-  „Łzy”), poniżej 50 ms na 20 000 utworów.
-- **Integracja z Windowsem**: tytuł i okładka w nakładce multimediów (Win+A,
-  klawisz głośności), klawisze multimedialne bez hooków, powiadomienie przy
-  zmianie utworu, gdy apollon jest w tle.
-- **Pasek zadań Windows**: poprzedni, odtwórz i następny pod miniaturą okna, postęp
-  utworu na ikonie, a pod prawym klikiem ostatnio odtwarzane albumy i playlisty.
-- **Miniodtwarzacz** (`apollon --mini`, Ctrl+M): małe okno z okładką
-  i przyciskami, z opcją „zawsze na wierzchu”; startuje szybciej niż pełne okno.
-- **Płynność**: przewijanie siatki 2000 albumów i tabeli 20 000 utworów
-  z klatką p95 ok. 21–31 ms (cel: ≥ 45 fps), start okna z biblioteką
-  w ok. 2,5 s.
-- **Teksty** przewijane w rytm utworu: z pliku `.lrc` obok utworu albo z tagu,
-  a gdy ich nie ma — z [LRCLIB](https://lrclib.net), pobierane same po 2 s grania
-  (można wyłączyć, patrz „Prywatność”) i na życzenie zapisywane jako `.lrc` obok
-  utworu. **ReplayGain** w trybie utworu i albumu.
-- **Statystyki** słuchania za tydzień, miesiąc, rok albo cały czas: liczniki
-  z porównaniem do poprzedniego okresu, wykres dzień po dniu, mapa godzin i dni
-  tygodnia, serie dni, najczęściej słuchane utwory, albumy i wykonawcy oraz
-  odkrycia. Liczone lokalnie, z historii na Twoim dysku; w terminalu
-  `apollonctl stats`.
-- **Pliki bez tagów**: apollon znajduje je sam i po Twojej zgodzie rozpoznaje po dźwięku
-  (AcoustID, MusicBrainz, Cover Art Archive) albo z nazw plików. Propozycje przeglądasz,
-  poprawiasz i zatwierdzasz, a apollon zapisuje je do plików FLAC i MP3 (albo tylko do
-  biblioteki; tagi Opusa zawsze trafiają tylko tam). Ostatnie tagowanie można cofnąć.
-- **apollonctl** — pełne sterowanie z terminala.
+> **In English:** apollon is a fast, native music player for Windows, written in C with GTK 4 and
+> built with the help of Claude. It plays local FLAC, MP3 and Opus files gaplessly, keeps its
+> library up to date by itself, and shows synced lyrics and listening stats. The interface is in
+> English or Polish and follows the system language. The rest of this page is in Polish.
+
+## Dlaczego apollon
+
+- ⚡ **Szybki.** Okno z biblioteką startuje w ok. 2,5 s, a wyszukiwanie w 20 000 utworów trwa
+  poniżej 50 ms. To natywny program, bez przeglądarki w środku.
+- 🎧 **Gra bez przerw.** FLAC do 24 bit / 192 kHz, MP3 i Opus. Albumy koncertowe i miksy płyną
+  tak, jak je nagrano, a ReplayGain wyrównuje głośność.
+- 🎨 **Bierze kolory z okładki.** Akcent, poświata i tło zmieniają się razem z muzyką.
+- 📁 **Sam pilnuje biblioteki.** Wrzucasz pliki do folderu, a one pojawiają się w apollonie.
+- 🔒 **Trzyma dane u Ciebie.** Bez konta, reklam i telemetrii. Historia słuchania nie opuszcza
+  Twojego dysku.
+
+## Jak wygląda
+
+<table>
+<tr>
+<td width="50%"><img src="docs/img/teraz.png" alt="Teraz odtwarzane z tekstem utworu"></td>
+<td width="50%"><img src="docs/img/albumy.png" alt="Siatka albumów"></td>
+</tr>
+<tr>
+<td align="center"><sub><b>Teraz odtwarzane</b>: tekst przewija się w rytm utworu</sub></td>
+<td align="center"><sub><b>Albumy</b>: cała kolekcja w jednej siatce</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/statystyki.png" alt="Statystyki słuchania"></td>
+<td><img src="docs/img/szukaj.png" alt="Wyniki wyszukiwania"></td>
+</tr>
+<tr>
+<td align="center"><sub><b>Statystyki</b>: ile, kiedy i czego słuchasz</sub></td>
+<td align="center"><sub><b>Szukanie</b>: wyniki na żywo, także bez polskich znaków</sub></td>
+</tr>
+<tr>
+<td><img src="docs/img/album-jasny.png" alt="Widok albumu w jasnym motywie"></td>
+<td align="center"><img src="docs/img/mini.png" alt="Miniodtwarzacz" width="380"></td>
+</tr>
+<tr>
+<td align="center"><sub><b>Jasny motyw</b> i akcent wzięty z okładki</sub></td>
+<td align="center"><sub><b>Miniodtwarzacz</b>: małe okno, może być zawsze na wierzchu</sub></td>
+</tr>
+</table>
+
+<sub>Prawdziwe zrzuty okna apollona. Biblioteka jest przykładowa: wykonawcy, albumy i okładki
+są wymyślone.</sub>
+
+## Co potrafi
+
+**Słuchanie**
+
+- Kolejka z przestawianiem, „Odtwórz następne” i cofaniem usunięć. Po restarcie wraca razem
+  z miejscem w utworze.
+- Losowo i Powtarzaj, wyłącznik czasowy i „Zatrzymaj po bieżącym”.
+- Teksty z pliku `.lrc`, z tagów albo z [LRCLIB](https://lrclib.net).
+
+**Biblioteka**
+
+- Obserwowanie folderów, które rozpoznaje też przeniesione pliki.
+- Strona startowa z ostatnio słuchanymi, nowościami i albumami, do których dawno nie zaglądasz.
+- Playlisty z mozaiką okładek albo własnym obrazem, Polubione, import i eksport M3U.
+- Rozpoznawanie plików bez tagów po dźwięku. Każdą propozycję zatwierdzasz, a tagowanie
+  można cofnąć.
+- Statystyki za tydzień, miesiąc, rok i cały czas, z mapą godzin i odkryciami.
+
+**Windows**
+
+- Klawisze multimedialne, nakładka z okładką i powiadomienia o zmianie utworu.
+- Przyciski i postęp utworu na pasku zadań, ostatnie albumy pod prawym klikiem.
+- Motywy: Ciemny, Jasny, Czarny OLED, zgodny z systemem albo [własny plik CSS](docs/THEMES.md).
+- Interfejs po polsku i angielsku, pełna obsługa z klawiatury.
+- `apollonctl`, czyli sterowanie wszystkim z terminala.
+
+## Jak to działa
+
+Muzykę gra **`apollond`**, mały program w tle. Okno, miniodtwarzacz i terminal to tylko piloty,
+które z nim rozmawiają. Dzięki temu zajęte okno nie zacina dźwięku, a zamknięcie jednego pilota
+nie przerywa muzyki, dopóki działa inny.
+
+```mermaid
+flowchart LR
+    GUI["🖥️ apollon<br/>okno i miniodtwarzacz"] <-->|polecenia i zdarzenia| D
+    CLI["⌨️ apollonctl<br/>terminal"] <-->|polecenia i zdarzenia| D
+    WIN["🪟 Windows<br/>klawisze i nakładka"] <--> D
+    D["🎵 apollond<br/>kolejka, skaner, historia"] --> DEC["dekoder<br/>FLAC · MP3 · Opus"]
+    DEC --> BUF["bufor bez blokad"] --> OUT["🔊 karta dźwiękowa"]
+    D --> DB[("biblioteka<br/>SQLite")]
+    DB -->|tylko odczyt| GUI
+```
+
+- **Dźwięk ma pierwszeństwo.** Wątek audio nie rezerwuje pamięci, nie czeka na blokady i nie
+  czyta z dysku.
+- **Dźwięk nie przechodzi przez okno.** Między programami idą tylko krótkie polecenia
+  i zdarzenia.
+- **Kod systemowy jest w jednym miejscu.** Cała część zależna od Windowsa leży w `platform/`,
+  co ułatwi wersję na Linuksa.
+
+Dla ciekawych: [protokół](docs/PROTOCOL.md) · [baza](docs/DATABASE.md) ·
+[wygląd](docs/DESIGN.md) · [specyfikacja](docs/SPEC.md)
+
+## Uruchomienie
+
+Instalatora jeszcze nie ma, więc apollona trzeba zbudować. Potrzebujesz Windowsa 10 lub 11
+i [MSYS2](https://www.msys2.org/).
+
+**1.** W terminalu **MSYS2 CLANG64** zainstaluj pakiety:
+
+```sh
+pacman -S --needed git mingw-w64-clang-x86_64-{toolchain,meson,ninja,pkgconf,gtk4,libadwaita,adwaita-icon-theme,hicolor-icon-theme,librsvg,gdk-pixbuf2,gettext-tools,flac,mpg123,ffmpeg,sqlite3,curl,chromaprint,taglib}
+```
+
+**2.** W katalogu projektu zbuduj i uruchom:
+
+```sh
+meson setup build-rel --buildtype=release -Db_ndebug=if-release
+meson compile -C build-rel
+./build-rel/client-gtk/apollon.exe
+```
+
+**3.** Wskaż folder z muzyką. Resztą apollon zajmie się sam.
+
+<details>
+<summary><b>Build deweloperski, testy i font</b></summary>
+
+```sh
+meson setup build -Db_sanitize=address,undefined
+meson compile -C build
+meson test -C build --print-errorlogs
+```
+
+Pliki audio do testów powstają przy budowaniu (ffmpeg); bez ffmpeg te testy są pomijane.
+Pomiary czasu (`--suite perf`) są poza domyślnym przebiegiem. Zrzuty do tej strony:
+`./build-rel/tests/theme_shots.exe --demo <katalog> ciemny jasny`.
+
+Interfejs najlepiej wygląda z krojem [Inter](https://rsms.me/inter/) zainstalowanym w systemie
+(pliki w `third_party/inter`). Bez niego używa Segoe UI.
+
+</details>
 
 ## Skróty klawiszowe
 
-Ta sama lista jest w apollonie pod klawiszem `?` albo `F1` oraz w Ustawieniach.
+Najważniejsze: `Spacja` odtwórz lub wstrzymaj, `Ctrl+→` następny, `Ctrl+F` szukaj, `Ctrl+P`
+„Teraz odtwarzane”, `Ctrl+M` miniodtwarzacz. Ściągę w programie otwiera `?`.
+
+<details>
+<summary><b>Wszystkie skróty</b></summary>
+
 „mini” = działa też w miniodtwarzaczu.
 
 | Skrót | Działanie | mini |
@@ -121,10 +207,55 @@ Ta sama lista jest w apollonie pod klawiszem `?` albo `F1` oraz w Ustawieniach.
 
 W polu tekstowym litery, `?`, spacja i strzałki należą do pola.
 
+</details>
+
+## Z terminala
+
+```sh
+apollonctl play --search "nocne tramwaje"   # zagraj wyniki wyszukiwania
+apollonctl sleep 30                         # zatrzymaj za 30 minut
+apollonctl stats month                      # statystyki miesiąca
+```
+
+<details>
+<summary><b>Więcej poleceń</b></summary>
+
+```sh
+apollonctl library add "D:/Muzyka"   # dodaj folder do biblioteki
+apollonctl scan                       # przeskanuj (tylko zmiany), z postępem
+apollonctl play --search "radiohead"  # zagraj wyniki wyszukiwania
+apollonctl queue next "D:/Muzyka/a.flac"   # odtwórz następne
+apollonctl queue mv 5 2               # przestaw pozycję 5 na miejsce 2
+apollonctl playlist create "Wieczór"  # nowa playlista; wypisuje jej id
+apollonctl playlist add 1 "D:/Muzyka/b.flac"
+apollonctl seek +30                   # przewiń o 30 s
+apollonctl volume 40
+apollonctl shuffle on                 # odtwarzanie losowe
+apollonctl repeat one                 # powtarzaj: off, all albo one
+apollonctl sleep 30                   # zatrzymaj za 30 min; też track, album, queue, off
+apollonctl stats month                # statystyki: week, month, year albo all
+apollonctl status
+apollonctl watch                      # zdarzenia demona na żywo
+```
+
+Pełna lista: `apollonctl` bez argumentów. Komunikaty są po polsku albo angielsku, według
+`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`, a bez nich według systemu.
+
+</details>
+
 ## Prywatność
 
-apollon łączy się z siecią w dwóch celach: po brakujący tekst utworu i, tylko gdy o to
-poprosisz, żeby rozpoznać pliki bez tagów.
+apollon łączy się z siecią tylko w dwóch celach:
+
+1. **Tekst utworu.** Gdy go brakuje, po 2 s grania pyta LRCLIB. Wysyła wykonawcę, tytuł, album
+   i czas trwania. Można to wyłączyć w Ustawieniach → Odtwarzanie.
+2. **Rozpoznawanie plików bez tagów.** Tylko po Twoim kliknięciu i zgodzie. Wysyła odcisk
+   dźwięku, a nie samo nagranie.
+
+Nazwy plików, foldery i historia słuchania nigdzie nie są wysyłane.
+
+<details>
+<summary><b>Dokładnie co, dokąd i co zapisujemy w plikach</b></summary>
 
 **Teksty.** Pobiera je z LRCLIB sam, gdy utwór bez tekstu gra dłużej niż 2 s (raz na odtworzenie). Wyłącza to
 przełącznik „Automatycznie pobieraj brakujące teksty” w Ustawieniach → Odtwarzanie;
@@ -158,101 +289,24 @@ Pracuje na kopii obok pliku, sprawdza, że dźwięk się nie zmienił, i dopiero
 oryginał. Zapis wyłączysz w Ustawieniach → Biblioteka; tam też jest „Cofnij ostatnie
 tagowanie”. Pliki, które są tylko w chmurze (OneDrive), apollon przy tym pomija.
 
-## Jak to działa
+**Powiadomienia.** Przy pierwszym z nich apollon zapisuje swój identyfikator w rejestrze
+(`HKCU\Software\Classes\AppUserModelId`), bo Windows wymaga tego od programów spoza
+Microsoft Store. Wyłączysz je w Ustawieniach → Powiadomienia.
 
-Muzykę gra **demon `apollond`**, a programy z oknem i terminal są tylko jego
-klientami. Zamknięcie okna nie przerywa muzyki, dopóki działa inny klient.
-Miniodtwarzacz to drugie okno tego samego procesu `apollon`, z tym samym
-połączeniem z demonem.
+</details>
 
-```
- apollon (GTK: okno + miniodtwarzacz)      apollonctl
-      │   \  powiadomienia (toast)              │
-      │    └── odczyt SQLite (tylko do odczytu)  │
-      │                                          │
-      └──────────── named pipe, JSON lines ──────┘
-                            │
-                        apollond ── nakładka multimediów Windows (SMTC),
-                            │       klawisze multimedialne
-   kolejka (z pamięcią) · playlisty · kontroler · skaner · historia · SQLite
-                            │
-   dekoder (FLAC / MP3 / Opus) → ring buffer → miniaudio (WASAPI)
-```
+## Stan projektu
 
-- GUI uruchamia demona samo, równolegle ze startem okna, i łączy się, gdy ten
-  zgłosi gotowość. Demon nie ma okna ani konsoli, a mimo to prowadzi nakładkę
-  multimediów — działa ona także przy zamkniętym oknie.
-- Nakładka i powiadomienia to surowe WinRT w C (nagłówki mingw-w64), bez C++
-  i bez dodatkowych bibliotek.
-- Wątek audio nie alokuje pamięci, nie bierze blokad i nie robi I/O — dane
-  płyną przez lock-free ring buffer.
-- Kod zależny od systemu siedzi wyłącznie w `platform/` (`win32/`, `posix/`),
-  więc wersja na Linuksa to nowa implementacja tej warstwy, nie przepisywanie.
+| | |
+|---|---|
+| ✅ Gotowe | odtwarzanie, biblioteka, playlisty, teksty, motywy, statystyki, tagowanie, integracja z Windowsem, wersja angielska, Opus |
+| 🔜 Dalej | instalator, serwery Subsonic i Navidrome |
+| 💭 Później | Linux, kolejne formaty |
 
-Protokół IPC: [docs/PROTOCOL.md](docs/PROTOCOL.md) · baza biblioteki:
-[docs/DATABASE.md](docs/DATABASE.md) · wygląd: [docs/DESIGN.md](docs/DESIGN.md) ·
-własne motywy: [docs/THEMES.md](docs/THEMES.md).
+Szczegóły w [planie](docs/ROADMAP.md).
 
-## Budowanie
-
-Wymagania: Windows 10/11 i [MSYS2](https://www.msys2.org/). W terminalu
-**MSYS2 CLANG64**:
-
-```sh
-pacman -S --needed mingw-w64-clang-x86_64-{toolchain,meson,ninja,pkgconf,gtk4,libadwaita,adwaita-icon-theme,hicolor-icon-theme,librsvg,gdk-pixbuf2,gettext-tools,flac,mpg123,ffmpeg,sqlite3}
-```
-
-Potem (Git Bash albo MSYS2, z `C:\msys64\clang64\bin` w `PATH`):
-
-```sh
-# build do używania
-meson setup build-rel --buildtype=release -Db_ndebug=if-release
-meson compile -C build-rel
-./build-rel/client-gtk/apollon.exe          # albo --mini: sam miniodtwarzacz
-
-# build deweloperski z ASan/UBSan i testy
-meson setup build -Db_sanitize=address,undefined
-meson compile -C build
-meson test -C build --print-errorlogs
-```
-
-Testy generują pliki audio ffmpegiem przy budowaniu; bez ffmpeg są pomijane,
-a nie oblane. Pomiary czasu (`--suite perf`: płynność klatek, start GUI,
-zapytania biblioteki, wyszukiwanie, zapis kolejki) są poza domyślnym przebiegiem.
-
-**Powiadomienia.** Przy pierwszym powiadomieniu apollon rejestruje swój
-identyfikator aplikacji w `HKCU\Software\Classes\AppUserModelId` (tego
-wymaga Windows dla programów spoza Microsoft Store). Wyłączysz je
-w Ustawieniach → Powiadomienia.
-
-**Font.** Interfejs używa kroju [Inter](https://rsms.me/inter/) zainstalowanego
-w systemie (pliki w `third_party/inter`; zainstaluje go instalator w M10).
-Bez niego apollon używa Segoe UI Variable.
-
-## Z terminala
-
-```sh
-apollonctl library add "D:/Muzyka"   # dodaj folder do biblioteki
-apollonctl scan                       # przeskanuj (tylko zmiany), z postępem
-apollonctl play --search "radiohead"  # zagraj wyniki wyszukiwania
-apollonctl queue next "D:/Muzyka/a.flac"   # odtwórz następne
-apollonctl queue mv 5 2               # przestaw pozycję 5 na miejsce 2
-apollonctl playlist create "Wieczór"  # nowa playlista; wypisuje jej id
-apollonctl playlist add 1 "D:/Muzyka/b.flac"
-apollonctl seek +30                   # przewiń o 30 s
-apollonctl volume 40
-apollonctl shuffle on                 # odtwarzanie losowe
-apollonctl repeat one                 # powtarzaj: off, all albo one
-apollonctl sleep 30                   # zatrzymaj za 30 min; też track, album, queue, off
-apollonctl stats month                # statystyki: week, month, year albo all
-apollonctl status
-apollonctl watch                      # zdarzenia demona na żywo
-```
-
-Pełna lista: `apollonctl` bez argumentów. Komunikaty są po polsku albo angielsku, według
-`LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`, a bez nich według systemu.
-
-## Struktura
+<details>
+<summary><b>Co jest w którym katalogu</b></summary>
 
 | Katalog | Zawartość |
 | --- | --- |
@@ -262,44 +316,14 @@ Pełna lista: `apollonctl` bez argumentów. Komunikaty są po polsku albo angiel
 | `common/` | protokół IPC, klient IPC, odczyt biblioteki i playlist, wyszukiwanie, statystyki, M3U |
 | `platform/` | jedyne miejsce na kod zależny od systemu (IPC, okna, nakładka multimediów, powiadomienia) |
 | `tools/` | ikona aplikacji, próby ręczne nakładki i powiadomień |
-| `po/` | tłumaczenia (gettext): teksty źródłowe po polsku, `en.po` angielski, `pl.po` odmiana liczebników |
+| `po/` | tłumaczenia (gettext): teksty źródłowe po polsku, `en.po` angielski |
 | `tests/` | testy jednostkowe, integracyjne i pomiary wydajności |
 | `docs/` | specyfikacja, plan, protokół, baza, projekt wyglądu, raporty z cykli |
 
-## Stan i plan
-
-Gotowe: **M0–M8** — odtwarzanie, demon z IPC i kolejką, biblioteka, GUI
-z albumami, wykonawcami, utworami, „Teraz odtwarzane”, płynnością i szybkim
-startem, nakładka multimediów Windows, klawisze multimedialne, miniodtwarzacz,
-powiadomienia, playlisty z własnymi okładkami oraz importem i eksportem M3U,
-przestawialna kolejka z pamięcią po restarcie, globalne wyszukiwanie, motywy
-z kolorami z okładki, okno ustawień, teksty utworów, ReplayGain, tryby losowo
-i powtarzaj. Z **M11** gotowe są statystyki, mapa nawyków i odkrycia, z **M12**
-polubione utwory, obserwowanie folderów, strona startowa, wyłącznik
-czasowy, pasek zadań Windows i komplet skrótów.
-Dalej: reszta M12 (tagowanie, wersja angielska), serwer Subsonic (M9), instalator (M10).
-
-Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
-raport cyklu M6: [docs/M6 cycle.md](docs/M6%20cycle.md).
-
-<table>
-<tr>
-<td><img src="docs/mockups/album.png" alt="Makieta widoku albumu"></td>
-<td><img src="docs/mockups/teraz.png" alt="Makieta widoku Teraz odtwarzane"></td>
-</tr>
-<tr>
-<td align="center"><sub>Widok albumu (makieta)</sub></td>
-<td align="center"><sub>„Teraz odtwarzane” (makieta)</sub></td>
-</tr>
-<tr>
-<td colspan="2" align="center"><img src="docs/mockups/mini.png" alt="Makieta miniodtwarzacza" width="420"></td>
-</tr>
-<tr>
-<td colspan="2" align="center"><sub>Miniodtwarzacz (makieta)</sub></td>
-</tr>
-</table>
+</details>
 
 ## Licencja
 
 [MIT](LICENSE) © 2026 Mikołaj Koper. Font Inter: SIL Open Font License 1.1
-([third_party/inter/OFL.txt](third_party/inter/OFL.txt)).
+([third_party/inter/OFL.txt](third_party/inter/OFL.txt)). Użyte biblioteki:
+[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
