@@ -56,6 +56,7 @@ struct _ApollonPlaylistView {
     ApollonEntrySort sort;
     gboolean sort_reverse;
     GtkWidget *sort_buttons[5]; /* wg ApollonEntrySort */
+    GtkWidget *sort_arrows[5];
 
     guint64 serial;
     GCancellable *reading;
@@ -183,7 +184,7 @@ static void show_sort(ApollonPlaylistView *view)
     for (guint i = 0; i < G_N_ELEMENTS(view->sort_buttons); i++) {
         GtkWidget *button = view->sort_buttons[i];
         const gboolean on = (guint)view->sort == i;
-        GtkWidget *arrow = gtk_widget_get_last_child(gtk_button_get_child(GTK_BUTTON(button)));
+        GtkWidget *arrow = view->sort_arrows[i];
         gtk_widget_set_visible(arrow, on);
         /* Polubiono naturalnie maleje (od najnowszych), pozostałe rosną. */
         const gboolean down = (i == APOLLON_ENTRY_SORT_ADDED) != view->sort_reverse;
@@ -217,7 +218,8 @@ static void on_sort_clicked(GtkButton *button, gpointer user)
 }
 
 /* Napis nagłówka staje się przyciskiem w tym samym miejscu, z klasami kolumny. */
-static GtkWidget *make_sort_button(ApollonPlaylistView *view, GtkInscription *column)
+static GtkWidget *make_sort_button(ApollonPlaylistView *view, GtkInscription *column,
+                                   GtkWidget **arrow)
 {
     GtkWidget *text = GTK_WIDGET(column);
     GtkWidget *before = gtk_widget_get_prev_sibling(text);
@@ -231,14 +233,33 @@ static GtkWidget *make_sort_button(ApollonPlaylistView *view, GtkInscription *co
     g_object_ref(text);
     gtk_box_remove(GTK_BOX(view->columns), text);
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_set_hexpand(text, TRUE);
-    gtk_box_append(GTK_BOX(box), text);
-    g_object_unref(text);
-    gtk_box_append(GTK_BOX(box), gtk_image_new());
-    gtk_button_set_child(GTK_BUTTON(button), box);
+    if (gtk_inscription_get_xalign(column) > 0.0f) {
+        gtk_widget_set_hexpand(text, TRUE);
+        gtk_box_append(GTK_BOX(box), text);
+    } else {
+        GtkWidget *label = gtk_label_new(gtk_inscription_get_text(column));
+        gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+        gtk_box_append(GTK_BOX(box), label);
+    }
+    *arrow = gtk_image_new();
+    gtk_box_append(GTK_BOX(box), *arrow);
+    if (gtk_inscription_get_xalign(column) > 0.0f) {
+        gtk_button_set_child(GTK_BUTTON(button), box);
+    } else {
+        /*
+         * Do lewej: strzałka zaraz za napisem, nie przy następnej kolumnie. Nakładka
+         * nie liczy się do rozmiaru, więc długość napisu nie zmienia podziału kolumn.
+         */
+        GtkWidget *overlay = gtk_overlay_new();
+        gtk_overlay_set_child(GTK_OVERLAY(overlay), gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0));
+        gtk_widget_set_halign(box, GTK_ALIGN_START);
+        gtk_overlay_add_overlay(GTK_OVERLAY(overlay), box);
+        gtk_button_set_child(GTK_BUTTON(button), overlay);
+    }
     gtk_box_insert_child_after(GTK_BOX(view->columns), button, before);
     gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    gtk_inscription_get_text(column), -1);
+    g_object_unref(text);
     g_signal_connect(button, "clicked", G_CALLBACK(on_sort_clicked), view);
     return button;
 }
@@ -317,7 +338,7 @@ static void setup_likes(ApollonPlaylistView *view)
         [APOLLON_ENTRY_SORT_TIME] = view->col_time,
     };
     for (guint i = 0; i < G_N_ELEMENTS(columns); i++)
-        view->sort_buttons[i] = make_sort_button(view, columns[i]);
+        view->sort_buttons[i] = make_sort_button(view, columns[i], &view->sort_arrows[i]);
     view->sort = APOLLON_ENTRY_SORT_ADDED;
     show_sort(view);
     view->sorter = GTK_SORTER(gtk_custom_sorter_new(compare_entries, view, NULL));

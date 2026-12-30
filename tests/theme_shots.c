@@ -540,6 +540,9 @@ static void shoot_theme(scene *sc)
     adw_navigation_view_pop_to_tag(apollon_window_get_nav(win, "playlists"), "root");
     take(w, NULL, "Playlisty");
     apollon_window_open_playlist(win, PLAYLIST_READ_LIKES_ID, FALSE);
+    g_signal_emit_by_name(apollon_playlist_view_get_sort_button(
+                              apollon_window_get_playlist_page(win), APOLLON_ENTRY_SORT_TITLE),
+                          "clicked");
     take(w, NULL, "Polubione");
     apollon_window_open_playlist(win, sc->playlist_id, FALSE);
     /* „Zmień okładkę” pokazuje się na najechanie albo fokus klawiatury. */

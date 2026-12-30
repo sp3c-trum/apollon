@@ -816,5 +816,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Gałąź na każdy krok (m2-protokol-ipc itd.), commity po polsku: "M2.1: ...".
 
 ## Koniec zadania
+- Testy: w trakcie i na końcu zadania tylko te, które dotyczą zmienionego miejsca
+  (meson test -C build <nazwy>). Pełny zestaw i pomiary czasu wyłącznie na polecenie
+  użytkownika; w podsumowaniu napisz, czego nie uruchamiano.
 - Pokaż komendę i wynik meson test.
 - Wypisz, co trzeba sprawdzić ręcznie (słuchem albo w oknie GUI).

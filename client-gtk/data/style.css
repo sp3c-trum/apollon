@@ -1144,10 +1144,10 @@ editablelabel.playlist-name > stack > text {
   padding-bottom: 0;
 }
 
-/* Wiersze 44 px jak lista albumu; kolumny wyrównane do 40 px marginesu strony
- * (28 px listy + 12 px wiersza = 40 px nagłówka + 12 px kolumn). */
+/* Wiersze 44 px i margines strony 40 px jak lista albumu: wiersz i nagłówek kolumn
+ * zaczynają się w tym samym miejscu i mają to samo wcięcie 12 px. */
 listview.playlist-list {
-  padding: 0 28px 32px 28px;
+  padding: 0 40px 32px 40px;
 }
 
 .playlist-row > * + * {
@@ -1161,6 +1161,15 @@ listview.playlist-list {
 /* Kolumna tytułu w nagłówku zaczyna się za miniaturą (36 px + odstęp 12 px). */
 .playlist-columns > .playlist-columns-title {
   margin-left: 60px;
+}
+
+/* Kolumny tekstowe dzielą resztę po równo tylko przy tej samej szerokości minimalnej,
+ * a ta zależy od fontu i strzałki sortowania. 40 px jest większe od każdej z nich. */
+.playlist-columns > .playlist-columns-title,
+.playlist-columns > .playlist-columns-text,
+.playlist-row > .track-title,
+.playlist-row > .track-cell:not(.numeric) {
+  min-width: 40px;
 }
 
 .playlist-number {
