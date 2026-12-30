@@ -184,6 +184,23 @@ const char *ctl_repeat_text(protocol_repeat mode)
     }
 }
 
+char *ctl_sleep_text(const protocol_sleep *sleep)
+{
+    switch (sleep->mode) {
+    case PROTOCOL_SLEEP_MINUTES:
+        return g_strdup_printf("za %" G_GINT64_FORMAT " min",
+                               (sleep->remaining_ms + 59999) / 60000);
+    case PROTOCOL_SLEEP_END_OF_TRACK:
+        return g_strdup("po tym utworze");
+    case PROTOCOL_SLEEP_END_OF_ALBUM:
+        return g_strdup("po tym albumie");
+    case PROTOCOL_SLEEP_END_OF_QUEUE:
+        return g_strdup("na końcu kolejki");
+    default:
+        return g_strdup("nieustawiony");
+    }
+}
+
 /* "-6,50 dB (album)"; NULL, gdy wzmocnienia nie ma (wyłączone, nic nie otwarte). */
 static char *replaygain_text(const protocol_replaygain *g)
 {
@@ -239,6 +256,11 @@ char *ctl_format_status(const protocol_response *r)
     g_string_append_printf(s, "głośność:  %d\n", r->volume);
     g_string_append_printf(s, "losowo:    %s\n", r->shuffle ? "włączone" : "wyłączone");
     g_string_append_printf(s, "powtarzaj: %s\n", ctl_repeat_text(r->repeat));
+    if (r->sleep.mode != PROTOCOL_SLEEP_NONE) {
+        char *sleep = ctl_sleep_text(&r->sleep);
+        g_string_append_printf(s, "wyłącznik: %s\n", sleep);
+        g_free(sleep);
+    }
     if (r->has_track) {
         char *format = track_format(&r->track);
         if (format != NULL)
@@ -289,6 +311,14 @@ char *ctl_format_event(const protocol_event *e)
     case PROTOCOL_EVENT_MODES_CHANGED:
         return g_strdup_printf("losowo: %s, powtarzaj: %s", e->shuffle ? "włączone" : "wyłączone",
                                ctl_repeat_text(e->repeat));
+    case PROTOCOL_EVENT_SLEEP_CHANGED: {
+        if (e->sleep_fired)
+            return g_strdup("wyłącznik: zatrzymał muzykę");
+        char *sleep = ctl_sleep_text(&e->sleep);
+        char *line = g_strdup_printf("wyłącznik: %s", sleep);
+        g_free(sleep);
+        return line;
+    }
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
         return g_strdup_printf("skan %" G_GINT64_FORMAT ": %" G_GINT64_FORMAT "/%" G_GINT64_FORMAT
                                ", zmienionych %" G_GINT64_FORMAT ", usuniętych %" G_GINT64_FORMAT,

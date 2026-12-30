@@ -105,6 +105,7 @@ struct player {
     source_gain gain;         /* wzmocnienie dec */
     source_gain next_gain;    /* ...i next_dec */
     float volume;             /* z player_set_volume() */
+    float fade;               /* z player_set_fade() */
     float correction;         /* patrz source_gain */
     bool feeding_next;        /* do bufora idzie już next_dec (granica zapisana) */
     bool next_consumed;       /* przygotowany następny już gra (do player_clear_next) */
@@ -137,7 +138,8 @@ struct player {
     atomic_bool ended;            /* bufor opróżniony po source_done: utwór dograł */
     _Atomic uint64_t underruns;   /* zabrakło próbek, choć utwór trwa */
     atomic_bool refilling;        /* bufor świeżo pusty (start, przewinięcie): to nie underrun */
-    _Atomic float gain_target;    /* głośność × korekta (player_update_gain) */
+    _Atomic float gain_target;    /* głośność × korekta × fade (player_update_gain) */
+    atomic_bool hold;             /* nie wychodzić poza granicę utworów (player_set_hold) */
     atomic_bool boundary_pending; /* w buforze jest granica utworów */
     _Atomic int64_t boundary_at;  /* ...po tylu ramkach od wyczyszczenia */
     _Atomic int64_t read_total;   /* ramki wyjęte z bufora od wyczyszczenia */
@@ -202,7 +204,26 @@ static void player_render(void *user, float *out, size_t frames)
      */
     const bool refilling = atomic_load(&p->refilling);
     const bool done = atomic_load(&p->source_done);
-    const size_t got = ringbuf_read(p->ring, out, want);
+    /*
+     * Zatrzymanie na granicy (także już osiągniętej): czytamy najwyżej do niej.
+     * Ilość danych sprawdzamy PRZED granicą, bo granica jest zapisywana przed
+     * pierwszą próbką następnego utworu — nic zza niej nie przejdzie.
+     */
+    size_t limit = want;
+    bool at_boundary = false;
+    if (atomic_load(&p->hold) || atomic_load(&p->ended)) {
+        const size_t available = ringbuf_available_read(p->ring);
+        if (available < limit)
+            limit = available;
+        if (atomic_load(&p->boundary_pending)) {
+            const int64_t left = atomic_load(&p->boundary_at) - atomic_load(&p->read_total);
+            if (left * (int64_t)channels <= (int64_t)limit) {
+                limit = left > 0 ? (size_t)left * channels : 0;
+                at_boundary = true;
+            }
+        }
+    }
+    const size_t got = ringbuf_read(p->ring, out, limit);
 
     if (got < want) {
         memset(out + got, 0, (want - got) * sizeof(float));
@@ -210,7 +231,7 @@ static void player_render(void *user, float *out, size_t frames)
          * Drugi odczyt source_done: końcówka utworu mogła dojść między pierwszym
          * odczytem a wyjęciem próbek — to nadal nie jest brak danych.
          */
-        if (done)
+        if (done || at_boundary)
             atomic_store(&p->ended, true);
         else if (!atomic_load(&p->source_done) && !refilling)
             atomic_fetch_add(&p->underruns, 1);
@@ -418,7 +439,7 @@ static void source_gain_set(source_gain *g, const player_gain *given, const char
 /* `lock` trzymany. */
 static void player_update_gain(player *p)
 {
-    atomic_store(&p->gain_target, p->volume * p->correction);
+    atomic_store(&p->gain_target, p->volume * p->correction * p->fade);
 }
 
 /*
@@ -734,6 +755,7 @@ int player_open_on(const char *path, const char *output_backend, const char *dev
     }
     p->gain = sg;
     p->volume = 1.0f;
+    p->fade = 1.0f;
     p->correction = 1.0f;
     g_mutex_init(&p->lock);
     g_cond_init(&p->cond);
@@ -746,6 +768,7 @@ int player_open_on(const char *path, const char *output_backend, const char *dev
     atomic_init(&p->underruns, 0);
     atomic_init(&p->refilling, true);
     atomic_init(&p->gain_target, 1.0f);
+    atomic_init(&p->hold, false);
     atomic_init(&p->boundary_pending, false);
     atomic_init(&p->boundary_at, 0);
     atomic_init(&p->read_total, 0);
@@ -1013,6 +1036,25 @@ int player_set_volume(player *p, float gain)
     return PLAYER_OK;
 }
 
+int player_set_fade(player *p, float fade)
+{
+    if (p == NULL || !(fade >= 0.0f && fade <= 1.0f))
+        return PLAYER_ERR_INVAL;
+    g_mutex_lock(&p->lock);
+    p->fade = fade;
+    player_update_gain(p);
+    g_mutex_unlock(&p->lock);
+    return PLAYER_OK;
+}
+
+int player_set_hold(player *p, bool hold)
+{
+    if (p == NULL)
+        return PLAYER_ERR_INVAL;
+    atomic_store(&p->hold, hold);
+    return PLAYER_OK;
+}
+
 int player_set_gains(player *p, uint64_t serial, float current, float next)
 {
     if (p == NULL)
@@ -1081,6 +1123,8 @@ int player_get_status(player *p, player_status *status)
     g_mutex_lock(&p->lock);
     const bool want_playing = p->want_playing;
     const int decode_error = p->decode_error;
+    /* Stoi na granicy (hold): ewentualny błąd dotyczy już następnego utworu. */
+    const bool at_boundary = atomic_load(&p->boundary_pending);
     const int output_error = p->output_error;
     status->device_lost = p->device_lost;
 
@@ -1110,7 +1154,7 @@ int player_get_status(player *p, player_status *status)
     if (output_error != PLAYER_OK) {
         status->state = PLAYER_FAILED;
         status->error = output_error;
-    } else if (decode_error != 0 && ended) {
+    } else if (decode_error != 0 && ended && !at_boundary) {
         /* Błąd dekodera zgłaszamy dopiero, gdy dogra to, co zdążyło się zdekodować. */
         status->state = PLAYER_FAILED;
         status->error = decode_error;

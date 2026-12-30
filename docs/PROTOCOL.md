@@ -131,7 +131,7 @@ pracę, gdy:
 1. dostał polecenie `quit` — zawsze, niezależnie od podłączonych klientów;
 2. rozłączył się ostatni klient `persistent`;
 3. nigdy nie było klienta `persistent`, a odtwarzanie się zatrzymało (koniec kolejki
-   albo `stop`; pauza nie jest zatrzymaniem);
+   albo `stop`; pauza nie jest zatrzymaniem, chyba że zrobił ją wyłącznik czasowy);
 4. przez 10 minut nie było żadnego połączenia ani odtwarzania
    (`apollond --idle-timeout <sekundy>` zmienia ten czas).
 
@@ -184,6 +184,8 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `set_volume` | `volume` (0–100) | — |
 | `set_shuffle` | `enabled` (bool) | — |
 | `set_repeat` | `mode` (`"off"`, `"all"`, `"one"`) | — |
+| `sleep_set` | `mode` (`"minutes"`, `"end_of_track"`, `"end_of_album"`, `"end_of_queue"`), przy `minutes` także `minutes` (5–180) | — |
+| `sleep_cancel` | — | — |
 | `queue_add` | `uris` (niepusta tablica URI) | `added` |
 | `queue_clear` | — | — |
 | `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0), opcjonalnie `shuffle` (bool) i `random_start` (bool) | `added` |
@@ -231,6 +233,8 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `set_volume` | Ustawia głośność; obowiązuje także dla następnych utworów. Po starcie demona: 100. `volume` jest percepcyjne: wzmocnienie próbek = (volume/100)³ (50 ≈ −18 dB, 0 = cisza), więc klient wysyła wartość suwaka bez przeliczania. | wartość spoza 0–100 albo ułamkowa → `bad_args` (nic nie jest przycinane) |
 | `set_shuffle` | Włącza albo wyłącza tryb losowy; zasady w „Losowo”. Bieżący utwór gra dalej bez przerwy. Ta sama wartość: zwykłe `ok` bez zdarzeń. | brak `enabled` albo nie bool → `bad_args` |
 | `set_repeat` | Ustawia powtarzanie; zasady w „Powtarzaj”. Ta sama wartość: zwykłe `ok` bez zdarzeń. | nieznany `mode` → `bad_args` |
+| `sleep_set` | Ustawia wyłącznik czasowy; zasady w „Wyłącznik czasowy”. Zastępuje poprzedni (minuty liczą się od nowa). | nieznany `mode`, `minutes` spoza 5–180 albo podane przy innym trybie → `bad_args`; nic nie gra (także pauza) → `bad_state` |
+| `sleep_cancel` | Anuluje wyłącznik; trwające wyciszanie od razu się cofa. Bez wyłącznika: zwykłe `ok` bez zdarzenia. | — |
 | `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` albo ścieżka względna → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
 | `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
 | `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`; `track_changed` przychodzi zawsze, także gdy `play_index` równa się poprzedniej pozycji. W trybie losowym wybrany utwór staje na początku, a reszta losowo za nim. `"shuffle":true` włącza tryb losowy razem z nową kolejką (przycisk „Losowo” albumu); bez tego pola i z `false` tryb się nie zmienia. `"random_start":true` to „Odtwórz” na albumie albo playliście, bez wskazanego utworu: w trybie losowym demon sam losuje pierwszy utwór (`play_index` jest wtedy pomijany, ale musi być poprawny), a bez trybu losowego gra `play_index` jak zwykle. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
@@ -304,6 +308,23 @@ trybie losowym to zwykłe wstawienie. Razem z `next` → `bad_args`.
 - Każde powtórzenie to osobne `track_changed` (przy `one` z tym samym `queue_index`)
   i osobne odsłuchanie w historii.
 
+**Wyłącznik czasowy** (`sleep_set`) wstrzymuje odtwarzanie sam:
+
+- `minutes`: po podanym czasie. Przez ostatnie 10 s dźwięk łagodnie cichnie, potem
+  jest pauza. `volume` się przy tym nie zmienia, a wznowienie gra już z pełną głośnością.
+- `end_of_track`: na granicy utworu, w pauzie na początku następnego; żadna jego próbka
+  nie wychodzi na głośnik. Przy `repeat` `one` „następny” to ten sam utwór.
+- `end_of_album`: jak wyżej, gdy następny utwór kolejki ma inny album, a najpóźniej na
+  końcu kolejki. Utwór spoza biblioteki nie ma znanego albumu: zatrzymuje po nim.
+- `end_of_queue`: na końcu kolejki (`stopped`, bez bieżącego utworu).
+- `end_of_album` i `end_of_queue` pomijają `repeat` `one`, a `end_of_queue` także `all`;
+  sam tryb powtarzania się nie zmienia. Ręczne `next` powtarza kolejkę jak zwykle.
+- Gdy za bieżącym nic już nie ma, każdy tryb kończy się zwykłym końcem kolejki.
+- Anuluje go wszystko, po czym muzyka nie gra: `pause`, `stop`, `queue_clear`, koniec
+  kolejki. `next`, `prev`, `seek`, `play`, zmiany kolejki i `queue_replace` go zostawiają.
+- Nie przeżywa restartu demona. Pauza po zadziałaniu nie trzyma demona przy życiu
+  (sekcja 4): bez klienta `persistent` demon się kończy, a kolejka jest zapamiętana.
+
 **Tryby** żyją niezależnie od kolejki: `queue_clear`, `stop` i koniec kolejki ich nie
 zmieniają, a po ponownym uruchomieniu demona wracają — także przy wyłączonym
 `restore_queue`.
@@ -324,6 +345,9 @@ Przykłady:
 {"id":4,"cmd":"play","args":{"index":1}}
 {"id":5,"cmd":"seek","args":{"position_ms":61500}}
 {"id":6,"cmd":"set_volume","args":{"volume":80}}
+{"id":70,"cmd":"sleep_set","args":{"mode":"minutes","minutes":30}}
+{"id":71,"cmd":"sleep_set","args":{"mode":"end_of_track"}}
+{"id":72,"cmd":"sleep_cancel"}
 {"id":7,"cmd":"pause"}
 {"id":8,"cmd":"resume"}
 {"id":9,"cmd":"next"}
@@ -416,16 +440,17 @@ połączeniu klient traktuje zapamiętaną kolejkę jako nieaktualną, bez wzgl�
 | `volume` | liczba | 0–100 |
 | `shuffle` | bool | tryb losowy |
 | `repeat` | napis | `"off"`, `"all"`, `"one"` |
+| `sleep` | obiekt albo `null` | wyłącznik czasowy: `mode` jak w `sleep_set`; przy `minutes` także `minutes` (na ile ustawiono) i `remaining_ms` (ile zostało) |
 | `queue_index` | liczba | pozycja bieżącego utworu w kolejce; −1 = brak |
 | `queue_length` | liczba | liczba utworów w kolejce |
 | `track` | obiekt albo `null` | bieżący utwór |
 
 ```
-{"id":13,"ok":true,"result":{"state":"playing","position_ms":61500,"volume":80,"shuffle":true,"repeat":"all","queue_index":0,"queue_length":2,"track":{"uri":"local:C:/Muzyka/Łąka/żółw.flac","duration_ms":215000,"sample_rate":44100,"channels":2,"bits_per_sample":16,"codec":"flac","replaygain_db":-6.5,"replaygain_mode":"album"}}}
-{"id":13,"ok":true,"result":{"state":"stopped","position_ms":0,"volume":100,"shuffle":false,"repeat":"off","queue_index":-1,"queue_length":0,"track":null}}
+{"id":13,"ok":true,"result":{"state":"playing","position_ms":61500,"volume":80,"shuffle":true,"repeat":"all","sleep":null,"queue_index":0,"queue_length":2,"track":{"uri":"local:C:/Muzyka/Łąka/żółw.flac","duration_ms":215000,"sample_rate":44100,"channels":2,"bits_per_sample":16,"codec":"flac","replaygain_db":-6.5,"replaygain_mode":"album"}}}
+{"id":13,"ok":true,"result":{"state":"stopped","position_ms":0,"volume":100,"shuffle":false,"repeat":"off","sleep":null,"queue_index":-1,"queue_length":0,"track":null}}
 ```
 
-Klient przyjmuje brak `shuffle` i `repeat` (starszy demon) jak wyłączone.
+Klient przyjmuje brak `shuffle`, `repeat` i `sleep` (starszy demon) jak wyłączone.
 
 Zatrzymany demon podaje `position_ms` równe 0. Utwór, który jest bieżący, ale nie był
 jeszcze otwarty (np. po `next` bez odtwarzania), ma w `track` tylko `uri`: `duration_ms`
@@ -667,6 +692,7 @@ Dostają je klienci z `events` równym `true`.
 | `position` | `position_ms`, `duration_ms` | co 250 ms w stanie `playing` oraz od razu po skoku pozycji (`seek`, utwór od początku), także na pauzie |
 | `volume_changed` | `volume` | zmiana głośności |
 | `modes_changed` | `shuffle` (bool), `repeat` (jak w `status`) | zmiana trybu losowego albo powtarzania (`set_shuffle`, `set_repeat`, `queue_replace` z `shuffle`); przed `queue_changed` i przed odpowiedzią |
+| `sleep_changed` | `sleep` (jak w `status`), `fired` (bool) | ustawienie, anulowanie i zadziałanie wyłącznika czasowego; `fired` = `true` tylko, gdy wyłącznik właśnie zatrzymał muzykę (za `state_changed`). Czas odlicza klient sam od `remaining_ms` |
 | `replaygain_changed` | `replaygain_db`, `replaygain_mode` (jak w `track`) | zmiana wzmocnienia bieżącego utworu bez zmiany utworu: po `settings_set` (za `settings_changed`, przed odpowiedzią) albo gdy demon przeczytał tagi pliku spoza biblioteki, chwilę po `track_changed` |
 | `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed`, `background` | co ok. 250 ms w trakcie skanu |
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
@@ -685,6 +711,9 @@ Dostają je klienci z `events` równym `true`.
 {"event":"position","position_ms":61750,"duration_ms":215000}
 {"event":"volume_changed","volume":80}
 {"event":"modes_changed","shuffle":true,"repeat":"one"}
+{"event":"sleep_changed","sleep":{"mode":"minutes","minutes":30,"remaining_ms":1800000},"fired":false}
+{"event":"sleep_changed","sleep":{"mode":"end_of_track"},"fired":false}
+{"event":"sleep_changed","sleep":null,"fired":true}
 {"event":"library_scan_progress","scan_id":7,"total":10023,"scanned":4512,"changed":120,"removed":3,"background":false}
 {"event":"library_scan_finished","scan_id":7,"total":10023,"scanned":10023,"changed":250,"removed":3,"background":false,"failed":2,"cancelled":false}
 {"event":"queue_changed","queue_version":4,"queue_length":12}

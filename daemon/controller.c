@@ -144,6 +144,14 @@ struct controller {
     size_t failed_in_a_row;     /* utwory, które z rzędu padły, zanim się skończyły */
     protocol_settings settings; /* output_device: własna kopia */
 
+    /* Wyłącznik czasowy. */
+    protocol_sleep_mode sleep;
+    int sleep_minutes;
+    int64_t sleep_due; /* SLEEP_MINUTES: chwila pauzy na zegarze clock */
+    float fade;        /* wyciszanie; 1.0 = brak */
+    bool sleep_dirty;  /* wyślij "sleep_changed" */
+    bool sleep_fired;  /* ...z fired */
+
     /* Dane bieżącego utworu; ważne, gdy został choć raz otwarty na tej pozycji. */
     bool info_valid;
     int64_t duration_ms; /* -1 = nieznany */
@@ -312,10 +320,14 @@ static void emit_position(controller *c)
     c->next_position_at = g_get_monotonic_time() + (gint64)CONTROLLER_POSITION_INTERVAL_MS * 1000;
 }
 
+static void sleep_sync(controller *c);
+static protocol_sleep sleep_info(const controller *c);
+
 /* Wysyła zdarzenia o tym, co się zmieniło od `before`. */
 static void publish(controller *c, const snapshot *before)
 {
     protocol_event ev;
+    sleep_sync(c);
     const int64_t index = queue_index(c->q);
 
     if (queue_shuffled(c->q) != before->shuffle || c->repeat != before->repeat) {
@@ -366,6 +378,15 @@ static void publish(controller *c, const snapshot *before)
         emit_position(c);
     c->position_dirty = false;
     c->track_dirty = false;
+    if (c->sleep_dirty) {
+        memset(&ev, 0, sizeof(ev));
+        ev.type = PROTOCOL_EVENT_SLEEP_CHANGED;
+        ev.sleep = sleep_info(c);
+        ev.sleep_fired = c->sleep_fired;
+        emit(c, &ev);
+    }
+    c->sleep_dirty = false;
+    c->sleep_fired = false;
 
     /* Na końcu: po tym zgłoszeniu demon może zacząć się zamykać. Pauza po
      * odtworzeniu kolejki staje się odtwarzaniem dopiero, gdy coś zagra. */
@@ -622,14 +643,18 @@ static next_kind next_target(controller *c, bool automatic, int64_t *index)
 {
     const int64_t current = queue_index(c->q);
     const int64_t length = (int64_t)queue_length(c->q);
-    if (automatic && c->repeat == PROTOCOL_REPEAT_ONE && current >= 0) {
+    /* Wyłącznik czeka na koniec albumu albo kolejki: powtarzanie by go odsuwało bez końca. */
+    const bool to_queue_end = c->sleep == PROTOCOL_SLEEP_END_OF_QUEUE;
+    const bool repeat_one = c->repeat == PROTOCOL_REPEAT_ONE && !to_queue_end &&
+                            c->sleep != PROTOCOL_SLEEP_END_OF_ALBUM;
+    if (automatic && repeat_one && current >= 0) {
         *index = current;
         return NEXT_REPEAT;
     }
     *index = current + 1;
     if (*index < length)
         return NEXT_STEP;
-    if (c->repeat != PROTOCOL_REPEAT_ALL || length == 0)
+    if (c->repeat != PROTOCOL_REPEAT_ALL || length == 0 || (automatic && to_queue_end))
         return NEXT_NONE;
     *index = 0;
     if (queue_shuffled(c->q)) {
@@ -784,6 +809,10 @@ static int open_current(controller *c, bool playing)
     rc = player_get_status(pl, &st);
     if (rc == PLAYER_OK)
         rc = player_set_volume(pl, gain_from_volume(c->volume));
+    if (rc == PLAYER_OK)
+        rc = player_set_fade(pl, c->fade);
+    if (rc == PLAYER_OK && c->config.tap != NULL)
+        player_set_tap(pl, c->config.tap, c->config.user);
     if (rc == PLAYER_OK && playing) {
         rc = player_play(pl);
         /* Utracone urządzenie odtwarzacz otworzy sam i wtedy ruszy. */
@@ -844,7 +873,7 @@ static int start_from(controller *c, int64_t index, bool playing, end_reason rea
     int64_t i = index;
     for (int64_t tries = 0; tries < length; tries++, i++) {
         if (i >= length) {
-            if (c->repeat != PROTOCOL_REPEAT_ALL)
+            if (c->repeat != PROTOCOL_REPEAT_ALL || c->sleep == PROTOCOL_SLEEP_END_OF_QUEUE)
                 break;
             i = 0;
         }
@@ -1409,6 +1438,7 @@ static void cmd_status(controller *c, protocol_response *resp)
     resp->volume = c->volume;
     resp->shuffle = queue_shuffled(c->q);
     resp->repeat = c->repeat;
+    resp->sleep = sleep_info(c);
     resp->queue_index = queue_index(c->q);
     resp->queue_length = (int64_t)queue_length(c->q);
     resp->has_track = resp->queue_index >= 0;
@@ -1621,6 +1651,116 @@ static void cmd_audio_devices(controller *c, protocol_response *resp)
     output_devices_free(devices, count);
 }
 
+/* ---- wyłącznik czasowy --------------------------------------------------- */
+
+static int64_t sleep_clock(const controller *c)
+{
+    return c->config.clock != NULL ? c->config.clock(c->config.user) : g_get_monotonic_time();
+}
+
+static protocol_sleep sleep_info(const controller *c)
+{
+    protocol_sleep s = {.mode = c->sleep};
+    if (c->sleep == PROTOCOL_SLEEP_MINUTES) {
+        const int64_t left = (c->sleep_due - sleep_clock(c)) / 1000;
+        s.minutes = c->sleep_minutes;
+        s.remaining_ms = left > 0 ? left : 0;
+    }
+    return s;
+}
+
+static void set_fade(controller *c, float fade)
+{
+    if (c->fade == fade)
+        return;
+    c->fade = fade;
+    if (c->pl != NULL)
+        player_set_fade(c->pl, fade);
+}
+
+/* Czy muzyka ma stanąć na końcu bieżącego utworu, zanim zagra następny. */
+static bool sleep_stops_here(controller *c)
+{
+    if (c->sleep == PROTOCOL_SLEEP_END_OF_TRACK)
+        return true;
+    if (c->sleep != PROTOCOL_SLEEP_END_OF_ALBUM)
+        return false; /* koniec kolejki: next_target() nie da następnego */
+    int64_t next = -1;
+    if (next_target(c, true, &next) != NEXT_STEP)
+        return true;
+    const int64_t album = album_at(c, queue_index(c->q));
+    return album <= 0 || album_at(c, next) != album;
+}
+
+/* Zmiana wyłącznika. Zależy od niego, co zagra po bieżącym. */
+static void sleep_change(controller *c, protocol_sleep_mode mode, bool fired)
+{
+    c->sleep = mode;
+    c->sleep_dirty = true;
+    c->sleep_fired = fired;
+    set_fade(c, 1.0f);
+    if (mode == PROTOCOL_SLEEP_NONE && c->pl != NULL)
+        player_set_hold(c->pl, false);
+    resync_next(c);
+}
+
+/*
+ * Przed każdym ogłoszeniem zmian: muzyka, która nie gra, nie potrzebuje
+ * wyłącznika, a grająca ma stanąć tam, gdzie wypada według obecnej kolejki.
+ */
+static void sleep_sync(controller *c)
+{
+    if (c->sleep == PROTOCOL_SLEEP_NONE)
+        return;
+    if (c->state != PROTOCOL_STATE_PLAYING)
+        sleep_change(c, PROTOCOL_SLEEP_NONE, false);
+    else if (c->pl != NULL)
+        player_set_hold(c->pl, sleep_stops_here(c));
+}
+
+/*
+ * Wyłącznik zadziałał, muzyka już stoi. Taka pauza nie trzyma demona przy życiu
+ * (jak pauza po odtworzeniu kolejki), dopóki ktoś jej nie wznowi.
+ */
+static void sleep_fire(controller *c)
+{
+    logfile_write(LOGFILE_INFO, "wyłącznik czasowy zatrzymał muzykę (%s)",
+                  protocol_sleep_name(c->sleep));
+    c->parked = c->state == PROTOCOL_STATE_PAUSED;
+    sleep_change(c, PROTOCOL_SLEEP_NONE, true);
+}
+
+/* Tryb minutes w trakcie grania: wyciszanie i pauza. true = właśnie zatrzymał. */
+static bool sleep_tick(controller *c)
+{
+    if (c->sleep != PROTOCOL_SLEEP_MINUTES)
+        return false;
+    const int64_t left = c->sleep_due - sleep_clock(c);
+    if (left > 0) {
+        const float part = (float)left / ((float)CONTROLLER_SLEEP_FADE_MS * 1000.0f);
+        set_fade(c, part < 1.0f ? part * part * part : 1.0f);
+        return false;
+    }
+    const snapshot before = take_snapshot(c);
+    player_pause(c->pl);
+    account_now(c);
+    c->state = PROTOCOL_STATE_PAUSED;
+    sleep_fire(c); /* przywraca głośność, gdy wyjście już stoi */
+    publish(c, &before);
+    return true;
+}
+
+static void cmd_sleep_set(controller *c, const protocol_command *cmd, protocol_response *resp)
+{
+    if (c->state != PROTOCOL_STATE_PLAYING) {
+        fail(resp, PROTOCOL_ERROR_BAD_STATE, "nic nie gra");
+        return;
+    }
+    c->sleep_minutes = cmd->sleep.minutes;
+    c->sleep_due = sleep_clock(c) + (int64_t)cmd->sleep.minutes * 60 * G_USEC_PER_SEC;
+    sleep_change(c, cmd->sleep.mode, false);
+}
+
 static void execute(controller *c, const protocol_command *cmd, protocol_response *resp)
 {
     switch (cmd->cmd) {
@@ -1653,6 +1793,13 @@ static void execute(controller *c, const protocol_command *cmd, protocol_respons
         break;
     case PROTOCOL_CMD_SET_REPEAT:
         cmd_set_repeat(c, cmd);
+        break;
+    case PROTOCOL_CMD_SLEEP_SET:
+        cmd_sleep_set(c, cmd, resp);
+        break;
+    case PROTOCOL_CMD_SLEEP_CANCEL:
+        if (c->sleep != PROTOCOL_SLEEP_NONE)
+            sleep_change(c, PROTOCOL_SLEEP_NONE, false);
         break;
     case PROTOCOL_CMD_QUEUE_ADD:
         cmd_queue_add(c, cmd, resp);
@@ -1900,11 +2047,24 @@ static void tick(controller *c)
         next_kind kind = next_target(c, !failed, &next);
         if (kind == NEXT_WRAP && c->failed_in_a_row >= queue_length(c->q))
             kind = NEXT_NONE;
-        go_to(c, kind, next, true, reason);
+        const bool stop = sleep_stops_here(c);
+        /* Stoi na granicy z przygotowanym następnym: pauza na jego początku, ten sam odtwarzacz. */
+        if (stop && c->next_prepared && st.state == PLAYER_ENDED &&
+            player_pause(c->pl) == PLAYER_OK && player_skip_to_next(c->pl) == PLAYER_OK) {
+            c->state = PROTOCOL_STATE_PAUSED;
+            sync_transition(c, reason);
+        } else {
+            go_to(c, kind, next, !stop, reason);
+        }
+        if (c->state != PROTOCOL_STATE_PLAYING && c->sleep != PROTOCOL_SLEEP_NONE &&
+            c->sleep != PROTOCOL_SLEEP_MINUTES)
+            sleep_fire(c);
         publish(c, &before);
         return;
     }
 
+    if (sleep_tick(c))
+        return;
     if (g_get_monotonic_time() >= c->next_position_at)
         emit_position(c);
 }
@@ -2050,6 +2210,7 @@ int controller_new(const controller_config *config, controller **out)
     c->config.output_backend = c->backend;
     c->state = PROTOCOL_STATE_STOPPED;
     c->volume = PROTOCOL_VOLUME_MAX;
+    c->fade = 1.0f;
     c->settings = config->settings != NULL ? *config->settings : PROTOCOL_SETTINGS_DEFAULT;
     c->settings.output_device = g_strdup(c->settings.output_device);
     c->config.settings = NULL;

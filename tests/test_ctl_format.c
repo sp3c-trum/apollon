@@ -193,6 +193,13 @@ static int test_format_output(void)
     g_free(gain);
     r.track.replaygain = (protocol_replaygain){0};
 
+    /* Wyłącznik czasowy: wiersz tylko, gdy jest ustawiony. */
+    r.sleep = (protocol_sleep){PROTOCOL_SLEEP_MINUTES, 30, 27 * 60000 + 1};
+    char *sleep = ctl_format_status(&r);
+    CHECK(strstr(sleep, "powtarzaj: wyłączone\nwyłącznik: za 28 min\n") != NULL);
+    g_free(sleep);
+    r.sleep = (protocol_sleep){0};
+
     /* Bieżący utwór jeszcze nie otwarty: bez formatu, długość nieznana. */
     r.state = PROTOCOL_STATE_STOPPED;
     r.position_ms = 0;
@@ -280,6 +287,14 @@ static int test_format_output(void)
     CHECK(text_is(ctl_format_event(&e), "ReplayGain: wyłączony"));
     e.replaygain = (protocol_replaygain){.applied = true, .db = 0.0};
     CHECK(text_is(ctl_format_event(&e), "ReplayGain: +0,00 dB (bez tagów)"));
+
+    e.type = PROTOCOL_EVENT_SLEEP_CHANGED;
+    CHECK(text_is(ctl_format_event(&e), "wyłącznik: nieustawiony"));
+    e.sleep.mode = PROTOCOL_SLEEP_END_OF_TRACK;
+    CHECK(text_is(ctl_format_event(&e), "wyłącznik: po tym utworze"));
+    e.sleep.mode = PROTOCOL_SLEEP_NONE;
+    e.sleep_fired = true;
+    CHECK(text_is(ctl_format_event(&e), "wyłącznik: zatrzymał muzykę"));
 
     e.type = PROTOCOL_EVENT_COUNT;
     CHECK(ctl_format_event(&e) == NULL);

@@ -86,6 +86,8 @@ typedef enum {
     PROTOCOL_CMD_SET_REPEAT,
     PROTOCOL_CMD_LIKE_ADD,
     PROTOCOL_CMD_LIKE_REMOVE,
+    PROTOCOL_CMD_SLEEP_SET,
+    PROTOCOL_CMD_SLEEP_CANCEL,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -103,6 +105,7 @@ typedef enum {
     PROTOCOL_EVENT_LYRICS_CHANGED,
     PROTOCOL_EVENT_MODES_CHANGED,
     PROTOCOL_EVENT_LIKES_CHANGED,
+    PROTOCOL_EVENT_SLEEP_CHANGED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -113,6 +116,26 @@ typedef enum {
     PROTOCOL_REPEAT_ONE,
     PROTOCOL_REPEAT_COUNT,
 } protocol_repeat;
+
+/* Wyłącznik czasowy: kiedy demon sam wstrzyma odtwarzanie. */
+typedef enum {
+    PROTOCOL_SLEEP_NONE, /* wyłączony (w JSON-ie null) */
+    PROTOCOL_SLEEP_MINUTES,
+    PROTOCOL_SLEEP_END_OF_TRACK,
+    PROTOCOL_SLEEP_END_OF_ALBUM,
+    PROTOCOL_SLEEP_END_OF_QUEUE,
+    PROTOCOL_SLEEP_COUNT,
+} protocol_sleep_mode;
+
+#define PROTOCOL_SLEEP_MINUTES_MIN 5
+#define PROTOCOL_SLEEP_MINUTES_MAX 180
+
+/* minutes i remaining_ms tylko przy PROTOCOL_SLEEP_MINUTES, inaczej 0. */
+typedef struct {
+    protocol_sleep_mode mode;
+    int minutes;          /* na ile ustawiono */
+    int64_t remaining_ms; /* ile zostało (nie w poleceniu sleep_set) */
+} protocol_sleep;
 
 /* Rola decyduje tylko o tym, czy klient trzyma demona przy życiu. */
 typedef enum {
@@ -351,6 +374,8 @@ typedef struct {
     bool enabled;
     /* set_repeat */
     protocol_repeat repeat;
+    /* sleep_set: mode inny niż NONE; minutes tylko przy MINUTES */
+    protocol_sleep sleep;
 
     /* queue_add, queue_replace, queue_insert, queue_play_next, playlist_add,
      * like_add, like_remove: `uri_count` napisów; po protocol_parse() tablica kończy się NULL-em */
@@ -449,6 +474,7 @@ typedef struct {
     int volume;
     bool shuffle;
     protocol_repeat repeat;
+    protocol_sleep sleep;
     int64_t queue_index; /* -1 = brak bieżącego utworu */
     int64_t queue_length;
     bool has_track;
@@ -517,6 +543,10 @@ typedef struct {
     /* modes_changed */
     bool shuffle;
     protocol_repeat repeat;
+
+    /* sleep_changed; fired = wyłącznik właśnie zatrzymał muzykę */
+    protocol_sleep sleep;
+    bool sleep_fired;
 
     /* library_scan_progress, library_scan_finished */
     protocol_scan scan;
@@ -639,6 +669,8 @@ bool protocol_replaygain_mode_from_name(const char *name, protocol_replaygain_mo
 const char *protocol_repeat_name(protocol_repeat mode);
 /* false (i *out bez zmian), gdy nazwa nieznana. */
 bool protocol_repeat_from_name(const char *name, protocol_repeat *out);
+/* NULL także dla PROTOCOL_SLEEP_NONE. */
+const char *protocol_sleep_name(protocol_sleep_mode mode);
 const char *protocol_role_name(protocol_role role);
 const char *protocol_state_name(protocol_state state);
 const char *protocol_error_name(protocol_error_code code);

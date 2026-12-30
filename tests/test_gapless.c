@@ -406,6 +406,96 @@ static int test_clear_while_feeding(void)
     return 0;
 }
 
+/*
+ * Zatrzymanie na granicy (wyłącznik „po tym utworze”). `late`: hold przychodzi, gdy
+ * początek następnego jest już w buforze. Do wyjścia idzie całe a i ani jedna
+ * próbka b; po przejściu i wznowieniu b gra od pierwszej próbki.
+ */
+static int test_hold(bool late)
+{
+    rec_reset();
+    player *p = NULL;
+    CHECK(player_open(path_a, "null", &p) == PLAYER_OK);
+    player_set_tap(p, on_tap, &rec);
+    CHECK(player_set_next(p, path_b, NULL) == PLAYER_OK);
+    if (!late)
+        CHECK(player_set_hold(p, true) == PLAYER_OK);
+    CHECK(player_play(p) == PLAYER_OK);
+    if (late) {
+        CHECK(wait_for_position(p, NEAR_END, END_TIMEOUT_MS));
+        CHECK(player_set_hold(p, true) == PLAYER_OK);
+    }
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    sleep_ms(100); /* stoi, choć wyjście dalej pyta o próbki */
+    player_status st = status_of(p);
+    CHECK(st.track_serial == 0 && st.position_frames == SPLIT && st.underruns == 0);
+
+    CHECK(player_pause(p) == PLAYER_OK);
+    const size_t len = atomic_load(&rec.len);
+    const size_t at = rec_offset();
+    const size_t a = (size_t)SPLIT * CHANNELS;
+    CHECK(common_run(at, 0) >= a);
+    CHECK(silent_from(at + a));
+
+    CHECK(player_skip_to_next(p) == PLAYER_OK);
+    CHECK(player_set_hold(p, false) == PLAYER_OK);
+    st = status_of(p);
+    CHECK(st.track_serial == 1 && st.position_frames == 0 && st.previous_end_frames == SPLIT);
+    CHECK(st.state == PLAYER_PAUSED && atomic_load(&rec.len) == len);
+    sleep_ms(100);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    CHECK(status_of(p).track_serial == 1 && status_of(p).position_frames == TOTAL - SPLIT);
+    player_close(p);
+    p = NULL;
+    const size_t b = first_nonzero(rec.buf, atomic_load(&rec.len), len);
+    CHECK(common_run(b, a) == reference_len - a);
+    return 0;
+}
+
+/* Hold zdjęty przed granicą nie zostawia śladu: zwykłe przejście bez przerwy. */
+static int test_hold_released(void)
+{
+    rec_reset();
+    player *p = NULL;
+    CHECK(player_open(path_a, "null", &p) == PLAYER_OK);
+    player_set_tap(p, on_tap, &rec);
+    CHECK(player_set_next(p, path_b, NULL) == PLAYER_OK);
+    CHECK(player_set_hold(p, true) == PLAYER_OK);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_position(p, NEAR_END, END_TIMEOUT_MS));
+    CHECK(player_set_hold(p, false) == PLAYER_OK);
+    CHECK(wait_for_state(p, PLAYER_ENDED, END_TIMEOUT_MS));
+    CHECK(status_of(p).track_serial == 1 && status_of(p).underruns == 0);
+    player_close(p);
+    p = NULL;
+    CHECK(common_run(rec_offset(), 0) == reference_len);
+    return 0;
+}
+
+/* Mnożnik wyciszania działa osobno od głośności, a 0 to cisza. */
+static int test_fade(void)
+{
+    rec_reset();
+    player *p = NULL;
+    CHECK(player_open(path_gain_a, "null", &p) == PLAYER_OK); /* stała amplituda 0,25 */
+    player_set_tap(p, on_tap, &rec);
+    CHECK(player_set_fade(p, 1.5f) == PLAYER_ERR_INVAL);
+    CHECK(player_set_volume(p, 0.5f) == PLAYER_OK);
+    CHECK(player_set_fade(p, 0.5f) == PLAYER_OK);
+    CHECK(player_play(p) == PLAYER_OK);
+    CHECK(wait_for_position(p, RATE / 5, END_TIMEOUT_MS));
+    CHECK(fabsf(rec.buf[atomic_load(&rec.len) - 1] - 0.0625f) < 1e-6f);
+    CHECK(player_set_fade(p, 0.0f) == PLAYER_OK);
+    CHECK(wait_for_position(p, RATE * 2 / 5, END_TIMEOUT_MS));
+    CHECK(rec.buf[atomic_load(&rec.len) - 1] == 0.0f);
+    CHECK(player_set_fade(p, 1.0f) == PLAYER_OK);
+    CHECK(wait_for_position(p, RATE * 3 / 5, END_TIMEOUT_MS));
+    CHECK(fabsf(rec.buf[atomic_load(&rec.len) - 1] - 0.125f) < 1e-6f);
+    player_close(p);
+    return 0;
+}
+
 /* Ręczne przejście do przygotowanego następnego w trakcie grania. */
 static int test_skip(void)
 {
@@ -844,10 +934,11 @@ int main(int argc, char **argv)
         test_flac_gapless() != 0 || test_repeat_gapless() != 0 || test_other_format() != 0 ||
         test_too_late() != 0 || test_seek_while_feeding() != 0 ||
         test_clear_before_feeding() != 0 || test_clear_while_feeding() != 0 || test_skip() != 0 ||
-        test_skip_paused() != 0 || test_gain_boundary(1.0f) != 0 || test_gain_boundary(0.5f) != 0 ||
-        test_gain_album() != 0 || test_gain_change() != 0 || test_gain_change_at_boundary() != 0 ||
-        test_gain_seek() != 0 || test_gain_skip() != 0 || test_gain_probe() != 0 ||
-        test_gain_probe_overridden() != 0 || test_gain_clipping() != 0;
+        test_hold(false) != 0 || test_hold(true) != 0 || test_hold_released() != 0 ||
+        test_fade() != 0 || test_skip_paused() != 0 || test_gain_boundary(1.0f) != 0 ||
+        test_gain_boundary(0.5f) != 0 || test_gain_album() != 0 || test_gain_change() != 0 ||
+        test_gain_change_at_boundary() != 0 || test_gain_seek() != 0 || test_gain_skip() != 0 ||
+        test_gain_probe() != 0 || test_gain_probe_overridden() != 0 || test_gain_clipping() != 0;
     if (!failed && path_a_mp3 != NULL)
         failed = test_mp3_gapless() != 0;
 

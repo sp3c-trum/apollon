@@ -28,6 +28,9 @@ enum {
     CONTROLLER_ERR_CLOSED = -3, /* kontroler jest już zatrzymany */
 };
 
+/* Wyłącznik „minutes”: tyle ms przed końcem zaczyna się wyciszanie. */
+#define CONTROLLER_SLEEP_FADE_MS 10000
+
 /* Co ile w trakcie grania wychodzi zdarzenie "position". */
 #define CONTROLLER_POSITION_INTERVAL_MS 250
 
@@ -123,6 +126,11 @@ typedef struct {
     bool (*track_gain)(void *user, const char *uri, replaygain_track *out);
     bool (*file_gain)(void *user, const char *path, replaygain_tags *out);
     void *user;
+
+    /* Zegar wyłącznika czasowego (µs, rosnący); NULL = monotoniczny systemu. Testy. */
+    int64_t (*clock)(void *user);
+    /* Do testów: podgląd każdego otwartego odtwarzacza, jak player_set_tap(). */
+    void (*tap)(void *user, const float *buf, size_t frames);
 } controller_config;
 
 typedef struct controller controller;

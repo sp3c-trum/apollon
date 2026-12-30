@@ -56,6 +56,8 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_LYRICS_SAVE] = "lyrics_save",
     [PROTOCOL_CMD_SET_SHUFFLE] = "set_shuffle",
     [PROTOCOL_CMD_SET_REPEAT] = "set_repeat",
+    [PROTOCOL_CMD_SLEEP_SET] = "sleep_set",
+    [PROTOCOL_CMD_SLEEP_CANCEL] = "sleep_cancel",
 };
 
 static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
@@ -72,6 +74,7 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_REPLAYGAIN_CHANGED] = "replaygain_changed",
     [PROTOCOL_EVENT_LYRICS_CHANGED] = "lyrics_changed",
     [PROTOCOL_EVENT_MODES_CHANGED] = "modes_changed",
+    [PROTOCOL_EVENT_SLEEP_CHANGED] = "sleep_changed",
 };
 
 static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
@@ -104,6 +107,15 @@ static const char *const repeat_names[PROTOCOL_REPEAT_COUNT] = {
     [PROTOCOL_REPEAT_OFF] = "off",
     [PROTOCOL_REPEAT_ALL] = "all",
     [PROTOCOL_REPEAT_ONE] = "one",
+};
+
+/* SLEEP_NONE to null, nie nazwa. */
+static const char *const sleep_names[PROTOCOL_SLEEP_COUNT] = {
+    [PROTOCOL_SLEEP_NONE] = "",
+    [PROTOCOL_SLEEP_MINUTES] = "minutes",
+    [PROTOCOL_SLEEP_END_OF_TRACK] = "end_of_track",
+    [PROTOCOL_SLEEP_END_OF_ALBUM] = "end_of_album",
+    [PROTOCOL_SLEEP_END_OF_QUEUE] = "end_of_queue",
 };
 
 /* USED_NONE to null, nie nazwa. */
@@ -217,6 +229,12 @@ bool protocol_repeat_from_name(const char *name, protocol_repeat *out)
         }
     }
     return false;
+}
+
+const char *protocol_sleep_name(protocol_sleep_mode mode)
+{
+    return mode == PROTOCOL_SLEEP_NONE ? NULL
+                                       : name_of(sleep_names, PROTOCOL_SLEEP_COUNT, (unsigned)mode);
 }
 
 const char *protocol_role_name(protocol_role role)
@@ -443,6 +461,15 @@ static bool setting_valid(const protocol_command *c)
     return protocol_settings_valid(&s);
 }
 
+static bool sleep_valid(const protocol_sleep *s)
+{
+    if ((unsigned)s->mode >= PROTOCOL_SLEEP_COUNT)
+        return false;
+    return s->mode != PROTOCOL_SLEEP_MINUTES ||
+           (in_range(s->minutes, PROTOCOL_SLEEP_MINUTES_MIN, PROTOCOL_SLEEP_MINUTES_MAX) &&
+            in_range(s->remaining_ms, 0, PROTOCOL_MAX_ID));
+}
+
 static bool command_valid(const protocol_command *c)
 {
     if (!in_range(c->id, 0, PROTOCOL_MAX_ID))
@@ -461,6 +488,8 @@ static bool command_valid(const protocol_command *c)
         return true;
     case PROTOCOL_CMD_SET_REPEAT:
         return (unsigned)c->repeat < PROTOCOL_REPEAT_COUNT;
+    case PROTOCOL_CMD_SLEEP_SET:
+        return c->sleep.mode != PROTOCOL_SLEEP_NONE && sleep_valid(&c->sleep);
     case PROTOCOL_CMD_QUEUE_ADD:
     case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
         return uris_valid(c);
@@ -529,6 +558,7 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_NEXT:
     case PROTOCOL_CMD_PREV:
     case PROTOCOL_CMD_QUEUE_CLEAR:
+    case PROTOCOL_CMD_SLEEP_CANCEL:
     case PROTOCOL_CMD_STATUS:
     case PROTOCOL_CMD_QUIT:
         return true;
@@ -572,7 +602,7 @@ static bool response_valid(const protocol_response *r)
         return (unsigned)r->state < PROTOCOL_STATE_COUNT &&
                in_range(r->position_ms, 0, PROTOCOL_MAX_ID) &&
                in_range(r->volume, 0, PROTOCOL_VOLUME_MAX) &&
-               (unsigned)r->repeat < PROTOCOL_REPEAT_COUNT &&
+               (unsigned)r->repeat < PROTOCOL_REPEAT_COUNT && sleep_valid(&r->sleep) &&
                in_range(r->queue_index, -1, PROTOCOL_MAX_ID) &&
                in_range(r->queue_length, 0, PROTOCOL_MAX_ID) &&
                (!r->has_track || track_valid(&r->track));
@@ -644,6 +674,8 @@ static bool event_valid(const protocol_event *e)
         return in_range(e->volume, 0, PROTOCOL_VOLUME_MAX);
     case PROTOCOL_EVENT_MODES_CHANGED:
         return (unsigned)e->repeat < PROTOCOL_REPEAT_COUNT;
+    case PROTOCOL_EVENT_SLEEP_CHANGED:
+        return sleep_valid(&e->sleep) && !(e->sleep_fired && e->sleep.mode != PROTOCOL_SLEEP_NONE);
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
         return scan_valid(&e->scan);
@@ -1140,6 +1172,18 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
         c->repeat = (protocol_repeat)mode;
         break;
     }
+    case PROTOCOL_CMD_SLEEP_SET: {
+        const int mode =
+            json_lookup(yyjson_obj_get(args, "mode"), sleep_names, PROTOCOL_SLEEP_COUNT);
+        yyjson_val *minutes = yyjson_obj_get(args, "minutes");
+        if (mode <= PROTOCOL_SLEEP_NONE)
+            return PROTOCOL_ERR_ARGS;
+        c->sleep.mode = (protocol_sleep_mode)mode;
+        if (mode == PROTOCOL_SLEEP_MINUTES ? !json_int(minutes, &c->sleep.minutes)
+                                           : minutes != NULL)
+            return PROTOCOL_ERR_ARGS;
+        break;
+    }
     case PROTOCOL_CMD_QUEUE_ADD:
     case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
     case PROTOCOL_CMD_LIKE_ADD:
@@ -1405,6 +1449,22 @@ static int parse_modes(yyjson_val *obj, bool *shuffle, protocol_repeat *repeat)
     return PROTOCOL_OK;
 }
 
+/* Pole "sleep" (status, sleep_changed): null = wyłączony. */
+static int parse_sleep(yyjson_val *v, protocol_sleep *s)
+{
+    if (yyjson_is_null(v))
+        return PROTOCOL_OK;
+    const int mode = json_lookup(yyjson_obj_get(v, "mode"), sleep_names, PROTOCOL_SLEEP_COUNT);
+    if (mode <= PROTOCOL_SLEEP_NONE)
+        return PROTOCOL_ERR_MESSAGE;
+    s->mode = (protocol_sleep_mode)mode;
+    if (mode == PROTOCOL_SLEEP_MINUTES &&
+        (!json_int(yyjson_obj_get(v, "minutes"), &s->minutes) ||
+         !json_i64(yyjson_obj_get(v, "remaining_ms"), &s->remaining_ms)))
+        return PROTOCOL_ERR_MESSAGE;
+    return PROTOCOL_OK;
+}
+
 static int parse_result(yyjson_val *result, protocol_response *r)
 {
     if (yyjson_obj_get(result, "items") != NULL) {
@@ -1461,6 +1521,9 @@ static int parse_result(yyjson_val *result, protocol_response *r)
         if ((yyjson_obj_get(result, "shuffle") != NULL ||
              yyjson_obj_get(result, "repeat") != NULL) &&
             parse_modes(result, &r->shuffle, &r->repeat) != PROTOCOL_OK)
+            return PROTOCOL_ERR_MESSAGE;
+        yyjson_val *sleep = yyjson_obj_get(result, "sleep"); /* jw.: brak = wyłączony */
+        if (sleep != NULL && parse_sleep(sleep, &r->sleep) != PROTOCOL_OK)
             return PROTOCOL_ERR_MESSAGE;
         return parse_track_field(yyjson_obj_get(result, "track"), &r->has_track, &r->track);
     }
@@ -1620,6 +1683,14 @@ static int parse_event(yyjson_val *root, protocol_event *e)
     case PROTOCOL_EVENT_MODES_CHANGED:
         rc = parse_modes(root, &e->shuffle, &e->repeat);
         break;
+    case PROTOCOL_EVENT_SLEEP_CHANGED: {
+        yyjson_val *fired = yyjson_obj_get(root, "fired");
+        if (!yyjson_is_bool(fired))
+            return PROTOCOL_ERR_MESSAGE;
+        e->sleep_fired = yyjson_get_bool(fired);
+        rc = parse_sleep(yyjson_obj_get(root, "sleep"), &e->sleep);
+        break;
+    }
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED: {
         protocol_scan *sc = &e->scan;
@@ -1771,6 +1842,21 @@ static void add_replaygain(yyjson_mut_doc *doc, yyjson_mut_val *obj, const proto
         chk(ok, yyjson_mut_obj_add_null(doc, obj, "replaygain_mode"));
 }
 
+static void add_sleep(yyjson_mut_doc *doc, yyjson_mut_val *obj, const protocol_sleep *s, bool *ok)
+{
+    if (s->mode == PROTOCOL_SLEEP_NONE) {
+        chk(ok, yyjson_mut_obj_add_null(doc, obj, "sleep"));
+        return;
+    }
+    yyjson_mut_val *v = yyjson_mut_obj(doc);
+    chk(ok, yyjson_mut_obj_add_str(doc, v, "mode", sleep_names[s->mode]));
+    if (s->mode == PROTOCOL_SLEEP_MINUTES) {
+        chk(ok, yyjson_mut_obj_add_int(doc, v, "minutes", s->minutes));
+        chk(ok, yyjson_mut_obj_add_int(doc, v, "remaining_ms", s->remaining_ms));
+    }
+    chk(ok, yyjson_mut_obj_add_val(doc, obj, "sleep", v));
+}
+
 static void add_track(yyjson_mut_doc *doc, yyjson_mut_val *obj, bool has_track,
                       const protocol_track *t, bool *ok)
 {
@@ -1830,6 +1916,11 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
         break;
     case PROTOCOL_CMD_SET_REPEAT:
         chk(ok, yyjson_mut_obj_add_str(doc, args, "mode", repeat_names[c->repeat]));
+        break;
+    case PROTOCOL_CMD_SLEEP_SET:
+        chk(ok, yyjson_mut_obj_add_str(doc, args, "mode", sleep_names[c->sleep.mode]));
+        if (c->sleep.mode == PROTOCOL_SLEEP_MINUTES)
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "minutes", c->sleep.minutes));
         break;
     case PROTOCOL_CMD_QUEUE_ADD:
     case PROTOCOL_CMD_QUEUE_REPLACE:
@@ -2041,6 +2132,7 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
         chk(ok, yyjson_mut_obj_add_int(doc, result, "volume", r->volume));
         chk(ok, yyjson_mut_obj_add_bool(doc, result, "shuffle", r->shuffle));
         chk(ok, yyjson_mut_obj_add_str(doc, result, "repeat", repeat_names[r->repeat]));
+        add_sleep(doc, result, &r->sleep, ok);
         chk(ok, yyjson_mut_obj_add_int(doc, result, "queue_index", r->queue_index));
         chk(ok, yyjson_mut_obj_add_int(doc, result, "queue_length", r->queue_length));
         add_track(doc, result, r->has_track, &r->track, ok);
@@ -2136,6 +2228,10 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
     case PROTOCOL_EVENT_MODES_CHANGED:
         chk(ok, yyjson_mut_obj_add_bool(doc, root, "shuffle", e->shuffle));
         chk(ok, yyjson_mut_obj_add_str(doc, root, "repeat", repeat_names[e->repeat]));
+        break;
+    case PROTOCOL_EVENT_SLEEP_CHANGED:
+        add_sleep(doc, root, &e->sleep, ok);
+        chk(ok, yyjson_mut_obj_add_bool(doc, root, "fired", e->sleep_fired));
         break;
     case PROTOCOL_EVENT_LIBRARY_SCAN_PROGRESS:
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:

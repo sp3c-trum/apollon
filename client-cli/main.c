@@ -64,6 +64,9 @@ static const char usage_text[] =
     "  shuffle [on|off]  pokaż albo przełącz odtwarzanie losowe\n"
     "  repeat [off|all|one]\n"
     "                    pokaż albo ustaw powtarzanie: wyłączone, wszystko, jeden utwór\n"
+    "  sleep [<minuty>|track|album|queue|off]\n"
+    "                    pokaż albo ustaw wyłącznik: po 5–180 minutach, po tym utworze, po\n"
+    "                    tym albumie, na końcu kolejki; off: anuluj\n"
     "  status            stan odtwarzania\n"
     "  lyrics [--online] [<plik>|<uri>|bieżący]  tekst utworu z czasami (bez argumentu:\n"
     "                    bieżący); --online: gdy go brak, zapytaj LRCLIB (wysyła wykonawcę,\n"
@@ -480,6 +483,57 @@ static int cmd_repeat(const globals *g, char **args, int n)
         return EXIT_USAGE;
     }
     return run_mode(g, "repeat", &cmd);
+}
+
+/* Bez argumentu wypisuje to, czym się go ustawia (przy minutach: ile zostało). */
+static int show_sleep(const globals *g)
+{
+    ipc_client *c = NULL;
+    protocol_message *status = NULL;
+    int code = connect_daemon(g, false, false, &c);
+    if (code == EXIT_OK)
+        code = request(c, "sleep", command_of(PROTOCOL_CMD_STATUS), &status);
+    if (code == EXIT_OK) {
+        const protocol_sleep *s = &status->u.response.sleep;
+        if (s->mode == PROTOCOL_SLEEP_MINUTES)
+            printf("%d\n", (int)((s->remaining_ms + 59999) / 60000));
+        else
+            puts(s->mode == PROTOCOL_SLEEP_END_OF_TRACK   ? "track"
+                 : s->mode == PROTOCOL_SLEEP_END_OF_ALBUM ? "album"
+                 : s->mode == PROTOCOL_SLEEP_END_OF_QUEUE ? "queue"
+                                                          : "off");
+    }
+    protocol_message_free(status);
+    ipc_client_free(c);
+    return code;
+}
+
+static int cmd_sleep(const globals *g, char **args, int n)
+{
+    if (n == 0)
+        return show_sleep(g);
+    protocol_command cmd = command_of(PROTOCOL_CMD_SLEEP_SET);
+    guint64 minutes = 0;
+    if (strcmp(args[0], "off") == 0) {
+        cmd.cmd = PROTOCOL_CMD_SLEEP_CANCEL;
+    } else if (strcmp(args[0], "track") == 0) {
+        cmd.sleep.mode = PROTOCOL_SLEEP_END_OF_TRACK;
+    } else if (strcmp(args[0], "album") == 0) {
+        cmd.sleep.mode = PROTOCOL_SLEEP_END_OF_ALBUM;
+    } else if (strcmp(args[0], "queue") == 0) {
+        cmd.sleep.mode = PROTOCOL_SLEEP_END_OF_QUEUE;
+    } else if (g_ascii_string_to_unsigned(args[0], 10, PROTOCOL_SLEEP_MINUTES_MIN,
+                                          PROTOCOL_SLEEP_MINUTES_MAX, &minutes, NULL)) {
+        cmd.sleep.mode = PROTOCOL_SLEEP_MINUTES;
+        cmd.sleep.minutes = (int)minutes;
+    } else {
+        fprintf(stderr,
+                "apollonctl: sleep: liczba minut od %d do %d, track, album, queue albo off, "
+                "nie \"%s\"\n",
+                PROTOCOL_SLEEP_MINUTES_MIN, PROTOCOL_SLEEP_MINUTES_MAX, args[0]);
+        return EXIT_USAGE;
+    }
+    return run_mode(g, "sleep", &cmd);
 }
 
 static int cmd_status(const globals *g, char **args, int n)
@@ -1454,6 +1508,7 @@ static const command commands[] = {
     {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue},   {"lyrics", 0, 2, cmd_lyrics},
     {"shuffle", 0, 1, cmd_shuffle},    {"repeat", 0, 1, cmd_repeat},  {"stats", 0, 1, cmd_stats},
     {"like", 0, -1, cmd_like},         {"unlike", 0, -1, cmd_unlike}, {"likes", 0, 0, cmd_likes},
+    {"sleep", 0, 1, cmd_sleep},
 };
 
 static int run(int argc, char **argv)

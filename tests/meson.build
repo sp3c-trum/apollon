@@ -458,6 +458,22 @@ if have_flac_files
     is_parallel: false,
     timeout: 120,
   )
+  # Wyłącznik czasowy (M12.4): osobno, bo cały controller gra kilkadziesiąt sekund.
+  test(
+    'controller-sleep',
+    test_controller,
+    args: [
+      sine_16_44_flac,
+      sine_mono_48_flac,
+      sine_long_flac,
+      gapless_a_flac,
+      gapless_b_flac,
+      history_long_flac,
+      '--sleep',
+    ],
+    is_parallel: false,
+    timeout: 60,
+  )
 else
   test('controller', test_controller, args: ['--skip'])
 endif

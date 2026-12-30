@@ -675,6 +675,13 @@ static const char *const doc_examples[] = {
     "{\"id\":50,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/"
     "b.mp3\"],\"position\":2,\"mix\":true}}",
     "{\"event\":\"modes_changed\",\"shuffle\":true,\"repeat\":\"one\"}",
+    "{\"id\":70,\"cmd\":\"sleep_set\",\"args\":{\"mode\":\"minutes\",\"minutes\":30}}",
+    "{\"id\":71,\"cmd\":\"sleep_set\",\"args\":{\"mode\":\"end_of_track\"}}",
+    "{\"id\":72,\"cmd\":\"sleep_cancel\"}",
+    "{\"event\":\"sleep_changed\",\"sleep\":{\"mode\":\"minutes\",\"minutes\":30,\"remaining_ms\":"
+    "1800000},\"fired\":false}",
+    "{\"event\":\"sleep_changed\",\"sleep\":{\"mode\":\"end_of_track\"},\"fired\":false}",
+    "{\"event\":\"sleep_changed\",\"sleep\":null,\"fired\":true}",
     "{\"id\":7,\"cmd\":\"pause\"}",
     "{\"id\":8,\"cmd\":\"resume\"}",
     "{\"id\":9,\"cmd\":\"next\"}",
@@ -693,12 +700,12 @@ static const char *const doc_examples[] = {
     "\"local:C:/Muzyka/b.mp3\",\"title\":null,\"artist\":null,\"album\":null,\"duration_ms\":-1,"
     "\"next\":true}]}}",
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"playing\",\"position_ms\":61500,\"volume\":80,"
-    "\"shuffle\":true,\"repeat\":\"all\","
+    "\"shuffle\":true,\"repeat\":\"all\",\"sleep\":null,"
     "\"queue_index\":0,\"queue_length\":2,\"track\":{\"uri\":\"local:C:/Muzyka/Łąka/"
     "żółw.flac\",\"duration_ms\":215000,\"sample_rate\":44100,\"channels\":2,\"bits_per_sample\":"
     "16,\"codec\":\"flac\",\"replaygain_db\":-6.5,\"replaygain_mode\":\"album\"}}}",
     "{\"id\":13,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":100,"
-    "\"shuffle\":false,\"repeat\":\"off\","
+    "\"shuffle\":false,\"repeat\":\"off\",\"sleep\":null,"
     "\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
     "{\"id\":20,\"cmd\":\"library_add_folder\",\"args\":{\"path\":\"C:/Muzyka/Łąka\"}}",
     "{\"id\":20,\"ok\":true,\"result\":{\"folder\":{\"id\":1,\"path\":\"C:/Muzyka/Łąka\","
@@ -1118,6 +1125,34 @@ static int test_modes_messages(void)
     CHECK(got->u.event.type == PROTOCOL_EVENT_MODES_CHANGED);
     CHECK(got->u.event.shuffle && got->u.event.repeat == PROTOCOL_REPEAT_ALL);
     protocol_message_free(got);
+
+    /* Wyłącznik: polecenie, status i zdarzenie; minuty tylko w swoim trybie. */
+    for (int m = PROTOCOL_SLEEP_MINUTES; m < PROTOCOL_SLEEP_COUNT; m++) {
+        const bool minutes = m == PROTOCOL_SLEEP_MINUTES;
+        const protocol_sleep sleep = {
+            .mode = (protocol_sleep_mode)m,
+            .minutes = minutes ? 45 : 0,
+            .remaining_ms = minutes ? 1234567 : 0,
+        };
+        cmd.u.command.cmd = PROTOCOL_CMD_SLEEP_SET;
+        cmd.u.command.sleep = sleep;
+        CHECK(roundtrip(&cmd, &got) == 0);
+        CHECK(got->u.command.sleep.mode == sleep.mode &&
+              got->u.command.sleep.minutes == sleep.minutes);
+        protocol_message_free(got);
+        ev.u.event = (protocol_event){.type = PROTOCOL_EVENT_SLEEP_CHANGED, .sleep = sleep};
+        CHECK(roundtrip(&ev, &got) == 0);
+        CHECK(memcmp(&got->u.event.sleep, &sleep, sizeof(sleep)) == 0);
+        CHECK(!got->u.event.sleep_fired);
+        protocol_message_free(got);
+        protocol_message st = {.kind = PROTOCOL_MSG_RESPONSE};
+        st.u.response.has_id = st.u.response.ok = true;
+        st.u.response.result = PROTOCOL_RESULT_STATUS;
+        st.u.response.sleep = sleep;
+        CHECK(roundtrip(&st, &got) == 0);
+        CHECK(memcmp(&got->u.response.sleep, &sleep, sizeof(sleep)) == 0);
+        protocol_message_free(got);
+    }
     return 0;
 }
 
@@ -1294,6 +1329,13 @@ static const struct {
     {CMD("\"set_repeat\",\"args\":{}"), PROTOCOL_ERR_ARGS},
     {CMD("\"set_repeat\",\"args\":{\"mode\":\"All\"}"), PROTOCOL_ERR_ARGS},
     {CMD("\"set_repeat\",\"args\":{\"mode\":1}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"sleep_set\""), PROTOCOL_ERR_ARGS},
+    {CMD("\"sleep_set\",\"args\":{\"mode\":\"\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"sleep_set\",\"args\":{\"mode\":\"minutes\"}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"sleep_set\",\"args\":{\"mode\":\"minutes\",\"minutes\":4}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"sleep_set\",\"args\":{\"mode\":\"minutes\",\"minutes\":181}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"sleep_set\",\"args\":{\"mode\":\"minutes\",\"minutes\":30.5}"), PROTOCOL_ERR_ARGS},
+    {CMD("\"sleep_set\",\"args\":{\"mode\":\"end_of_track\",\"minutes\":30}"), PROTOCOL_ERR_ARGS},
     {CMD("\"queue_replace\",\"args\":{\"uris\":[\"local:a\"],\"play_index\":0,\"shuffle\":1}"),
      PROTOCOL_ERR_ARGS},
     {CMD("\"queue_replace\",\"args\":{\"uris\":[\"local:a\"],\"play_index\":0,\"random_start\":1}"),
@@ -1409,6 +1451,12 @@ static const struct {
      PROTOCOL_ERR_MESSAGE},
     {"{\"id\":1,\"ok\":true,\"result\":{\"state\":\"stopped\",\"position_ms\":0,\"volume\":1,"
      "\"shuffle\":0,\"repeat\":\"off\",\"queue_index\":-1,\"queue_length\":0,\"track\":null}}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"sleep_changed\",\"fired\":true}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"sleep_changed\",\"sleep\":null}", PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"sleep_changed\",\"sleep\":{\"mode\":\"minutes\"},\"fired\":false}",
+     PROTOCOL_ERR_MESSAGE},
+    {"{\"event\":\"sleep_changed\",\"sleep\":{\"mode\":\"x\"},\"fired\":false}",
      PROTOCOL_ERR_MESSAGE},
     {"{\"event\":\"modes_changed\"}", PROTOCOL_ERR_MESSAGE},
     {"{\"event\":\"modes_changed\",\"shuffle\":true}", PROTOCOL_ERR_MESSAGE},

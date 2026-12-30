@@ -2609,6 +2609,79 @@ out:
     return failed;
 }
 
+/*
+ * Wyłącznik „po tym utworze” bez klienta persistent: pauza na początku następnego,
+ * kolejność zdarzeń, demon sam się kończy, a zapamiętana kolejka czeka w tym miejscu.
+ */
+static int test_sleep_timer(void)
+{
+    if (audio_tiny == NULL) {
+        fprintf(stderr, "test_daemon_ipc: wyłącznik pominięty, brak plików testowych\n");
+        return 0;
+    }
+    int failed = 0;
+    int code = -1;
+    int positions = 0;
+    char *name = test_unique_name("wylacznik");
+    char *base = g_dir_make_tmp("apollond-wylacznik-XXXXXX", NULL);
+    char *db_path = base != NULL ? g_build_filename(base, "library.db", NULL) : NULL;
+    char *uris[] = {uri_of(audio_short), uri_of(audio_tiny), NULL};
+    test_client *tc = NULL, *listener = NULL;
+    protocol_message *msg = NULL;
+    GSubprocess *proc = db_path != NULL ? spawn_memory_daemon(name, db_path, NULL) : NULL;
+    CHECK(proc != NULL && uris[0] != NULL && uris[1] != NULL);
+    tc = client_open_hello(name, "transient", ",\"events\":false");
+    listener = client_open_hello(name, "transient", ",\"events\":true");
+    CHECK(tc != NULL && listener != NULL);
+    CHECK(command_ok(
+        tc, (protocol_command){
+                .id = 2, .cmd = PROTOCOL_CMD_QUEUE_REPLACE, .uris = uris, .uri_count = 2}));
+    CHECK(client_command_ok(
+        tc, 3, "{\"id\":3,\"cmd\":\"sleep_set\",\"args\":{\"mode\":\"end_of_track\"}}"));
+
+    /* Do pauzy: potem sleep_changed z fired i koniec połączenia. */
+    do {
+        protocol_message_free(msg);
+        msg = next_event(listener, &positions);
+        CHECK(msg != NULL);
+    } while (msg->u.event.type != PROTOCOL_EVENT_STATE_CHANGED ||
+             msg->u.event.state != PROTOCOL_STATE_PAUSED);
+    protocol_message_free(msg);
+    msg = next_event(listener, &positions);
+    CHECK(msg != NULL && msg->u.event.type == PROTOCOL_EVENT_SLEEP_CHANGED);
+    CHECK(msg->u.event.sleep_fired && msg->u.event.sleep.mode == PROTOCOL_SLEEP_NONE);
+    CHECK(client_expect_closed(listener));
+    CHECK(client_expect_closed(tc));
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+    client_close(tc);
+    tc = NULL;
+
+    proc = spawn_memory_daemon(name, db_path, NULL);
+    CHECK(proc != NULL);
+    tc = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(tc != NULL);
+    CHECK(status_is(tc, 2, PROTOCOL_STATE_PAUSED, 1, 2, 0, 0));
+    client_close(tc);
+    tc = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+
+out:
+    protocol_message_free(msg);
+    client_close(listener);
+    client_close(tc);
+    kill_daemon(proc);
+    g_free(uris[0]);
+    g_free(uris[1]);
+    if (base != NULL)
+        remove_tree(base);
+    g_free(db_path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -2651,6 +2724,7 @@ int main(int argc, char **argv)
         test_playlists,
         test_queue_memory,
         test_modes_memory,
+        test_sleep_timer,
         test_settings,
         test_lyrics,
         test_lrclib,

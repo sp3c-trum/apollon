@@ -138,6 +138,22 @@ int player_seek(player *p, int64_t frame);
 int player_set_volume(player *p, float gain);
 
 /*
+ * Osobny mnożnik obok głośności i wzmocnienia utworu (wyciszanie wyłącznika
+ * czasowego): 0.0–1.0, domyślnie 1.0. Zmiana jest rozkładana na bufor jak przy
+ * głośności; na pauzie obowiązuje od wznowienia.
+ */
+int player_set_fade(player *p, float fade);
+
+/*
+ * Zatrzymanie na granicy utworu: przy `hold` odtwarzacz dogrywa bieżący co do
+ * próbki i przechodzi w PLAYER_ENDED, choć następny jest przygotowany (a może
+ * i zbuforowany); żadna jego próbka nie trafia do wyjścia. Dalej prowadzi
+ * player_skip_to_next(). Wolno zmieniać w każdej chwili przed granicą, bez
+ * wpływu na dźwięk; zdjęte przed nią daje zwykłe przejście bez przerwy.
+ */
+int player_set_hold(player *p, bool hold);
+
+/*
  * Następny utwór do zagrania bez przerwy po bieżącym. Plik otwiera się
  * w wątku wołającego (I/O jak w player_open()) i trafia do wątku dekodującego.
  *

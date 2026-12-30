@@ -224,6 +224,33 @@ static bool on_file_gain(void *user, const char *path, replaygain_tags *out)
     return found;
 }
 
+/* Zegar i podgląd wyjścia dla testów wyłącznika czasowego. */
+static bool sleep_harness;
+static _Atomic int64_t fake_now;
+static _Atomic float tap_peak;     /* największa amplituda od wyzerowania */
+static _Atomic int64_t tap_frames; /* ramki inne niż cisza */
+
+static int64_t fake_clock(void *user)
+{
+    (void)user;
+    return atomic_load(&fake_now);
+}
+
+static void on_tap(void *user, const float *buf, size_t frames)
+{
+    (void)user;
+    float peak = atomic_load(&tap_peak);
+    int64_t loud = 0;
+    for (size_t i = 0; i < frames; i++) { /* pliki tych testów są stereo */
+        const float v = fabsf(buf[2 * i]);
+        if (v > peak)
+            peak = v;
+        loud += v > 0.0f;
+    }
+    atomic_store(&tap_peak, peak);
+    atomic_fetch_add(&tap_frames, loud);
+}
+
 /* `save`: czy podpiąć callback zapisu kolejki (większość testów bez). */
 static bool harness_init_full(harness *h, bool save, const protocol_settings *settings)
 {
@@ -244,6 +271,8 @@ static bool harness_init_full(harness *h, bool save, const protocol_settings *se
         .file_gain = gain_count > 0 ? on_file_gain : NULL,
         .settings = settings,
         .shuffle_seed = 20,
+        .clock = sleep_harness ? fake_clock : NULL,
+        .tap = sleep_harness ? on_tap : NULL,
         .user = h,
     };
     return controller_new(&config, &h->ctl) == CONTROLLER_OK;
@@ -2221,6 +2250,290 @@ static char *queue_text(controller *ctl, char **uris, const char *names)
     return g_string_free(s, FALSE);
 }
 
+/* ---- wyłącznik czasowy ---- */
+
+static protocol_command cmd_sleep(protocol_sleep_mode mode, int minutes)
+{
+    protocol_command c = cmd_of(PROTOCOL_CMD_SLEEP_SET);
+    c.sleep = (protocol_sleep){.mode = mode, .minutes = minutes};
+    return c;
+}
+
+static bool expect_sleep(harness *h, protocol_sleep_mode mode, bool fired)
+{
+    record *r = next_record(h, false);
+    const bool good = r != NULL && !r->is_playback && r->ev.type == PROTOCOL_EVENT_SLEEP_CHANGED &&
+                      r->ev.sleep.mode == mode && r->ev.sleep_fired == fired;
+    if (!good && r != NULL)
+        fprintf(stderr, "zamiast sleep_changed %d: %s %d\n", (int)mode,
+                r->is_playback ? "playback" : "zdarzenie",
+                r->is_playback ? (int)r->active : (int)r->ev.type);
+    record_free(r);
+    return good;
+}
+
+static protocol_sleep sleep_of(controller *ctl)
+{
+    protocol_response resp;
+    protocol_sleep s = {.mode = PROTOCOL_SLEEP_COUNT};
+    if (run_cmd(ctl, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK && resp.ok)
+        s = resp.sleep;
+    resp_clear(&resp);
+    return s;
+}
+
+/* Amplituda wyjścia w najbliższych 100 ms, gdy kontroler zdążył zobaczyć zegar. */
+static float peak_at(int64_t clock_s)
+{
+    atomic_store(&fake_now, clock_s * 1000000);
+    sleep_ms(150);
+    atomic_store(&tap_peak, 0.0f);
+    sleep_ms(100);
+    return atomic_load(&tap_peak);
+}
+
+/* Odtwarza kolejkę od `index` i pomija zdarzenia startu. */
+static bool sleep_start(harness *h, char **uris, size_t count, int64_t index)
+{
+    const bool good = add(h->ctl, uris, count) && ok(h->ctl, cmd_play_index(index));
+    drain(h);
+    return good;
+}
+
+/* minutes: cichnie przez ostatnie 10 s, pauza, głośność wraca, demon nie jest trzymany. */
+static int test_sleep_minutes(void)
+{
+    int failed = 0;
+    harness h;
+    atomic_store(&fake_now, 0);
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    char *uris[] = {uri_15s};
+
+    CHECK(fails(c, cmd_sleep(PROTOCOL_SLEEP_MINUTES, 5), PROTOCOL_ERROR_BAD_STATE));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_SLEEP_CANCEL))); /* nic nie ma: bez zdarzenia */
+    CHECK(sleep_of(c).mode == PROTOCOL_SLEEP_NONE);
+    CHECK(expect_silence(&h, 50));
+    CHECK(sleep_start(&h, uris, 1, 0));
+
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_MINUTES, 5)));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_MINUTES, false));
+    protocol_sleep s = sleep_of(c);
+    CHECK(s.mode == PROTOCOL_SLEEP_MINUTES && s.minutes == 5 && s.remaining_ms == 300000);
+    const float full = peak_at(289);
+    const float at7 = peak_at(293);
+    const float at3 = peak_at(297);
+    const float at1 = peak_at(299);
+    fprintf(stderr, "wyciszanie: %.4f %.4f %.4f %.5f\n", (double)full, (double)at7, (double)at3,
+            (double)at1);
+    CHECK(full > 0.05f && at7 < full * 0.5f && at3 < at7 * 0.5f && at1 < at3 * 0.5f && at1 > 0.0f);
+    s = sleep_of(c);
+    CHECK(s.remaining_ms == 1000);
+
+    atomic_store(&fake_now, (int64_t)300 * 1000000);
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, true));
+    CHECK(expect_playback(&h, false)); /* pauza po wyłączniku nie trzyma demona */
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 0, 1));
+    CHECK(position_of(c) > 0);
+    protocol_response resp;
+    CHECK(run_cmd(c, cmd_of(PROTOCOL_CMD_STATUS), &resp) == CONTROLLER_OK && resp.volume == 100);
+    resp_clear(&resp);
+
+    /* Wznowienie: znowu trzyma i gra z pełną głośnością. */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(fabsf(peak_at(400) - full) < 0.01f);
+
+    /* Anulowanie w trakcie wyciszania od razu je cofa; głośność użytkownika działa. */
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_MINUTES, 5)));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_MINUTES, false));
+    CHECK(peak_at(697) < full * 0.1f);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_SLEEP_CANCEL)));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, false));
+    CHECK(fabsf(peak_at(800) - full) < 0.01f);
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 1));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* end_of_track: pauza na początku następnego, z przygotowanym i bez (inny format). */
+static int test_sleep_track(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    char *uris[] = {uri_gap_a, uri_gap_b, uri_tiny, uri_short};
+    atomic_store(&tap_frames, 0);
+    CHECK(sleep_start(&h, uris, 4, 0));
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_TRACK, 0)));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_END_OF_TRACK, false));
+
+    CHECK(expect_track(&h, 1, uri_gap_b, GAP_B_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, true));
+    CHECK(expect_playback(&h, false));
+    CHECK(expect_played(&h, uri_gap_a, true, false, GAP_A_MS - 1, GAP_A_MS + 1));
+    CHECK(status_is(c, PROTOCOL_STATE_PAUSED, 1, 4) && position_of(c) == 0);
+    /* Na wyjście poszło całe a (55000 ramek) i nic z b. */
+    const int64_t frames = atomic_load(&tap_frames);
+    CHECK(frames <= 55000 && frames > 54000);
+    CHECK(gapless_of(c) == 1); /* ten sam odtwarzacz, przejście już na pauzie */
+
+    /* Wznowienie: wyłącznik zużyty, b przechodzi dalej samo (w inny format). */
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_RESUME)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING));
+    CHECK(expect_playback(&h, true));
+    CHECK(ok(c, cmd_play_index(1)));
+    drain(&h);
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_TRACK, 0)));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_END_OF_TRACK, false));
+    CHECK(expect_track(&h, 2, uri_tiny, 250));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, true));
+    CHECK(expect_playback(&h, false));
+
+    /* Ostatni w kolejce: zwykły koniec. */
+    CHECK(ok(c, cmd_play_index(3)));
+    drain(&h);
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_TRACK, 0)));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_END_OF_TRACK, false));
+    CHECK(expect_track(&h, -1, NULL, -1));
+    CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, true));
+    CHECK(expect_playback(&h, false));
+
+    /* Powtarzaj jeden: następny to ten sam utwór od początku. */
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ONE)));
+    CHECK(ok(c, cmd_play_index(3)));
+    drain(&h);
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_TRACK, 0)));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_END_OF_TRACK, false));
+    CHECK(expect_track(&h, 3, uri_short, 1000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, true));
+    CHECK(expect_playback(&h, false));
+    CHECK(position_of(c) == 0);
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Co anuluje wyłącznik, a co nie. */
+static int test_sleep_cancel(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    char *uris[] = {uri_15s, uri_long, uri_15s};
+    CHECK(sleep_start(&h, uris, 3, 0));
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_TRACK, 0)));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PREV)));
+    CHECK(ok(c, cmd_seek(3000)));
+    CHECK(add(c, uris, 1));
+    CHECK(ok(c, cmd_replace(uris, 3, 1, false)));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 1, 3));
+    CHECK(sleep_of(c).mode == PROTOCOL_SLEEP_END_OF_TRACK);
+    /* Nowy zastępuje stary. */
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_QUEUE, 0)));
+    CHECK(sleep_of(c).mode == PROTOCOL_SLEEP_END_OF_QUEUE);
+    drain(&h);
+
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_PAUSE)));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, false)); /* bez playback: zwykła pauza */
+    CHECK(expect_silence(&h, 50));
+    CHECK(fails(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_TRACK, 0), PROTOCOL_ERROR_BAD_STATE));
+
+    const protocol_cmd stops[] = {PROTOCOL_CMD_STOP, PROTOCOL_CMD_QUEUE_CLEAR};
+    for (size_t i = 0; i < G_N_ELEMENTS(stops); i++) {
+        CHECK(ok(c, cmd_play_index(0)));
+        CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_TRACK, 0)));
+        CHECK(ok(c, cmd_of(stops[i])));
+        CHECK(sleep_of(c).mode == PROTOCOL_SLEEP_NONE);
+    }
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
+/* Koniec albumu i koniec kolejki, także przy powtarzaniu. */
+static int test_sleep_album_queue(void)
+{
+    int failed = 0;
+    harness h;
+    gain_table[0] = (fake_tags){uri_gap_a, true, {.album_id = 7}};
+    gain_table[1] = (fake_tags){uri_gap_b, true, {.album_id = 7}};
+    gain_table[2] = (fake_tags){uri_short, true, {.album_id = 8}};
+    gain_count = 3; /* uri_polish: spoza biblioteki */
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    char *uris[] = {uri_gap_a, uri_gap_b, uri_short, uri_polish, uri_short};
+    CHECK(sleep_start(&h, uris, 5, 0));
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_ALBUM, 0)));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_END_OF_ALBUM, false));
+    CHECK(expect_track(&h, 1, uri_gap_b, GAP_B_MS)); /* w albumie dalej bez przerwy */
+    CHECK(expect_track(&h, 2, uri_short, 1000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, true));
+    CHECK(expect_playback(&h, false));
+
+    /* Utwór spoza biblioteki nie ma znanego albumu: koniec po nim. */
+    CHECK(ok(c, cmd_play_index(3)));
+    drain(&h);
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_ALBUM, 0)));
+    CHECK(expect_sleep(&h, PROTOCOL_SLEEP_END_OF_ALBUM, false));
+    CHECK(expect_track(&h, 4, uri_short, 1000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    drain(&h);
+
+    /* Powtarzaj wszystko, cały album w kolejce: pauza na jego początku. */
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ALL)));
+    CHECK(ok(c, cmd_replace(uris, 2, 1, false)));
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_ALBUM, 0)));
+    drain(&h);
+    CHECK(expect_track(&h, 0, uri_gap_a, GAP_A_MS));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PAUSED));
+    drain(&h);
+
+    /* Koniec kolejki pomija oba powtarzania, a sam tryb zostaje. */
+    const protocol_repeat modes[] = {PROTOCOL_REPEAT_ALL, PROTOCOL_REPEAT_ONE};
+    for (size_t i = 0; i < G_N_ELEMENTS(modes); i++) {
+        CHECK(ok(c, cmd_repeat(modes[i])));
+        CHECK(ok(c, cmd_replace(uris, 2, 0, false)));
+        drain(&h);
+        CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_QUEUE, 0)));
+        CHECK(expect_sleep(&h, PROTOCOL_SLEEP_END_OF_QUEUE, false));
+        CHECK(expect_track(&h, 1, uri_gap_b, GAP_B_MS));
+        CHECK(expect_track(&h, -1, NULL, -1));
+        CHECK(expect_state(&h, PROTOCOL_STATE_STOPPED));
+        CHECK(expect_sleep(&h, PROTOCOL_SLEEP_NONE, true));
+        CHECK(expect_playback(&h, false));
+        CHECK(modes_are(c, false, modes[i]));
+    }
+
+    /* Ręczne next na końcu powtarza kolejkę jak zwykle, wyłącznik zostaje. */
+    CHECK(ok(c, cmd_repeat(PROTOCOL_REPEAT_ALL)));
+    CHECK(ok(c, cmd_play_index(1)));
+    CHECK(ok(c, cmd_sleep(PROTOCOL_SLEEP_END_OF_QUEUE, 0)));
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_NEXT)));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 2));
+    CHECK(sleep_of(c).mode == PROTOCOL_SLEEP_END_OF_QUEUE);
+
+out:
+    harness_free(&h);
+    gain_count = 0;
+    return failed;
+}
+
 /* Powtarzaj jeden: bez przerwy, osobne track_changed i osobny wpis w historii. */
 static int test_repeat_one(void)
 {
@@ -2995,7 +3308,8 @@ int main(int argc, char **argv)
         g_strfreev(args);
         return 77;
     }
-    if (argc != 7) {
+    const bool only_sleep = argc == 8 && strcmp(args[7], "--sleep") == 0;
+    if (argc != 7 && !only_sleep) {
         fprintf(stderr, "użycie: test_controller <1s.flac> <0,25s.flac> <5s.flac> "
                         "<gapless_a.flac> <gapless_b.flac> <15s.flac>\n");
         g_strfreev(args);
@@ -3071,7 +3385,19 @@ int main(int argc, char **argv)
         test_replaygain,
         test_replaygain_next,
     };
+    static int (*const sleep_tests[])(void) = {
+        test_sleep_minutes,
+        test_sleep_track,
+        test_sleep_cancel,
+        test_sleep_album_queue,
+    };
     failed = 0;
+    if (only_sleep) {
+        sleep_harness = true;
+        for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(sleep_tests); i++)
+            failed = sleep_tests[i]();
+        goto out;
+    }
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)
         failed = tests[i]();
 

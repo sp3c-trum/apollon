@@ -52,6 +52,9 @@ char *ctl_display_uri(const char *uri);
 /* "wyłączone", "wszystko" albo "jeden utwór". */
 const char *ctl_repeat_text(protocol_repeat mode);
 
+/* Wyłącznik czasowy słowami: "za 28 min", "po tym utworze"…; g_free(). */
+char *ctl_sleep_text(const protocol_sleep *sleep);
+
 /* Wynik status w kilku liniach (każda zakończona '\n'). g_free(). */
 char *ctl_format_status(const protocol_response *status);
 

@@ -379,6 +379,22 @@ static int test_control(const char *tmp_dir)
     CHECK(OK(name, "shuffle", "off"));
     CHECK(OK(name, "repeat", "off"));
 
+    /* Wyłącznik: na pauzie odmowa, w trakcie grania ustawia, pokazuje i anuluje. */
+    CHECK(FAILS(name, 1, "sleep: nic nie gra", "sleep", "track"));
+    CHECK(FAILS(name, 2, "od 5 do 180", "sleep", "4"));
+    CHECK(OK(name, "resume"));
+    CHECK(OK(name, "sleep", "30"));
+    CHECK(CTL(name, &out, NULL, "sleep") == 0);
+    CHECK(strcmp(g_strstrip(out), "30") == 0);
+    g_clear_pointer(&out, g_free);
+    CHECK(STATUS_HAS(name, "wyłącznik: za 30 min"));
+    CHECK(OK(name, "sleep", "album"));
+    CHECK(OK(name, "sleep", "off"));
+    CHECK(CTL(name, &out, NULL, "sleep") == 0);
+    CHECK(strcmp(g_strstrip(out), "off") == 0);
+    g_clear_pointer(&out, g_free);
+    CHECK(OK(name, "pause"));
+
     /* add nie zmienia stanu ani bieżącego utworu. */
     CHECK(OK(name, "add", audio_short));
     CHECK(STATUS_HAS(name, "stan:      pauza", "kolejka:   1/3"));
