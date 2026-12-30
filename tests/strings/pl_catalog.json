@@ -1,0 +1,2109 @@
+{
+"%d bit / %s kHz": [
+"%d bit / %s kHz"
+],
+"%d godz.": [
+"%d godz."
+],
+"%d godz. %d min": [
+"%d godz. %d min"
+],
+"%d kanał": [
+"%d kanał",
+"%d kanały",
+"%d kanałów"
+],
+"%d kbps / %s kHz": [
+"%d kbps / %s kHz"
+],
+"%d min": [
+"%d min"
+],
+"%d s": [
+"%d s"
+],
+"%s (%s niedostępny)": [
+"%s (%s niedostępny)",
+"%s (%s niedostępne)",
+"%s (%s niedostępnych)"
+],
+"%s album": [
+"%s album",
+"%s albumy",
+"%s albumów"
+],
+"%s dzień": [
+"%s dzień",
+"%s dni",
+"%s dni"
+],
+"%s folder": [
+"%s folder",
+"%s foldery",
+"%s folderów"
+],
+"%s godzina": [
+"%s godzina",
+"%s godziny",
+"%s godzin"
+],
+"%s godzina muzyki": [
+"%s godzina muzyki",
+"%s godziny muzyki",
+"%s godzin muzyki"
+],
+"%s kHz": [
+"%s kHz"
+],
+"%s minuta": [
+"%s minuta",
+"%s minuty",
+"%s minut"
+],
+"%s minuta muzyki": [
+"%s minuta muzyki",
+"%s minuty muzyki",
+"%s minut muzyki"
+],
+"%s na %d płytach": [
+"%s na %d płytach"
+],
+"%s nowy": [
+"%s nowy",
+"%s nowe",
+"%s nowych"
+],
+"%s nowy utwór": [
+"%s nowy utwór",
+"%s nowe utwory",
+"%s nowych utworów"
+],
+"%s nowy wykonawca": [
+"%s nowy wykonawca",
+"%s nowych wykonawców",
+"%s nowych wykonawców"
+],
+"%s odsłuchanie": [
+"%s odsłuchanie",
+"%s odsłuchania",
+"%s odsłuchań"
+],
+"%s playlista": [
+"%s playlista",
+"%s playlisty",
+"%s playlist"
+],
+"%s plik": [
+"%s plik",
+"%s pliki",
+"%s plików"
+],
+"%s plik jest używany i poczeka, aż się zwolni.": [
+"%s plik jest używany i poczeka, aż się zwolni.",
+"%s pliki są używane i poczekają, aż się zwolnią.",
+"%s plików jest używanych i poczeka, aż się zwolnią."
+],
+"%s s": [
+"%s s"
+],
+"%s utwór": [
+"%s utwór",
+"%s utwory",
+"%s utworów"
+],
+"%s utwór już jest na playliście „%s”.": [
+"%s utwór już jest na playliście „%s”.",
+"%s utwory już są na playliście „%s”.",
+"%s utworów już jest na playliście „%s”."
+],
+"%s utwór zagra jako następny": [
+"%s utwór zagra jako następny",
+"%s utwory zagrają jako następne",
+"%s utworów zagra jako następne"
+],
+"%s w tym miesiącu": [
+"%s w tym miesiącu"
+],
+"%s w tym roku": [
+"%s w tym roku"
+],
+"%s w tym tygodniu": [
+"%s w tym tygodniu"
+],
+"%s wykonawca": [
+"%s wykonawca",
+"%s wykonawców",
+"%s wykonawców"
+],
+"%s z %s": [
+"%s z %s"
+],
+"%s z %s pliku": [
+"%s z %s pliku"
+],
+"%s z %s plików": [
+"%s z %s plików"
+],
+"%s · było %s": [
+"%s · było %s"
+],
+"%s · szczyt: %s (%s)": [
+"%s · szczyt: %s (%s)"
+],
+"%s, najczęściej: %s.": [
+"%s, najczęściej: %s."
+],
+"%u · %s": [
+"%u · %s"
+],
+"+0,5 s": [
+"+0,5 s"
+],
+"0 = brak": [
+"0 = brak"
+],
+"ALBUM": [
+"ALBUM"
+],
+"AcoustID odrzucił klucz aplikacji.": [
+"AcoustID odrzucił klucz aplikacji."
+],
+"Akcent i poświata z okładki grającego albumu.": [
+"Akcent i poświata z okładki grającego albumu."
+],
+"Aktualizuję bibliotekę…": [
+"Aktualizuję bibliotekę…"
+],
+"Album": [
+"Album"
+],
+"Album tygodnia": [
+"Album tygodnia"
+],
+"Albumy": [
+"Albumy"
+],
+"Anuluj": [
+"Anuluj"
+],
+"Anuluj wyłącznik": [
+"Anuluj wyłącznik"
+],
+"Automatycznie pobieraj brakujące teksty": [
+"Automatycznie pobieraj brakujące teksty"
+],
+"Automatyczny": [
+"Automatyczny"
+],
+"Automatyczny idzie za trybem jasnym i ciemnym systemu.": [
+"Automatyczny idzie za trybem jasnym i ciemnym systemu."
+],
+"Automatyczny wyrównuje całe albumy, gdy grają w całości, a w mieszanej kolejce pojedyncze utwory.": [
+"Automatyczny wyrównuje całe albumy, gdy grają w całości, a w mieszanej kolejce pojedyncze utwory."
+],
+"Autor, kod źródłowy i licencje": [
+"Autor, kod źródłowy i licencje"
+],
+"A–Z": [
+"A–Z"
+],
+"Baza biblioteki jest w innej wersji niż ten program.": [
+"Baza biblioteki jest w innej wersji niż ten program."
+],
+"Bez albumu": [
+"Bez albumu"
+],
+"Bez niego apollon nie rozpozna plików po dźwięku. Może zaproponować tagi z nazw plików, bez łączenia się z siecią.": [
+"Bez niego apollon nie rozpozna plików po dźwięku. Może zaproponować tagi z nazw plików, bez łączenia się z siecią."
+],
+"Bez niego wyłącznik otwiera Ctrl+T.": [
+"Bez niego wyłącznik otwiera Ctrl+T."
+],
+"Bez tytułu": [
+"Bez tytułu"
+],
+"Bez znanego poziomu szczytowego utwór można tylko ściszyć.": [
+"Bez znanego poziomu szczytowego utwór można tylko ściszyć."
+],
+"Biblioteka": [
+"Biblioteka"
+],
+"Biblioteka nie ma jeszcze żadnego folderu.": [
+"Biblioteka nie ma jeszcze żadnego folderu."
+],
+"Brak folderów z muzyką": [
+"Brak folderów z muzyką"
+],
+"Brak klucza aplikacji AcoustID": [
+"Brak klucza aplikacji AcoustID"
+],
+"Brak pliku": [
+"Brak pliku"
+],
+"Brak połączenia z apollond": [
+"Brak połączenia z apollond"
+],
+"Brak połączenia z apollond (%s) — ponawiam": [
+"Brak połączenia z apollond (%s) — ponawiam"
+],
+"Brak połączenia z apollond (%s) — ponawiam za %d s": [
+"Brak połączenia z apollond (%s) — ponawiam za %d s"
+],
+"Brak połączenia z apollond — sterowanie niedostępne": [
+"Brak połączenia z apollond — sterowanie niedostępne"
+],
+"Brak połączenia z siecią. Gotowe propozycje zostały zachowane.": [
+"Brak połączenia z siecią. Gotowe propozycje zostały zachowane."
+],
+"Brak propozycji": [
+"Brak propozycji"
+],
+"Brak tekstu dla tego utworu": [
+"Brak tekstu dla tego utworu"
+],
+"Brak wyników dla „%s”": [
+"Brak wyników dla „%s”"
+],
+"Błąd odczytu bazy biblioteki.": [
+"Błąd odczytu bazy biblioteki."
+],
+"Błąd w linii %d": [
+"Błąd w linii %d"
+],
+"Błąd w motywie %s, linia %d": [
+"Błąd w motywie %s, linia %d"
+],
+"Cała historia słuchania": [
+"Cała historia słuchania"
+],
+"Cały czas": [
+"Cały czas"
+],
+"Ciemny": [
+"Ciemny"
+],
+"Ciszej": [
+"Ciszej"
+],
+"Co pewien czas": [
+"Co pewien czas"
+],
+"Co widać po uruchomieniu programu.": [
+"Co widać po uruchomieniu programu."
+],
+"Cofanie tagów: %s z %s": [
+"Cofanie tagów: %s z %s"
+],
+"Cofnij": [
+"Cofnij"
+],
+"Cofnij ostatnie tagowanie": [
+"Cofnij ostatnie tagowanie"
+],
+"Cofnięto decyzję dla %s pliku.": [
+"Cofnięto decyzję dla %s pliku.",
+"Cofnięto decyzję dla %s plików.",
+"Cofnięto decyzję dla %s plików."
+],
+"Cofnięto tagowanie %s pliku.": [
+"Cofnięto tagowanie %s pliku.",
+"Cofnięto tagowanie %s plików.",
+"Cofnięto tagowanie %s plików."
+],
+"Cofnąć ostatnie tagowanie?": [
+"Cofnąć ostatnie tagowanie?"
+],
+"Czarny OLED": [
+"Czarny OLED"
+],
+"Czas": [
+"Czas"
+],
+"Czas słuchania": [
+"Czas słuchania"
+],
+"Czeka na zapis": [
+"Czeka na zapis"
+],
+"Czeka, bo plik jest używany": [
+"Czeka, bo plik jest używany"
+],
+"Dalej": [
+"Dalej"
+],
+"Dalej w kolejce": [
+"Dalej w kolejce"
+],
+"Dalej · %s utwór": [
+"Dalej · %s utwór",
+"Dalej · %s utwory",
+"Dalej · %s utworów"
+],
+"Dawno niesłuchane": [
+"Dawno niesłuchane"
+],
+"Dni z rzędu": [
+"Dni z rzędu"
+],
+"Dni ze słuchaniem": [
+"Dni ze słuchaniem"
+],
+"Do AcoustID trafia odcisk dźwięku i długość utworu, a do MusicBrainz i Cover Art Archive identyfikatory z odpowiedzi. Nazwy plików zostają na tym komputerze.": [
+"Do AcoustID trafia odcisk dźwięku i długość utworu, a do MusicBrainz i Cover Art Archive identyfikatory z odpowiedzi. Nazwy plików zostają na tym komputerze."
+],
+"Do lrclib.net trafiają wykonawca, tytuł, album i czas trwania granego utworu, gdy nie ma on tekstu. Serwer widzi też Twój adres IP.": [
+"Do lrclib.net trafiają wykonawca, tytuł, album i czas trwania granego utworu, gdy nie ma on tekstu. Serwer widzi też Twój adres IP."
+],
+"Do lrclib.net trafią wykonawca, tytuł, album i czas trwania utworu. Serwer zobaczy też Twój adres IP.": [
+"Do lrclib.net trafią wykonawca, tytuł, album i czas trwania utworu. Serwer zobaczy też Twój adres IP."
+],
+"Dobry wieczór": [
+"Dobry wieczór"
+],
+"Dodaj": [
+"Dodaj"
+],
+"Dodaj do Polubionych": [
+"Dodaj do Polubionych"
+],
+"Dodaj do kolejki": [
+"Dodaj do kolejki"
+],
+"Dodaj do playlisty": [
+"Dodaj do playlisty"
+],
+"Dodaj folder": [
+"Dodaj folder"
+],
+"Dodaj folder z muzyką": [
+"Dodaj folder z muzyką"
+],
+"Dodaj folder…": [
+"Dodaj folder…"
+],
+"Dodaj grający utwór do Polubionych albo usuń": [
+"Dodaj grający utwór do Polubionych albo usuń"
+],
+"Dodaj utwory z menu „…” przy utworze albo albumie, albo przeciągnij je na playlistę w panelu.": [
+"Dodaj utwory z menu „…” przy utworze albo albumie, albo przeciągnij je na playlistę w panelu."
+],
+"Dodaje nowe pliki i usuwa z biblioteki te, których już nie ma.": [
+"Dodaje nowe pliki i usuwa z biblioteki te, których już nie ma."
+],
+"Dodano": [
+"Dodano"
+],
+"Dodano %s utwór do Polubionych": [
+"Dodano %s utwór do Polubionych",
+"Dodano %s utwory do Polubionych",
+"Dodano %s utworów do Polubionych"
+],
+"Dodano %s utwór do kolejki": [
+"Dodano %s utwór do kolejki",
+"Dodano %s utwory do kolejki",
+"Dodano %s utworów do kolejki"
+],
+"Dodano %s utwór do „%s”": [
+"Dodano %s utwór do „%s”",
+"Dodano %s utwory do „%s”",
+"Dodano %s utworów do „%s”"
+],
+"Dodano %s z %s utworu — %s": [
+"Dodano %s z %s utworu — %s"
+],
+"Dodano %s z %s utworów — %s": [
+"Dodano %s z %s utworów — %s"
+],
+"Dodawane do wartości z tagów. Głośność nigdy nie rośnie ponad próg przesterowania.": [
+"Dodawane do wartości z tagów. Głośność nigdy nie rośnie ponad próg przesterowania."
+],
+"Dodać mimo to?": [
+"Dodać mimo to?"
+],
+"Domyślne systemu": [
+"Domyślne systemu"
+],
+"Dotyczy plików, które nie mają ani wykonawcy, ani tytułu.": [
+"Dotyczy plików, które nie mają ani wykonawcy, ani tytułu."
+],
+"Dzień dobry": [
+"Dzień dobry"
+],
+"Dzień po dniu": [
+"Dzień po dniu"
+],
+"Dźwięk": [
+"Dźwięk"
+],
+"Edycja propozycji": [
+"Edycja propozycji"
+],
+"Edytuj": [
+"Edytuj"
+],
+"Edytuj wspólne pola: %s": [
+"Edytuj wspólne pola: %s"
+],
+"Edytuj: %s": [
+"Edytuj: %s"
+],
+"Eksportuj playlistę": [
+"Eksportuj playlistę"
+],
+"Eksportuj „%s”": [
+"Eksportuj „%s”"
+],
+"Eksportuj…": [
+"Eksportuj…"
+],
+"Filtruj utwory": [
+"Filtruj utwory"
+],
+"Foldery z muzyką": [
+"Foldery z muzyką"
+],
+"Gdy plik playlisty leży razem z muzyką, np. na pendrivie. Utwory z innego dysku dostaną pełną ścieżkę.": [
+"Gdy plik playlisty leży razem z muzyką, np. na pendrivie. Utwory z innego dysku dostaną pełną ścieżkę."
+],
+"Gdy utwór zmieni się sam, a okno apollona nie jest aktywne.": [
+"Gdy utwór zmieni się sam, a okno apollona nie jest aktywne."
+],
+"Gdy wyłącznik zatrzyma muzykę, apollon się zakończy.": [
+"Gdy wyłącznik zatrzyma muzykę, apollon się zakończy."
+],
+"Gotowe": [
+"Gotowe"
+],
+"Grającego utworu nie ma w bibliotece": [
+"Grającego utworu nie ma w bibliotece"
+],
+"Głośniej": [
+"Głośniej"
+],
+"Głośność": [
+"Głośność"
+],
+"ID": [
+"ID"
+],
+"Importuj playlistę": [
+"Importuj playlistę"
+],
+"Importuj playlistę…": [
+"Importuj playlistę…"
+],
+"Jak w systemie": [
+"Jak w systemie"
+],
+"Jasny": [
+"Jasny"
+],
+"Jeśli się nie pojawi, sprawdź powiadomienia w ustawieniach systemu.": [
+"Jeśli się nie pojawi, sprawdź powiadomienia w ustawieniach systemu."
+],
+"Każdy plik w bibliotece ma tytuł albo wykonawcę.": [
+"Każdy plik w bibliotece ma tytuł albo wykonawcę."
+],
+"Kiedy słuchasz": [
+"Kiedy słuchasz"
+],
+"Kliknij serce przy utworze albo naciśnij Ctrl+L, gdy gra.": [
+"Kliknij serce przy utworze albo naciśnij Ctrl+L, gdy gra."
+],
+"Kliknij, żeby zmienić nazwę": [
+"Kliknij, żeby zmienić nazwę"
+],
+"Klucz AcoustID": [
+"Klucz AcoustID"
+],
+"Kolejka": [
+"Kolejka"
+],
+"Kolejka (Ctrl+Q)": [
+"Kolejka (Ctrl+Q)"
+],
+"Kolejka jest pusta": [
+"Kolejka jest pusta"
+],
+"Kolejka zmieniła się w trakcie przeciągania": [
+"Kolejka zmieniła się w trakcie przeciągania"
+],
+"Kolejka zmieniła się — spróbuj jeszcze raz": [
+"Kolejka zmieniła się — spróbuj jeszcze raz"
+],
+"Kolory i ruch": [
+"Kolory i ruch"
+],
+"Kolory z okładki": [
+"Kolory z okładki"
+],
+"LRCLIB nie ma tego tekstu": [
+"LRCLIB nie ma tego tekstu"
+],
+"Liczba albumów": [
+"Liczba albumów"
+],
+"Liczba płyt": [
+"Liczba płyt"
+],
+"Listy utworów": [
+"Listy utworów"
+],
+"Losowo": [
+"Losowo"
+],
+"Losowo: wyłączone": [
+"Losowo: wyłączone"
+],
+"Losowo: włącz albo wyłącz": [
+"Losowo: włącz albo wyłącz"
+],
+"Losowo: włączone": [
+"Losowo: włączone"
+],
+"Menu wybranej pozycji": [
+"Menu wybranej pozycji"
+],
+"Miesiąc": [
+"Miesiąc"
+],
+"Miesiąc po miesiącu": [
+"Miesiąc po miesiącu"
+],
+"Miniodtwarzacz": [
+"Miniodtwarzacz"
+],
+"Miniodtwarzacz (Ctrl+M)": [
+"Miniodtwarzacz (Ctrl+M)"
+],
+"Miniodtwarzacz albo pełne okno": [
+"Miniodtwarzacz albo pełne okno"
+],
+"Mono": [
+"Mono"
+],
+"Motyw": [
+"Motyw"
+],
+"Motyw (id: nazwa pliku bez .css)": [
+"Motyw (id: nazwa pliku bez .css)"
+],
+"Możesz też przeciągnąć folder do tego okna.": [
+"Możesz też przeciągnąć folder do tego okna."
+],
+"Muzyka zatrzyma się na końcu kolejki": [
+"Muzyka zatrzyma się na końcu kolejki"
+],
+"Muzyka zatrzyma się po tym albumie": [
+"Muzyka zatrzyma się po tym albumie"
+],
+"Muzyka zatrzyma się po tym utworze": [
+"Muzyka zatrzyma się po tym utworze"
+],
+"Muzyka zatrzyma się za %d minutę": [
+"Muzyka zatrzyma się za %d minutę",
+"Muzyka zatrzyma się za %d minuty",
+"Muzyka zatrzyma się za %d minut"
+],
+"Muzyka zatrzyma się za %d sekundę": [
+"Muzyka zatrzyma się za %d sekundę",
+"Muzyka zatrzyma się za %d sekundy",
+"Muzyka zatrzyma się za %d sekund"
+],
+"NAZWA": [
+"NAZWA"
+],
+"Na dyskach sieciowych i USB system może nie zgłaszać zmian od razu.": [
+"Na dyskach sieciowych i USB system może nie zgłaszać zmian od razu."
+],
+"Na końcu kolejki": [
+"Na końcu kolejki"
+],
+"Na podstawie tagów ReplayGain w plikach.": [
+"Na podstawie tagów ReplayGain w plikach."
+],
+"Najczęściej słuchane albumy": [
+"Najczęściej słuchane albumy"
+],
+"Najczęściej słuchane utwory": [
+"Najczęściej słuchane utwory"
+],
+"Najczęściej słuchani": [
+"Najczęściej słuchani"
+],
+"Najczęściej słuchani wykonawcy": [
+"Najczęściej słuchani wykonawcy"
+],
+"Najczęściej słuchasz %s": [
+"Najczęściej słuchasz %s"
+],
+"Najdłużej w historii": [
+"Najdłużej w historii"
+],
+"Najdłużej w okresie": [
+"Najdłużej w okresie"
+],
+"Najlepszy wynik": [
+"Najlepszy wynik"
+],
+"Najpierw włącz muzykę": [
+"Najpierw włącz muzykę"
+],
+"Najwięcej słuchania: %s": [
+"Najwięcej słuchania: %s"
+],
+"Następne w kolejce": [
+"Następne w kolejce"
+],
+"Następny": [
+"Następny"
+],
+"Następny (Ctrl+→)": [
+"Następny (Ctrl+→)"
+],
+"Następny okres": [
+"Następny okres"
+],
+"Następny utwór": [
+"Następny utwór"
+],
+"Nazwa kanału IPC demona": [
+"Nazwa kanału IPC demona"
+],
+"Nazwa kanału jednej kopii okna": [
+"Nazwa kanału jednej kopii okna"
+],
+"Nazwa playlisty": [
+"Nazwa playlisty"
+],
+"Nic nie gra": [
+"Nic nie gra"
+],
+"Nic nie gra — wybierz album, żeby zacząć": [
+"Nic nie gra — wybierz album, żeby zacząć"
+],
+"Nic więcej w kolejce": [
+"Nic więcej w kolejce"
+],
+"Nie": [
+"Nie"
+],
+"Nie da się odczytać biblioteki": [
+"Nie da się odczytać biblioteki"
+],
+"Nie da się wczytać tekstu": [
+"Nie da się wczytać tekstu"
+],
+"Nie da się zapisać przesunięcia tekstu": [
+"Nie da się zapisać przesunięcia tekstu"
+],
+"Nie ma czego cofnąć": [
+"Nie ma czego cofnąć"
+],
+"Nie ma plików bez tagów": [
+"Nie ma plików bez tagów"
+],
+"Nie ma plików do rozpoznania": [
+"Nie ma plików do rozpoznania"
+],
+"Nie masz jeszcze playlist": [
+"Nie masz jeszcze playlist"
+],
+"Nie masz jeszcze polubionych utworów": [
+"Nie masz jeszcze polubionych utworów"
+],
+"Nie można odczytać pliku": [
+"Nie można odczytać pliku"
+],
+"Nie można wczytać motywu %s": [
+"Nie można wczytać motywu %s"
+],
+"Nie rozpoznano": [
+"Nie rozpoznano"
+],
+"Nie teraz": [
+"Nie teraz"
+],
+"Nie udało się odczytać statystyk": [
+"Nie udało się odczytać statystyk"
+],
+"Nie udało się pobrać tekstu z LRCLIB": [
+"Nie udało się pobrać tekstu z LRCLIB"
+],
+"Nie udało się rozpoznać żadnego pliku": [
+"Nie udało się rozpoznać żadnego pliku"
+],
+"Nie udało się zapisać propozycji w bibliotece.": [
+"Nie udało się zapisać propozycji w bibliotece."
+],
+"Nie udało się zapisać ustawień": [
+"Nie udało się zapisać ustawień"
+],
+"Nie udało się zmienić kolejki": [
+"Nie udało się zmienić kolejki"
+],
+"Nie zatrzymuj po bieżącym": [
+"Nie zatrzymuj po bieżącym"
+],
+"Nieznany album": [
+"Nieznany album"
+],
+"Nieznany utwór": [
+"Nieznany utwór"
+],
+"Nieznany wykonawca": [
+"Nieznany wykonawca"
+],
+"Nigdy": [
+"Nigdy"
+],
+"Nowa playlista": [
+"Nowa playlista"
+],
+"Nowa playlista %d": [
+"Nowa playlista %d"
+],
+"Nowa playlista…": [
+"Nowa playlista…"
+],
+"Numer płyty": [
+"Numer płyty"
+],
+"Numer utworu": [
+"Numer utworu"
+],
+"Numeracja": [
+"Numeracja"
+],
+"O programie": [
+"O programie"
+],
+"Obrazy JPEG i PNG": [
+"Obrazy JPEG i PNG"
+],
+"Od 15 minut do doby.": [
+"Od 15 minut do doby."
+],
+"Od razu po zmianie plików": [
+"Od razu po zmianie plików"
+],
+"Odkrycia": [
+"Odkrycia"
+],
+"Odstęp (minuty)": [
+"Odstęp (minuty)"
+],
+"Odsłuchania": [
+"Odsłuchania"
+],
+"Odtwarzacz muzyki z dysku.": [
+"Odtwarzacz muzyki z dysku."
+],
+"Odtwarzanie": [
+"Odtwarzanie"
+],
+"Odtwórz": [
+"Odtwórz"
+],
+"Odtwórz %s": [
+"Odtwórz %s"
+],
+"Odtwórz (spacja)": [
+"Odtwórz (spacja)"
+],
+"Odtwórz albo wstrzymaj": [
+"Odtwórz albo wstrzymaj"
+],
+"Odtwórz album": [
+"Odtwórz album"
+],
+"Odtwórz album %s": [
+"Odtwórz album %s"
+],
+"Odtwórz album albo dodaj utwory z menu „…”.": [
+"Odtwórz album albo dodaj utwory z menu „…”."
+],
+"Odtwórz następne": [
+"Odtwórz następne"
+],
+"Odtwórz/Wstrzymaj": [
+"Odtwórz/Wstrzymaj"
+],
+"Odświeżanie biblioteki": [
+"Odświeżanie biblioteki"
+],
+"Ogranicz animacje": [
+"Ogranicz animacje"
+],
+"Okno": [
+"Okno"
+],
+"Okres statystyk": [
+"Okres statystyk"
+],
+"Ostatnio dodane": [
+"Ostatnio dodane"
+],
+"Ostatnio odtwarzane": [
+"Ostatnio odtwarzane"
+],
+"Ostatnio otwarty": [
+"Ostatnio otwarty"
+],
+"Otwórz albo zamknij „Teraz odtwarzane”": [
+"Otwórz albo zamknij „Teraz odtwarzane”"
+],
+"Otwórz folder motywów": [
+"Otwórz folder motywów"
+],
+"Otwórz pełne okno": [
+"Otwórz pełne okno"
+],
+"Otwórz pełne okno (Ctrl+M)": [
+"Otwórz pełne okno (Ctrl+M)"
+],
+"Otwórz ustawienia": [
+"Otwórz ustawienia"
+],
+"PLAYLISTA": [
+"PLAYLISTA"
+],
+"POLECENIE": [
+"POLECENIE"
+],
+"Pamiętaj kolejkę": [
+"Pamiętaj kolejkę"
+],
+"Panel boczny": [
+"Panel boczny"
+],
+"Pasek na ikonie: zielony, gdy muzyka gra, żółty podczas pauzy.": [
+"Pasek na ikonie: zielony, gdy muzyka gra, żółty podczas pauzy."
+],
+"Playlista": [
+"Playlista"
+],
+"Playlista zniknie razem z kolejnością utworów. Pliki muzyki zostają.": [
+"Playlista zniknie razem z kolejnością utworów. Pliki muzyki zostają."
+],
+"Playlisty": [
+"Playlisty"
+],
+"Playlisty M3U (*.m3u8, *.m3u)": [
+"Playlisty M3U (*.m3u8, *.m3u)"
+],
+"Plik M3U8 otworzą inne odtwarzacze. Tagi przychodzą z biblioteki.": [
+"Plik M3U8 otworzą inne odtwarzacze. Tagi przychodzą z biblioteki."
+],
+"Pliki .css z tego folderu pojawiają się na liście od razu.": [
+"Pliki .css z tego folderu pojawiają się na liście od razu."
+],
+"Pliki bez tagów": [
+"Pliki bez tagów"
+],
+"Pliki bez tagów (dB)": [
+"Pliki bez tagów (dB)"
+],
+"Pliki bez tagów: %s": [
+"Pliki bez tagów: %s"
+],
+"Pliki trafiają do folderów z muzyką. Istniejący plik .lrc nigdy nie jest nadpisywany.": [
+"Pliki trafiają do folderów z muzyką. Istniejący plik .lrc nigdy nie jest nadpisywany."
+],
+"Po 3 sekundach": [
+"Po 3 sekundach"
+],
+"Po 5 sekundach": [
+"Po 5 sekundach"
+],
+"Po Twojej zgodzie w oknie przeglądu. Wyłączone: tagi trafiają tylko do biblioteki.": [
+"Po Twojej zgodzie w oknie przeglądu. Wyłączone: tagi trafiają tylko do biblioteki."
+],
+"Po ponownym uruchomieniu wraca ta sama kolejka i miejsce w utworze.": [
+"Po ponownym uruchomieniu wraca ta sama kolejka i miejsce w utworze."
+],
+"Po rozpoznaniu zobaczysz tu propozycje wykonawcy, albumu i tytułu.": [
+"Po rozpoznaniu zobaczysz tu propozycje wykonawcy, albumu i tytułu."
+],
+"Po tym albumie": [
+"Po tym albumie"
+],
+"Po tym utworze": [
+"Po tym utworze"
+],
+"Po wyłączniku zamknij apollona": [
+"Po wyłączniku zamknij apollona"
+],
+"Pokazuj postęp na pasku zadań": [
+"Pokazuj postęp na pasku zadań"
+],
+"Pokazuj, co gra": [
+"Pokazuj, co gra"
+],
+"Pokaż albo ukryj kolejkę": [
+"Pokaż albo ukryj kolejkę"
+],
+"Pokaż albo ukryj tekst utworu": [
+"Pokaż albo ukryj tekst utworu"
+],
+"Pokaż album": [
+"Pokaż album"
+],
+"Pokaż miniodtwarzacz zamiast głównego okna": [
+"Pokaż miniodtwarzacz zamiast głównego okna"
+],
+"Pokaż przykładowe": [
+"Pokaż przykładowe"
+],
+"Pokaż w folderze": [
+"Pokaż w folderze"
+],
+"Pokaż wszystkie": [
+"Pokaż wszystkie"
+],
+"Polecenie: play-pause, next, prev, mini, album:<id>, playlist:<id>": [
+"Polecenie: play-pause, next, prev, mini, album:<id>, playlist:<id>"
+],
+"Polubione": [
+"Polubione"
+],
+"Polubione ostatnio": [
+"Polubione ostatnio"
+],
+"Polubiono": [
+"Polubiono"
+],
+"Pominięto %s plik": [
+"Pominięto %s plik",
+"Pominięto %s pliki",
+"Pominięto %s plików"
+],
+"Pominięto %s plik, bo zmienił się od rozpoznania albo jest tylko w chmurze.": [
+"Pominięto %s plik, bo zmienił się od rozpoznania albo jest tylko w chmurze.",
+"Pominięto %s pliki, bo zmieniły się od rozpoznania albo są tylko w chmurze.",
+"Pominięto %s plików, bo zmieniły się od rozpoznania albo są tylko w chmurze."
+],
+"Pominięto: %s": [
+"Pominięto: %s"
+],
+"Pomiń duplikaty": [
+"Pomiń duplikaty"
+],
+"Poprzedni": [
+"Poprzedni"
+],
+"Poprzedni (Ctrl+←)": [
+"Poprzedni (Ctrl+←)"
+],
+"Poprzedni okres": [
+"Poprzedni okres"
+],
+"Poprzedni utwór": [
+"Poprzedni utwór"
+],
+"Porównanie z poprzednim %s dniem": [
+"Porównanie z poprzednim %s dniem",
+"Porównanie z poprzednimi %s dniami",
+"Porównanie z poprzednimi %s dniami"
+],
+"Posłuchaj czegoś — statystyki uzupełniają się same.": [
+"Posłuchaj czegoś — statystyki uzupełniają się same."
+],
+"Potrzebny do rozpoznawania po dźwięku. Jest bezpłatny.": [
+"Potrzebny do rozpoznawania po dźwięku. Jest bezpłatny."
+],
+"Potrzebny klucz AcoustID": [
+"Potrzebny klucz AcoustID"
+],
+"Powiadomienia": [
+"Powiadomienia"
+],
+"Powtarzaj: jeden utwór": [
+"Powtarzaj: jeden utwór"
+],
+"Powtarzaj: wszystko": [
+"Powtarzaj: wszystko"
+],
+"Powtarzaj: wszystko, jeden utwór, wyłączone": [
+"Powtarzaj: wszystko, jeden utwór, wyłączone"
+],
+"Powtarzaj: wyłączone": [
+"Powtarzaj: wyłączone"
+],
+"Poza biblioteką": [
+"Poza biblioteką"
+],
+"Poza biblioteką: %s": [
+"Poza biblioteką: %s"
+],
+"Pozycja w utworze": [
+"Pozycja w utworze"
+],
+"Pozycje playlisty": [
+"Pozycje playlisty"
+],
+"Połóż obok utworu plik „%s.lrc”.": [
+"Połóż obok utworu plik „%s.lrc”."
+],
+"Propozycja tagów czeka na sprawdzenie: %s plik": [
+"Propozycja tagów czeka na sprawdzenie: %s plik",
+"Propozycje tagów czekają na sprawdzenie: %s pliki",
+"Propozycje tagów czekają na sprawdzenie: %s plików"
+],
+"Propozycje tagów": [
+"Propozycje tagów"
+],
+"Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8.": [
+"Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8."
+],
+"Przed tym czasem przechodzi do poprzedniego utworu.": [
+"Przed tym czasem przechodzi do poprzedniego utworu."
+],
+"Przedwzmocnienie (dB)": [
+"Przedwzmocnienie (dB)"
+],
+"Przejdź do albumu": [
+"Przejdź do albumu"
+],
+"Przejdź do grającego utworu": [
+"Przejdź do grającego utworu"
+],
+"Przejdź do wykonawcy": [
+"Przejdź do wykonawcy"
+],
+"Przejrzyj": [
+"Przejrzyj"
+],
+"Przerwa instrumentalna": [
+"Przerwa instrumentalna"
+],
+"Przerwij": [
+"Przerwij"
+],
+"Przesunięcie tekstu w tym utworze": [
+"Przesunięcie tekstu w tym utworze"
+],
+"Przesuń zaznaczone w dół": [
+"Przesuń zaznaczone w dół"
+],
+"Przesuń zaznaczone w górę": [
+"Przesuń zaznaczone w górę"
+],
+"Przewiń 30 s naprzód": [
+"Przewiń 30 s naprzód"
+],
+"Przewiń 30 s wstecz": [
+"Przewiń 30 s wstecz"
+],
+"Przewiń 5 s naprzód": [
+"Przewiń 5 s naprzód"
+],
+"Przewiń 5 s wstecz": [
+"Przewiń 5 s wstecz"
+],
+"Przycisk w „Teraz odtwarzane”": [
+"Przycisk w „Teraz odtwarzane”"
+],
+"Przycisk „Poprzedni” zaczyna utwór od początku": [
+"Przycisk „Poprzedni” zaczyna utwór od początku"
+],
+"Przywróć dźwięk": [
+"Przywróć dźwięk"
+],
+"Pytaj o rozpoznawanie plików bez tagów": [
+"Pytaj o rozpoznawanie plików bez tagów"
+],
+"Płyta %d": [
+"Płyta %d"
+],
+"ReplayGain %s dB · album": [
+"ReplayGain %s dB · album"
+],
+"ReplayGain %s dB · bez tagów": [
+"ReplayGain %s dB · bez tagów"
+],
+"ReplayGain %s dB · utwór": [
+"ReplayGain %s dB · utwór"
+],
+"Rok": [
+"Rok"
+],
+"Rozpoznaj": [
+"Rozpoznaj"
+],
+"Rozpoznaj %s plik": [
+"Rozpoznaj %s plik",
+"Rozpoznaj %s pliki",
+"Rozpoznaj %s plików"
+],
+"Rozpoznawanie plików: %s z %s": [
+"Rozpoznawanie plików: %s z %s"
+],
+"Rozpoznawanie po dźwięku wymaga własnego, bezpłatnego klucza AcoustID. Wklejasz go raz, w ustawieniach. Bez klucza apollon może zaproponować tagi z nazw plików, bez łączenia się z siecią.": [
+"Rozpoznawanie po dźwięku wymaga własnego, bezpłatnego klucza AcoustID. Wklejasz go raz, w ustawieniach. Bez klucza apollon może zaproponować tagi z nazw plików, bez łączenia się z siecią."
+],
+"Rozpoznawanie przerwane.": [
+"Rozpoznawanie przerwane."
+],
+"Rozpoznawanie wymaga poprawnego klucza AcoustID.": [
+"Rozpoznawanie wymaga poprawnego klucza AcoustID."
+],
+"Rozpoznawanie zakończone.": [
+"Rozpoznawanie zakończone."
+],
+"Rozpoznać pliki przez internet?": [
+"Rozpoznać pliki przez internet?"
+],
+"Serwer jest przeciążony. Spróbuj ponownie za kilka minut.": [
+"Serwer jest przeciążony. Spróbuj ponownie za kilka minut."
+],
+"Skanuj teraz": [
+"Skanuj teraz"
+],
+"Skanuję %s…": [
+"Skanuję %s…"
+],
+"Skanuję foldery z muzyką…": [
+"Skanuję foldery z muzyką…"
+],
+"Skróty": [
+"Skróty"
+],
+"Sortowanie albumów": [
+"Sortowanie albumów"
+],
+"Sortowanie malejące": [
+"Sortowanie malejące"
+],
+"Sortowanie rosnące": [
+"Sortowanie rosnące"
+],
+"Sortowanie wykonawców": [
+"Sortowanie wykonawców"
+],
+"Spacja": [
+"Spacja"
+],
+"Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne.": [
+"Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne."
+],
+"Sprawdź połączenie z internetem albo spróbuj za chwilę.": [
+"Sprawdź połączenie z internetem albo spróbuj za chwilę."
+],
+"Spróbuj ponownie": [
+"Spróbuj ponownie"
+],
+"Start": [
+"Start"
+],
+"Statystyki": [
+"Statystyki"
+],
+"Stereo": [
+"Stereo"
+],
+"Szczegóły są w dzienniku demona:": [
+"Szczegóły są w dzienniku demona:"
+],
+"Szukaj jeszcze raz": [
+"Szukaj jeszcze raz"
+],
+"Szukaj playlisty": [
+"Szukaj playlisty"
+],
+"Szukaj tekstu w LRCLIB": [
+"Szukaj tekstu w LRCLIB"
+],
+"Szukaj w bibliotece": [
+"Szukaj w bibliotece"
+],
+"Szukaj zmian w folderach": [
+"Szukaj zmian w folderach"
+],
+"Szukam plików…": [
+"Szukam plików…"
+],
+"Szukam w LRCLIB…": [
+"Szukam w LRCLIB…"
+],
+"Słabo czytelny tekst": [
+"Słabo czytelny tekst"
+],
+"Ta playlista jest pusta": [
+"Ta playlista jest pusta"
+],
+"Tagi %s pliku są tylko w bibliotece.": [
+"Tagi %s pliku są tylko w bibliotece.",
+"Tagi %s plików są tylko w bibliotece.",
+"Tagi %s plików są tylko w bibliotece."
+],
+"Tagi %s pliku trafią tylko do biblioteki, plik się nie zmieni.": [
+"Tagi %s pliku trafią tylko do biblioteki, plik się nie zmieni.",
+"Tagi %s plików trafią tylko do biblioteki, pliki się nie zmienią.",
+"Tagi %s plików trafią tylko do biblioteki, pliki się nie zmienią."
+],
+"Tagi zostaną zapisane w %s pliku.": [
+"Tagi zostaną zapisane w %s pliku.",
+"Tagi zostaną zapisane w %s plikach.",
+"Tagi zostaną zapisane w %s plikach."
+],
+"Tak": [
+"Tak"
+],
+"Te utwory już są w Polubionych": [
+"Te utwory już są w Polubionych"
+],
+"Tego albumu nie ma już w bibliotece": [
+"Tego albumu nie ma już w bibliotece"
+],
+"Tej playlisty już nie ma": [
+"Tej playlisty już nie ma"
+],
+"Tekst": [
+"Tekst"
+],
+"Tekst jest dłuższy. Widać tylko %s linię.": [
+"Tekst jest dłuższy. Widać tylko %s linię.",
+"Tekst jest dłuższy. Widać tylko pierwsze %s linie.",
+"Tekst jest dłuższy. Widać tylko pierwsze %s linii."
+],
+"Tekst pojawi się po połączeniu.": [
+"Tekst pojawi się po połączeniu."
+],
+"Tekst później o 0,5 s": [
+"Tekst później o 0,5 s"
+],
+"Tekst później o 0,5 s (])": [
+"Tekst później o 0,5 s (])"
+],
+"Tekst utworu": [
+"Tekst utworu"
+],
+"Tekst utworu później o 0,5 s": [
+"Tekst utworu później o 0,5 s"
+],
+"Tekst utworu wcześniej o 0,5 s": [
+"Tekst utworu wcześniej o 0,5 s"
+],
+"Tekst wcześniej o 0,5 s": [
+"Tekst wcześniej o 0,5 s"
+],
+"Tekst wcześniej o 0,5 s ([)": [
+"Tekst wcześniej o 0,5 s ([)"
+],
+"Tekst: LRCLIB": [
+"Tekst: LRCLIB"
+],
+"Teksty": [
+"Teksty"
+],
+"Ten folder nie leży na dysku tego komputera.": [
+"Ten folder nie leży na dysku tego komputera."
+],
+"Ten plik nie leży na dysku": [
+"Ten plik nie leży na dysku"
+],
+"Teraz": [
+"Teraz"
+],
+"Teraz gra": [
+"Teraz gra"
+],
+"Teraz odtwarzane": [
+"Teraz odtwarzane"
+],
+"Teraz odtwarzane · z albumu %s": [
+"Teraz odtwarzane · z albumu %s"
+],
+"Trwa teraz": [
+"Trwa teraz"
+],
+"Tryb": [
+"Tryb"
+],
+"Twoja biblioteka jest pusta": [
+"Twoja biblioteka jest pusta"
+],
+"Twoje playlisty": [
+"Twoje playlisty"
+],
+"Twój tydzień": [
+"Twój tydzień"
+],
+"Tydzień": [
+"Tydzień"
+],
+"Tydzień po tygodniu": [
+"Tydzień po tygodniu"
+],
+"Tylko ręcznie": [
+"Tylko ręcznie"
+],
+"Tylko z nazw plików": [
+"Tylko z nazw plików"
+],
+"Tytuł": [
+"Tytuł"
+],
+"Tytuł albumu": [
+"Tytuł albumu"
+],
+"Tytuł utworu": [
+"Tytuł utworu"
+],
+"Urządzenie odłączone": [
+"Urządzenie odłączone"
+],
+"Urządzenie wyjściowe": [
+"Urządzenie wyjściowe"
+],
+"Urządzenie wyjściowe zniknęło. Gram na domyślnym systemu.": [
+"Urządzenie wyjściowe zniknęło. Gram na domyślnym systemu."
+],
+"Ustaw": [
+"Ustaw"
+],
+"Ustawienia": [
+"Ustawienia"
+],
+"Ustawienia (Ctrl+,)": [
+"Ustawienia (Ctrl+,)"
+],
+"Usunięto %s utwór z Polubionych": [
+"Usunięto %s utwór z Polubionych",
+"Usunięto %s utwory z Polubionych",
+"Usunięto %s utworów z Polubionych"
+],
+"Usunięto %s utwór z kolejki": [
+"Usunięto %s utwór z kolejki",
+"Usunięto %s utwory z kolejki",
+"Usunięto %s utworów z kolejki"
+],
+"Usunięto %s utwór z „%s”": [
+"Usunięto %s utwór z „%s”",
+"Usunięto %s utwory z „%s”",
+"Usunięto %s utworów z „%s”"
+],
+"Usunąć playlistę „%s”?": [
+"Usunąć playlistę „%s”?"
+],
+"Usunąć „%s” z biblioteki?": [
+"Usunąć „%s” z biblioteki?"
+],
+"Usuń": [
+"Usuń"
+],
+"Usuń folder %s z biblioteki": [
+"Usuń folder %s z biblioteki"
+],
+"Usuń folder z biblioteki": [
+"Usuń folder z biblioteki"
+],
+"Usuń playlistę": [
+"Usuń playlistę"
+],
+"Usuń wszystko za bieżącym utworem": [
+"Usuń wszystko za bieżącym utworem"
+],
+"Usuń własną okładkę": [
+"Usuń własną okładkę"
+],
+"Usuń z Polubionych": [
+"Usuń z Polubionych"
+],
+"Usuń z kolejki": [
+"Usuń z kolejki"
+],
+"Usuń z tej playlisty": [
+"Usuń z tej playlisty"
+],
+"Usuń zaznaczone z playlisty albo kolejki": [
+"Usuń zaznaczone z playlisty albo kolejki"
+],
+"Utwory": [
+"Utwory"
+],
+"Utwory albumu": [
+"Utwory albumu"
+],
+"Utwory pojawią się tu po dodaniu folderu z muzyką.": [
+"Utwory pojawią się tu po dodaniu folderu z muzyką."
+],
+"Utwory słuchane pierwszy raz": [
+"Utwory słuchane pierwszy raz"
+],
+"Utwory znikną z biblioteki, ale zostaną na playlistach jako niedostępne. Pliki na dysku zostają.": [
+"Utwory znikną z biblioteki, ale zostaną na playlistach jako niedostępne. Pliki na dysku zostają."
+],
+"Utworów na płycie": [
+"Utworów na płycie"
+],
+"Utwór": [
+"Utwór"
+],
+"Utwórz playlistę i ułóż w niej utwory po swojemu.": [
+"Utwórz playlistę i ułóż w niej utwory po swojemu."
+],
+"W tym okresie wszystko było już wcześniej słuchane.": [
+"W tym okresie wszystko było już wcześniej słuchane."
+],
+"W „%s” nie ma żadnych utworów.": [
+"W „%s” nie ma żadnych utworów."
+],
+"W „%s” są tylko adresy internetowe — tych apollon jeszcze nie importuje.": [
+"W „%s” są tylko adresy internetowe — tych apollon jeszcze nie importuje."
+],
+"Wczytuję tekst…": [
+"Wczytuję tekst…"
+],
+"Wersja": [
+"Wersja"
+],
+"Widok startowy": [
+"Widok startowy"
+],
+"Widok: Albumy": [
+"Widok: Albumy"
+],
+"Widok: Playlisty": [
+"Widok: Playlisty"
+],
+"Widok: Start": [
+"Widok: Start"
+],
+"Widok: Statystyki": [
+"Widok: Statystyki"
+],
+"Widok: Utwory": [
+"Widok: Utwory"
+],
+"Widok: Wykonawcy": [
+"Widok: Wykonawcy"
+],
+"Widoki": [
+"Widoki"
+],
+"Więcej": [
+"Więcej"
+],
+"Więcej działań z tekstem": [
+"Więcej działań z tekstem"
+],
+"Wklej klucz AcoustID": [
+"Wklej klucz AcoustID"
+],
+"Wróć do": [
+"Wróć do"
+],
+"Wróć do bieżącej linii": [
+"Wróć do bieżącej linii"
+],
+"Wróć: %s": [
+"Wróć: %s"
+],
+"Wskaż folder z muzyką. apollon przeskanuje go i pokaże albumy, wykonawców i okładki. Pliki zostają tam, gdzie są.": [
+"Wskaż folder z muzyką. apollon przeskanuje go i pokaże albumy, wykonawców i okładki. Pliki zostają tam, gdzie są."
+],
+"Wspólne pola albumu": [
+"Wspólne pola albumu"
+],
+"Wstecz": [
+"Wstecz"
+],
+"Wstrzymaj": [
+"Wstrzymaj"
+],
+"Wstrzymaj (spacja)": [
+"Wstrzymaj (spacja)"
+],
+"Wszystkie playlisty…": [
+"Wszystkie playlisty…"
+],
+"Wszystkie utwory już są na „%s”": [
+"Wszystkie utwory już są na „%s”"
+],
+"Wszystkie wyniki": [
+"Wszystkie wyniki"
+],
+"Wszystkie znalezione utwory": [
+"Wszystkie znalezione utwory"
+],
+"Wybierz folder z muzyką": [
+"Wybierz folder z muzyką"
+],
+"Wybierz inny okres albo posłuchaj czegoś i wróć tutaj.": [
+"Wybierz inny okres albo posłuchaj czegoś i wróć tutaj."
+],
+"Wybierz okładkę playlisty": [
+"Wybierz okładkę playlisty"
+],
+"Wybierz plik…": [
+"Wybierz plik…"
+],
+"Wycisz": [
+"Wycisz"
+],
+"Wycisz albo przywróć dźwięk": [
+"Wycisz albo przywróć dźwięk"
+],
+"Wycofano pliki, które czekały na zapis.": [
+"Wycofano pliki, które czekały na zapis."
+],
+"Wyczyść": [
+"Wyczyść"
+],
+"Wygląd": [
+"Wygląd"
+],
+"Wygląd powiadomienia": [
+"Wygląd powiadomienia"
+],
+"Wykonawca": [
+"Wykonawca"
+],
+"Wykonawca albumu": [
+"Wykonawca albumu"
+],
+"Wykonawca tygodnia": [
+"Wykonawca tygodnia"
+],
+"Wykonawca · Album": [
+"Wykonawca · Album"
+],
+"Wykonawcy": [
+"Wykonawcy"
+],
+"Wykonawcy pojawią się tu po dodaniu folderu z muzyką.": [
+"Wykonawcy pojawią się tu po dodaniu folderu z muzyką."
+],
+"Wynik to propozycje do sprawdzenia. Bez Twojej zgody nic się nie zapisze.": [
+"Wynik to propozycje do sprawdzenia. Bez Twojej zgody nic się nie zapisze."
+],
+"Wyniki": [
+"Wyniki"
+],
+"Wyrównywanie głośności": [
+"Wyrównywanie głośności"
+],
+"Wyłącznik czasowy": [
+"Wyłącznik czasowy"
+],
+"Wyłącznik czasowy (Ctrl+T)": [
+"Wyłącznik czasowy (Ctrl+T)"
+],
+"Wyłącznik czasowy…": [
+"Wyłącznik czasowy…"
+],
+"Wyłącznik zatrzymał muzykę": [
+"Wyłącznik zatrzymał muzykę"
+],
+"Wyłączone": [
+"Wyłączone"
+],
+"Własne motywy": [
+"Własne motywy"
+],
+"Własny czas": [
+"Własny czas"
+],
+"Własny czas w minutach": [
+"Własny czas w minutach"
+],
+"Z plików i biblioteki zniknie tylko to, co dopisał apollon. Pliki zmienione później zostaną nietknięte. Propozycje wrócą do przejrzenia.": [
+"Z plików i biblioteki zniknie tylko to, co dopisał apollon. Pliki zmienione później zostaną nietknięte. Propozycje wrócą do przejrzenia."
+],
+"Za mało słuchania w tym okresie": [
+"Za mało słuchania w tym okresie"
+],
+"Zaimportowano %s utwór": [
+"Zaimportowano %s utwór",
+"Zaimportowano %s utwory",
+"Zaimportowano %s utworów"
+],
+"Zaimportowano %s z %s utworu (%s nie znaleziono)": [
+"Zaimportowano %s z %s utworu (%s nie znaleziono)"
+],
+"Zaimportowano %s z %s utworów (%s nie znaleziono)": [
+"Zaimportowano %s z %s utworów (%s nie znaleziono)"
+],
+"Zakończ": [
+"Zakończ"
+],
+"Zamknij": [
+"Zamknij"
+],
+"Zamknij apollon": [
+"Zamknij apollon"
+],
+"Zamknij kolejkę": [
+"Zamknij kolejkę"
+],
+"Zamknij miniodtwarzacz": [
+"Zamknij miniodtwarzacz"
+],
+"Zamknij „Teraz odtwarzane” albo wyniki wyszukiwania": [
+"Zamknij „Teraz odtwarzane” albo wyniki wyszukiwania"
+],
+"Zapamiętano poprawki.": [
+"Zapamiętano poprawki."
+],
+"Zapis tagów przerwany.": [
+"Zapis tagów przerwany."
+],
+"Zapisano %s utwór do „%s”": [
+"Zapisano %s utwór do „%s”",
+"Zapisano %s utwory do „%s”",
+"Zapisano %s utworów do „%s”"
+],
+"Zapisano plik .lrc obok utworu.": [
+"Zapisano plik .lrc obok utworu."
+],
+"Zapisano tagi w %s pliku.": [
+"Zapisano tagi w %s pliku.",
+"Zapisano tagi w %s plikach.",
+"Zapisano tagi w %s plikach."
+],
+"Zapisany w magazynie haseł systemu.": [
+"Zapisany w magazynie haseł systemu."
+],
+"Zapisuj pobrane teksty jako .lrc obok utworu": [
+"Zapisuj pobrane teksty jako .lrc obok utworu"
+],
+"Zapisuj tagi do plików": [
+"Zapisuj tagi do plików"
+],
+"Zapisywanie tagów: %s z %s": [
+"Zapisywanie tagów: %s z %s"
+],
+"Zapisz jako .lrc obok utworu": [
+"Zapisz jako .lrc obok utworu"
+],
+"Zastosuj zaznaczone": [
+"Zastosuj zaznaczone"
+],
+"Zatrzymaj po bieżącym": [
+"Zatrzymaj po bieżącym"
+],
+"Zatrzymaj za %d minutę": [
+"Zatrzymaj za %d minutę",
+"Zatrzymaj za %d minuty",
+"Zatrzymaj za %d minut"
+],
+"Zatrzymuje ruch w oknie i przejścia.": [
+"Zatrzymuje ruch w oknie i przejścia."
+],
+"Zawsze na wierzchu": [
+"Zawsze na wierzchu"
+],
+"Zaznacz całą grupę: %s": [
+"Zaznacz całą grupę: %s"
+],
+"Zaznacz: %s": [
+"Zaznacz: %s"
+],
+"Zdobądź klucz": [
+"Zdobądź klucz"
+],
+"Zmień nazwę": [
+"Zmień nazwę"
+],
+"Zmień nazwę zaznaczonej playlisty": [
+"Zmień nazwę zaznaczonej playlisty"
+],
+"Zmień okładkę": [
+"Zmień okładkę"
+],
+"Zmień okładkę playlisty": [
+"Zmień okładkę playlisty"
+],
+"Zmień okładkę…": [
+"Zmień okładkę…"
+],
+"Znaleziono %s plik bez tagów": [
+"Znaleziono %s plik bez tagów",
+"Znaleziono %s pliki bez tagów",
+"Znaleziono %s plików bez tagów"
+],
+"Zobacz statystyki": [
+"Zobacz statystyki"
+],
+"Zwiń": [
+"Zwiń"
+],
+"Zwiń (Esc)": [
+"Zwiń (Esc)"
+],
+"albumy pojawiają się na bieżąco": [
+"albumy pojawiają się na bieżąco"
+],
+"apollon — miniodtwarzacz": [
+"apollon — miniodtwarzacz"
+],
+"apollond nie może wystartować": [
+"apollond nie może wystartować"
+],
+"apollond odrzucił polecenie": [
+"apollond odrzucił polecenie"
+],
+"bez słuchania": [
+"bez słuchania"
+],
+"bez zmian": [
+"bez zmian"
+],
+"brak": [
+"brak"
+],
+"błąd dysku": [
+"błąd dysku"
+],
+"cały czas": [
+"cały czas"
+],
+"cze": [
+"cze"
+],
+"czerwca": [
+"czerwca"
+],
+"czerwiec": [
+"czerwiec"
+],
+"czw.": [
+"czw."
+],
+"czwartek": [
+"czwartek"
+],
+"gru": [
+"gru"
+],
+"grudnia": [
+"grudnia"
+],
+"grudzień": [
+"grudzień"
+],
+"historia zaczyna się %s, więc nowe jest wszystko": [
+"historia zaczyna się %s, więc nowe jest wszystko"
+],
+"jeszcze nie zeskanowano": [
+"jeszcze nie zeskanowano"
+],
+"kopia nie przeszła kontroli": [
+"kopia nie przeszła kontroli"
+],
+"kwi": [
+"kwi"
+],
+"kwiecień": [
+"kwiecień"
+],
+"kwietnia": [
+"kwietnia"
+],
+"lip": [
+"lip"
+],
+"lipca": [
+"lipca"
+],
+"lipiec": [
+"lipiec"
+],
+"lis": [
+"lis"
+],
+"listopad": [
+"listopad"
+],
+"listopada": [
+"listopada"
+],
+"lut": [
+"lut"
+],
+"lutego": [
+"lutego"
+],
+"luty": [
+"luty"
+],
+"maj": [
+"maj"
+],
+"maja": [
+"maja"
+],
+"mar": [
+"mar"
+],
+"marca": [
+"marca"
+],
+"marzec": [
+"marzec"
+],
+"min": [
+"min"
+],
+"mniej": [
+"mniej"
+],
+"niedz.": [
+"niedz."
+],
+"niedziela": [
+"niedziela"
+],
+"nieobsługiwana budowa pliku": [
+"nieobsługiwana budowa pliku"
+],
+"od %s": [
+"od %s"
+],
+"ostatnio %s %d": [
+"ostatnio %s %d"
+],
+"paź": [
+"paź"
+],
+"październik": [
+"październik"
+],
+"października": [
+"października"
+],
+"piątek": [
+"piątek"
+],
+"plik jest używany": [
+"plik jest używany"
+],
+"plik ma już tagi": [
+"plik ma już tagi"
+],
+"plik ma twarde dowiązania": [
+"plik ma twarde dowiązania"
+],
+"plik tylko do odczytu": [
+"plik tylko do odczytu"
+],
+"plik tylko w chmurze": [
+"plik tylko w chmurze"
+],
+"plik zmienił się od rozpoznania": [
+"plik zmienił się od rozpoznania"
+],
+"plik zmienił się od zapisu": [
+"plik zmienił się od zapisu"
+],
+"po południu": [
+"po południu"
+],
+"pominięto %s adres internetowy": [
+"pominięto %s adres internetowy",
+"pominięto %s adresy internetowe",
+"pominięto %s adresów internetowych"
+],
+"pon.": [
+"pon."
+],
+"poniedziałek": [
+"poniedziałek"
+],
+"poniżej minuty": [
+"poniżej minuty"
+],
+"poprawione": [
+"poprawione"
+],
+"poprzednio 0": [
+"poprzednio 0"
+],
+"pt.": [
+"pt."
+],
+"rano": [
+"rano"
+],
+"sie": [
+"sie"
+],
+"sierpień": [
+"sierpień"
+],
+"sierpnia": [
+"sierpnia"
+],
+"sob.": [
+"sob."
+],
+"sobota": [
+"sobota"
+],
+"sty": [
+"sty"
+],
+"styczeń": [
+"styczeń"
+],
+"stycznia": [
+"stycznia"
+],
+"tydzień %s": [
+"tydzień %s"
+],
+"w czerwcu": [
+"w czerwcu"
+],
+"w czwartki": [
+"w czwartki"
+],
+"w grudniu": [
+"w grudniu"
+],
+"w kwietniu": [
+"w kwietniu"
+],
+"w lipcu": [
+"w lipcu"
+],
+"w listopadzie": [
+"w listopadzie"
+],
+"w lutym": [
+"w lutym"
+],
+"w maju": [
+"w maju"
+],
+"w marcu": [
+"w marcu"
+],
+"w niedziele": [
+"w niedziele"
+],
+"w nocy": [
+"w nocy"
+],
+"w październiku": [
+"w październiku"
+],
+"w piątki": [
+"w piątki"
+],
+"w poniedziałki": [
+"w poniedziałki"
+],
+"w sierpniu": [
+"w sierpniu"
+],
+"w soboty": [
+"w soboty"
+],
+"w styczniu": [
+"w styczniu"
+],
+"w środy": [
+"w środy"
+],
+"we wrześniu": [
+"we wrześniu"
+],
+"we wtorki": [
+"we wtorki"
+],
+"wieczorem": [
+"wieczorem"
+],
+"więcej": [
+"więcej"
+],
+"wrz": [
+"wrz"
+],
+"wrzesień": [
+"wrzesień"
+],
+"września": [
+"września"
+],
+"wt.": [
+"wt."
+],
+"wtorek": [
+"wtorek"
+],
+"wykonawcy albumów i utworów": [
+"wykonawcy albumów i utworów"
+],
+"z nazwy pliku": [
+"z nazwy pliku"
+],
+"za mało miejsca na dysku": [
+"za mało miejsca na dysku"
+],
+"zapamiętano": [
+"zapamiętano"
+],
+"zeskanowano %d dzień temu": [
+"zeskanowano %d dzień temu",
+"zeskanowano %d dni temu",
+"zeskanowano %d dni temu"
+],
+"zeskanowano dziś": [
+"zeskanowano dziś"
+],
+"zeskanowano wczoraj": [
+"zeskanowano wczoraj"
+],
+"Łączę z apollond…": [
+"Łączę z apollond…"
+],
+"ŚCIEŻKA": [
+"ŚCIEŻKA"
+],
+"Ścieżka programu apollond": [
+"Ścieżka programu apollond"
+],
+"Ścieżki względne": [
+"Ścieżki względne"
+],
+"Ściąga skrótów": [
+"Ściąga skrótów"
+],
+"Średnio %s dziennie · najwięcej %s (%s)": [
+"Średnio %s dziennie · najwięcej %s (%s)"
+],
+"Średnio %s miesięcznie · najwięcej %s (%s)": [
+"Średnio %s miesięcznie · najwięcej %s (%s)"
+],
+"Średnio %s tygodniowo · najwięcej %s (%s)": [
+"Średnio %s tygodniowo · najwięcej %s (%s)"
+],
+"śr.": [
+"śr."
+],
+"środa": [
+"środa"
+],
+"Żaden utwór nie pasuje do filtra": [
+"Żaden utwór nie pasuje do filtra"
+],
+"Żeby szukać w LRCLIB, plik musi mieć tagi z wykonawcą i tytułem.": [
+"Żeby szukać w LRCLIB, plik musi mieć tagi z wykonawcą i tytułem."
+],
+"−0,5 s": [
+"−0,5 s"
+],
+"●○○ niska": [
+"●○○ niska"
+],
+"●●○ średnia": [
+"●●○ średnia"
+],
+"●●● wysoka": [
+"●●● wysoka"
+]
+}

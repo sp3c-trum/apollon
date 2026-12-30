@@ -594,6 +594,14 @@ test_ui_text = executable(
 
 test('ui-text', test_ui_text, depends: po_targets[0])
 
+# Polska wersja bez zmian: wzorzec zapisany z kodu sprzed wersji angielskiej (M12.8).
+test_strings = executable(
+  'test_strings',
+  'test_strings.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('strings-pl', test_strings, args: [files('strings/pl_formats.txt')], depends: po_targets[0])
+
 # Statystyki bez GTK: słupki, podziałka osi, okresy i napisy z pl.mo.
 test_stats_logic = executable(
   'test_stats_logic',
