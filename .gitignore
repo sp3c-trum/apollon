@@ -18,3 +18,6 @@
 
 # Paczki makiet z narzędzia projektowego (obrazy są w docs/mockups/)
 docs/*-png.zip
+
+# Paczki wydania (tools/make_dist.py)
+/dist/

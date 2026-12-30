@@ -29,3 +29,12 @@ if host_machine.system() == 'windows'
     dependencies: [apollon_gui_core_dep, platform_dep],
   )
 endif
+
+# Zasoby GTK w paczce wydania: uruchamia go tools/check_dist.ps1 z DLL z paczki.
+if host_machine.system() == 'windows'
+  dist_probe = executable(
+    'dist_probe',
+    'dist_probe.c',
+    dependencies: [apollon_gui_core_dep, platform_dep],
+  )
+endif

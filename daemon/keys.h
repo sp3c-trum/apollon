@@ -4,7 +4,8 @@
  *   [acoustid]
  *   app_key=…
  *
- * Plik leży poza repozytorium. Klucz UŻYTKOWNIKA tu nie trafia: trzyma go tylko
+ * Gdy tam klucza nie ma: keys.ini dołączony do programu (paths_program_data_dir,
+ * tools/make_dist.py). Oba pliki leżą poza repozytorium. Klucz UŻYTKOWNIKA tu nie trafia: trzyma go tylko
  * magazyn systemu (platform/credentials.h) pod nazwą keys_user_entry().
  */
 #ifndef APOLLON_KEYS_H

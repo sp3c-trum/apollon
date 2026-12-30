@@ -22,9 +22,11 @@ static bool valid_key(const char *key)
     return true;
 }
 
-char *keys_acoustid_app(void)
+/* Klucz z <dir>/keys.ini; zwalnia dir (może być NULL). */
+static char *app_key_from(char *dir)
 {
-    char *dir = paths_config_dir();
+    if (dir == NULL)
+        return NULL;
     char *path = g_build_filename(dir, "keys.ini", NULL);
     char *text = NULL, *key = NULL;
     gsize len = 0;
@@ -39,6 +41,12 @@ char *keys_acoustid_app(void)
     g_free(path);
     g_free(dir);
     return key;
+}
+
+char *keys_acoustid_app(void)
+{
+    char *key = app_key_from(paths_config_dir());
+    return key != NULL ? key : app_key_from(paths_program_data_dir());
 }
 
 const char *keys_user_entry(void)

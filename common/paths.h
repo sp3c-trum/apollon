@@ -32,4 +32,11 @@ char *paths_lyrics_dir(void);
  */
 char *paths_tagger_dir(void);
 
+/*
+ * Pliki dołączone do programu (paczka M10): <katalog .exe>/../share/apollon. Zmienna
+ * APOLLON_DATA_DIR ma pierwszeństwo (testy). W buildzie katalogu nie ma. g_free();
+ * NULL przy błędzie.
+ */
+char *paths_program_data_dir(void);
+
 #endif

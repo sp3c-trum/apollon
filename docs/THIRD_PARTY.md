@@ -29,6 +29,8 @@ nowy wiersz (test settings-dialog sprawdza, że nic nie zniknęło).
   całość GPL-3.0. Żeby wydać apollona na samym MIT i LGPL, instalator musi dostać FFmpeg
   zbudowany bez `--enable-gpl` i `--enable-version3`. apollon używa tylko libavformat,
   libavcodec, libavutil i libswscale. Po zmianie paczki popraw wiersz w tabeli.
-- Instalator ma dołączyć pełne teksty licencji: także bibliotek, które przychodzą razem
-  z GTK (Pango, Cairo, HarfBuzz, GdkPixbuf, librsvg i inne).
+- Pełne teksty licencji, także bibliotek z GTK i FFmpeg, zbiera `tools/make_dist.py`
+  do `share/licenses` (spis: `PACKAGES.txt`). Pakiety MSYS2 libtheora, libvorbis, libvpx
+  i p11-kit nie zawierają tekstu swojej licencji (BSD): trzeba go dołączyć przed wydaniem.
+  Wszystkie cztery przychodzą z FFmpeg, więc znikną razem z jego zmianą na okrojony.
 - Biblioteki LGPL są linkowane dynamicznie (DLL obok programu), więc można je podmienić.

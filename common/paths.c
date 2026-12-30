@@ -3,6 +3,7 @@
 #include <glib.h>
 
 #include "platform/dirs.h"
+#include "platform/process.h"
 
 char *paths_log_dir(void)
 {
@@ -42,4 +43,21 @@ char *paths_tagger_dir(void)
     if (forced != NULL && forced[0] != '\0')
         return g_strdup(forced);
     return g_build_filename(g_get_user_data_dir(), "apollon", "tagger", NULL);
+}
+
+char *paths_program_data_dir(void)
+{
+    const char *forced = g_getenv("APOLLON_DATA_DIR");
+    if (forced != NULL && forced[0] != '\0')
+        return g_strdup(forced);
+    char *self = NULL;
+    if (platform_self_path(&self) != PLATFORM_OK)
+        return NULL;
+    char *bin = g_path_get_dirname(self);
+    char *path = g_build_filename(bin, "..", "share", "apollon", NULL);
+    char *dir = g_canonicalize_filename(path, NULL);
+    g_free(path);
+    g_free(bin);
+    g_free(self);
+    return dir;
 }

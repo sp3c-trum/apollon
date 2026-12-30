@@ -594,7 +594,26 @@ static int test_offline(fixture *f, char **args)
     CHECK(identify(f, &f->uris[0], 1, false, 1) && finished_as(f, "koniec 0 0 1 app_key"));
     CHECK(fake_http_count(f->server, "HTTP") == 0);
     CHECK(q_is(f, "SELECT count(*) FROM tag_proposals", "5")); /* poprzednie zostają */
-    CHECK(g_rename(moved, ini) == 0);
+
+    /* Klucz dołączony do programu: tylko, gdy w ustawieniach go nie ma. */
+    char *shipped = g_build_filename(f->base, "share", "keys.ini", NULL);
+    static const char other[] = "[acoustid]\napp_key=ZPaczki\n";
+    const bool written = write_bytes(shipped, other, strlen(other));
+    char *share = g_path_get_dirname(shipped);
+    g_setenv("APOLLON_DATA_DIR", share, TRUE);
+    char *from_package = keys_acoustid_app();
+    const bool restored = g_rename(moved, ini) == 0;
+    char *from_config = keys_acoustid_app();
+    g_unsetenv("APOLLON_DATA_DIR");
+    const bool order =
+        g_strcmp0(from_package, "ZPaczki") == 0 && g_strcmp0(from_config, APP_KEY) == 0;
+    g_unlink(shipped);
+    g_rmdir(share);
+    g_free(from_config);
+    g_free(from_package);
+    g_free(share);
+    g_free(shipped);
+    CHECK(written && restored && order);
 out:
     g_free(moved);
     g_free(ini);

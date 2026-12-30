@@ -16,6 +16,9 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Płynność: meson test -C build-rel --suite perf gui-frames-perf albo
   ./build-rel/tests/test_gui_frames.exe [--only albums|artists|tracks|wheel|play|trans|now|lyrics|stats];
   w działającym GUI APOLLON_FRAME_STATS=1 (statystyki klatek co 5 s w dzienniku)
+- Paczka wydania (docs/RELEASE.md): build-dist (release, b_ndebug=true), potem
+  python tools/make_dist.py --acoustid-keys <keys.ini> i
+  powershell -ExecutionPolicy Bypass -File tools/check_dist.ps1 (zrzut dist/check_dist.png obejrzyj)
 - Jeden test: meson test -C build <nazwa>
 - Formatowanie: clang-format -i <pliki>
 - GUI z katalogu build: ASAN_OPTIONS=malloc_context_size=0 ./build/client-gtk/apollon.exe
@@ -950,6 +953,11 @@ bieżącym krokiem i odhacz go po skończeniu.
   ostrzeżenie libadwaita „measure GtkRevealer” (każdy widok) — wąski układ sprawdzaj na
   samym widoku w osobnym oknie, jak test_narrow.
 - meson … apollon-update-po zapisuje po/*.po z CRLF: przed commitem zamień na LF.
+- Paczka (M10.1): wersja tylko w meson.build; pliki dołączone do programu przez
+  paths_program_data_dir (<exe>/../share/apollon, testy: APOLLON_DATA_DIR). loaders.cache musi
+  kończyć się pustą linią, inaczej GdkPixbuf po cichu gubi ostatni loader (SVG) i ikony są
+  „brakiem obrazu”. gtk_icon_theme_has_icon mówi wtedy nadal „jest” — sprawdzaj lookup.
+  Nowa ikona symboliczna: check_dist.ps1 sam bierze nazwy z kodu.
 - MIN/MAX/CLAMP z GLib liczą argument dwa razy: losowania i wywołania ze skutkami poza makrem.
 - ninja -C build bez celu nie generuje plików audio testów: dodaj meson-test-prereq albo
   użyj meson test bez --no-rebuild.
