@@ -9,6 +9,7 @@
 #include "playlist_logic.h"
 #include "playlist_picker.h"
 #include "protocol.h"
+#include "sleep_model.h"
 #include "ui_text.h"
 
 struct _ApollonTrackActions {
@@ -550,6 +551,20 @@ static void act_remove_from_queue(GSimpleAction *s, GVariant *p, gpointer user)
     a->ops.remove_from_queue(a->user, t->item_ids, t->item_count, t->queue_version);
 }
 
+static void act_stop_after(GSimpleAction *s, GVariant *p, gpointer user)
+{
+    (void)s;
+    (void)p;
+    ApollonTrackActions *a = user;
+    ApollonSleep *sleep = apollon_sleep_find(a->window);
+    if (sleep == NULL)
+        return;
+    if (apollon_sleep_get_mode(sleep) == PROTOCOL_SLEEP_END_OF_TRACK)
+        apollon_sleep_cancel(sleep);
+    else
+        apollon_sleep_request(sleep, PROTOCOL_SLEEP_END_OF_TRACK, 0);
+}
+
 static const GActionEntry entries[] = {
     {.name = "play-next", .activate = act_play_next},
     {.name = "enqueue", .activate = act_enqueue},
@@ -563,6 +578,7 @@ static const GActionEntry entries[] = {
     {.name = "show-folder", .activate = act_show_folder},
     {.name = "remove-from-playlist", .activate = act_remove},
     {.name = "remove-from-queue", .activate = act_remove_from_queue},
+    {.name = "stop-after", .activate = act_stop_after},
 };
 
 /* ===== menu =================================================================== */
@@ -630,6 +646,10 @@ static GMenu *build_menu(ApollonTrackActions *a, const track_target *t)
         append(queue, _("Dodaj do Polubionych"), "track.like");
     if (items & TRACK_MENU_UNLIKE)
         append(queue, _("Usuń z Polubionych"), "track.unlike");
+    if (items & TRACK_MENU_STOP_AFTER)
+        append(queue, _("Zatrzymaj po bieżącym"), "track.stop-after");
+    if (items & TRACK_MENU_KEEP_PLAYING)
+        append(queue, _("Nie zatrzymuj po bieżącym"), "track.stop-after");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(queue));
     g_object_unref(queue);
 
@@ -752,6 +772,19 @@ static gboolean target_liked(ApollonTrackActions *a, const track_target *t)
     return any;
 }
 
+/*
+ * Wiersz z DALEJ to ten sam utwór najwyżej z nazwy (kolejka może mieć uri kilka razy),
+ * więc grający jest tam tylko cel bez pozycji: wiersz „TERAZ”.
+ */
+static void take_sleep(ApollonTrackActions *a, track_target *t)
+{
+    ApollonSleep *sleep = apollon_sleep_find(a->window);
+    const char *playing = sleep != NULL ? apollon_sleep_get_playing(sleep) : NULL;
+    t->playing = playing != NULL && t->uris != NULL && g_strcmp0(t->uris[0], playing) == 0 &&
+                 !(t->place == TRACK_PLACE_QUEUE && t->item_count > 0);
+    t->stop_after = sleep != NULL && apollon_sleep_get_mode(sleep) == PROTOCOL_SLEEP_END_OF_TRACK;
+}
+
 gboolean apollon_track_actions_open(ApollonTrackActions *a, GtkWidget *anchor,
                                     const GdkRectangle *rect, track_target *target)
 {
@@ -765,6 +798,7 @@ gboolean apollon_track_actions_open(ApollonTrackActions *a, GtkWidget *anchor,
     a->target = target;
     resolve(a, target);
     target->liked = target_liked(a, target);
+    take_sleep(a, target);
     g_clear_object(&a->menu);
     a->menu = build_menu(a, target);
 

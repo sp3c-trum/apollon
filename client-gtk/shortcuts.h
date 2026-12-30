@@ -68,6 +68,12 @@ GtkShortcutController *gui_shortcuts_install(GtkWidget *widget, gui_shortcut_sco
 /* Klawisze do pokazania („Ctrl+→”, „Spacja”). g_free(). */
 char *gui_shortcut_label(const char *trigger);
 
+/*
+ * Fokus jest w okienku (menu, wyłącznik czasowy). Skróty okna działają w fazie
+ * capture, więc spacja i Esc muszą wtedy zostać dla okienka.
+ */
+gboolean gui_shortcuts_in_popover(GtkWidget *window);
+
 G_END_DECLS
 
 #endif

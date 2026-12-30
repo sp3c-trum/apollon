@@ -176,13 +176,42 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 - Pasek odtwarzania w trzech strefach: lewa (okładka 56 px z poświatą w akcencie, tytuł,
   „wykonawca · album”, klik → widok albumu), środek (losowo, poprzedni, play/pauza,
   następny, powtarzaj; pod spodem czas, suwak, czas całkowity), prawa (plakietka formatu,
-  głośność, przyciski „Tekst utworu” i kolejki).
+  głośność, przyciski „Miniodtwarzacz”, „Tekst utworu”, wyłącznik czasowy i kolejka).
 - Panel kolejki (M6.5) po prawej, 340 px, przełączany przyciskiem kolejki w pasku
   i Ctrl+Q (wyjście z aplikacji: Ctrl+Shift+Q); stan w gui.ini. Opis w §7.
 - Punkty przełamania (`AdwBreakpoint`): poniżej 1180 px panel kolejki jest nakładką
   nad treścią (240 + 340 + treść ≥ 600 px); poniżej 900 px panel boczny chowa się
   (przycisk w nagłówku go wysuwa); poniżej 640 px pasek ukrywa losowo/powtarzaj,
-  plakietkę, „Tekst utworu” i suwak głośności.
+  plakietkę, „Tekst utworu” i suwak głośności, a wyłącznik czasowy zmienia się w „…”
+  z pozycją „Wyłącznik czasowy…” (gdy jest ustawiony, zostaje księżyc z czasem).
+
+### Wyłącznik czasowy (bez makiety, M12.4)
+
+```
+ pasek:  … [mini] [tekst] [☾ 28 min] [kolejka]
+
+ ┌ Wyłącznik czasowy ───────────────────┐
+ │ Muzyka zatrzyma się za 28 minut      │  ← tylko ustawiony
+ │ (15) (30) (45) (60) (90) min         │
+ │ Własny czas   [ 25  −  + ]  (Ustaw)  │  5–180 min
+ │ Po tym utworze                     ✓ │
+ │ Po tym albumie                       │
+ │ Na końcu kolejki                     │
+ │ (        Anuluj wyłącznik         )  │  ← tylko ustawiony
+ └──────────────────────────────────────┘
+```
+
+Jeden przycisk (`ApollonSleepButton`) w pasku, w „Teraz odtwarzane” (za sercem, w rozmiarze
+ikony głośności) i w mini. Bez wyłącznika to zwykła ikona księżyca. Ustawiony: ikona
+w akcencie, a przy minutach obok liczba — pełne minuty w górę („28 min”), w ostatniej
+minucie sekundy („45 s”). Przy utworze, albumie i kolejce liczby nie ma; cel mówi
+podpowiedź. Zaznaczenie w okienku pochodzi z demona, wybór zamyka okienko. Gdy nic nie
+gra, opcje są nieaktywne z napisem „Najpierw włącz muzykę”. Ctrl+T otwiera okienko w obu
+oknach. Menu grającego utworu ma „Zatrzymaj po bieżącym” albo „Nie zatrzymuj po bieżącym”.
+
+Ustawienia → Odtwarzanie → „Po wyłączniku zamknij apollona” (domyślnie nie; gui.ini
+`[sleep] quit`). Bez tego, gdy żadne okno nie ma fokusu, powiadomienie „Wyłącznik zatrzymał
+muzykę” (te same warunki i kanał co przy zmianie utworu, bez okładki).
 
 ## 6. Komponenty → widżety GTK
 
@@ -560,6 +589,9 @@ róg obszaru roboczego ekranu (nad paskiem zadań). Na pasku odtwarzania przycis
 
 Od M8.5 rząd przycisków ma pięć pozycji (czego makieta nie pokazuje): losowo, poprzedni,
 play, następny, powtarzaj — przełączniki 36 px po bokach, rozmiar okna bez zmian.
+
+Od M12.4 prawy klik albo Shift+F10 otwiera menu: „Wyłącznik czasowy…” i „Zatrzymaj po
+bieżącym”. Ustawiony wyłącznik pokazuje przed sercem mały księżyc z czasem.
 
 ### Powiadomienie o zmianie utworu (M5)
 Toast systemu: tytuł, w drugiej linii „wykonawca · album” (jak podtytuł paska), okładka

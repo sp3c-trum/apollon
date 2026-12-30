@@ -237,6 +237,21 @@ static track_target *row_target(GtkWidget *row, gpointer user)
 }
 
 /* Blok do przestawienia: ciągłe zaznaczenie albo — przy nieciągłym — sam złapany wiersz. */
+/* Wiersz „TERAZ”: bez pozycji, więc menu nie ma „Usuń z kolejki”. */
+static track_target *current_target(GtkWidget *row, gpointer user)
+{
+    (void)row;
+    ApollonQueuePanel *p = user;
+    ApollonQueueItem *cur = p->queue != NULL ? apollon_queue_get_current(p->queue) : NULL;
+    if (cur == NULL)
+        return NULL;
+    track_target *t = track_target_new(TRACK_PLACE_QUEUE);
+    t->uris = g_new0(char *, 2);
+    t->uris[0] = g_strdup(apollon_queue_item_get_uri(cur));
+    t->first_uri = g_strdup(t->uris[0]);
+    return t;
+}
+
 static ApollonTrackDrag *row_content(GtkBitset *moved, guint grabbed, gpointer user)
 {
     ApollonQueuePanel *p = user;
@@ -663,6 +678,7 @@ static void apollon_queue_panel_init(ApollonQueuePanel *p)
     gtk_widget_init_template(GTK_WIDGET(p));
     /* Karta TERAZ w kolorach okładki także w panelu bocznym (DESIGN.md §2). */
     gui_theme_attach(p->current_row, TRUE);
+    context_menu_attach(p->current_row, current_target, p);
     smooth_scroll_attach(p->queue_scroller);
 
     p->selection = gtk_multi_selection_new(NULL);

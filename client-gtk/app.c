@@ -25,6 +25,7 @@
 #include "queue_fetch.h"
 #include "settings_dialog.h"
 #include "shortcuts.h"
+#include "sleep_model.h"
 #include "startup_trace.h"
 #include "theme.h"
 #include "theme_manager.h"
@@ -118,6 +119,7 @@ struct _ApollonApp {
     /* Playlisty (panel, widok Playlisty); czytane razem z biblioteką. */
     ApollonPlaylists *playlists;
     ApollonLikes *likes; /* wspólne dla obu okien */
+    ApollonSleep *sleep; /* wyłącznik czasowy, jw. */
     /* Okładki wspólne dla wszystkich widoków i bieżący utwór dla nich. */
     cover_cache *covers;
     ApollonNowPlaying *np;
@@ -260,6 +262,7 @@ static void update_now_playing(ApollonApp *self)
 {
     const gboolean active = self->state == IPC_ASYNC_CONNECTED && self->playing;
     const char *uri = active ? self->current_uri : NULL;
+    apollon_sleep_set_playing(self->sleep, active && !self->paused ? uri : NULL);
     ApollonTrackItem *t = uri != NULL ? apollon_library_find_track(self->library, uri) : NULL;
     apollon_now_playing_set(self->np, uri, active && self->paused,
                             t != NULL ? apollon_track_item_get_album_id(t) : 0,
@@ -1068,6 +1071,7 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
         self->shuffle = r->shuffle;
         self->repeat = r->repeat;
         self->status_received = TRUE;
+        apollon_sleep_set_state(self->sleep, &r->sleep);
         notify_logic_status(&self->notify, r->has_track, r->queue_index, self->current_uri,
                             r->state);
         set_playing(self, r->state);
@@ -1155,6 +1159,7 @@ static void on_ipc_state(const ipc_async_status *st, void *user)
     if (st->state != IPC_ASYNC_CONNECTED) {
         notify_logic_disconnected(&self->notify);
         self->status_received = FALSE;
+        apollon_sleep_set_state(self->sleep, NULL);
         self->playing = FALSE;
         self->play_state = PROTOCOL_STATE_STOPPED;
         /* Bez połączenia nie przyjdzie koniec skanu: karta znika, wróci z postępem. */
@@ -1188,6 +1193,31 @@ static void notify_track(ApollonApp *self)
 {
     if (self->notifier != NULL && self->has_track)
         track_notify_show(self->notifier, self->current_uri, self->duration_ms);
+}
+
+static void on_sleep_failed(ApollonSleep *sleep, const char *text, gpointer user)
+{
+    (void)sleep;
+    toast(user, text);
+}
+
+/*
+ * Wyłącznik zatrzymał muzykę: apollon się zamyka (ustawienie) albo — gdy nikt na niego
+ * nie patrzy — powiadomienie, tym samym kanałem co o utworze.
+ */
+static void sleep_fired(ApollonApp *self)
+{
+    char *path = gui_settings_path();
+    gui_settings s;
+    gui_settings_load(path, &s);
+    const gboolean quit = s.sleep_quit;
+    gui_settings_clear(&s);
+    g_free(path);
+    if (quit)
+        g_action_group_activate_action(G_ACTION_GROUP(self), "quit", NULL);
+    else if (self->notify.enabled && !any_window_active(self))
+        track_notify_sample(self->notifier, _("Wyłącznik czasowy"),
+                            _("Wyłącznik zatrzymał muzykę"));
 }
 
 static void on_ipc_event(const protocol_message *event, void *user)
@@ -1251,6 +1281,12 @@ static void on_ipc_event(const protocol_message *event, void *user)
         each_player(self, player_modes);
         if (self->mini != NULL)
             apollon_mini_window_set_modes(self->mini, self->shuffle, self->repeat);
+        break;
+    case PROTOCOL_EVENT_SLEEP_CHANGED:
+        self->state_events++;
+        apollon_sleep_set_state(self->sleep, &ev->sleep);
+        if (ev->sleep_fired)
+            sleep_fired(self);
         break;
     case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
         self->state_events++;
@@ -1731,6 +1767,9 @@ static void apollon_app_startup(GApplication *app)
     const gui_sender sender = {.send = sender_send, .user = self};
     self->likes = apollon_likes_new(apollon_library_get_db_path(self->library), &sender);
     g_signal_connect(self->likes, "error", G_CALLBACK(on_likes_error), self);
+    self->sleep = apollon_sleep_new();
+    apollon_sleep_set_sender(self->sleep, &sender);
+    g_signal_connect(self->sleep, "failed", G_CALLBACK(on_sleep_failed), self);
     apollon_likes_refresh(self->likes); /* także przy samym mini: serce grającego utworu */
     char *db_dir = g_path_get_dirname(apollon_library_get_db_path(self->library));
     char *covers_dir = g_build_filename(db_dir, "covers", NULL);
@@ -1916,6 +1955,7 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_set_weak_pointer(&self->main_win, APOLLON_WINDOW(win));
     startup_trace_mark("okno zbudowane");
     apollon_heart_set_root_likes(GTK_WIDGET(win), self->likes);
+    apollon_sleep_set_root(GTK_WIDGET(win), self->sleep);
     if (startup_trace_enabled())
         g_signal_connect(win, "realize", G_CALLBACK(trace_realize), self);
     ApollonAlbumsView *albums = apollon_window_get_albums_view(APOLLON_WINDOW(win));
@@ -1987,6 +2027,7 @@ static void show_mini(ApollonApp *self)
         g_set_weak_pointer(&self->mini, mini);
         startup_trace_mark("mini zbudowane");
         apollon_heart_set_root_likes(GTK_WIDGET(mini), self->likes);
+        apollon_sleep_set_root(GTK_WIDGET(mini), self->sleep);
         if (startup_trace_enabled())
             g_signal_connect(mini, "realize", G_CALLBACK(trace_mini_realize), self);
         connect_player(G_OBJECT(mini), self);
@@ -2077,6 +2118,9 @@ static void apollon_app_finalize(GObject *object)
     if (self->likes != NULL)
         g_signal_handlers_disconnect_by_data(self->likes, self);
     g_clear_object(&self->likes);
+    if (self->sleep != NULL)
+        g_signal_handlers_disconnect_by_data(self->sleep, self);
+    g_clear_object(&self->sleep);
     g_clear_pointer(&self->queue, queue_fetch_free);
     lyrics_fetch_free(self->lyrics);
     lyrics_offsets_free(self->lyrics_offsets);

@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Okienko wyłącznika czasowego — docs/DESIGN.md §5 (ApollonSleepPopover, sleep_button.c). -->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <template class="ApollonSleepPopover" parent="GtkPopover">
+    <style>
+      <class name="sleep-popover"/>
+    </style>
+    <property name="child">
+      <object class="GtkBox">
+        <property name="orientation">vertical</property>
+        <child>
+          <object class="GtkLabel">
+            <property name="label" translatable="yes">Wyłącznik czasowy</property>
+            <property name="xalign">0</property>
+            <property name="accessible-role">heading</property>
+            <style>
+              <class name="sleep-title"/>
+            </style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="status_label">
+            <property name="xalign">0</property>
+            <style>
+              <class name="sleep-status"/>
+            </style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="options">
+            <property name="orientation">vertical</property>
+            <style>
+              <class name="sleep-options"/>
+            </style>
+            <child>
+              <object class="GtkBox" id="preset_box">
+                <style>
+                  <class name="sleep-presets"/>
+                </style>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">min</property>
+                    <style>
+                      <class name="sleep-unit"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <style>
+                  <class name="sleep-custom"/>
+                </style>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">Własny czas</property>
+                    <property name="xalign">0</property>
+                    <property name="hexpand">True</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkSpinButton" id="minutes_spin">
+                    <property name="valign">center</property>
+                    <property name="numeric">True</property>
+                    <property name="activates-default">False</property>
+                    <property name="adjustment">
+                      <object class="GtkAdjustment">
+                        <property name="lower">5</property>
+                        <property name="upper">180</property>
+                        <property name="value">25</property>
+                        <property name="step-increment">5</property>
+                        <property name="page-increment">15</property>
+                      </object>
+                    </property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Własny czas w minutach</property>
+                    </accessibility>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkButton" id="set_button">
+                    <property name="label" translatable="yes">Ustaw</property>
+                    <property name="valign">center</property>
+                    <style>
+                      <class name="sleep-preset"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="track_button">
+                <property name="child">
+                  <object class="GtkBox">
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Po tym utworze</property>
+                        <property name="xalign">0</property>
+                        <property name="hexpand">True</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkImage">
+                        <property name="icon-name">object-select-symbolic</property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+                <accessibility>
+                  <property name="label" translatable="yes">Po tym utworze</property>
+                </accessibility>
+                <style>
+                  <class name="sleep-row"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="album_button">
+                <property name="child">
+                  <object class="GtkBox">
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Po tym albumie</property>
+                        <property name="xalign">0</property>
+                        <property name="hexpand">True</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkImage">
+                        <property name="icon-name">object-select-symbolic</property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+                <accessibility>
+                  <property name="label" translatable="yes">Po tym albumie</property>
+                </accessibility>
+                <style>
+                  <class name="sleep-row"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="queue_button">
+                <property name="child">
+                  <object class="GtkBox">
+                    <child>
+                      <object class="GtkLabel">
+                        <property name="label" translatable="yes">Na końcu kolejki</property>
+                        <property name="xalign">0</property>
+                        <property name="hexpand">True</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkImage">
+                        <property name="icon-name">object-select-symbolic</property>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+                <accessibility>
+                  <property name="label" translatable="yes">Na końcu kolejki</property>
+                </accessibility>
+                <style>
+                  <class name="sleep-row"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkButton" id="cancel_button">
+            <property name="label" translatable="yes">Anuluj wyłącznik</property>
+            <property name="visible">False</property>
+            <style>
+              <class name="pill"/>
+              <class name="secondary"/>
+              <class name="sleep-cancel"/>
+            </style>
+          </object>
+        </child>
+      </object>
+    </property>
+  </template>
+</interface>

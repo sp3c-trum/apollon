@@ -39,6 +39,7 @@
 #include "playback_controls.h"
 #include "protocol.h"
 #include "queue_panel.h"
+#include "sleep_button.h"
 
 G_BEGIN_DECLS
 
@@ -84,6 +85,9 @@ ApollonLyricsView *apollon_now_view_get_lyrics(ApollonNowView *view);
 
 /* Panel kolejki włączony (bez zapamiętania). */
 void apollon_now_view_show_queue(ApollonNowView *view, gboolean show);
+
+/* Wyłącznik czasowy obok głośności (Ctrl+T przy otwartym widoku). */
+ApollonSleepButton *apollon_now_view_get_sleep_button(ApollonNowView *view);
 
 ApollonPlaybackControls *apollon_now_view_get_controls(ApollonNowView *view);
 /* Lista kolejki (model podaje okno: apollon_queue_panel_set_queue). */

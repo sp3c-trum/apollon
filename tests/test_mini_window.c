@@ -544,6 +544,86 @@ out:
     return ok;
 }
 
+/* ---- wyłącznik czasowy (APOLLON_TEST_SLEEP=1, osobny test mini-window-sleep) ---- */
+
+static bool mini_counts(gpointer data)
+{
+    return strcmp(apollon_sleep_button_get_text(apollon_mini_window_get_sleep_button(data)),
+                  "30 min") == 0;
+}
+
+static bool mini_sleep_shown(gpointer data)
+{
+    return gtk_widget_get_visible(GTK_WIDGET(apollon_mini_window_get_sleep_button(data)));
+}
+
+static bool mini_sleep_hidden(gpointer data)
+{
+    return !mini_sleep_shown(data);
+}
+
+static bool mini_stopped(gpointer data)
+{
+    (void)data;
+    return strcmp(apollon_mini_window_get_title(apollon_app_get_mini_window(the_app)),
+                  "Nic nie gra") == 0;
+}
+
+/* Zamknięcie nie przyszło w porę: test nie może czekać na limit mesona. */
+static gboolean quit_missing(gpointer data)
+{
+    (void)data;
+    fprintf(stderr, "apollon nie zamknął się po wyłączniku\n");
+    failed = 1;
+    g_application_quit(G_APPLICATION(the_app));
+    return G_SOURCE_REMOVE;
+}
+
+/*
+ * Stan z prawdziwego demona w mini i z powrotem: ustawienie obcym klientem, pauza anuluje,
+ * menu ustawia; zadziałanie zostawia apollona, a z „Po wyłączniku zamknij apollona” kończy.
+ */
+static gboolean sleep_scenario(gpointer data)
+{
+    (void)data;
+    char *uri = NULL, *replace = NULL;
+    CHECK(spin_until(mini_connected, NULL, 20000));
+    ApollonMiniWindow *mini = apollon_app_get_mini_window(the_app);
+    CHECK(protocol_uri_from_path(audio_path, &uri) == 0);
+    replace = g_strdup_printf("{\"uris\":[\"%s\"],\"play_index\":0}", uri);
+    CHECK(command("queue_replace", replace));
+    CHECK(spin_until(mini_playing, mini, 10000));
+    CHECK(mini_sleep_hidden(mini));
+    CHECK(command("sleep_set", "{\"mode\":\"minutes\",\"minutes\":30}"));
+    CHECK(spin_until(mini_counts, mini, 5000));
+    CHECK(command("pause", NULL));
+    CHECK(spin_until(mini_sleep_hidden, mini, 5000));
+    CHECK(command("resume", NULL));
+    CHECK(spin_until(mini_playing, mini, 5000));
+    spin_for(100); /* menu widzi granie dopiero po state_changed */
+
+    CHECK(gtk_widget_activate_action(GTK_WIDGET(mini), "mini.stop-after", NULL));
+    CHECK(spin_until(mini_sleep_shown, mini, 5000));
+    CHECK(command("seek", "{\"position_ms\":4500}"));
+    CHECK(spin_until(mini_stopped, NULL, 10000));
+    CHECK(spin_until(mini_sleep_hidden, mini, 5000));
+    spin_for(300);
+    CHECK(apollon_app_get_mini_window(the_app) == mini && !daemon_done);
+
+    CHECK(gui_settings_save_sleep_quit(ini_path, true) == 0);
+    CHECK(command("queue_replace", replace));
+    CHECK(command("sleep_set", "{\"mode\":\"end_of_queue\"}"));
+    CHECK(command("seek", "{\"position_ms\":4500}"));
+    g_timeout_add(10000, quit_missing, NULL);
+
+out:
+    g_free(replace);
+    g_free(uri);
+    if (failed)
+        g_application_quit(G_APPLICATION(the_app));
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean scenario(gpointer data)
 {
     (void)data;
@@ -714,7 +794,7 @@ static void on_activate_after(GApplication *app, gpointer data)
     if (started)
         return;
     started = TRUE;
-    g_idle_add(scenario, NULL);
+    g_idle_add(g_getenv("APOLLON_TEST_SLEEP") != NULL ? sleep_scenario : scenario, NULL);
 }
 
 int main(int argc, char **argv)

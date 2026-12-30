@@ -41,6 +41,13 @@ static const gui_shortcut table[] = {
      GUI_SHORTCUT_SECTION_PLAYBACK,
      N_("Dodaj grający utwór do Polubionych albo usuń")},
 
+    {"sleep",
+     {"<Control>t"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     0,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Wyłącznik czasowy")},
+
     /* Korekta przesunięcia tekstu: tylko przy widocznym tekście z czasami (M8.2). */
     {"lyrics-shift",
      {"bracketleft"},
@@ -95,7 +102,7 @@ static const gui_shortcut table[] = {
 
     {"menu",
      {"<Shift>F10", "Menu"},
-     GUI_SHORTCUT_WINDOW,
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
      0,
      GUI_SHORTCUT_SECTION_LISTS,
      N_("Menu wybranej pozycji")},
@@ -175,6 +182,12 @@ static void check_handlers(gui_shortcut_scope scope, const gui_shortcut_handler 
         if (!found)
             g_critical("skróty: „%s” nie ma w tabeli", handlers[i].id);
     }
+}
+
+gboolean gui_shortcuts_in_popover(GtkWidget *window)
+{
+    GtkWidget *focus = gtk_root_get_focus(GTK_ROOT(window));
+    return focus != NULL && gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) != NULL;
 }
 
 GtkShortcutController *gui_shortcuts_install(GtkWidget *widget, gui_shortcut_scope scope,

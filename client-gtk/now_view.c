@@ -28,6 +28,7 @@ struct _ApollonNowView {
     ApollonNowPanel panel, saved_panel;
     gboolean syncing_toggles;
     ApollonHeartButton *heart;
+    ApollonSleepButton *sleep_button;
     GtkLabel *header_label, *title_label, *artist_label, *album_label, *year_label, *sep1_label;
     GtkWidget *artist_button, *album_button;
     GtkLabel *codec_badge, *format_badge, *channels_badge, *rg_badge;
@@ -503,6 +504,12 @@ void apollon_now_view_set_backdrop(ApollonNowView *view, GdkTexture *texture)
     apollon_backdrop_set_texture(view->backdrop, texture);
 }
 
+ApollonSleepButton *apollon_now_view_get_sleep_button(ApollonNowView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_NOW_VIEW(view), NULL);
+    return view->sleep_button;
+}
+
 ApollonPlaybackControls *apollon_now_view_get_controls(ApollonNowView *view)
 {
     g_return_val_if_fail(APOLLON_IS_NOW_VIEW(view), NULL);
@@ -652,6 +659,7 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
     g_type_ensure(APOLLON_TYPE_BACKDROP);
     g_type_ensure(APOLLON_TYPE_HEART_BUTTON);
+    g_type_ensure(APOLLON_TYPE_SLEEP_BUTTON);
     gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(widget_class, "nowview");
     gtk_widget_class_set_template_from_resource(widget_class,
@@ -669,6 +677,7 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
     BIND(header_label);
     BIND(title_label);
     BIND(heart);
+    BIND(sleep_button);
     BIND(artist_label);
     BIND(album_label);
     BIND(year_label);

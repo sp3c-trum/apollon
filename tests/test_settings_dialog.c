@@ -401,6 +401,13 @@ static void test_appearance(ctx *c)
     gui_settings_load(c->ini, &s);
     CHECK(!s.start_last && s.animations == GUI_ANIMATIONS_FULL);
 
+    CHECK(!adw_switch_row_get_active(child(c, "sleep_quit_row")));
+    adw_switch_row_set_active(child(c, "sleep_quit_row"), TRUE);
+    gui_settings_clear(&s);
+    gui_settings_load(c->ini, &s);
+    CHECK(s.sleep_quit);
+    adw_switch_row_set_active(child(c, "sleep_quit_row"), FALSE);
+
     click(tile(c, "ciemny"));
 out:
     gui_settings_clear(&s);

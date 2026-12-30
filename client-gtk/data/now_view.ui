@@ -366,6 +366,9 @@
                           <object class="ApollonHeartButton" id="heart"/>
                         </child>
                         <child>
+                          <object class="ApollonSleepButton" id="sleep_button"/>
+                        </child>
+                        <child>
                           <object class="GtkButton" id="mute_button">
                             <property name="icon-name">audio-volume-high-symbolic</property>
                             <property name="tooltip-text" translatable="yes">Wycisz</property>

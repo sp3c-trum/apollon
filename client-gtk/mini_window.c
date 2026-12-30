@@ -19,6 +19,10 @@ struct _ApollonMiniWindow {
     GtkImage *cover_image, *cover_placeholder;
     GtkLabel *title_label, *artist_label, *time_label;
     ApollonHeartButton *heart;
+    ApollonSleepButton *sleep_button;
+    GtkWidget *popover; /* menu albo okienko wyłącznika, dziecko okna */
+    guint popover_id;
+    GSimpleAction *stop_after; /* w grupie akcji okna */
     GtkWidget *prev_button, *play_button, *next_button;
     GtkToggleButton *shuffle_button, *repeat_button;
     GtkWidget *pin_button, *expand_button, *close_button;
@@ -243,12 +247,143 @@ static gboolean apollon_mini_window_close_request(GtkWindow *window)
     return GTK_WINDOW_CLASS(apollon_mini_window_parent_class)->close_request(window);
 }
 
+/* ---- menu i wyłącznik czasowy ------------------------------------------------- */
+
+static void drop_popover(ApollonMiniWindow *self)
+{
+    g_clear_handle_id(&self->popover_id, g_source_remove);
+    if (self->popover != NULL) {
+        g_signal_handlers_disconnect_by_data(self->popover, self);
+        g_clear_pointer(&self->popover, gtk_widget_unparent);
+    }
+}
+
+static gboolean drop_later(gpointer user)
+{
+    ApollonMiniWindow *self = user;
+    self->popover_id = 0;
+    drop_popover(self);
+    return G_SOURCE_REMOVE;
+}
+
+/* Akcja z menu idzie po "closed": odpięcie dopiero w idle. */
+static void on_popover_closed(ApollonMiniWindow *self)
+{
+    if (self->popover_id == 0)
+        self->popover_id = g_idle_add(drop_later, self);
+}
+
+/* `popover` nad małym oknem, w punkcie (x, y) okna; x < 0 = jego środek. */
+static void show_popover(ApollonMiniWindow *self, GtkWidget *popover, double x, double y)
+{
+    drop_popover(self);
+    GtkWidget *win = GTK_WIDGET(self);
+    if (x < 0) {
+        x = gtk_widget_get_width(win) / 2.0;
+        y = gtk_widget_get_height(win) / 2.0;
+    }
+    self->popover = popover;
+    gtk_widget_set_parent(popover, win);
+    gtk_popover_set_pointing_to(GTK_POPOVER(popover), &(GdkRectangle){(int)x, (int)y, 1, 1});
+    g_signal_connect_swapped(popover, "closed", G_CALLBACK(on_popover_closed), self);
+    gtk_popover_popup(GTK_POPOVER(popover));
+}
+
+static void open_sleep(ApollonMiniWindow *self)
+{
+    if (apollon_sleep_button_open(self->sleep_button))
+        return;
+    GtkWidget *popover = apollon_sleep_popover_new();
+    apollon_sleep_popover_set_model(APOLLON_SLEEP_POPOVER(popover),
+                                    apollon_sleep_find(GTK_WIDGET(self)));
+    show_popover(self, popover, -1, -1);
+}
+
+static void open_menu(ApollonMiniWindow *self, double x, double y)
+{
+    ApollonSleep *sleep = apollon_sleep_find(GTK_WIDGET(self));
+    const gboolean stop_after =
+        sleep != NULL && apollon_sleep_get_mode(sleep) == PROTOCOL_SLEEP_END_OF_TRACK;
+    g_simple_action_set_enabled(self->stop_after,
+                                sleep != NULL && apollon_sleep_get_playing(sleep) != NULL);
+    GMenu *menu = g_menu_new();
+    g_menu_append(menu, _("Wyłącznik czasowy…"), "mini.sleep");
+    g_menu_append(menu, stop_after ? _("Nie zatrzymuj po bieżącym") : _("Zatrzymaj po bieżącym"),
+                  "mini.stop-after");
+    GtkWidget *popover = gtk_popover_menu_new_from_model(G_MENU_MODEL(menu));
+    g_object_unref(menu);
+    gtk_popover_set_has_arrow(GTK_POPOVER(popover), FALSE);
+    gtk_widget_set_halign(popover, GTK_ALIGN_START);
+    show_popover(self, popover, x, y);
+}
+
+static gboolean open_sleep_later(gpointer user)
+{
+    ApollonMiniWindow *self = user;
+    self->popover_id = 0;
+    open_sleep(self);
+    return G_SOURCE_REMOVE;
+}
+
+/* Menu właśnie się zamyka: okienko zajmie jego miejsce w następnym obrocie pętli. */
+static void act_sleep(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    ApollonMiniWindow *self = user;
+    g_clear_handle_id(&self->popover_id, g_source_remove);
+    self->popover_id = g_idle_add(open_sleep_later, self);
+}
+
+static void act_stop_after(GSimpleAction *action, GVariant *param, gpointer user)
+{
+    (void)action;
+    (void)param;
+    ApollonSleep *sleep = apollon_sleep_find(GTK_WIDGET(user));
+    if (sleep == NULL)
+        return;
+    if (apollon_sleep_get_mode(sleep) == PROTOCOL_SLEEP_END_OF_TRACK)
+        apollon_sleep_cancel(sleep);
+    else
+        apollon_sleep_request(sleep, PROTOCOL_SLEEP_END_OF_TRACK, 0);
+}
+
+/* Faza capture i przejęcie: GtkWindowHandle otworzyłby menu systemowe okna. */
+static void on_secondary(GtkGestureClick *gesture, int n, double x, double y, gpointer user)
+{
+    (void)n;
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    open_menu(user, x, y);
+}
+
+static void install_menu(ApollonMiniWindow *self)
+{
+    static const GActionEntry entries[] = {
+        {.name = "sleep", .activate = act_sleep},
+        {.name = "stop-after", .activate = act_stop_after},
+    };
+    GSimpleActionGroup *group = g_simple_action_group_new();
+    g_action_map_add_action_entries(G_ACTION_MAP(group), entries, G_N_ELEMENTS(entries), self);
+    self->stop_after =
+        G_SIMPLE_ACTION(g_action_map_lookup_action(G_ACTION_MAP(group), "stop-after"));
+    gtk_widget_insert_action_group(GTK_WIDGET(self), "mini", G_ACTION_GROUP(group));
+    g_object_unref(group);
+    GtkGesture *click = gtk_gesture_click_new();
+    gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), GDK_BUTTON_SECONDARY);
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
+    g_signal_connect(click, "pressed", G_CALLBACK(on_secondary), self);
+    gtk_widget_add_controller(GTK_WIDGET(self), GTK_EVENT_CONTROLLER(click));
+    apollon_sleep_button_set_mode(self->sleep_button, APOLLON_SLEEP_BUTTON_ACTIVE_ONLY);
+}
+
 /* ---- skróty ----------------------------------------------------------------- */
 
 static gboolean shortcut_play_pause(GtkWidget *widget, GVariant *args, gpointer user)
 {
     (void)args;
     (void)user;
+    if (gui_shortcuts_in_popover(widget))
+        return FALSE; /* spacja wybiera pozycję okienka */
     apollon_playback_controls_play_pause(APOLLON_MINI_WINDOW(widget)->controls);
     return TRUE;
 }
@@ -293,12 +428,29 @@ static gboolean shortcut_like(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE;
 }
 
+static gboolean shortcut_sleep(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    open_sleep(APOLLON_MINI_WINDOW(widget));
+    return TRUE;
+}
+
+static gboolean shortcut_menu(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    open_menu(APOLLON_MINI_WINDOW(widget), -1, -1);
+    return TRUE;
+}
+
 /* Jak w głównym oknie: capture, więc spacja nie wciska przycisku z fokusem. */
 static void install_shortcuts(ApollonMiniWindow *self)
 {
     static const gui_shortcut_handler handlers[] = {
         {"play-pause", shortcut_play_pause}, {"next", shortcut_next},     {"prev", shortcut_prev},
         {"shuffle", shortcut_shuffle},       {"repeat", shortcut_repeat}, {"like", shortcut_like},
+        {"sleep", shortcut_sleep},           {"menu", shortcut_menu},
     };
     gui_shortcuts_install(GTK_WIDGET(self), GUI_SHORTCUT_MINI, GTK_PHASE_CAPTURE, handlers,
                           G_N_ELEMENTS(handlers), NULL);
@@ -431,6 +583,16 @@ void apollon_mini_window_set_main_visible(ApollonMiniWindow *win, gboolean visib
                                    text, -1);
 }
 
+ApollonSleepButton *apollon_mini_window_get_sleep_button(ApollonMiniWindow *win)
+{
+    return win->sleep_button;
+}
+
+GtkPopover *apollon_mini_window_get_popover(ApollonMiniWindow *win)
+{
+    return win->popover != NULL ? GTK_POPOVER(win->popover) : NULL;
+}
+
 ApollonHeartButton *apollon_mini_window_get_heart(ApollonMiniWindow *win)
 {
     g_return_val_if_fail(APOLLON_IS_MINI_WINDOW(win), NULL);
@@ -509,6 +671,7 @@ guint apollon_mini_window_get_detail_reads(ApollonMiniWindow *win)
 static void apollon_mini_window_dispose(GObject *object)
 {
     ApollonMiniWindow *self = APOLLON_MINI_WINDOW(object);
+    drop_popover(self);
     cancel_detail(self);
     if (self->cover_request != 0 && self->covers != NULL)
         cover_cache_cancel(self->covers, self->cover_request);
@@ -561,6 +724,7 @@ static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
                      G_TYPE_NONE, 1, G_TYPE_INT);
 
     g_type_ensure(APOLLON_TYPE_HEART_BUTTON);
+    g_type_ensure(APOLLON_TYPE_SLEEP_BUTTON);
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/mini_window.ui");
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, glow_overlay);
@@ -570,6 +734,7 @@ static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, cover_placeholder);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, title_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, heart);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, sleep_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, artist_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, time_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, prev_button);
@@ -613,6 +778,7 @@ static void apollon_mini_window_init(ApollonMiniWindow *self)
     g_signal_connect(self->pin_button, "toggled", G_CALLBACK(on_pin_toggled), self);
     g_signal_connect(self->close_button, "clicked", G_CALLBACK(on_close_clicked), self);
     g_signal_connect(self, "map", G_CALLBACK(on_map), NULL);
+    install_menu(self);
     install_shortcuts(self);
     /* Czarny margines CSD na Windowsie z GL (platform/window.h). */
     platform_window_hide_csd_margin(GTK_WINDOW(self));

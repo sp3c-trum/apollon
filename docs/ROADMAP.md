@@ -118,7 +118,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 1. Polubione utwory: tabela `likes`, polecenia `like_add` / `like_remove`, serce przy utworach i w sterowaniu, Ctrl+L, playlista „Polubione”.
 - [x] 2. Obserwowanie folderów z muzyką: nowe, zmienione i usunięte pliki trafiają do biblioteki bez ręcznego skanu. Do tego rozpoznawanie przeniesionych plików: plik zniknął z jednej ścieżki i pojawił się w innej (w tym samym skanie albo oknie obserwowania) z tym samym rozmiarem i tagami/odciskiem → aktualizacja URI w `likes`, `playlist_items` i `queue_items` i `plays` zamiast niedostępnej pozycji.
 - [x] 3. Strona startowa: „Wróć do”, ostatnio dodane, tydzień, dawno niesłuchane i polubione; ustawienie „Widok startowy”.
-- [ ] 4. Wyłącznik czasowy i „Zatrzymaj po bieżącym”.
+- [x] 4. Wyłącznik czasowy i „Zatrzymaj po bieżącym”: `sleep_set` / `sleep_cancel` w demonie, `apollonctl sleep`, księżyc w pasku, „Teraz odtwarzane” i mini, Ctrl+T, ustawienie „Po wyłączniku zamknij apollona”.
 - [ ] 5. Pasek zadań Windows.
 - [ ] 6. Skróty klawiszowe.
 - [ ] 7. Rozpoznawanie i tagowanie plików bez tagów.

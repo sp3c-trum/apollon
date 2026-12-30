@@ -88,6 +88,19 @@ static void test_items(void)
     t->place = TRACK_PLACE_ALBUM_VIEW;
     CHECK(track_menu_items(t) == (BASE | TRACK_MENU_GO_ARTIST | TRACK_MENU_SHOW_FOLDER));
     track_target_free(t);
+    /* Grający utwór: „Zatrzymaj po bieżącym” albo jego cofnięcie; nie przy kilku i nie album. */
+    t = tracks(TRACK_PLACE_TRACKS, 1, 0, 0);
+    t->stop_after = true;
+    CHECK(track_menu_items(t) == (BASE | TRACK_MENU_SHOW_FOLDER));
+    t->playing = true;
+    CHECK(track_menu_items(t) == (BASE | TRACK_MENU_SHOW_FOLDER | TRACK_MENU_KEEP_PLAYING));
+    t->stop_after = false;
+    CHECK(track_menu_items(t) == (BASE | TRACK_MENU_SHOW_FOLDER | TRACK_MENU_STOP_AFTER));
+    track_target_free(t);
+    t = tracks(TRACK_PLACE_TRACKS, 2, 0, 0);
+    t->playing = true;
+    CHECK(track_menu_items(t) == BASE);
+    track_target_free(t);
     /* Pusty cel: nic. */
     t = tracks(TRACK_PLACE_TRACKS, 0, 0, 0);
     CHECK(track_menu_items(t) == 0);

@@ -824,6 +824,19 @@ bieżącym krokiem i odhacz go po skończeniu.
   widżetu), track_lines.c (wiersz utworu z sercem i „…”), ApollonCardRow z set_grid (kafelki
   w kilku rzędach). Nowe okno zaczyna od „home”: test, który potrzebuje siatki, sam ustawia
   widok „albums”.
+- Wyłącznik czasowy (M12.4): stan w wątku kontrolera (sleep_* w controller.c), zegar
+  z controller_config.clock tylko do niego. Jedna reguła anulowania: publish() widzi stan inny
+  niż „gra” → wyłącznik znika (stąd pauza, stop, koniec kolejki). Pauza po zadziałaniu jest
+  „parked”, więc nie trzyma demona. Zatrzymanie na granicy to player_set_hold: wątek audio nie
+  czyta bufora poza granicę, choć następny jest już przygotowany; potem kontroler robi pauzę
+  i player_skip_to_next. player_set_fade mnoży obok głośności i ReplayGain. Testy:
+  controller-sleep (ten sam program z --sleep), gapless.
+- ApollonSleep (sleep_model.c): jeden na GUI, widżety biorą go z okna (apollon_sleep_set_root,
+  jak serca); „changed” przychodzi też przy zmianie napisu odliczania (jeden zegar w modelu).
+  Okienko przycisku jest w CSS jego potomkiem — reguły przycisku pisz z „>”
+  (sleepbutton > menubutton > button). Skróty okna działają w capture, więc przy fokusie
+  w popoverze spacja i Esc muszą zostać dla niego (gui_shortcuts_in_popover).
+  Podgląd: APOLLON_TEST_SLEEP_PNG=<katalog> ./build-rel/tests/test_sleep_button.exe.
 - „Dodano N do Polubionych” liczy `added` z odpowiedzi demona (gui_send.c), nie długość listy.
 - gtk_accessible_announce na Windowsie PADA (GTK 4.18: GtkTestATContext nie ma tej funkcji,
   skok pod NULL) na widżecie z ustawioną rolą. W lyrics_view działa tylko dlatego, że
@@ -843,5 +856,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Testy: w trakcie i na końcu zadania tylko te, które dotyczą zmienionego miejsca
   (meson test -C build <nazwy>). Pełny zestaw i pomiary czasu wyłącznie na polecenie
   użytkownika; w podsumowaniu napisz, czego nie uruchamiano.
+- Na końcu każdego kroku (gałąź mX.Y) sam przebuduj build-rel (meson compile -C build-rel).
+  Najpierw sprawdź, czy apollon.exe albo apollond.exe nie działa: program użytkownika zostaw,
+  tylko powiedz, że blokuje przebudowę.
 - Pokaż komendę i wynik meson test.
 - Wypisz, co trzeba sprawdzić ręcznie (słuchem albo w oknie GUI).

@@ -8,6 +8,7 @@
  *   [view]    current — nazwa ostatniego widoku ("albums", ...),
  *             start — "last": start na ostatnim widoku (brak = „Start”; M12.3)
  *   [home]    playlists — ostatnio otwierane playlisty (home_visits_format)
+ *   [sleep]   quit — po wyłączniku czasowym zamknij apollona (M12.4)
  *   [albums]  sort — sortowanie siatki albumów ("artist", "title", "year", "added")
  *   [artists] sort — sortowanie wykonawców ("name", "plays", "albums")
  *   [tracks]  sort — kolumna tabeli Utwory ("title", "artist", ...), descending
@@ -23,7 +24,7 @@
  *
  * Okna i ustawienia piszą ten sam plik: każde zmienia tylko swoje pola
  * (gui_settings_save_main, _save_mini, _save_appearance, _save_notifications,
- * _save_start),
+ * _save_start, _save_sleep_quit),
  * resztę bierze z pliku.
  *
  * Brak pliku, uszkodzony plik albo brakujący klucz = wartość „brak”
@@ -50,6 +51,7 @@ typedef struct {
     char *view;         /* NULL = brak */
     bool start_last;    /* [view] start; brak = „Start” */
     char *home_visits;  /* NULL = brak */
+    bool sleep_quit;    /* [sleep] quit; brak = nie */
     char *albums_sort;  /* NULL = brak */
     char *artists_sort; /* NULL = brak */
     char *tracks_sort;  /* NULL = brak */
@@ -101,6 +103,8 @@ int gui_settings_save_notifications(const char *path, bool enabled);
 
 /* [view] start („Widok startowy” w ustawieniach), reszta z pliku. 0 = OK. */
 int gui_settings_save_start(const char *path, bool last);
+/* Ustawienia: tylko [sleep] quit. */
+int gui_settings_save_sleep_quit(const char *path, bool quit);
 
 void gui_settings_clear(gui_settings *s); /* NULL dozwolony */
 

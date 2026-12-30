@@ -1322,6 +1322,161 @@ button.heart:disabled {
   opacity: 0.4;
 }
 
+/* ---- Wyłącznik czasowy (M12.4; DESIGN.md §5, sleep_button.c) ----
+ * Selektory z „>”: okienko jest potomkiem przycisku i nie może brać jego reguł. */
+sleepbutton > menubutton > button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+sleepbutton > menubutton > button:hover,
+sleepbutton > menubutton > button:checked {
+  background-color: var(--raised);
+  color: var(--text);
+}
+
+sleepbutton.active > menubutton > button,
+sleepbutton.active > menubutton > button:hover {
+  color: var(--accent);
+}
+
+sleepbutton > menubutton > button image {
+  -gtk-icon-size: 22px;
+}
+
+/* Obok ikony tylko przy odliczaniu. */
+sleepbutton.counting > menubutton > button {
+  padding: 0 12px;
+}
+
+sleepbutton > menubutton > button label {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-feature-settings: "tnum";
+}
+
+.player-bar sleepbutton > menubutton > button image {
+  -gtk-icon-size: 16px;
+}
+
+.mini-body sleepbutton > menubutton > button {
+  min-width: 28px;
+  min-height: 36px;
+}
+
+.mini-body sleepbutton > menubutton > button image {
+  -gtk-icon-size: 16px;
+}
+
+.mini-body sleepbutton.counting > menubutton > button {
+  padding: 0 8px;
+}
+
+.sleep-popover > contents {
+  padding: 16px;
+}
+
+.sleep-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.sleep-status {
+  margin-top: 4px;
+  font-size: 13px;
+  font-feature-settings: "tnum";
+  color: var(--text-2);
+}
+
+.sleep-options > * + * {
+  margin-top: 4px;
+}
+
+.sleep-presets {
+  margin-top: 12px;
+}
+
+.sleep-presets > * + * {
+  margin-left: 6px;
+}
+
+.sleep-unit {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+button.sleep-preset {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: none;
+  background-color: var(--control);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+button.sleep-preset:hover {
+  color: var(--text-strong);
+}
+
+button.sleep-preset:checked {
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.sleep-options > .sleep-custom {
+  margin-top: 12px;
+  margin-bottom: 8px;
+  border-spacing: 8px;
+}
+
+.sleep-custom > label {
+  font-size: 14px;
+  color: var(--text);
+}
+
+button.sleep-row {
+  min-height: 24px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+button.sleep-row:hover {
+  background-color: var(--control);
+}
+
+button.sleep-row image {
+  -gtk-icon-size: 16px;
+  opacity: 0;
+}
+
+button.sleep-row:checked,
+button.sleep-row:checked image {
+  color: var(--accent);
+  opacity: 1;
+}
+
+/* Tło jak przyciski minut: raised zlewa się tu z okienkiem. */
+button.pill.secondary.sleep-cancel {
+  margin-top: 12px;
+  background-color: var(--control);
+}
+
 /* W wierszu jak „…”, a polubione widać zawsze. Krycie: kolumny się nie przesuwają. */
 button.heart.row-heart {
   min-width: 28px;

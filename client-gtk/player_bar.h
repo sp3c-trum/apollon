@@ -35,6 +35,7 @@
 #include "library_model.h"
 #include "playback_controls.h"
 #include "protocol.h"
+#include "sleep_button.h"
 
 G_BEGIN_DECLS
 
@@ -76,6 +77,9 @@ gboolean apollon_player_bar_focus_cover(ApollonPlayerBar *bar);
 
 /* Serce grającego utworu (Ctrl+L w oknie). */
 ApollonHeartButton *apollon_player_bar_get_heart(ApollonPlayerBar *bar);
+
+/* Wyłącznik czasowy (Ctrl+T w oknie). */
+ApollonSleepButton *apollon_player_bar_get_sleep_button(ApollonPlayerBar *bar);
 
 /* Sterowanie paska (bez własności). */
 ApollonPlaybackControls *apollon_player_bar_get_controls(ApollonPlayerBar *bar);

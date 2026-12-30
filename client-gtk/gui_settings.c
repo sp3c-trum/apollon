@@ -11,6 +11,7 @@
 #define GROUP_WINDOW "window"
 #define GROUP_VIEW "view"
 #define GROUP_HOME "home"
+#define GROUP_SLEEP "sleep"
 #define GROUP_ALBUMS "albums"
 #define GROUP_ARTISTS "artists"
 #define GROUP_TRACKS "tracks"
@@ -86,6 +87,7 @@ void gui_settings_load(const char *path, gui_settings *out)
         out->start_last = g_strcmp0(start, "last") == 0;
         g_free(start);
         out->home_visits = get_name(kf, GROUP_HOME, "playlists");
+        out->sleep_quit = g_key_file_get_boolean(kf, GROUP_SLEEP, "quit", NULL);
         out->albums_sort = get_name(kf, GROUP_ALBUMS, "sort");
         out->artists_sort = get_name(kf, GROUP_ARTISTS, "sort");
         out->tracks_sort = get_name(kf, GROUP_TRACKS, "sort");
@@ -154,6 +156,8 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_string(kf, GROUP_VIEW, "current", s->view);
     if (s->start_last)
         g_key_file_set_string(kf, GROUP_VIEW, "start", "last");
+    if (s->sleep_quit)
+        g_key_file_set_boolean(kf, GROUP_SLEEP, "quit", TRUE);
     if (s->home_visits != NULL)
         g_key_file_set_string(kf, GROUP_HOME, "playlists", s->home_visits);
     if (s->albums_sort != NULL)
@@ -229,6 +233,7 @@ int gui_settings_save_main(const char *path, const gui_settings *s)
     merged.theme = old.theme;                           /* jw. (napis należy do `old`) */
     merged.animations = old.animations;
     merged.start_last = old.start_last; /* jw. */
+    merged.sleep_quit = old.sleep_quit; /* jw. */
     const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&old);
     return rc;
@@ -279,6 +284,16 @@ int gui_settings_save_start(const char *path, bool last)
     gui_settings merged;
     gui_settings_load(path, &merged);
     merged.start_last = last;
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
+    return rc;
+}
+
+int gui_settings_save_sleep_quit(const char *path, bool quit)
+{
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    merged.sleep_quit = quit;
     const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&merged);
     return rc;

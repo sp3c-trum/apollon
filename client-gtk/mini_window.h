@@ -26,6 +26,7 @@
 #include "cover_cache.h"
 #include "heart_button.h"
 #include "protocol.h"
+#include "sleep_button.h"
 
 G_BEGIN_DECLS
 
@@ -58,6 +59,8 @@ void apollon_mini_window_save_settings(ApollonMiniWindow *win);
 
 /* Do testów. */
 ApollonHeartButton *apollon_mini_window_get_heart(ApollonMiniWindow *win);
+ApollonSleepButton *apollon_mini_window_get_sleep_button(ApollonMiniWindow *win);
+GtkPopover *apollon_mini_window_get_popover(ApollonMiniWindow *win); /* otwarte menu albo NULL */
 GtkWidget *apollon_mini_window_get_play_button(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_prev_button(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_next_button(ApollonMiniWindow *win);

@@ -594,6 +594,14 @@ test_stats_logic = executable(
 )
 test('stats-logic', test_stats_logic, depends: po_targets[0])
 
+# Wyłącznik czasowy bez GTK: odliczanie i napisy z pl.mo.
+test_sleep_logic = executable(
+  'test_sleep_logic',
+  'test_sleep_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('sleep-logic', test_sleep_logic, depends: po_targets[0])
+
 # „Start” (M12.3) bez okna: sekcje z bazy przy podanym dniu (granice 90 dni
 # i 10 odsłuchań), powitanie, pamięć playlist i kolejność „Wróć do”.
 test_home_query = executable(
@@ -861,6 +869,15 @@ test_likes_view = executable(
 test('likes-view', test_likes_view, env: gui_test_env, timeout: 180, is_parallel: false,
   depends: po_targets[0])
 
+# Wyłącznik czasowy (M12.4): okienko, odliczanie, wąski pasek, mini i menu utworu.
+test_sleep_button = executable(
+  'test_sleep_button',
+  'test_sleep_button.c',
+  dependencies: [apollon_gui_core_dep, platform_dep],
+)
+test('sleep-button', test_sleep_button, env: gui_test_env, timeout: 120, is_parallel: false,
+  depends: po_targets[0])
+
 # Panel kolejki (M6.5): przełączanie, szerokość, edycja z queue_version, Wyczyść + Cofnij.
 test_queue_panel = executable(
   'test_queue_panel',
@@ -956,6 +973,14 @@ if have_flac_files
   mini_env.set('APOLLON_TEST_AUDIO', sine_long_flac.full_path())
   mini_env.set('APOLLON_TEST_TAGGED', lrclib_flac.full_path())
   test('mini-window', test_mini_window, env: mini_env, timeout: 120, is_parallel: false,
+    depends: [po_targets[0], apollond, sine_long_flac, lrclib_flac])
+  # Wyłącznik czasowy w całej aplikacji (M12.4), z zamknięciem po zadziałaniu.
+  mini_sleep_env = environment(gui_test_env)
+  mini_sleep_env.set('APOLLON_TEST_APOLLOND', apollond.full_path())
+  mini_sleep_env.set('APOLLON_TEST_AUDIO', sine_long_flac.full_path())
+  mini_sleep_env.set('APOLLON_TEST_TAGGED', lrclib_flac.full_path())
+  mini_sleep_env.set('APOLLON_TEST_SLEEP', '1')
+  test('mini-window-sleep', test_mini_window, env: mini_sleep_env, timeout: 60, is_parallel: false,
     depends: [po_targets[0], apollond, sine_long_flac, lrclib_flac])
 else
   test('mini-window', test_mini_window, args: ['--skip'])

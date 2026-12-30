@@ -170,6 +170,7 @@ apollonctl seek +30                   # przewiń o 30 s
 apollonctl volume 40
 apollonctl shuffle on                 # odtwarzanie losowe
 apollonctl repeat one                 # powtarzaj: off, all albo one
+apollonctl sleep 30                   # zatrzymaj za 30 min; też track, album, queue, off
 apollonctl stats month                # statystyki: week, month, year albo all
 apollonctl status
 apollonctl watch                      # zdarzenia demona na żywo
@@ -200,8 +201,8 @@ powiadomienia, playlisty z własnymi okładkami oraz importem i eksportem M3U,
 przestawialna kolejka z pamięcią po restarcie, globalne wyszukiwanie, motywy
 z kolorami z okładki, okno ustawień, teksty utworów, ReplayGain, tryby losowo
 i powtarzaj. Z **M11** gotowe są statystyki, mapa nawyków i odkrycia, z **M12**
-polubione utwory, obserwowanie folderów i strona startowa. Dalej: reszta M12
-(wyłącznik czasowy, wersja angielska), serwer Subsonic (M9), instalator (M10).
+polubione utwory, obserwowanie folderów, strona startowa i wyłącznik czasowy.
+Dalej: reszta M12 (pasek zadań, wersja angielska), serwer Subsonic (M9), instalator (M10).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
 raport cyklu M6: [docs/M6 cycle.md](docs/M6%20cycle.md).

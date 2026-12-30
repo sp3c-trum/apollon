@@ -1618,7 +1618,7 @@ static gboolean dialog_open(ApollonWindow *win)
  */
 static gboolean keys_taken(ApollonWindow *win)
 {
-    if (dialog_open(win))
+    if (dialog_open(win) || gui_shortcuts_in_popover(GTK_WIDGET(win)))
         return TRUE;
     for (GtkWidget *w = gtk_root_get_focus(GTK_ROOT(win)); w != NULL;
          w = gtk_widget_get_parent(w)) {
@@ -1696,6 +1696,22 @@ static gboolean shortcut_like(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE;
 }
 
+/* Bez grającego albo wstrzymanego utworu przycisku nie ma, więc zostaje napis dlaczego. */
+static gboolean shortcut_sleep(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (dialog_open(win))
+        return FALSE;
+    ApollonSleepButton *button = win->now_open
+                                     ? apollon_now_view_get_sleep_button(win->now_view)
+                                     : apollon_player_bar_get_sleep_button(win->player_bar);
+    if (!apollon_sleep_button_open(button))
+        apollon_window_toast(win, _("Najpierw włącz muzykę"));
+    return TRUE;
+}
+
 static gboolean shortcut_find(GtkWidget *widget, GVariant *args, gpointer user)
 {
     (void)args;
@@ -1728,7 +1744,7 @@ static gboolean shortcut_escape(GtkWidget *widget, GVariant *args, gpointer user
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
-    if (dialog_open(win))
+    if (dialog_open(win) || gui_shortcuts_in_popover(GTK_WIDGET(win)))
         return FALSE;
     if (!win->now_open)
         return search_escape(win);
@@ -1773,6 +1789,7 @@ static void install_shortcuts(ApollonWindow *win)
         {"shuffle", shortcut_shuffle},
         {"repeat", shortcut_repeat},
         {"like", shortcut_like},
+        {"sleep", shortcut_sleep},
         {"lyrics-shift", shortcut_lyrics_shift},
         {"find", shortcut_find},
         {"escape", shortcut_escape},

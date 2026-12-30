@@ -8,10 +8,10 @@
  * się na oknie jako handler context_menu i grupa akcji "track":
  * track.play-next, track.enqueue, track.add-to-playlist (int64 id),
  * track.new-playlist, track.all-playlists, track.like, track.unlike, track.go-album,
- * track.go-artist, track.show-folder, track.remove-from-playlist, track.remove-from-queue. Akcje
- * działają na kopii celu z chwili otwarcia menu (recykling wiersza jej nie rusza). Menu (GMenu)
- * budowane od nowa przy każdym otwarciu; GtkPopoverMenu jest dzieckiem okna (wiersz-kotwica może
- * zniknąć przy przewijaniu), odpinany po zamknięciu.
+ * track.go-artist, track.show-folder, track.remove-from-playlist, track.remove-from-queue,
+ * track.stop-after. Akcje działają na kopii celu z chwili otwarcia menu (recykling wiersza jej nie
+ * rusza). Menu (GMenu) budowane od nowa przy każdym otwarciu; GtkPopoverMenu jest dzieckiem okna
+ * (wiersz-kotwica może zniknąć przy przewijaniu), odpinany po zamknięciu.
  *
  * Polecenia idą przez gui_sender (gui_send_uris: długie listy w częściach),
  * po odpowiedzi toast z liczebnikiem. Przed playlist_add czyta pozycje

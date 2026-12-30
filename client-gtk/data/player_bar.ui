@@ -330,6 +330,10 @@
                         </style>
                       </object>
                     </child>
+                    <!-- Wyłącznik czasowy (Ctrl+T); w wąskim oknie „…”. -->
+                    <child>
+                      <object class="ApollonSleepButton" id="sleep_button"/>
+                    </child>
                     <!-- Panel kolejki okna. -->
                     <child>
                       <object class="GtkToggleButton" id="queue_button">

@@ -261,6 +261,17 @@
           </object>
         </child>
         <child>
+          <object class="AdwPreferencesGroup">
+            <property name="title" translatable="yes">Wyłącznik czasowy</property>
+            <child>
+              <object class="AdwSwitchRow" id="sleep_quit_row">
+                <property name="title" translatable="yes">Po wyłączniku zamknij apollona</property>
+                <property name="subtitle" translatable="yes">Gdy wyłącznik zatrzyma muzykę, apollon się zakończy.</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
           <object class="AdwPreferencesGroup" id="lyrics_group">
             <property name="title" translatable="yes">Teksty</property>
             <child>
