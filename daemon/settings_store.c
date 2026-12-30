@@ -44,6 +44,8 @@ static char *value_text(protocol_setting key, const protocol_settings *s)
         return g_strdup(s->lyrics_online ? "true" : "false");
     case PROTOCOL_SETTING_LYRICS_SAVE_LRC:
         return g_strdup(s->lyrics_save_lrc ? "true" : "false");
+    case PROTOCOL_SETTING_TAGGER_WRITE_FILES:
+        return g_strdup(s->tagger_write_files ? "true" : "false");
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         return g_strdup(s->output_device != NULL ? s->output_device : "");
     case PROTOCOL_SETTING_REPLAYGAIN:
@@ -95,6 +97,11 @@ static bool apply_text(protocol_setting key, const char *text, protocol_settings
         if (strcmp(text, "true") != 0 && strcmp(text, "false") != 0)
             return false;
         next.lyrics_save_lrc = text[0] == 't';
+        break;
+    case PROTOCOL_SETTING_TAGGER_WRITE_FILES:
+        if (strcmp(text, "true") != 0 && strcmp(text, "false") != 0)
+            return false;
+        next.tagger_write_files = text[0] == 't';
         break;
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         next.output_device = text[0] != '\0' ? text : NULL;

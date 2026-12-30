@@ -591,6 +591,7 @@ static void fill_track(db_track *t, const batch_item *b, const char *uri)
     t->rg_album_peak = in->rg_album_peak;
     t->tags_version = TAGS_VERSION;
     t->untagged = in->untagged;
+    t->guessed = in->guessed;
 }
 
 /* Zapisane przeniesienia: do kolejki w pamięci i do klientów. */
@@ -865,8 +866,9 @@ static bool same_name(const char *a, const char *b)
  */
 static bool same_track(scan_run *r, const known_file *k, const found_file *file, const tags_info *t)
 {
-    const unsigned guessed =
-        t->guessed & (TAGS_GUESSED_TITLE | TAGS_GUESSED_ARTIST | TAGS_GUESSED_ALBUM);
+    const unsigned names = TAGS_GUESSED_TITLE | TAGS_GUESSED_ARTIST | TAGS_GUESSED_ALBUM;
+    /* Bez tagów w bazie mogą stać nazwy z rozpoznania, których w pliku nie ma. */
+    const unsigned guessed = t->untagged ? names : t->guessed & names;
     if ((guessed != 0 || t->title == NULL) && k->mtime_us != file->mtime_us)
         return false;
     db_track_info info;

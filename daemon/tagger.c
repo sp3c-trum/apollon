@@ -22,6 +22,7 @@
 #include "platform/file.h"
 #include "tagger_logic.h"
 #include "tags_internal.h"
+#include "tagwriter.h"
 #include "version.h"
 
 #define ACOUSTID_URL "https://api.acoustid.org"
@@ -67,6 +68,7 @@ struct tagger {
 
     http_client *http;
     GThread *thread;
+    tagwriter *writer; /* zapis przyjętych propozycji */
     /* Tylko wątek roboczy. */
     gint64 next_us[SERVICE_COUNT];
     int failures;
@@ -119,7 +121,7 @@ typedef struct {
     tagger *t;
     bool offline;
     halt halt;
-    int64_t identified, unrecognized, skipped;
+    int64_t identified, unrecognized, skipped, cloud;
 } run;
 
 /* Szczegóły wydania pobrane raz dla całej grupy. */
@@ -358,25 +360,6 @@ static step ask_detail(run *r, const char *release, mm_release_detail **detail)
     return STEP_OK;
 }
 
-/* Zapis przez plik tymczasowy: przerwany nie zostawia uciętego obrazu. */
-static bool write_cover(const tagger *t, const char *path, const char *data, size_t len)
-{
-    char *tmp = g_strconcat(path, ".tmp", NULL);
-    bool ok = g_mkdir_with_parents(t->dir, 0700) == 0;
-    FILE *f = ok ? g_fopen(tmp, "wb") : NULL;
-    ok = f != NULL && fwrite(data, 1, len, f) == len;
-    if (f != NULL && fclose(f) != 0)
-        ok = false;
-    if (ok)
-        ok = g_rename(tmp, path) == 0;
-    if (!ok) {
-        logfile_write(LOGFILE_WARNING, "rozpoznawanie: nie da się zapisać okładki %s", path);
-        g_remove(tmp);
-    }
-    g_free(tmp);
-    return ok;
-}
-
 /* Okładka z dysku albo z Cover Art Archive. Jej brak nie jest błędem. */
 static step ask_cover(run *r, const char *release, release_data *data)
 {
@@ -408,7 +391,7 @@ static step ask_cover(run *r, const char *release, release_data *data)
             int width = 0, height = 0;
             if (covers_image_size((const uint8_t *)reply.body, reply.body_len, &width, &height) ==
                     COVERS_OK &&
-                write_cover(t, path, reply.body, reply.body_len)) {
+                tagwriter_save_original(t->dir, path, reply.body, reply.body_len)) {
                 data->cover = g_steal_pointer(&reply.body);
                 data->cover_len = reply.body_len;
                 data->cover_file = g_steal_pointer(&name);
@@ -425,10 +408,15 @@ out:
 
 /* ---- jeden plik ------------------------------------------------------------ */
 
-/* Czy plik wolno rozpoznawać: istnieje i nadal nie ma tagów. */
-static outcome check_file(item *it)
+/* Czy plik wolno rozpoznawać: jest na dysku i nadal nie ma tagów. */
+static outcome check_file(run *r, item *it)
 {
     bool untagged = false;
+    /* Przed jakimkolwiek odczytem: odcisk pobrałby z chmury cały plik. */
+    if (platform_file_cloud_only(it->file->path)) {
+        r->cloud++;
+        return FILE_SKIP;
+    }
     if (platform_file_stat(it->file->path, &it->stamp) != PLATFORM_OK)
         return FILE_SKIP;
     if (tags_read_retag(it->file->path, NULL, &untagged) != TAGS_OK)
@@ -438,7 +426,7 @@ static outcome check_file(item *it)
 
 static step identify_file(run *r, item *it, bool numbered)
 {
-    it->state = check_file(it);
+    it->state = check_file(r, it);
     if (it->state == FILE_NAME && r->offline) {
         /* Bez odcisku o uszkodzonym pliku mówi dopiero dekoder. */
         decoder *d = NULL;
@@ -495,22 +483,6 @@ static release_data *get_release(run *r, GHashTable *cache, const char *mbid)
     return s == STEP_HALT ? NULL : data;
 }
 
-/* Miniatury i wiersz okładki. Pod covers_lock i w transakcji. */
-static int64_t put_cover(tagger *t, const release_data *data)
-{
-    if (data == NULL || data->cover == NULL)
-        return 0;
-    covers_info info = {0};
-    char hash[COVERS_HASH_LEN + 1];
-    const uint8_t *bytes = (const uint8_t *)data->cover;
-    covers_hash(bytes, data->cover_len, hash);
-    int64_t id = 0;
-    if (covers_prepare(bytes, data->cover_len, hash, t->covers_dir, &info) != COVERS_OK ||
-        db_cover_put(t->d, info.hash, info.mime, info.width, info.height, &id) != DB_OK)
-        return 0;
-    return id;
-}
-
 /* Zapisuje wynik jednego pliku. Pod db_lock, w transakcji grupy. */
 static int put_item(run *r, const item *it, const mm_release *release, const release_data *data,
                     unsigned same_release, bool numbered)
@@ -537,7 +509,9 @@ static int put_item(run *r, const item *it, const mm_release *release, const rel
             p.tags.album = release->title;
             p.tags.album_artist = release->artist;
             p.tags.year = mm_year(release->date);
-            p.cover_id = put_cover(t, data);
+            p.cover_id = data != NULL ? tagwriter_put_cover(t->d, t->covers_dir, data->cover,
+                                                            data->cover_len)
+                                      : 0;
             p.cover_file = p.cover_id > 0 ? data->cover_file : NULL;
         }
         if (track != NULL) {
@@ -756,6 +730,7 @@ static void run_job(tagger *t, GPtrArray *files, bool offline)
         .tagger_unrecognized = r.unrecognized,
         /* Razem z tymi, do których nie doszło. */
         .tagger_skipped = (int64_t)files->len - r.identified - r.unrecognized,
+        .tagger_cloud = r.cloud,
         .tagger_reason = reason_of(r.halt),
     };
     logfile_write(
@@ -932,12 +907,16 @@ static void identify(tagger *t, const protocol_command *cmd, protocol_response *
 static void cancel(tagger *t)
 {
     g_mutex_lock(&t->lock);
-    if (t->running) {
+    const bool identifying = t->running;
+    if (identifying) {
         t->cancelled = true;
         g_cond_broadcast(&t->wake);
     }
     g_mutex_unlock(&t->lock);
-    http_client_wake(t->http);
+    if (identifying)
+        http_client_wake(t->http);
+    else
+        tagwriter_cancel(t->writer);
 }
 
 static void status(tagger *t, protocol_response *resp)
@@ -952,6 +931,13 @@ static void status(tagger *t, protocol_response *resp)
     resp->tagger_done = t->done;
     resp->tagger_total = t->total;
     g_mutex_unlock(&t->lock);
+    db_write_batch last = {0};
+    g_mutex_lock(&t->db_lock);
+    db_writes_count(t->d, DB_WRITE_WAITING, &resp->write_waiting);
+    db_write_last(t->d, &last);
+    g_mutex_unlock(&t->db_lock);
+    resp->undo_files = last.files;
+    resp->undo_at = last.at;
 }
 
 /* Zgoda tylko na plik, który od rozpoznania się nie zmienił i nadal nie ma tagów. */
@@ -965,7 +951,8 @@ static bool still_untagged(tagger *t, const char *uri)
     platform_file_stamp now;
     bool untagged = false;
     if (rc == DB_OK && protocol_uri_to_path(uri, &path) == PROTOCOL_OK &&
-        platform_file_stat(path, &now) == PLATFORM_OK && now.mtime == mtime && now.size == size)
+        !platform_file_cloud_only(path) && platform_file_stat(path, &now) == PLATFORM_OK &&
+        now.mtime == mtime && now.size == size)
         tags_read_retag(path, NULL, &untagged);
     g_free(path);
     return untagged;
@@ -978,7 +965,8 @@ static void decide(tagger *t, const protocol_command *cmd, protocol_response *re
         const protocol_tag_decision *d = &cmd->decisions[i];
         allowed[i] = d->decision != PROTOCOL_DECISION_ACCEPT || still_untagged(t, d->uri);
     }
-    int64_t decided = 0;
+    int64_t decided = 0, ordered = 0;
+    const int64_t batch = cmd->batch > 0 ? cmd->batch : g_get_real_time();
     g_mutex_lock(&t->db_lock);
     int rc = db_begin(t->d);
     const bool open = rc == DB_OK;
@@ -1001,10 +989,17 @@ static void decide(tagger *t, const protocol_command *cmd, protocol_response *re
         };
         rc = db_proposal_decide(t->d, d->uri, (db_proposal_decision)d->decision,
                                 d->has_tags ? &tags : NULL);
-        if (rc == DB_OK)
+        /* Plik zapisuje tagwriter; odrzucenie wycofuje zlecenie, które jeszcze czeka. */
+        if (rc == DB_OK && d->decision == PROTOCOL_DECISION_ACCEPT)
+            rc = db_write_request(t->d, d->uri, batch);
+        else if (rc == DB_OK)
+            rc = db_write_forget(t->d, d->uri);
+        if (rc == DB_OK) {
             decided++;
-        else if (rc == DB_ERR_NOT_FOUND)
+            ordered += d->decision == PROTOCOL_DECISION_ACCEPT;
+        } else if (rc == DB_ERR_NOT_FOUND) {
             rc = DB_OK;
+        }
         g_free(artist);
         g_free(title);
         g_free(album);
@@ -1022,9 +1017,31 @@ static void decide(tagger *t, const protocol_command *cmd, protocol_response *re
     }
     if (decided > 0)
         proposals_changed(t);
+    if (ordered > 0)
+        tagwriter_wake(t->writer, false);
     resp->result = PROTOCOL_RESULT_TAGGER_DECIDE;
     resp->decided = decided;
     resp->decide_skipped = (int64_t)cmd->decision_count - decided;
+}
+
+static void undo(tagger *t, protocol_response *resp)
+{
+    db_write_batch last = {0};
+    g_mutex_lock(&t->db_lock);
+    int rc = db_write_last(t->d, &last);
+    if (rc == DB_OK && last.files > 0)
+        rc = db_write_undo(t->d, last.batch);
+    g_mutex_unlock(&t->db_lock);
+    if (rc != DB_OK) {
+        fail(resp, PROTOCOL_ERROR_INTERNAL, db_error_text(rc));
+        return;
+    }
+    if (last.files > 0) {
+        proposals_changed(t);
+        tagwriter_wake(t->writer, true);
+    }
+    resp->result = PROTOCOL_RESULT_TAGGER_IDENTIFY;
+    resp->tagger_total = last.files;
 }
 
 static void set_user_key(const char *key, protocol_response *resp)
@@ -1045,6 +1062,7 @@ bool tagger_handles(protocol_cmd cmd)
     case PROTOCOL_CMD_TAGGER_CANCEL:
     case PROTOCOL_CMD_TAGGER_STATUS:
     case PROTOCOL_CMD_TAGGER_DECIDE:
+    case PROTOCOL_CMD_TAGGER_UNDO:
     case PROTOCOL_CMD_TAGGER_SET_USER_KEY:
         return true;
     default:
@@ -1071,6 +1089,9 @@ int tagger_command(tagger *t, const protocol_command *cmd, protocol_response *re
     case PROTOCOL_CMD_TAGGER_DECIDE:
         decide(t, cmd, resp);
         return TAGGER_OK;
+    case PROTOCOL_CMD_TAGGER_UNDO:
+        undo(t, resp);
+        return TAGGER_OK;
     case PROTOCOL_CMD_TAGGER_SET_USER_KEY:
         set_user_key(cmd->key, resp);
         return TAGGER_OK;
@@ -1086,6 +1107,39 @@ static void set_url(tagger *t, service s, const char *given, const char *env, co
     const char *forced = given != NULL ? given : g_getenv(env);
     t->allow_http[s] = forced != NULL && forced[0] != '\0';
     t->url[s] = g_strdup(t->allow_http[s] ? forced : real);
+}
+
+static void on_writer_event(void *user, const protocol_event *ev)
+{
+    emit(user, ev);
+}
+
+static void on_writer_changed(void *user)
+{
+    tagger *t = user;
+    proposals_changed(t);
+    tagger_library_changed(t); /* oryginały okładek, których nikt już nie potrzebuje */
+}
+
+static void on_writer_busy(void *user, bool active)
+{
+    const tagger *t = user;
+    if (t->config.busy != NULL)
+        t->config.busy(t->config.user, active);
+}
+
+static void on_writer_covers(void *user, bool lock)
+{
+    const tagger *t = user;
+    if (t->config.covers_lock != NULL)
+        t->config.covers_lock(t->config.user, lock);
+}
+
+static void on_writer_scan(void *user, const GPtrArray *dirs)
+{
+    const tagger *t = user;
+    if (t->config.scan != NULL)
+        t->config.scan(t->config.user, dirs);
 }
 
 int tagger_new(const tagger_config *config, tagger **out)
@@ -1119,6 +1173,18 @@ int tagger_new(const tagger_config *config, tagger **out)
     g_mutex_init(&t->lock);
     g_mutex_init(&t->db_lock);
     g_cond_init(&t->wake);
+    const tagwriter_config wc = {
+        .db_path = config->db_path,
+        .dir = t->dir,
+        .emit = on_writer_event,
+        .changed = on_writer_changed,
+        .busy = on_writer_busy,
+        .covers_lock = on_writer_covers,
+        .scan = on_writer_scan,
+        .user = t,
+        .retry_ms = config->write_retry_ms,
+    };
+    t->writer = tagwriter_new(&wc);
     t->thread = g_thread_new("apollon-tagi", worker, t);
     *out = t;
     return TAGGER_OK;
@@ -1134,10 +1200,34 @@ void tagger_library_changed(tagger *t)
     g_mutex_unlock(&t->lock);
 }
 
+void tagger_start(tagger *t)
+{
+    if (t != NULL)
+        tagwriter_start(t->writer);
+}
+
+void tagger_set_write_files(tagger *t, bool on)
+{
+    if (t != NULL)
+        tagwriter_set_files(t->writer, on);
+}
+
+void tagger_file_released(tagger *t)
+{
+    if (t != NULL)
+        tagwriter_released(t->writer);
+}
+
+bool tagger_owns_change(tagger *t, const char *path)
+{
+    return t != NULL && tagwriter_owns(t->writer, path);
+}
+
 void tagger_stop(tagger *t)
 {
     if (t == NULL)
         return;
+    tagwriter_stop(t->writer);
     g_mutex_lock(&t->lock);
     t->stop = true;
     g_cond_broadcast(&t->wake);
@@ -1153,6 +1243,7 @@ void tagger_free(tagger *t)
     if (t == NULL)
         return;
     tagger_stop(t);
+    tagwriter_free(t->writer);
     if (t->job != NULL)
         g_ptr_array_unref(t->job);
     http_client_free(t->http);

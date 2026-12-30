@@ -7,6 +7,7 @@
 #include "db_read.h"
 #include "gui_settings.h"
 #include "search.h"
+#include "ui_text.h"
 
 struct _ApollonProposal {
     GObject parent;
@@ -46,9 +47,14 @@ struct _ApollonProposals {
     guint finished; /* zdarzenia końca: mogą wyprzedzić odpowiedź */
     protocol_tagger_reason reason;
     gboolean show_result; /* pasek z wynikiem ostatniego rozpoznawania */
+
+    gboolean writing, undoing, write_files;
+    gint64 write_done, write_total;
+    guint written; /* zdarzenia końca zapisu, jak finished */
+    gint64 undo_files, undo_at;
 };
 
-enum { CHANGED, ERROR_SIGNAL, N_SIGNALS };
+enum { CHANGED, MESSAGE, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(ApollonProposals, apollon_proposals, G_TYPE_OBJECT)
@@ -141,6 +147,13 @@ int apollon_proposal_get_source(ApollonProposal *p)
 int apollon_proposal_get_confidence(ApollonProposal *p)
 {
     return p->item.confidence;
+}
+
+int apollon_proposal_get_write(ApollonProposal *p, int *reason)
+{
+    if (reason != NULL)
+        *reason = p->item.write_reason;
+    return p->item.write_state;
 }
 
 gboolean apollon_proposal_get_accepted(ApollonProposal *p)
@@ -345,6 +358,9 @@ static void merge_item(ApollonProposals *m, GHashTable *files, proposal_read_ite
     else
         p = g_object_new(APOLLON_TYPE_PROPOSAL, NULL);
     const gboolean decided = known && p->item.decision != it->decision;
+    const gboolean failed =
+        it->write_state == PROPOSAL_WRITE_FAILED && (!known || p->item.write_id != it->write_id ||
+                                                     p->item.write_state != PROPOSAL_WRITE_FAILED);
     if (known && p->edited) { /* poprawka jeszcze niewysłana */
         const proposal_fields mine = p->item.fields;
         p->item.fields = it->fields;
@@ -361,11 +377,16 @@ static void merge_item(ApollonProposals *m, GHashTable *files, proposal_read_ite
     p->file_name = g_path_get_basename(p->item.path);
     if (!known)
         p->edited = FALSE;
-    if (!known || decided)
-        p->selected =
-            apollon_proposal_get_complete(p) &&
-            (p->item.decision == PROPOSAL_ACCEPTED ||
-             (p->item.decision == PROPOSAL_UNDECIDED && p->item.confidence == PROPOSAL_HIGH));
+    if (!known)
+        p->selected = p->item.decision == PROPOSAL_ACCEPTED ||
+                      (p->item.decision == PROPOSAL_UNDECIDED &&
+                       p->item.confidence == PROPOSAL_HIGH && !failed);
+    else if (decided && p->item.decision == PROPOSAL_ACCEPTED)
+        p->selected = TRUE;
+    else if (failed)
+        p->selected = FALSE; /* pominięty: bez próbowania w kółko */
+    /* Poza tym zostaje wybór użytkownika: wycofana zgoda nie może się sama zaznaczyć. */
+    p->selected = p->selected && apollon_proposal_get_complete(p);
     g_hash_table_insert(files, p->item.uri, p);
 }
 
@@ -508,7 +529,7 @@ void apollon_proposals_give_consent(ApollonProposals *m)
 
 typedef struct {
     ApollonProposals *m;
-    guint finished;
+    guint finished, written;
 } call;
 
 static call *call_new(ApollonProposals *m)
@@ -516,6 +537,7 @@ static call *call_new(ApollonProposals *m)
     call *c = g_new0(call, 1);
     c->m = g_object_ref(m);
     c->finished = m->finished;
+    c->written = m->written;
     return c;
 }
 
@@ -548,19 +570,45 @@ static void on_status(const protocol_response *ok, const char *error, gpointer u
         c->m->running = TRUE;
         c->m->done = ok->tagger_done;
         c->m->total = ok->tagger_total;
-        changed(c->m);
     }
+    /* Koniec zapisu mógł wyprzedzić odpowiedź; po nim i tak idzie następne pytanie. */
+    if (ok != NULL && c->written == c->m->written) {
+        c->m->undo_files = ok->undo_files;
+        c->m->undo_at = ok->undo_at;
+    }
+    if (ok != NULL)
+        changed(c->m);
     call_free(c);
+}
+
+static void ask_status(ApollonProposals *m)
+{
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_TAGGER_STATUS};
+    send_cmd(&m->sender, &cmd, on_status, call_new(m));
+}
+
+static void on_settings(const protocol_response *ok, const char *error, gpointer user)
+{
+    (void)error;
+    ApollonProposals *m = user;
+    if (ok != NULL) {
+        m->write_files = ok->settings.tagger_write_files;
+        changed(m);
+    }
+    g_object_unref(m);
 }
 
 void apollon_proposals_set_connected(ApollonProposals *m, gboolean connected)
 {
     g_return_if_fail(APOLLON_IS_PROPOSALS(m));
     m->connected = !!connected;
-    m->running = FALSE;
+    m->running = m->writing = m->undoing = FALSE;
+    if (!connected)
+        m->undo_files = 0;
     if (connected) {
-        protocol_command cmd = {.cmd = PROTOCOL_CMD_TAGGER_STATUS};
-        send_cmd(&m->sender, &cmd, on_status, call_new(m));
+        ask_status(m);
+        protocol_command cmd = {.cmd = PROTOCOL_CMD_SETTINGS_GET};
+        send_cmd(&m->sender, &cmd, on_settings, g_object_ref(m));
         apollon_proposals_refresh(m);
     }
     changed(m);
@@ -585,6 +633,29 @@ void apollon_proposals_event(ApollonProposals *m, const protocol_event *ev)
         apollon_proposals_refresh(m);
         changed(m);
         break;
+    case PROTOCOL_EVENT_TAGGER_WRITE_PROGRESS:
+        m->writing = TRUE;
+        m->write_done = ev->tagger_done;
+        m->write_total = ev->tagger_total;
+        changed(m);
+        break;
+    case PROTOCOL_EVENT_TAGGER_WRITE_FINISHED: {
+        m->written++;
+        m->writing = FALSE;
+        if (ev->write_undo)
+            m->undoing = FALSE;
+        ask_status(m);
+        apollon_proposals_refresh(m);
+        changed(m);
+        char *text = ui_text_write_result(ev);
+        g_signal_emit(m, signals[MESSAGE], 0, text);
+        g_free(text);
+        break;
+    }
+    case PROTOCOL_EVENT_SETTINGS_CHANGED:
+        m->write_files = ev->settings.tagger_write_files;
+        changed(m);
+        break;
     case PROTOCOL_EVENT_UNTAGGED_FOUND:
     case PROTOCOL_EVENT_PROPOSALS_CHANGED:
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
@@ -604,6 +675,53 @@ gboolean apollon_proposals_get_running(ApollonProposals *m, gint64 *done, gint64
     return m->running;
 }
 
+gboolean apollon_proposals_get_writing(ApollonProposals *m, gint64 *done, gint64 *total)
+{
+    if (done != NULL)
+        *done = m->write_done;
+    if (total != NULL)
+        *total = m->write_total;
+    return m->writing;
+}
+
+gboolean apollon_proposals_get_undoing(ApollonProposals *m)
+{
+    return m->undoing;
+}
+
+gboolean apollon_proposals_get_write_files(ApollonProposals *m)
+{
+    return m->write_files;
+}
+
+gint64 apollon_proposals_get_undo(ApollonProposals *m, gint64 *at)
+{
+    if (at != NULL)
+        *at = m->undo_at;
+    return m->undo_files;
+}
+
+static void on_undo(const protocol_response *ok, const char *error, gpointer user)
+{
+    ApollonProposals *m = user;
+    if (ok == NULL || ok->tagger_total == 0)
+        m->undoing = FALSE; /* końca nie będzie */
+    if (ok == NULL)
+        g_signal_emit(m, signals[MESSAGE], 0, error);
+    else if (ok->tagger_total == 0)
+        g_signal_emit(m, signals[MESSAGE], 0, _("Nie ma czego cofnąć"));
+    ask_status(m);
+    g_object_unref(m);
+}
+
+void apollon_proposals_undo(ApollonProposals *m)
+{
+    g_return_if_fail(APOLLON_IS_PROPOSALS(m));
+    m->undoing = TRUE; /* przed odpowiedzią: zdarzenia mogą ją wyprzedzić */
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_TAGGER_UNDO};
+    send_cmd(&m->sender, &cmd, on_undo, g_object_ref(m));
+}
+
 protocol_tagger_reason apollon_proposals_get_reason(ApollonProposals *m)
 {
     return m->reason;
@@ -614,9 +732,9 @@ static void on_identify(const protocol_response *ok, const char *error, gpointer
     call *c = user;
     ApollonProposals *m = c->m;
     if (ok == NULL) {
-        g_signal_emit(m, signals[ERROR_SIGNAL], 0, error);
+        g_signal_emit(m, signals[MESSAGE], 0, error);
     } else if (ok->tagger_total == 0) {
-        g_signal_emit(m, signals[ERROR_SIGNAL], 0, _("Nie ma plików do rozpoznania"));
+        g_signal_emit(m, signals[MESSAGE], 0, _("Nie ma plików do rozpoznania"));
         apollon_proposals_refresh(m);
     } else if (c->finished == m->finished && !m->running) {
         m->running = TRUE;
@@ -755,20 +873,34 @@ typedef enum { CHANGE_NONE, CHANGE_ACCEPT, CHANGE_REVOKE, CHANGE_DRAFT } change_
 static change_kind change_of(const ApollonProposal *p)
 {
     const gboolean accepted = p->item.decision == PROPOSAL_ACCEPTED;
+    /* Zgoda sprzed zapisu do plików (bez zlecenia) czeka na „Zastosuj zaznaczone”. */
+    const gboolean ordered = accepted && p->item.write_state == PROPOSAL_WRITE_WAITING;
     if (p->selected)
-        return !accepted || p->edited ? CHANGE_ACCEPT : CHANGE_NONE;
+        return !ordered || p->edited ? CHANGE_ACCEPT : CHANGE_NONE;
     return accepted ? CHANGE_REVOKE : p->edited ? CHANGE_DRAFT : CHANGE_NONE;
 }
 
-guint apollon_proposals_get_n_changes(ApollonProposals *m)
+static guint count_changes(ApollonProposals *m, gboolean writes)
 {
     guint n = 0;
     GHashTableIter it;
     gpointer value;
     g_hash_table_iter_init(&it, m->files);
-    while (g_hash_table_iter_next(&it, NULL, &value))
-        n += change_of(value) != CHANGE_NONE;
+    while (g_hash_table_iter_next(&it, NULL, &value)) {
+        const change_kind kind = change_of(value);
+        n += writes ? kind == CHANGE_ACCEPT : kind != CHANGE_NONE;
+    }
     return n;
+}
+
+guint apollon_proposals_get_n_changes(ApollonProposals *m)
+{
+    return count_changes(m, FALSE);
+}
+
+guint apollon_proposals_get_n_writes(ApollonProposals *m)
+{
+    return count_changes(m, TRUE);
 }
 
 typedef struct {
@@ -776,6 +908,7 @@ typedef struct {
     GPtrArray *files[3]; /* CHANGE_ACCEPT, _REVOKE, _DRAFT */
     guint kind, at, sent;
     gint64 count[3], skipped;
+    gint64 batch; /* wspólny dla części: razem się cofają */
     proposals_applied_fn done;
     gpointer user;
 } apply;
@@ -786,6 +919,7 @@ static void apply_finish(apply *a, const char *error)
 {
     a->m->applying--;
     apollon_proposals_refresh(a->m);
+    ask_status(a->m);
     if (a->done != NULL)
         a->done(a->count[0], a->count[1], a->skipped, error, a->user);
     changed(a->m);
@@ -842,8 +976,10 @@ static void apply_next(apply *a)
             .year = f->year,
         };
     }
-    protocol_command cmd = {
-        .cmd = PROTOCOL_CMD_TAGGER_DECIDE, .decisions = d, .decision_count = a->sent};
+    protocol_command cmd = {.cmd = PROTOCOL_CMD_TAGGER_DECIDE,
+                            .decisions = d,
+                            .decision_count = a->sent,
+                            .batch = a->batch};
     send_cmd(&a->m->slow, &cmd, on_decided, a);
     g_free(d);
 }
@@ -853,6 +989,7 @@ void apollon_proposals_apply(ApollonProposals *m, proposals_applied_fn done, gpo
     g_return_if_fail(APOLLON_IS_PROPOSALS(m));
     apply *a = g_new0(apply, 1);
     a->m = g_object_ref(m);
+    a->batch = g_get_real_time();
     a->done = done;
     a->user = user;
     for (guint i = 0; i < 3; i++)
@@ -888,13 +1025,14 @@ static void apollon_proposals_class_init(ApollonProposalsClass *klass)
     G_OBJECT_CLASS(klass)->finalize = proposals_finalize;
     signals[CHANGED] = g_signal_new("changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL,
                                     NULL, NULL, G_TYPE_NONE, 0);
-    signals[ERROR_SIGNAL] = g_signal_new("error", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
-                                         NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+    signals[MESSAGE] = g_signal_new("message", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL,
+                                    NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
 }
 
 static void apollon_proposals_init(ApollonProposals *m)
 {
     m->store = g_list_store_new(APOLLON_TYPE_PROPOSAL);
+    m->write_files = TRUE; /* domyślnie, dopóki demon nie odpowie */
     m->files = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, g_object_unref);
     m->headers = g_hash_table_new_full(g_str_hash, g_str_equal, NULL, g_object_unref);
 }

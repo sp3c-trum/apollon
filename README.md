@@ -73,7 +73,8 @@ własny motyw.
   `apollonctl stats`.
 - **Pliki bez tagów**: apollon znajduje je sam i po Twojej zgodzie rozpoznaje po dźwięku
   (AcoustID, MusicBrainz, Cover Art Archive) albo z nazw plików. Propozycje przeglądasz,
-  poprawiasz i zatwierdzasz; pliki z muzyką się przy tym nie zmieniają.
+  poprawiasz i zatwierdzasz, a apollon zapisuje je do plików FLAC i MP3 (albo tylko do
+  biblioteki). Ostatnie tagowanie można cofnąć.
 - **apollonctl** — pełne sterowanie z terminala.
 
 ## Skróty klawiszowe
@@ -126,7 +127,8 @@ trwania utworu oraz nazwa i wersja programu. Serwer widzi też Twój adres IP. N
 plików, foldery i historia odsłuchań nigdzie nie są wysyłane. Pobrane teksty leżą
 w `%LOCALAPPDATA%\apollon\lyrics`; można je skasować w każdej chwili. Do folderów
 z muzyką apollon nic nie zapisuje, chyba że włączysz „Zapisuj pobrane teksty jako
-.lrc obok utworu” albo wybierzesz to w menu panelu tekstu.
+.lrc obok utworu” albo wybierzesz to w menu panelu tekstu. Drugi wyjątek to tagi,
+które sam zatwierdzisz (niżej).
 
 **Rozpoznawanie plików bez tagów** rusza dopiero po kliknięciu „Rozpoznaj” i zgodzie.
 Dotyczy wyłącznie plików, które nie mają ani wykonawcy, ani tytułu. Wysyłane są:
@@ -140,7 +142,13 @@ Dotyczy wyłącznie plików, które nie mają ani wykonawcy, ani tytułu. Wysył
 Każdy z nich widzi też Twój adres IP. Dźwięk, nazwy plików i foldery nie są wysyłane. Twój
 klucz AcoustID leży tylko w Menedżerze poświadczeń Windows (wpis `apollon/acoustid-user`);
 usuwa go przycisk w Ustawieniach → Biblioteka. Tam też wyłączysz pytanie o rozpoznawanie.
-Pobrane okładki są w `%LOCALAPPDATA%\apollon\tagger` i znikają razem z propozycją.
+Pobrane okładki są w `%LOCALAPPDATA%\apollon\tagger` i znikają, gdy nie są już potrzebne.
+
+**Zapis tagów.** Do pliku trafia tylko to, co zatwierdzisz w oknie przeglądu, i tylko gdy plik
+nadal nie ma wykonawcy ani tytułu. apollon uzupełnia puste pola, istniejących nie rusza.
+Pracuje na kopii obok pliku, sprawdza, że dźwięk się nie zmienił, i dopiero wtedy podmienia
+oryginał. Zapis wyłączysz w Ustawieniach → Biblioteka; tam też jest „Cofnij ostatnie
+tagowanie”. Pliki, które są tylko w chmurze (OneDrive), apollon przy tym pomija.
 
 ## Jak to działa
 

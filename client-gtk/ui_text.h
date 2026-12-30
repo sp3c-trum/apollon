@@ -250,7 +250,17 @@ const char *ui_text_tagger_privacy(void);
 const char *ui_text_confidence(int confidence);
 /* "AcoustID", "z nazwy pliku"; z "· poprawione" i "· zapamiętano". g_free(). */
 char *ui_text_proposal_source(int source, bool edited, bool accepted);
-/* Po „Zastosuj zaznaczone”: co zapamiętano i że pliki się nie zmieniły. g_free(). */
+/* Po „Zastosuj zaznaczone”. g_free(); NULL = nic poza zapisem, o którym powie jego koniec. */
 char *ui_text_proposals_applied(int64_t accepted, int64_t revoked, int64_t skipped);
+
+/* Zapis tagów. Co zrobi „Zastosuj zaznaczone”; `files`: ustawienie zapisu do plików. */
+char *ui_text_write_plan(int64_t n, bool files);
+char *ui_text_write_progress(int64_t done, int64_t total, bool undo);
+/* Stan wiersza: PROPOSAL_WRITE_WAITING albo _FAILED z powodem. */
+char *ui_text_write_state(int state, protocol_write_reason reason);
+/* Zdarzenie tagger_write_finished jednym komunikatem. */
+char *ui_text_write_result(const protocol_event *ev);
+/* Co cofnie przycisk w ustawieniach: "8 plików · 30.12.2026, 14:05"; `at` s od epoki. */
+char *ui_text_write_undo(int64_t files, int64_t at);
 
 #endif

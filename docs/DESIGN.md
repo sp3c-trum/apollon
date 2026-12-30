@@ -458,8 +458,15 @@ Nie ma jej, gdy wyrównywanie jest wyłączone i gdy utwór bez tagów gra bez z
   zaznaczenie, nazwa pliku, propozycja, pewność, źródło, edycja. Pewność to kropki i słowo
   („●●○ średnia”), nigdy sam kolor. Zaznaczona jest na starcie tylko wysoka. Zaznaczenie
   nagłówka dotyczy całej grupy, jego edycja wspólnych pól albumu.
-- „Zastosuj zaznaczone” zapamiętuje decyzję i mówi wprost: „Zapamiętano decyzję dla 8 plików.
-  Pliki nie zostały zmienione.” Odznaczenie i ponowne zastosowanie ją cofa.
+- **Zapis**: stopka mówi z góry, co zrobi „Zastosuj zaznaczone”: „Tagi zostaną zapisane w 8
+  plikach.” albo, przy wyłączonym zapisie, „Tagi 8 plików trafią tylko do biblioteki, pliki
+  się nie zmienią.” Potem na miejscu postępu rozpoznawania „Zapisywanie tagów: 3 z 8”
+  z „Anuluj”, a na końcu jeden toast: ile zapisano, ile jest tylko w bibliotece, ile czeka
+  i ile pominięto wraz z powodem. Zapisane wiersze znikają z listy.
+- Zostają wiersze z powodem w miejscu źródła: „Czeka, bo plik jest używany” (zaznaczony;
+  odznaczenie wycofuje zlecenie) i „Pominięto: plik ma już tagi” (odznaczony).
+- Ustawienia → Biblioteka: „Zapisuj tagi do plików” i, gdy jest co cofnąć, „Cofnij ostatnie
+  tagowanie” z liczbą plików i datą oraz pytaniem przed cofnięciem.
 
 ### Panel tekstu (bez makiety, M8.2)
 W „Teraz odtwarzane” w miejscu panelu kolejki, na tym samym tle; przełącznik

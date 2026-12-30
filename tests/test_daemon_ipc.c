@@ -2692,7 +2692,10 @@ static protocol_message *wait_event(test_client *tc, protocol_event_type type)
     return msg;
 }
 
-/* Pliki bez tagów: skan → untagged_found → rozpoznanie z nazw → decyzja; pliki nietknięte. */
+/*
+ * Pliki bez tagów: skan → untagged_found → rozpoznanie z nazw → decyzja → zapis. Grany plik
+ * czeka, aż odtwarzacz go odda; potem cofnięcie.
+ */
 static int test_untagged(void)
 {
     if (audio_short == NULL)
@@ -2708,7 +2711,7 @@ static int test_untagged(void)
     char *db_path = g_build_filename(base, "library.db", NULL);
     char *plain = g_build_filename(music, "Łąka - Świt.flac", NULL);
     char *tagged = g_build_filename(music, "z tagami.flac", NULL);
-    char *data = NULL, *other = NULL, *after = NULL, *uri = NULL;
+    char *data = NULL, *other = NULL, *after = NULL, *uri = NULL, *other_uri = NULL;
     gsize len = 0, other_len = 0, after_len = 0;
     test_client *ctl = NULL, *events = NULL;
     protocol_message *msg = NULL;
@@ -2754,6 +2757,12 @@ static int test_untagged(void)
     msg = NULL;
 
     uri = g_strdup_printf("local:%s/Łąka - Świt.flac", music);
+    other_uri = g_strdup_printf("local:%s/z tagami.flac", music);
+    char *uris[] = {uri, other_uri, NULL};
+    CHECK(command_ok(
+        ctl, (protocol_command){
+                 .id = 10, .cmd = PROTOCOL_CMD_QUEUE_REPLACE, .uris = uris, .uri_count = 2}));
+    CHECK(client_command_ok(ctl, 11, "{\"id\":11,\"cmd\":\"pause\"}"));
     protocol_tag_decision d = {.uri = uri, .decision = PROTOCOL_DECISION_ACCEPT};
     protocol_message m = {
         .kind = PROTOCOL_MSG_COMMAND,
@@ -2766,11 +2775,25 @@ static int test_untagged(void)
     CHECK(sent);
     msg = client_recv_response(ctl, 6);
     CHECK(msg != NULL && msg->u.response.ok && msg->u.response.decided == 1);
-
-    /* Zasada części A: plik ma te same bajty i ten sam czas zmiany. */
+    protocol_message_free(msg);
+    msg = wait_event(events, PROTOCOL_EVENT_TAGGER_WRITE_FINISHED);
+    CHECK(msg != NULL && msg->u.event.write_waiting == 1 && msg->u.event.write_files == 0);
+    protocol_message_free(msg);
+    msg = NULL;
     CHECK(platform_file_stat(plain, &now) == PLATFORM_OK && now.mtime == before.mtime);
     CHECK(g_file_get_contents(plain, &after, &after_len, NULL) && after_len == len &&
           memcmp(after, data, len) == 0);
+
+    /* Pominięty utwór zwalnia plik. */
+    CHECK(client_command_ok(ctl, 12, "{\"id\":12,\"cmd\":\"next\"}"));
+    msg = wait_event(events, PROTOCOL_EVENT_TAGGER_WRITE_FINISHED);
+    CHECK(msg != NULL && msg->u.event.write_files == 1 && msg->u.event.write_waiting == 0);
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(platform_file_stat(plain, &now) == PLATFORM_OK && now.mtime != before.mtime);
+    CHECK(client_command_ok(ctl, 13, "{\"id\":13,\"cmd\":\"tagger_undo\"}"));
+    msg = wait_event(events, PROTOCOL_EVENT_TAGGER_WRITE_FINISHED);
+    CHECK(msg != NULL && msg->u.event.write_undo && msg->u.event.write_files == 1);
     CHECK(quit_daemon(name, proc));
     g_clear_object(&proc);
 
@@ -2788,6 +2811,7 @@ out:
     g_free(other);
     g_free(after);
     g_free(uri);
+    g_free(other_uri);
     g_free(base);
     g_free(name);
     return failed;

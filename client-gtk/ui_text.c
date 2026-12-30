@@ -857,33 +857,145 @@ char *ui_text_proposal_source(int source, bool edited, bool accepted)
     return from[0] == '\0' ? g_strdup(mark) : g_strdup_printf("%s · %s", from, mark);
 }
 
+static void add_sentence(GString *out, char *text)
+{
+    g_string_append_printf(out, "%s%s", out->len > 0 ? " " : "", text);
+    g_free(text);
+}
+
 char *ui_text_proposals_applied(int64_t accepted, int64_t revoked, int64_t skipped)
 {
     GString *out = g_string_new(NULL);
-    if (accepted > 0) {
-        char *t = with_number(ngettext("Zapamiętano decyzję dla %s pliku.",
-                                       "Zapamiętano decyzję dla %s plików.", plural_of(accepted)),
-                              accepted);
-        g_string_append(out, t);
-        g_free(t);
-    }
-    if (revoked > 0) {
-        char *t = with_number(ngettext("Cofnięto decyzję dla %s pliku.",
-                                       "Cofnięto decyzję dla %s plików.", plural_of(revoked)),
-                              revoked);
-        g_string_append_printf(out, "%s%s", out->len > 0 ? " " : "", t);
-        g_free(t);
-    }
-    if (skipped > 0) {
-        char *t = with_number(ngettext("Pominięto %s plik, bo zmienił się od rozpoznania.",
-                                       "Pominięto %s plików, bo zmieniły się od rozpoznania.",
-                                       plural_of(skipped)),
-                              skipped);
-        g_string_append_printf(out, "%s%s", out->len > 0 ? " " : "", t);
-        g_free(t);
+    if (revoked > 0)
+        add_sentence(out,
+                     with_number(ngettext("Cofnięto decyzję dla %s pliku.",
+                                          "Cofnięto decyzję dla %s plików.", plural_of(revoked)),
+                                 revoked));
+    if (skipped > 0)
+        add_sentence(out, with_number(ngettext("Pominięto %s plik, bo zmienił się od rozpoznania "
+                                               "albo jest tylko w chmurze.",
+                                               "Pominięto %s plików, bo zmieniły się od "
+                                               "rozpoznania albo są tylko w chmurze.",
+                                               plural_of(skipped)),
+                                      skipped));
+    if (out->len == 0 && accepted > 0) {
+        g_string_free(out, TRUE);
+        return NULL;
     }
     if (out->len == 0)
         g_string_append(out, _("Zapamiętano poprawki."));
-    g_string_append_printf(out, " %s", _("Pliki nie zostały zmienione."));
     return g_string_free(out, FALSE);
+}
+
+char *ui_text_write_plan(int64_t n, bool files)
+{
+    return with_number(
+        files ? ngettext("Tagi zostaną zapisane w %s pliku.", "Tagi zostaną zapisane w %s plikach.",
+                         plural_of(n))
+              : ngettext("Tagi %s pliku trafią tylko do biblioteki, plik się nie zmieni.",
+                         "Tagi %s plików trafią tylko do biblioteki, pliki się nie zmienią.",
+                         plural_of(n)),
+        n);
+}
+
+char *ui_text_write_progress(int64_t done, int64_t total, bool undo)
+{
+    char *d = ui_text_number(done), *t = ui_text_number(total);
+    /* Translators: postęp, np. "Zapisywanie tagów: 5 z 12". */
+    char *text =
+        g_strdup_printf(undo ? _("Cofanie tagów: %s z %s") : _("Zapisywanie tagów: %s z %s"), d, t);
+    g_free(t);
+    g_free(d);
+    return text;
+}
+
+/* Po dwukropku: „Pominięto: …”. */
+static const char *write_reason(protocol_write_reason reason, bool undo)
+{
+    switch (reason) {
+    case PROTOCOL_WRITE_CHANGED:
+        return undo ? _("plik zmienił się od zapisu") : _("plik zmienił się od rozpoznania");
+    case PROTOCOL_WRITE_TAGGED:
+        return _("plik ma już tagi");
+    case PROTOCOL_WRITE_BUSY:
+        return _("plik jest używany");
+    case PROTOCOL_WRITE_READ_ONLY:
+        return _("plik tylko do odczytu");
+    case PROTOCOL_WRITE_CLOUD:
+        return _("plik tylko w chmurze");
+    case PROTOCOL_WRITE_LINKED:
+        return _("plik ma twarde dowiązania");
+    case PROTOCOL_WRITE_SPACE:
+        return _("za mało miejsca na dysku");
+    case PROTOCOL_WRITE_FORMAT:
+        return _("nieobsługiwana budowa pliku");
+    case PROTOCOL_WRITE_VERIFY:
+        return _("kopia nie przeszła kontroli");
+    case PROTOCOL_WRITE_IO:
+    case PROTOCOL_WRITE_NONE:
+    case PROTOCOL_WRITE_COUNT:
+        break;
+    }
+    return _("błąd dysku");
+}
+
+char *ui_text_write_state(int state, protocol_write_reason reason)
+{
+    if (state == PROPOSAL_WRITE_FAILED)
+        /* Translators: %s to powód, np. "plik ma już tagi". */
+        return g_strdup_printf(_("Pominięto: %s"), write_reason(reason, false));
+    return g_strdup(reason == PROTOCOL_WRITE_BUSY ? _("Czeka, bo plik jest używany")
+                                                  : _("Czeka na zapis"));
+}
+
+char *ui_text_write_result(const protocol_event *ev)
+{
+    GString *out = g_string_new(NULL);
+    const unsigned long files = plural_of(ev->write_files);
+    if (ev->write_files > 0 && ev->write_undo)
+        add_sentence(out, with_number(ngettext("Cofnięto tagowanie %s pliku.",
+                                               "Cofnięto tagowanie %s plików.", files),
+                                      ev->write_files));
+    else if (ev->write_files > 0)
+        add_sentence(out, with_number(ngettext("Zapisano tagi w %s pliku.",
+                                               "Zapisano tagi w %s plikach.", files),
+                                      ev->write_files));
+    if (ev->write_library > 0)
+        add_sentence(out, with_number(ngettext("Tagi %s pliku są tylko w bibliotece.",
+                                               "Tagi %s plików są tylko w bibliotece.",
+                                               plural_of(ev->write_library)),
+                                      ev->write_library));
+    if (ev->write_waiting > 0)
+        add_sentence(out,
+                     with_number(ngettext("%s plik jest używany i poczeka, aż się zwolni.",
+                                          "%s plików jest używanych i poczeka, aż się zwolnią.",
+                                          plural_of(ev->write_waiting)),
+                                 ev->write_waiting));
+    if (ev->write_skipped > 0) {
+        char *count = with_number(
+            ngettext("Pominięto %s plik", "Pominięto %s plików", plural_of(ev->write_skipped)),
+            ev->write_skipped);
+        const char *why = write_reason(ev->write_reason, ev->write_undo);
+        /* Translators: "Pominięto 3 pliki, najczęściej: plik ma już tagi." */
+        add_sentence(out, ev->write_skipped == 1
+                              ? g_strdup_printf("%s: %s.", count, why)
+                              : g_strdup_printf(_("%s, najczęściej: %s."), count, why));
+        g_free(count);
+    }
+    if (out->len == 0)
+        g_string_append(out, ev->write_undo ? _("Wycofano pliki, które czekały na zapis.")
+                                            : _("Zapis tagów przerwany."));
+    return g_string_free(out, FALSE);
+}
+
+char *ui_text_write_undo(int64_t files, int64_t at)
+{
+    char *count = ui_text_files(files);
+    GDateTime *when = g_date_time_new_from_unix_local(at);
+    char *date = when != NULL ? g_date_time_format(when, "%-d.%m.%Y, %H:%M") : NULL;
+    char *text = date != NULL ? g_strdup_printf("%s · %s", count, date) : g_strdup(count);
+    g_free(date);
+    g_clear_pointer(&when, g_date_time_unref);
+    g_free(count);
+    return text;
 }

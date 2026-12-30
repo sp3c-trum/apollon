@@ -11,6 +11,7 @@
 #include "identity.h"
 #include "platform/file.h"
 #include "search.h"
+#include "tags.h"
 #include "uri.h"
 
 _Static_assert(DB_SCHEMA_VERSION == SEARCH_SCHEMA_VERSION,
@@ -406,11 +407,63 @@ static const char migration_13[] =
     " WHEN OLD.cover_id IS NOT NULL"
     " BEGIN" DROP_OLD_PLAYLIST_COVER "END;";
 
+/*
+ * Zapis tagów (M12.7 B). tag_writes to dziennik: jeden wiersz na plik i kliknięcie
+ * „Zastosuj”; zostaje po usunięciu utworu, bo opisuje zmiany w plikach. Wartości są kopią
+ * propozycji, która po zapisie znika. tracks.tags_origin = 1: tagi są tylko w bibliotece.
+ *
+ * tracks.mtime_us = −1 każe skanerowi odczytać plik jeszcze raz, więc przejście przez −1
+ * nie znaczy, że plik się zmienił: propozycja po cofnięciu zapisu ma przeżyć ten skan.
+ */
+static const char migration_14[] =
+    "ALTER TABLE tracks ADD COLUMN tags_origin INTEGER NOT NULL DEFAULT 0;"
+    "CREATE TABLE tag_writes ("
+    "  id INTEGER PRIMARY KEY,"
+    "  batch INTEGER NOT NULL,"
+    "  uri TEXT NOT NULL,"
+    "  state INTEGER NOT NULL DEFAULT 0,"
+    "  in_library INTEGER NOT NULL DEFAULT 0,"
+    "  reason INTEGER NOT NULL DEFAULT 0,"
+    "  fields INTEGER NOT NULL DEFAULT 0,"
+    "  source INTEGER NOT NULL,"
+    "  confidence INTEGER NOT NULL,"
+    "  score REAL,"
+    "  artist TEXT,"
+    "  title TEXT,"
+    "  album TEXT,"
+    "  album_artist TEXT,"
+    "  track_no INTEGER,"
+    "  track_total INTEGER,"
+    "  disc_no INTEGER,"
+    "  disc_total INTEGER,"
+    "  year INTEGER,"
+    "  recording_mbid TEXT,"
+    "  release_mbid TEXT,"
+    "  cover_file TEXT,"
+    "  before_mtime INTEGER NOT NULL,"
+    "  before_size INTEGER NOT NULL,"
+    "  after_mtime INTEGER,"
+    "  after_size INTEGER,"
+    "  undo_mtime INTEGER,"
+    "  undo_size INTEGER,"
+    "  copy TEXT,"
+    "  backup TEXT,"
+    "  requested_at INTEGER NOT NULL,"
+    "  finished_at INTEGER"
+    ");"
+    "CREATE INDEX tag_writes_uri ON tag_writes(uri);"
+    "CREATE INDEX tag_writes_state ON tag_writes(state);"
+    "DROP TRIGGER tracks_proposal_update;"
+    "CREATE TRIGGER tracks_proposal_update AFTER UPDATE OF untagged, mtime_us, size ON tracks"
+    " WHEN NEW.untagged = 0 OR (OLD.mtime_us >= 0 AND NEW.mtime_us >= 0"
+    "  AND (NEW.mtime_us IS NOT OLD.mtime_us OR NEW.size IS NOT OLD.size))"
+    " BEGIN DELETE FROM tag_proposals WHERE uri = NEW.uri; END;";
+
 const db_migration db_migrations[] = {
     {1, migration_1},   {2, migration_2},   {3, migration_3},   {4, migration_4},
     {5, migration_5},   {6, migration_6},   {7, migration_7},   {8, migration_8},
     {9, migration_9},   {10, migration_10}, {11, migration_11}, {12, migration_12},
-    {13, migration_13},
+    {13, migration_13}, {14, migration_14},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 
@@ -468,6 +521,20 @@ typedef enum {
     STMT_UNTAGGED_COUNT,
     STMT_UNTAGGED_ONE,
     STMT_UNTAGGED_NEW,
+    STMT_WRITE_FORGET,
+    STMT_WRITE_UNDECIDE,
+    STMT_WRITE_REQUEST,
+    STMT_WRITE_LOAD,
+    STMT_WRITE_COUNT,
+    STMT_WRITE_BEGIN,
+    STMT_WRITE_PREPARED,
+    STMT_WRITE_UNDO_PREPARED,
+    STMT_WRITE_STATE,
+    STMT_WRITE_TRACK,
+    STMT_WRITE_LAST,
+    STMT_WRITE_UNDO,
+    STMT_WRITE_BATCH_WAITING,
+    STMT_RECOGNIZED,
     STMT_COUNT,
 } stmt_id;
 
@@ -494,10 +561,10 @@ static const char *const stmt_sql[STMT_COUNT] = {
         "  duration_ms, codec, sample_rate, bits_per_sample, channels, bitrate_kbps,"
         "  rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, cover_id,"
         "  added_at, updated_at, musicbrainz_album_id, search_title, search_artist, search_album,"
-        "  tags_version, untagged)"
+        "  tags_version, untagged, tags_origin)"
         " VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,"
         "  ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?29, ?30, ?31, ?32, ?33,"
-        "  ?34, ?35)"
+        "  ?34, ?35, ?36)"
         " ON CONFLICT(uri) DO UPDATE SET"
         "  path = excluded.path, folder_id = excluded.folder_id,"
         "  mtime_us = excluded.mtime_us, size = excluded.size,"
@@ -516,7 +583,7 @@ static const char *const stmt_sql[STMT_COUNT] = {
         "  musicbrainz_album_id = excluded.musicbrainz_album_id,"
         "  search_title = excluded.search_title, search_artist = excluded.search_artist,"
         "  search_album = excluded.search_album, tags_version = excluded.tags_version,"
-        "  untagged = excluded.untagged"
+        "  untagged = excluded.untagged, tags_origin = excluded.tags_origin"
         " RETURNING id",
     [STMT_TRACK_RETAG] = "UPDATE tracks SET rg_track_gain = ?2, rg_track_peak = ?3,"
                          " rg_album_gain = ?4, rg_album_peak = ?5, tags_version = ?6,"
@@ -599,16 +666,71 @@ static const char *const stmt_sql[STMT_COUNT] = {
     [STMT_PROPOSAL_FILE] = "SELECT file_mtime, file_size FROM tag_proposals WHERE uri = ?1",
     [STMT_PROPOSAL_REMOVE] = "DELETE FROM tag_proposals WHERE uri = ?1",
     [STMT_PROPOSAL_COVER_FILES] =
-        "SELECT DISTINCT cover_file FROM tag_proposals WHERE cover_file IS NOT NULL",
+        /* Oryginał okładki jest potrzebny także zleceniu i tagom bez zapisu w pliku. */
+    "SELECT cover_file FROM tag_proposals WHERE cover_file IS NOT NULL"
+    " UNION SELECT cover_file FROM tag_writes WHERE cover_file IS NOT NULL"
+    "  AND (state IN (0, 1, 4, 5) OR (in_library = 1 AND state = 2))",
     [STMT_UNTAGGED_COUNT] = "SELECT count(*) FROM tracks t WHERE t.untagged = 1"
+                            " AND t.tags_origin = 0"
                             " AND NOT EXISTS (SELECT 1 FROM tag_proposals p WHERE p.uri = t.uri)",
     [STMT_UNTAGGED_ONE] = "SELECT t.uri, t.path, f.path FROM tracks t"
                           " JOIN folders f ON f.id = t.folder_id"
-                          " WHERE t.untagged = 1 AND t.uri = ?1",
+                          " WHERE t.untagged = 1 AND t.tags_origin = 0 AND t.uri = ?1",
     [STMT_UNTAGGED_NEW] = "SELECT t.uri, t.path, f.path FROM tracks t"
                           " JOIN folders f ON f.id = t.folder_id WHERE t.untagged = 1"
+                          " AND t.tags_origin = 0"
                           " AND NOT EXISTS (SELECT 1 FROM tag_proposals p WHERE p.uri = t.uri)"
                           " ORDER BY t.path",
+    /* Zapisy tagów; numery stanów: db_write_state. */
+    [STMT_WRITE_FORGET] =
+        "DELETE FROM tag_writes WHERE state IN (0, 3) AND (?1 IS NULL OR uri = ?1)",
+    [STMT_WRITE_UNDECIDE] =
+        "UPDATE tag_proposals SET decision = 0, decided_at = NULL WHERE decision = 1"
+        " AND uri IN (SELECT uri FROM tag_writes WHERE state = 0 AND (?1 IS NULL OR uri = ?1))",
+    [STMT_WRITE_REQUEST] =
+        "INSERT INTO tag_writes(batch, uri, source, confidence, score, artist, title, album,"
+        " album_artist, track_no, track_total, disc_no, disc_total, year, recording_mbid,"
+        " release_mbid, cover_file, before_mtime, before_size, requested_at)"
+        " SELECT ?2, uri, source, confidence, score, artist, title, album, album_artist,"
+        " track_no, track_total, disc_no, disc_total, year, recording_mbid, release_mbid,"
+        " cover_file, file_mtime, file_size, ?3 FROM tag_proposals"
+        " WHERE uri = ?1 AND decision = 1 RETURNING id",
+    [STMT_WRITE_LOAD] =
+        "SELECT id, uri, state, in_library, reason, fields, source, confidence, score, artist,"
+        " title, album, album_artist, track_no, track_total, disc_no, disc_total, year,"
+        " recording_mbid, release_mbid, cover_file, before_mtime, before_size, after_mtime,"
+        " after_size, undo_mtime, undo_size, copy, backup FROM tag_writes WHERE state = ?1"
+        " ORDER BY id",
+    [STMT_WRITE_COUNT] = "SELECT count(*) FROM tag_writes WHERE state = ?1",
+    [STMT_WRITE_BEGIN] =
+        "UPDATE tag_writes SET state = ?2, copy = ?3, backup = ?4, undo_mtime = NULL,"
+        " undo_size = NULL, after_mtime = CASE ?2 WHEN 1 THEN NULL ELSE after_mtime END,"
+        " after_size = CASE ?2 WHEN 1 THEN NULL ELSE after_size END"
+        " WHERE id = ?1 AND state = CASE ?2 WHEN 1 THEN 0 ELSE 4 END RETURNING id",
+    [STMT_WRITE_PREPARED] =
+        "UPDATE tag_writes SET after_mtime = ?2, after_size = ?3, fields = ?4 WHERE id = ?1",
+    [STMT_WRITE_UNDO_PREPARED] =
+        "UPDATE tag_writes SET undo_mtime = ?2, undo_size = ?3 WHERE id = ?1",
+    [STMT_WRITE_STATE] =
+        "UPDATE tag_writes SET state = ?2, reason = ?3, in_library = COALESCE(?4, in_library),"
+        " finished_at = COALESCE(?5, finished_at), copy = NULL, backup = NULL WHERE id = ?1",
+    [STMT_WRITE_TRACK] = "UPDATE tracks SET mtime_us = -1, untagged = ?2, tags_origin = ?3,"
+                         " cover_id = COALESCE(cover_id, ?4) WHERE uri = ?1",
+    [STMT_WRITE_LAST] =
+        "SELECT batch, count(*), max(COALESCE(finished_at, requested_at)) FROM tag_writes"
+        " WHERE state IN (0, 2) AND batch ="
+        "  (SELECT batch FROM tag_writes WHERE state IN (0, 2) ORDER BY id DESC LIMIT 1)"
+        " GROUP BY batch",
+    [STMT_WRITE_UNDO] = "UPDATE tag_writes SET state = 4 WHERE batch = ?1 AND state = 2",
+    [STMT_WRITE_BATCH_WAITING] = "SELECT uri FROM tag_writes WHERE batch = ?1 AND state = 0",
+    /* Tagi zapisane tylko w bibliotece: póki wiersz utworu je ma albo plik jest ten sam. */
+    [STMT_RECOGNIZED] =
+        "SELECT w.artist, w.title, w.album, w.album_artist, w.track_no, w.track_total,"
+        " w.disc_no, w.disc_total, w.year, t.cover_id"
+        " FROM tag_writes w LEFT JOIN tracks t ON t.uri = w.uri AND t.tags_origin = 1"
+        " WHERE w.uri = ?1 AND w.in_library = 1 AND w.state IN (2, 4)"
+        "  AND (t.id IS NOT NULL OR (w.before_mtime = ?2 AND w.before_size = ?3))"
+        " ORDER BY w.id DESC LIMIT 1",
 };
 
 struct db {
@@ -1319,6 +1441,17 @@ static int artist_put(db *d, const char *name, int64_t *id, char **key)
 }
 
 /* Czy napis ma treść (niepusty klucz). */
+/* Kończy odczyt: kod z ostatniego sqlite3_step, instrukcja gotowa do następnego użycia. */
+static int read_done(db *d, sqlite3_stmt *stmt, int step)
+{
+    const int rc = step == SQLITE_ROW || step == SQLITE_DONE
+                       ? DB_OK
+                       : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    sqlite3_clear_bindings(stmt);
+    return rc;
+}
+
 static bool has_text(const char *text)
 {
     if (text == NULL)
@@ -1374,7 +1507,7 @@ static int album_put(db *d, const db_track *t, int64_t now, int64_t *id)
     return rc;
 }
 
-static int track_put(db *d, const db_track *t, int64_t *id)
+static int put_track(db *d, const db_track *t, bool recognized, int64_t *id)
 {
     const int64_t now = now_seconds();
     int64_t artist_id = 0;
@@ -1434,10 +1567,59 @@ static int track_put(db *d, const db_track *t, int64_t *id)
     sqlite3_bind_text(stmt, 33, search_album, -1, g_free);
     sqlite3_bind_int(stmt, 34, t->tags_version);
     sqlite3_bind_int(stmt, 35, t->untagged ? 1 : 0);
+    sqlite3_bind_int(stmt, 36, recognized ? 1 : 0);
     int64_t track_id = 0;
     rc = stmt_run(d, stmt, &track_id);
     if (rc == DB_OK && id != NULL)
         *id = track_id;
+    return rc;
+}
+
+static const char *own_text(const char *file, bool guessed, const unsigned char *known)
+{
+    return has_text(file) && !guessed ? file : known != NULL ? (const char *)known : file;
+}
+
+/*
+ * Plik nadal bez tagów, a apollon zna je z rozpoznania zapisanego tylko w bibliotece:
+ * w wierszu mają zostać one. Pola, które plik ma sam, wygrywają, jak przy zapisie.
+ */
+static int track_put(db *d, const db_track *t, int64_t *id)
+{
+    if (!t->untagged)
+        return put_track(d, t, false, id);
+    sqlite3_stmt *st = stmt_get(d, STMT_RECOGNIZED);
+    if (st == NULL)
+        return DB_ERR_SQL;
+    bind_text(st, 1, t->uri);
+    sqlite3_bind_int64(st, 2, t->mtime_us);
+    sqlite3_bind_int64(st, 3, t->size);
+    const int step = sqlite3_step(st);
+    if (step != SQLITE_ROW) {
+        const int rc = read_done(d, st, step);
+        return rc == DB_OK ? put_track(d, t, false, id) : rc;
+    }
+    db_track known = *t;
+    known.artist = (const char *)sqlite3_column_text(st, 0);
+    known.title = (const char *)sqlite3_column_text(st, 1);
+    known.album = own_text(t->album, t->guessed & TAGS_GUESSED_ALBUM, sqlite3_column_text(st, 2));
+    known.album_artist = own_text(t->album_artist, false, sqlite3_column_text(st, 3));
+    if ((t->track_no == 0 || (t->guessed & TAGS_GUESSED_TRACK)) && sqlite3_column_int(st, 4) > 0) {
+        known.track_no = sqlite3_column_int(st, 4);
+        known.track_total = t->track_total > 0 ? t->track_total : sqlite3_column_int(st, 5);
+    }
+    if ((t->disc_no == 0 || (t->guessed & TAGS_GUESSED_DISC)) && sqlite3_column_int(st, 6) > 0) {
+        known.disc_no = sqlite3_column_int(st, 6);
+        known.disc_total = t->disc_total > 0 ? t->disc_total : sqlite3_column_int(st, 7);
+    }
+    if (t->year == 0)
+        known.year = sqlite3_column_int(st, 8);
+    if (t->cover_id == 0)
+        known.cover_id = sqlite3_column_int64(st, 9);
+    /* `st` trzyma napisy, więc zwalnia się dopiero po zapisie. */
+    const int rc = put_track(d, &known, true, id);
+    sqlite3_reset(st);
+    sqlite3_clear_bindings(st);
     return rc;
 }
 
@@ -1578,7 +1760,7 @@ static const char moves_sql[] =
     " WHERE uri IN (SELECT old FROM temp.moves);"
     /* Oba polubione: zostaje polubienie nowego. */
     /* Zmiana tracks.uri nie rusza triggerów propozycji: ta idzie za plikiem. */
-    "UPDATE tag_proposals" MOVED_URI("tag_proposals") "UPDATE OR IGNORE likes" MOVED_URI(
+    "UPDATE tag_writes" MOVED_URI("tag_writes") "UPDATE tag_proposals" MOVED_URI("tag_proposals") "UPDATE OR IGNORE likes" MOVED_URI(
         "likes") "DELETE FROM likes WHERE uri IN (SELECT old FROM temp.moves);"
                  "UPDATE playlist_items" MOVED_URI("playlist_items") "UPDATE queue_items" MOVED_URI(
                      "queue_items") "UPDATE plays" MOVED_URI("plays") "DELETE FROM temp.moves;";
@@ -2311,17 +2493,6 @@ int db_proposal_decide(db *d, const char *uri, db_proposal_decision decision,
     return write_end(d, own, rc);
 }
 
-/* Kończy odczyt: kod z ostatniego sqlite3_step, instrukcja gotowa do następnego użycia. */
-static int read_done(db *d, sqlite3_stmt *stmt, int step)
-{
-    const int rc = step == SQLITE_ROW || step == SQLITE_DONE
-                       ? DB_OK
-                       : map_rc(sqlite3_extended_errcode(d->conn));
-    sqlite3_reset(stmt);
-    sqlite3_clear_bindings(stmt);
-    return rc;
-}
-
 int db_proposal_file(db *d, const char *uri, int64_t *mtime, int64_t *size)
 {
     if (d == NULL || uri == NULL || mtime == NULL || size == NULL)
@@ -2535,4 +2706,382 @@ int db_queue_load(db *d, db_queue *out)
     if (out->position_ms < 0)
         out->position_ms = 0;
     return DB_OK;
+}
+
+/* ---- zapisy tagów ----------------------------------------------------------- */
+
+int db_set_durable(db *d)
+{
+    const int rc = writable(d);
+    return rc == DB_OK ? exec(d, "PRAGMA synchronous=FULL") : rc;
+}
+
+static void write_free(gpointer data)
+{
+    db_write *w = data;
+    g_free(w->uri);
+    g_free((char *)w->tags.artist);
+    g_free((char *)w->tags.title);
+    g_free((char *)w->tags.album);
+    g_free((char *)w->tags.album_artist);
+    g_free(w->recording_mbid);
+    g_free(w->release_mbid);
+    g_free(w->cover_file);
+    g_free(w->copy);
+    g_free(w->backup);
+    g_free(w);
+}
+
+void db_writes_free(GPtrArray *writes)
+{
+    if (writes != NULL)
+        g_ptr_array_unref(writes);
+}
+
+/* Uruchamia przygotowane zapytanie w (ewentualnie własnej) transakcji. */
+static int write_one(db *d, sqlite3_stmt *stmt, int64_t *id)
+{
+    bool own = false;
+    const int rc = write_begin(d, &own);
+    if (rc != DB_OK) {
+        sqlite3_clear_bindings(stmt);
+        return rc;
+    }
+    return write_end(d, own, stmt_run(d, stmt, id));
+}
+
+int db_write_forget(db *d, const char *uri)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_stmt *undecide = stmt_get(d, STMT_WRITE_UNDECIDE);
+    sqlite3_stmt *forget = stmt_get(d, STMT_WRITE_FORGET);
+    if (undecide == NULL || forget == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    bind_text(undecide, 1, uri);
+    rc = stmt_run(d, undecide, NULL);
+    if (rc == DB_OK) {
+        bind_text(forget, 1, uri);
+        rc = stmt_run(d, forget, NULL);
+    }
+    return write_end(d, own, rc);
+}
+
+int db_write_request(db *d, const char *uri, int64_t batch)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (uri == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *forget = stmt_get(d, STMT_WRITE_FORGET);
+    sqlite3_stmt *stmt = stmt_get(d, STMT_WRITE_REQUEST);
+    if (stmt == NULL || forget == NULL)
+        return DB_ERR_SQL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    bind_text(forget, 1, uri);
+    rc = stmt_run(d, forget, NULL);
+    int64_t id = 0;
+    if (rc == DB_OK) {
+        bind_text(stmt, 1, uri);
+        sqlite3_bind_int64(stmt, 2, batch);
+        sqlite3_bind_int64(stmt, 3, now_seconds());
+        rc = stmt_run(d, stmt, &id);
+    }
+    if (rc == DB_OK && id == 0)
+        rc = DB_ERR_NOT_FOUND;
+    return write_end(d, own, rc);
+}
+
+static char *dup_text(sqlite3_stmt *st, int col)
+{
+    return g_strdup((const char *)sqlite3_column_text(st, col));
+}
+
+int db_writes_load(db *d, db_write_state state, GPtrArray **out)
+{
+    if (out == NULL)
+        return DB_ERR_INVAL;
+    *out = NULL;
+    if (d == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *st = stmt_get(d, STMT_WRITE_LOAD);
+    if (st == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int(st, 1, (int)state);
+    GPtrArray *list = g_ptr_array_new_with_free_func(write_free);
+    int step;
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
+        db_write *w = g_new0(db_write, 1);
+        w->id = sqlite3_column_int64(st, 0);
+        w->uri = dup_text(st, 1);
+        w->state = (db_write_state)sqlite3_column_int(st, 2);
+        w->in_library = sqlite3_column_int(st, 3) != 0;
+        w->reason = sqlite3_column_int(st, 4);
+        w->fields = (unsigned)sqlite3_column_int(st, 5);
+        w->source = (db_proposal_source)sqlite3_column_int(st, 6);
+        w->confidence = sqlite3_column_int(st, 7);
+        w->score = sqlite3_column_type(st, 8) == SQLITE_NULL ? NAN : sqlite3_column_double(st, 8);
+        w->tags = (db_proposal_tags){
+            .artist = dup_text(st, 9),
+            .title = dup_text(st, 10),
+            .album = dup_text(st, 11),
+            .album_artist = dup_text(st, 12),
+            .track_no = sqlite3_column_int(st, 13),
+            .track_total = sqlite3_column_int(st, 14),
+            .disc_no = sqlite3_column_int(st, 15),
+            .disc_total = sqlite3_column_int(st, 16),
+            .year = sqlite3_column_int(st, 17),
+        };
+        w->recording_mbid = dup_text(st, 18);
+        w->release_mbid = dup_text(st, 19);
+        w->cover_file = dup_text(st, 20);
+        w->before_mtime = sqlite3_column_int64(st, 21);
+        w->before_size = sqlite3_column_int64(st, 22);
+        w->after_mtime = sqlite3_column_int64(st, 23);
+        w->after_size = sqlite3_column_int64(st, 24);
+        w->undo_mtime = sqlite3_column_int64(st, 25);
+        w->undo_size = sqlite3_column_int64(st, 26);
+        w->copy = dup_text(st, 27);
+        w->backup = dup_text(st, 28);
+        g_ptr_array_add(list, w);
+    }
+    const int rc = read_done(d, st, step);
+    if (rc == DB_OK)
+        *out = list;
+    else
+        g_ptr_array_unref(list);
+    return rc;
+}
+
+int db_writes_count(db *d, db_write_state state, int64_t *count)
+{
+    if (d == NULL || count == NULL)
+        return DB_ERR_INVAL;
+    *count = 0;
+    sqlite3_stmt *st = stmt_get(d, STMT_WRITE_COUNT);
+    if (st == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int(st, 1, (int)state);
+    const int step = sqlite3_step(st);
+    if (step == SQLITE_ROW)
+        *count = sqlite3_column_int64(st, 0);
+    return read_done(d, st, step);
+}
+
+int db_write_begin(db *d, int64_t id, db_write_state state, const char *copy, const char *backup)
+{
+    const int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_stmt *st = stmt_get(d, STMT_WRITE_BEGIN);
+    if (st == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(st, 1, id);
+    sqlite3_bind_int(st, 2, (int)state);
+    bind_text(st, 3, copy);
+    bind_text(st, 4, backup);
+    int64_t found = 0;
+    const int result = write_one(d, st, &found);
+    return result == DB_OK && found == 0 ? DB_ERR_NOT_FOUND : result;
+}
+
+int db_write_prepared(db *d, const db_write *w, int64_t mtime, int64_t size, unsigned fields)
+{
+    const int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    const bool undo = w->state == DB_WRITE_UNDO;
+    sqlite3_stmt *st = stmt_get(d, undo ? STMT_WRITE_UNDO_PREPARED : STMT_WRITE_PREPARED);
+    if (st == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(st, 1, w->id);
+    sqlite3_bind_int64(st, 2, mtime);
+    sqlite3_bind_int64(st, 3, size);
+    if (!undo)
+        sqlite3_bind_int(st, 4, (int)fields);
+    return write_one(d, st, NULL);
+}
+
+/* place: 0 plik, 1 biblioteka, -1 bez zmiany. */
+static int set_state(db *d, int64_t id, db_write_state state, int reason, int place, bool finished)
+{
+    sqlite3_stmt *st = stmt_get(d, STMT_WRITE_STATE);
+    if (st == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(st, 1, id);
+    sqlite3_bind_int(st, 2, (int)state);
+    sqlite3_bind_int(st, 3, reason);
+    if (place >= 0)
+        sqlite3_bind_int(st, 4, place);
+    if (finished)
+        sqlite3_bind_int64(st, 5, now_seconds());
+    return stmt_run(d, st, NULL);
+}
+
+/* Wiersz utworu do ponownego odczytu. */
+static int mark_track(db *d, const char *uri, bool untagged, int origin, int64_t cover_id)
+{
+    sqlite3_stmt *st = stmt_get(d, STMT_WRITE_TRACK);
+    if (st == NULL)
+        return DB_ERR_SQL;
+    bind_text(st, 1, uri);
+    sqlite3_bind_int(st, 2, untagged ? 1 : 0);
+    sqlite3_bind_int(st, 3, origin);
+    bind_positive(st, 4, cover_id);
+    return stmt_run(d, st, NULL);
+}
+
+int db_write_wait(db *d, int64_t id, db_write_state state, int reason)
+{
+    const int rc = writable(d);
+    return rc == DB_OK ? set_state(d, id, state, reason, -1, false) : rc;
+}
+
+static int done(db *d, const db_write *w, int reason, bool library, int64_t cover_id)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    rc = set_state(d, w->id, DB_WRITE_DONE, reason, library ? 1 : 0, true);
+    if (rc == DB_OK)
+        rc = mark_track(d, w->uri, library, library ? 1 : 0, cover_id);
+    if (rc == DB_OK)
+        rc = db_proposal_remove(d, w->uri);
+    return write_end(d, own, rc);
+}
+
+int db_write_done(db *d, const db_write *w)
+{
+    return done(d, w, 0, false, 0);
+}
+
+int db_write_done_library(db *d, const db_write *w, int reason, int64_t cover_id)
+{
+    return done(d, w, reason, true, cover_id);
+}
+
+int db_write_failed(db *d, const db_write *w, int reason)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    rc = set_state(d, w->id, DB_WRITE_FAILED, reason, -1, true);
+    if (rc == DB_OK) {
+        rc = db_proposal_decide(d, w->uri, DB_PROPOSAL_UNDECIDED, NULL);
+        if (rc == DB_ERR_NOT_FOUND)
+            rc = DB_OK;
+    }
+    return write_end(d, own, rc);
+}
+
+int db_write_undone(db *d, const db_write *w, int64_t mtime, int64_t size, int64_t cover_id)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    rc = set_state(d, w->id, DB_WRITE_UNDONE, 0, -1, true);
+    if (rc == DB_OK)
+        rc = mark_track(d, w->uri, true, 0, 0);
+    if (rc == DB_OK) {
+        const db_proposal p = {
+            .uri = w->uri,
+            .source = w->source,
+            .confidence = w->confidence,
+            .score = w->score,
+            .tags = w->tags,
+            .recording_mbid = w->recording_mbid,
+            .release_mbid = w->release_mbid,
+            .cover_id = cover_id,
+            .cover_file = cover_id > 0 ? w->cover_file : NULL,
+            .file_mtime = mtime,
+            .file_size = size,
+        };
+        rc = db_proposal_put(d, &p);
+        if (rc == DB_ERR_NOT_FOUND) /* utworu nie ma już w bibliotece */
+            rc = DB_OK;
+    }
+    return write_end(d, own, rc);
+}
+
+int db_write_kept(db *d, const db_write *w, int reason)
+{
+    const int rc = writable(d);
+    return rc == DB_OK ? set_state(d, w->id, DB_WRITE_KEPT, reason, -1, true) : rc;
+}
+
+int db_write_last(db *d, db_write_batch *out)
+{
+    if (d == NULL || out == NULL)
+        return DB_ERR_INVAL;
+    *out = (db_write_batch){0};
+    sqlite3_stmt *st = stmt_get(d, STMT_WRITE_LAST);
+    if (st == NULL)
+        return DB_ERR_SQL;
+    const int step = sqlite3_step(st);
+    if (step == SQLITE_ROW)
+        *out = (db_write_batch){.batch = sqlite3_column_int64(st, 0),
+                                .files = sqlite3_column_int64(st, 1),
+                                .at = sqlite3_column_int64(st, 2)};
+    return read_done(d, st, step);
+}
+
+/* Uri czekających zleceń jednego kliknięcia. */
+static int batch_waiting(db *d, int64_t batch, GPtrArray **out)
+{
+    *out = g_ptr_array_new_with_free_func(g_free);
+    sqlite3_stmt *st = stmt_get(d, STMT_WRITE_BATCH_WAITING);
+    if (st == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(st, 1, batch);
+    int step;
+    while ((step = sqlite3_step(st)) == SQLITE_ROW)
+        g_ptr_array_add(*out, dup_text(st, 0));
+    return read_done(d, st, step);
+}
+
+int db_write_undo(db *d, int64_t batch)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    sqlite3_stmt *undo = stmt_get(d, STMT_WRITE_UNDO);
+    if (undo == NULL)
+        return DB_ERR_SQL;
+    GPtrArray *waiting = NULL;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    /* Czekające z tego kliknięcia: nic jeszcze nie zapisały, więc po prostu wypadają. */
+    rc = batch_waiting(d, batch, &waiting);
+    for (guint i = 0; rc == DB_OK && i < waiting->len; i++)
+        rc = db_write_forget(d, g_ptr_array_index(waiting, i));
+    if (rc == DB_OK) {
+        sqlite3_bind_int64(undo, 1, batch);
+        rc = stmt_run(d, undo, NULL);
+    }
+    if (waiting != NULL)
+        g_ptr_array_unref(waiting);
+    return write_end(d, own, rc);
 }

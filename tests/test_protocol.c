@@ -689,18 +689,25 @@ static const char *const doc_examples[] = {
     "{\"id\":82,\"cmd\":\"tagger_cancel\"}",
     "{\"id\":83,\"cmd\":\"tagger_status\"}",
     "{\"id\":83,\"ok\":true,\"result\":{\"tagger\":{\"running\":true,\"done\":5,\"total\":12,\"app_"
-    "key\":true,\"user_key\":false}}}",
+    "key\":true,\"user_key\":false,\"waiting\":1,\"undo_files\":8,\"undo_at\":1798640000}}}",
     "{\"id\":84,\"cmd\":\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:C:/Muzyka/"
     "track1.mp3\",\"decision\":\"accept\",\"tags\":{\"artist\":\"Zażółć\",\"title\":\"Gęśl\","
     "\"album\":null,\"album_artist\":null,\"track_no\":3,\"track_total\":null,\"disc_no\":null,"
     "\"disc_total\":null,\"year\":1997}},{\"uri\":\"local:C:/Muzyka/"
-    "b.mp3\",\"decision\":\"reject\"}]}}",
+    "b.mp3\",\"decision\":\"reject\"}],\"batch\":1798640000123456}}",
     "{\"id\":84,\"ok\":true,\"result\":{\"decided\":2,\"skipped\":0}}",
     "{\"id\":85,\"cmd\":\"tagger_set_user_key\",\"args\":{\"key\":\"\"}}",
+    "{\"id\":86,\"cmd\":\"tagger_undo\"}",
+    "{\"id\":86,\"ok\":true,\"result\":{\"files\":8}}",
     "{\"event\":\"untagged_found\",\"count\":12}",
     "{\"event\":\"tagger_progress\",\"done\":5,\"total\":12}",
-    "{\"event\":\"tagger_finished\",\"identified\":9,\"unrecognized\":2,\"skipped\":1,\"reason\":"
+    "{\"event\":\"tagger_finished\",\"identified\":9,\"unrecognized\":2,\"skipped\":1,\"cloud\":0,"
+    "\"reason\":"
     "\"done\"}",
+    "{\"event\":\"tagger_write_progress\",\"done\":3,\"total\":8}",
+    "{\"event\":\"tagger_write_finished\",\"undo\":false,\"written\":6,\"library_only\":0,"
+    "\"waiting\":1,"
+    "\"skipped\":1,\"reason\":\"changed\"}",
     "{\"event\":\"proposals_changed\",\"version\":3}",
     "{\"id\":7,\"cmd\":\"pause\"}",
     "{\"id\":8,\"cmd\":\"resume\"}",
@@ -788,7 +795,7 @@ static const char *const doc_examples[] = {
     "{\"id\":50,\"ok\":true,\"result\":{\"settings\":{\"prev_restart_ms\":3000,\"restore_queue\":"
     "true,\"output_device\":null,\"replaygain\":\"auto\",\"replaygain_preamp_db\":0.0,"
     "\"replaygain_untagged_db\":0.0,\"lyrics_online\":true,\"lyrics_save_lrc\":false,\"library_"
-    "watch\":\"watch\",\"library_scan_interval_min\":60}}}",
+    "watch\":\"watch\",\"library_scan_interval_min\":60,\"tagger_write_files\":true}}}",
     "{\"id\":51,\"cmd\":\"settings_set\",\"args\":{\"key\":\"prev_restart_ms\",\"value\":5000}}",
     "{\"id\":52,\"cmd\":\"settings_set\",\"args\":{\"key\":\"restore_queue\",\"value\":false}}",
     "{\"id\":53,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\",\"value\":\"{0.0.0."
@@ -806,6 +813,8 @@ static const char *const doc_examples[] = {
     "\"interval\"}}",
     "{\"id\":70,\"cmd\":\"settings_set\",\"args\":{\"key\":\"library_scan_interval_min\",\"value\":"
     "120}}",
+    "{\"id\":71,\"cmd\":\"settings_set\",\"args\":{\"key\":\"tagger_write_files\",\"value\":false}"
+    "}",
     "{\"id\":55,\"cmd\":\"audio_devices\"}",
     "{\"id\":55,\"ok\":true,\"result\":{\"devices\":[{\"id\":\"{0.0.0.00000000}.{a1}\",\"name\":"
     "\"Słuchawki (USB)\",\"default\":false}]}}",
@@ -814,7 +823,7 @@ static const char *const doc_examples[] = {
     "{\"event\":\"settings_changed\",\"settings\":{\"prev_restart_ms\":5000,\"restore_queue\":true,"
     "\"output_device\":null,\"replaygain\":\"auto\",\"replaygain_preamp_db\":0.0,"
     "\"replaygain_untagged_db\":0.0,\"lyrics_online\":true,\"lyrics_save_lrc\":false,\"library_"
-    "watch\":\"watch\",\"library_scan_interval_min\":60},\"device_"
+    "watch\":\"watch\",\"library_scan_interval_min\":60,\"tagger_write_files\":true},\"device_"
     "lost\":false}",
     "{\"event\":\"lyrics_changed\",\"uri\":\"local:C:/Muzyka/Łąka/żółw.flac\",\"status\":"
     "\"found\"}",
@@ -2165,6 +2174,8 @@ static int test_tagger_messages(void)
     char *line = NULL;
     for (int i = 0; i < PROTOCOL_TAGGER_REASON_COUNT; i++)
         CHECK(protocol_tagger_reason_name((protocol_tagger_reason)i) != NULL);
+    for (int i = 0; i < PROTOCOL_WRITE_COUNT; i++)
+        CHECK(protocol_write_reason_name((protocol_write_reason)i) != NULL);
     for (int i = 0; i < PROTOCOL_DECISION_COUNT; i++)
         CHECK(protocol_decision_name((protocol_decision)i) != NULL);
     CHECK(protocol_decision_name(PROTOCOL_DECISION_COUNT) == NULL);
@@ -2194,6 +2205,10 @@ static int test_tagger_messages(void)
         "\"tagger_decide\"",
         "\"tagger_decide\",\"args\":{\"items\":[]}",
         "\"tagger_decide\",\"args\":{\"items\":[5]}",
+        "\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:a\",\"decision\":\"none\"}],"
+        "\"batch\":-1}",
+        "\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:a\",\"decision\":\"none\"}],"
+        "\"batch\":\"x\"}",
         "\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:a\"}]}",
         "\"tagger_decide\",\"args\":{\"items\":[{\"decision\":\"none\"}]}",
         "\"tagger_decide\",\"args\":{\"items\":[{\"uri\":\"local:a\",\"decision\":\"tak\"}]}",

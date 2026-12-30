@@ -17,6 +17,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <glib.h>
+
 #include "replaygain.h"
 
 enum {
@@ -34,7 +36,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 13
+#define DB_SCHEMA_VERSION 14
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -79,6 +81,7 @@ typedef struct {
     double rg_album_gain, rg_album_peak;
     int tags_version; /* wersja reguł odczytu tagów (TAGS_VERSION) */
     bool untagged;    /* ani tytułu, ani wykonawcy w pliku (tags.h) */
+    unsigned guessed; /* TAGS_GUESSED_*: pola zgadnięte ze ścieżki ustępują rozpoznanym */
 
     int64_t cover_id; /* z db_cover_put() */
 } db_track;
@@ -183,6 +186,8 @@ int db_cover_hashes(db *d, void (*fn)(void *user, const char *hash), void *user)
 
 /*
  * Dodaje utwór albo aktualizuje istniejący o tym samym uri (added_at zostaje).
+ * Plik nadal bez tagów, którego tagi apollon zapisał tylko w bibliotece (tag_writes),
+ * dostaje je z powrotem: w wierszu są wtedy one, a tags_origin = 1.
  * Sam znajduje lub tworzy wykonawcę i album (tożsamość albumu: docs/DATABASE.md).
  * Całość jest atomowa, także wewnątrz db_begin(). `id` może być NULL.
  */
@@ -373,6 +378,85 @@ typedef void (*db_untagged_fn)(void *user, const char *uri, const char *path, co
 int db_untagged_tracks(db *d, const char *uri, db_untagged_fn fn, void *user);
 /* Nazwy oryginałów okładek, których używa jakaś propozycja. */
 int db_proposal_cover_files(db *d, void (*fn)(void *user, const char *file), void *user);
+
+/* ---- zapisy tagów (docs/DATABASE.md, tag_writes) --------------------------- */
+
+typedef enum {
+    DB_WRITE_WAITING, /* przyjęte, czeka na zapis (albo aż plik będzie wolny) */
+    DB_WRITE_WRITING, /* w trakcie: po przerwaniu trzeba sprawdzić plik */
+    DB_WRITE_DONE,
+    DB_WRITE_FAILED, /* pominięte; propozycja zostaje bez decyzji */
+    DB_WRITE_UNDO,   /* zapisane, czeka na cofnięcie */
+    DB_WRITE_UNDOING,
+    DB_WRITE_UNDONE,
+    DB_WRITE_KEPT, /* cofnięcie odmówione: plik zmienił się po zapisie */
+} db_write_state;
+
+typedef struct {
+    int64_t id;
+    char *uri;
+    db_write_state state;
+    bool in_library;       /* tagi są tylko w bibliotece, plik nietknięty */
+    int reason;            /* protocol_write_reason ostatniej próby; 0 = brak */
+    unsigned fields;       /* TAGWRITE_ARTIST …: co doszło do pliku */
+    db_proposal_tags tags; /* napisy należą do wiersza */
+    db_proposal_source source;
+    int confidence;
+    double score;
+    char *recording_mbid, *release_mbid, *cover_file;
+    int64_t before_mtime, before_size; /* plik przed zapisem */
+    int64_t after_mtime, after_size;   /* po zapisie; 0 = jeszcze nie wiadomo */
+    int64_t undo_mtime, undo_size;     /* po cofnięciu */
+    char *copy, *backup;               /* nazwy plików trwającej pracy */
+} db_write;
+
+/* Zapis natychmiast na dysk (synchronous=FULL): dziennik musi wyprzedzać zmianę pliku. */
+int db_set_durable(db *d);
+
+/*
+ * Zleca zapis przyjętej propozycji (decision = 1) z tymi wartościami, które ma teraz;
+ * wcześniejsze niewykonane zlecenie tego pliku znika. DB_ERR_NOT_FOUND: nie ma czego.
+ */
+int db_write_request(db *d, const char *uri, int64_t batch);
+
+/* Usuwa niewykonane zlecenie pliku (uri NULL = wszystkie) i cofa decyzję o propozycji. */
+int db_write_forget(db *d, const char *uri);
+
+/* Wiersze w stanie `state`, w kolejności zleceń. Zwolnić przez db_writes_free(). */
+int db_writes_load(db *d, db_write_state state, GPtrArray **out);
+int db_writes_count(db *d, db_write_state state, int64_t *count);
+
+/*
+ * Początek pracy nad plikiem: WAITING → WRITING albo UNDO → UNDOING i nazwy kopii.
+ * DB_ERR_NOT_FOUND: zlecenie tymczasem wycofano.
+ */
+int db_write_begin(db *d, int64_t id, db_write_state state, const char *copy, const char *backup);
+/* Tuż przed podmianą: stan, jaki plik będzie miał, i dopisane pola (cofanie ich nie zmienia). */
+int db_write_prepared(db *d, const db_write *w, int64_t mtime, int64_t size, unsigned fields);
+/* Z powrotem do czekania (WAITING albo UNDO). */
+int db_write_wait(db *d, int64_t id, db_write_state state, int reason);
+
+/*
+ * Tagi są w pliku: propozycja znika, a wiersz utworu czeka na odczyt skanerem
+ * (tracks.mtime_us = −1).
+ */
+int db_write_done(db *d, const db_write *w);
+/* Tagi tylko w bibliotece; cover_id 0 = bez okładki, istniejąca zostaje. */
+int db_write_done_library(db *d, const db_write *w, int reason, int64_t cover_id);
+int db_write_failed(db *d, const db_write *w, int reason);
+/* Cofnięte: propozycja wraca bez decyzji, ze stanem pliku mtime/size. */
+int db_write_undone(db *d, const db_write *w, int64_t mtime, int64_t size, int64_t cover_id);
+int db_write_kept(db *d, const db_write *w, int reason);
+
+/* Ostatnie zlecenie (jedno „Zastosuj”), które da się cofnąć; files 0 = nie ma czego. */
+typedef struct {
+    int64_t batch, files, at; /* at: s od epoki */
+} db_write_batch;
+int db_write_last(db *d, db_write_batch *out);
+/* Jego zapisane pliki przechodzą do stanu UNDO, a czekające wypadają. */
+int db_write_undo(db *d, int64_t batch);
+
+void db_writes_free(GPtrArray *writes);
 
 /*
  * Klucz tożsamości napisu: NFKC, casefold, bez białych znaków na brzegach,

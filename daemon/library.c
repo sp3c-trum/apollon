@@ -146,6 +146,12 @@ static void watch_scan(void *user, const GPtrArray *targets, bool full)
     g_mutex_unlock(&lib->ops);
 }
 
+static bool watch_own_change(void *user, const char *path)
+{
+    const library *lib = user;
+    return lib->config.own_change != NULL && lib->config.own_change(lib->config.user, path);
+}
+
 static char **watch_folders(void *user, int64_t *oldest_scan)
 {
     library *lib = user;
@@ -169,6 +175,16 @@ void library_set_watch(library *lib, protocol_library_watch mode, int interval_m
 {
     if (lib != NULL)
         library_watch_set_mode(lib->watch, mode, interval_min);
+}
+
+void library_scan_dirs(library *lib, const GPtrArray *dirs)
+{
+    GPtrArray *targets =
+        g_ptr_array_new_with_free_func((GDestroyNotify)(void (*)(void))scanner_target_free);
+    for (guint i = 0; i < dirs->len; i++)
+        g_ptr_array_add(targets, scanner_target_new(g_ptr_array_index(dirs, i), false, false));
+    watch_scan(lib, targets, false);
+    g_ptr_array_unref(targets);
 }
 
 void library_covers_lock(library *lib, bool lock)
@@ -217,7 +233,10 @@ int library_new(const library_config *config, library **out)
         return rc == SCANNER_ERR_NOMEM ? LIBRARY_ERR_NOMEM : LIBRARY_ERR_DB;
     }
     if (library_watch_enabled()) {
-        const library_watch_config wc = {.scan = watch_scan, .folders = watch_folders, .user = lib};
+        const library_watch_config wc = {.scan = watch_scan,
+                                         .folders = watch_folders,
+                                         .own_change = watch_own_change,
+                                         .user = lib};
         lib->watch = library_watch_new(&wc);
     }
     *out = lib;

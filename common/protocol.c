@@ -62,6 +62,7 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_TAGGER_CANCEL] = "tagger_cancel",
     [PROTOCOL_CMD_TAGGER_STATUS] = "tagger_status",
     [PROTOCOL_CMD_TAGGER_DECIDE] = "tagger_decide",
+    [PROTOCOL_CMD_TAGGER_UNDO] = "tagger_undo",
     [PROTOCOL_CMD_TAGGER_SET_USER_KEY] = "tagger_set_user_key",
 };
 
@@ -83,6 +84,8 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_UNTAGGED_FOUND] = "untagged_found",
     [PROTOCOL_EVENT_TAGGER_PROGRESS] = "tagger_progress",
     [PROTOCOL_EVENT_TAGGER_FINISHED] = "tagger_finished",
+    [PROTOCOL_EVENT_TAGGER_WRITE_PROGRESS] = "tagger_write_progress",
+    [PROTOCOL_EVENT_TAGGER_WRITE_FINISHED] = "tagger_write_finished",
     [PROTOCOL_EVENT_PROPOSALS_CHANGED] = "proposals_changed",
 };
 
@@ -97,6 +100,7 @@ static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
     [PROTOCOL_SETTING_LYRICS_SAVE_LRC] = "lyrics_save_lrc",
     [PROTOCOL_SETTING_LIBRARY_WATCH] = "library_watch",
     [PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN] = "library_scan_interval_min",
+    [PROTOCOL_SETTING_TAGGER_WRITE_FILES] = "tagger_write_files",
 };
 
 static const char *const library_watch_names[PROTOCOL_LIBRARY_WATCH_COUNT] = {
@@ -170,6 +174,20 @@ static const char *const lyrics_search_names[PROTOCOL_LYRICS_SEARCH_COUNT] = {
     [PROTOCOL_LYRICS_SEARCH_FOUND] = "found",
     [PROTOCOL_LYRICS_SEARCH_NONE] = "none",
     [PROTOCOL_LYRICS_SEARCH_FAILED] = "failed",
+};
+
+static const char *const write_reason_names[PROTOCOL_WRITE_COUNT] = {
+    [PROTOCOL_WRITE_NONE] = "none",
+    [PROTOCOL_WRITE_CHANGED] = "changed",
+    [PROTOCOL_WRITE_TAGGED] = "tagged",
+    [PROTOCOL_WRITE_BUSY] = "busy",
+    [PROTOCOL_WRITE_READ_ONLY] = "read_only",
+    [PROTOCOL_WRITE_CLOUD] = "cloud",
+    [PROTOCOL_WRITE_LINKED] = "linked",
+    [PROTOCOL_WRITE_SPACE] = "space",
+    [PROTOCOL_WRITE_FORMAT] = "format",
+    [PROTOCOL_WRITE_VERIFY] = "verify",
+    [PROTOCOL_WRITE_IO] = "io",
 };
 
 static const char *const tagger_reason_names[PROTOCOL_TAGGER_REASON_COUNT] = {
@@ -282,6 +300,11 @@ const char *protocol_lyrics_source_name(protocol_lyrics_source source)
 const char *protocol_lyrics_search_name(protocol_lyrics_search status)
 {
     return name_of(lyrics_search_names, PROTOCOL_LYRICS_SEARCH_COUNT, (unsigned)status);
+}
+
+const char *protocol_write_reason_name(protocol_write_reason reason)
+{
+    return name_of(write_reason_names, PROTOCOL_WRITE_COUNT, (unsigned)reason);
 }
 
 const char *protocol_tagger_reason_name(protocol_tagger_reason reason)
@@ -468,6 +491,7 @@ static bool setting_valid(const protocol_command *c)
     case PROTOCOL_SETTING_RESTORE_QUEUE:
     case PROTOCOL_SETTING_LYRICS_ONLINE:
     case PROTOCOL_SETTING_LYRICS_SAVE_LRC:
+    case PROTOCOL_SETTING_TAGGER_WRITE_FILES:
         break;
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         s.output_device = c->setting.output_device;
@@ -504,7 +528,8 @@ static bool sleep_valid(const protocol_sleep *s)
 
 static bool decisions_valid(const protocol_command *c)
 {
-    if (c->decisions == NULL || !in_range((int64_t)c->decision_count, 1, PROTOCOL_DECIDE_MAX))
+    if (c->decisions == NULL || !in_range((int64_t)c->decision_count, 1, PROTOCOL_DECIDE_MAX) ||
+        !in_range(c->batch, 0, PROTOCOL_MAX_ID))
         return false;
     for (size_t i = 0; i < c->decision_count; i++) {
         const protocol_tag_decision *d = &c->decisions[i];
@@ -603,6 +628,7 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_TAGGER_SET_USER_KEY:
         return c->key != NULL;
     case PROTOCOL_CMD_TAGGER_CANCEL:
+    case PROTOCOL_CMD_TAGGER_UNDO:
     case PROTOCOL_CMD_TAGGER_STATUS:
     case PROTOCOL_CMD_SETTINGS_GET:
     case PROTOCOL_CMD_AUDIO_DEVICES:
@@ -716,7 +742,10 @@ static bool response_valid(const protocol_response *r)
         return in_range(r->tagger_total, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_RESULT_TAGGER_STATUS:
         return in_range(r->tagger_done, 0, PROTOCOL_MAX_ID) &&
-               in_range(r->tagger_total, 0, PROTOCOL_MAX_ID);
+               in_range(r->tagger_total, 0, PROTOCOL_MAX_ID) &&
+               in_range(r->write_waiting, 0, PROTOCOL_MAX_ID) &&
+               in_range(r->undo_files, 0, PROTOCOL_MAX_ID) &&
+               in_range(r->undo_at, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_RESULT_TAGGER_DECIDE:
         return in_range(r->decided, 0, PROTOCOL_MAX_ID) &&
                in_range(r->decide_skipped, 0, PROTOCOL_MAX_ID);
@@ -761,6 +790,13 @@ static bool event_valid(const protocol_event *e)
                (unsigned)e->lyrics_status < PROTOCOL_LYRICS_SEARCH_COUNT;
     case PROTOCOL_EVENT_UNTAGGED_FOUND:
         return in_range(e->untagged_count, 1, PROTOCOL_MAX_ID);
+    case PROTOCOL_EVENT_TAGGER_WRITE_FINISHED:
+        return in_range(e->write_files, 0, PROTOCOL_MAX_ID) &&
+               in_range(e->write_library, 0, PROTOCOL_MAX_ID) &&
+               in_range(e->write_waiting, 0, PROTOCOL_MAX_ID) &&
+               in_range(e->write_skipped, 0, PROTOCOL_MAX_ID) &&
+               (unsigned)e->write_reason < PROTOCOL_WRITE_COUNT;
+    case PROTOCOL_EVENT_TAGGER_WRITE_PROGRESS:
     case PROTOCOL_EVENT_TAGGER_PROGRESS:
         return in_range(e->tagger_total, 1, PROTOCOL_MAX_ID) &&
                in_range(e->tagger_done, 0, e->tagger_total);
@@ -768,6 +804,7 @@ static bool event_valid(const protocol_event *e)
         return in_range(e->tagger_identified, 0, PROTOCOL_MAX_ID) &&
                in_range(e->tagger_unrecognized, 0, PROTOCOL_MAX_ID) &&
                in_range(e->tagger_skipped, 0, PROTOCOL_MAX_ID) &&
+               in_range(e->tagger_cloud, 0, e->tagger_skipped) &&
                (unsigned)e->tagger_reason < PROTOCOL_TAGGER_REASON_COUNT;
     case PROTOCOL_EVENT_PROPOSALS_CHANGED:
         return in_range(e->proposals_version, 0, PROTOCOL_MAX_ID);
@@ -1158,6 +1195,11 @@ static int parse_setting(yyjson_val *args, protocol_command *c)
             return PROTOCOL_ERR_ARGS;
         c->setting.lyrics_save_lrc = yyjson_get_bool(value);
         return PROTOCOL_OK;
+    case PROTOCOL_SETTING_TAGGER_WRITE_FILES:
+        if (!yyjson_is_bool(value))
+            return PROTOCOL_ERR_ARGS;
+        c->setting.tagger_write_files = yyjson_get_bool(value);
+        return PROTOCOL_OK;
     case PROTOCOL_SETTING_REPLAYGAIN: {
         const int mode = json_lookup(value, replaygain_names, PROTOCOL_REPLAYGAIN_COUNT);
         if (mode < 0)
@@ -1419,6 +1461,9 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
         break;
     case PROTOCOL_CMD_TAGGER_DECIDE:
         rc = parse_decisions(args, c);
+        if (rc == PROTOCOL_OK && yyjson_obj_get(args, "batch") != NULL &&
+            !json_i64(yyjson_obj_get(args, "batch"), &c->batch))
+            rc = PROTOCOL_ERR_ARGS;
         break;
     case PROTOCOL_CMD_TAGGER_SET_USER_KEY:
         rc = json_const_str(yyjson_obj_get(args, "key"), &c->key, PROTOCOL_ERR_ARGS);
@@ -1510,6 +1555,10 @@ static int parse_settings(yyjson_val *obj, protocol_settings *s)
     if (!json_int(yyjson_obj_get(obj, "prev_restart_ms"), &s->prev_restart_ms) ||
         !yyjson_is_bool(restore) || !yyjson_is_bool(online) || !yyjson_is_bool(save_lrc))
         return PROTOCOL_ERR_MESSAGE;
+    yyjson_val *write_files = yyjson_obj_get(obj, "tagger_write_files");
+    if (!yyjson_is_bool(write_files))
+        return PROTOCOL_ERR_MESSAGE;
+    s->tagger_write_files = yyjson_get_bool(write_files);
     s->lyrics_online = yyjson_get_bool(online);
     s->lyrics_save_lrc = yyjson_get_bool(save_lrc);
     s->restore_queue = yyjson_get_bool(restore);
@@ -1770,7 +1819,10 @@ static int parse_result(yyjson_val *result, protocol_response *r)
         r->result = PROTOCOL_RESULT_TAGGER_STATUS;
         if (!yyjson_is_bool(running) || !yyjson_is_bool(app) || !yyjson_is_bool(user) ||
             !json_i64(yyjson_obj_get(t, "done"), &r->tagger_done) ||
-            !json_i64(yyjson_obj_get(t, "total"), &r->tagger_total))
+            !json_i64(yyjson_obj_get(t, "total"), &r->tagger_total) ||
+            !json_i64(yyjson_obj_get(t, "waiting"), &r->write_waiting) ||
+            !json_i64(yyjson_obj_get(t, "undo_files"), &r->undo_files) ||
+            !json_i64(yyjson_obj_get(t, "undo_at"), &r->undo_at))
             return PROTOCOL_ERR_MESSAGE;
         r->tagger_running = yyjson_get_bool(running);
         r->has_app_key = yyjson_get_bool(app);
@@ -1948,6 +2000,21 @@ static int parse_event(yyjson_val *root, protocol_event *e)
         if (!json_i64(yyjson_obj_get(root, "count"), &e->untagged_count))
             return PROTOCOL_ERR_MESSAGE;
         break;
+    case PROTOCOL_EVENT_TAGGER_WRITE_FINISHED: {
+        yyjson_val *undo = yyjson_obj_get(root, "undo");
+        const int reason =
+            json_lookup(yyjson_obj_get(root, "reason"), write_reason_names, PROTOCOL_WRITE_COUNT);
+        if (reason < 0 || !yyjson_is_bool(undo) ||
+            !json_i64(yyjson_obj_get(root, "written"), &e->write_files) ||
+            !json_i64(yyjson_obj_get(root, "library_only"), &e->write_library) ||
+            !json_i64(yyjson_obj_get(root, "waiting"), &e->write_waiting) ||
+            !json_i64(yyjson_obj_get(root, "skipped"), &e->write_skipped))
+            return PROTOCOL_ERR_MESSAGE;
+        e->write_undo = yyjson_get_bool(undo);
+        e->write_reason = (protocol_write_reason)reason;
+        break;
+    }
+    case PROTOCOL_EVENT_TAGGER_WRITE_PROGRESS:
     case PROTOCOL_EVENT_TAGGER_PROGRESS:
         if (!json_i64(yyjson_obj_get(root, "done"), &e->tagger_done) ||
             !json_i64(yyjson_obj_get(root, "total"), &e->tagger_total))
@@ -1958,7 +2025,8 @@ static int parse_event(yyjson_val *root, protocol_event *e)
                                        PROTOCOL_TAGGER_REASON_COUNT);
         if (reason < 0 || !json_i64(yyjson_obj_get(root, "identified"), &e->tagger_identified) ||
             !json_i64(yyjson_obj_get(root, "unrecognized"), &e->tagger_unrecognized) ||
-            !json_i64(yyjson_obj_get(root, "skipped"), &e->tagger_skipped))
+            !json_i64(yyjson_obj_get(root, "skipped"), &e->tagger_skipped) ||
+            !json_i64(yyjson_obj_get(root, "cloud"), &e->tagger_cloud))
             return PROTOCOL_ERR_MESSAGE;
         e->tagger_reason = (protocol_tagger_reason)reason;
         break;
@@ -2278,6 +2346,8 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
         for (size_t i = 0; i < c->decision_count; i++)
             chk(ok, yyjson_mut_arr_append(items, build_decision(doc, &c->decisions[i], ok)));
         chk(ok, yyjson_mut_obj_add_val(doc, args, "items", items));
+        if (c->batch > 0)
+            chk(ok, yyjson_mut_obj_add_int(doc, args, "batch", c->batch));
         break;
     }
     case PROTOCOL_CMD_TAGGER_SET_USER_KEY:
@@ -2291,6 +2361,8 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.restore_queue));
         else if (c->setting_key == PROTOCOL_SETTING_LYRICS_ONLINE)
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.lyrics_online));
+        else if (c->setting_key == PROTOCOL_SETTING_TAGGER_WRITE_FILES)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.tagger_write_files));
         else if (c->setting_key == PROTOCOL_SETTING_LYRICS_SAVE_LRC)
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.lyrics_save_lrc));
         else if (c->setting_key == PROTOCOL_SETTING_LIBRARY_WATCH)
@@ -2335,6 +2407,7 @@ static void add_settings(yyjson_mut_doc *doc, yyjson_mut_val *obj, const protoco
                                    library_watch_names[s->library_watch]));
     chk(ok, yyjson_mut_obj_add_int(doc, settings, "library_scan_interval_min",
                                    s->library_scan_interval_min));
+    chk(ok, yyjson_mut_obj_add_bool(doc, settings, "tagger_write_files", s->tagger_write_files));
     chk(ok, yyjson_mut_obj_add_val(doc, obj, "settings", settings));
 }
 
@@ -2474,6 +2547,9 @@ static void build_response(yyjson_mut_doc *doc, yyjson_mut_val *root, const prot
         chk(ok, yyjson_mut_obj_add_int(doc, t, "total", r->tagger_total));
         chk(ok, yyjson_mut_obj_add_bool(doc, t, "app_key", r->has_app_key));
         chk(ok, yyjson_mut_obj_add_bool(doc, t, "user_key", r->has_user_key));
+        chk(ok, yyjson_mut_obj_add_int(doc, t, "waiting", r->write_waiting));
+        chk(ok, yyjson_mut_obj_add_int(doc, t, "undo_files", r->undo_files));
+        chk(ok, yyjson_mut_obj_add_int(doc, t, "undo_at", r->undo_at));
         chk(ok, yyjson_mut_obj_add_val(doc, result, "tagger", t));
         break;
     }
@@ -2556,6 +2632,15 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
     case PROTOCOL_EVENT_UNTAGGED_FOUND:
         chk(ok, yyjson_mut_obj_add_int(doc, root, "count", e->untagged_count));
         break;
+    case PROTOCOL_EVENT_TAGGER_WRITE_FINISHED:
+        chk(ok, yyjson_mut_obj_add_bool(doc, root, "undo", e->write_undo));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "written", e->write_files));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "library_only", e->write_library));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "waiting", e->write_waiting));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "skipped", e->write_skipped));
+        chk(ok, yyjson_mut_obj_add_str(doc, root, "reason", write_reason_names[e->write_reason]));
+        break;
+    case PROTOCOL_EVENT_TAGGER_WRITE_PROGRESS:
     case PROTOCOL_EVENT_TAGGER_PROGRESS:
         chk(ok, yyjson_mut_obj_add_int(doc, root, "done", e->tagger_done));
         chk(ok, yyjson_mut_obj_add_int(doc, root, "total", e->tagger_total));
@@ -2564,6 +2649,7 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
         chk(ok, yyjson_mut_obj_add_int(doc, root, "identified", e->tagger_identified));
         chk(ok, yyjson_mut_obj_add_int(doc, root, "unrecognized", e->tagger_unrecognized));
         chk(ok, yyjson_mut_obj_add_int(doc, root, "skipped", e->tagger_skipped));
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "cloud", e->tagger_cloud));
         chk(ok, yyjson_mut_obj_add_str(doc, root, "reason", tagger_reason_names[e->tagger_reason]));
         break;
     case PROTOCOL_EVENT_PROPOSALS_CHANGED:

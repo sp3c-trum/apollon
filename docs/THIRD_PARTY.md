@@ -17,6 +17,7 @@ nowy wiersz (test settings-dialog sprawdza, że nic nie zniknęło).
 | SQLite | domena publiczna | blessing | https://www.sqlite.org | biblioteka i historia |
 | libcurl | © Daniel Stenberg i autorzy curl | curl | https://curl.se | teksty i rozpoznawanie plików (tylko apollond) |
 | Chromaprint | © Lukáš Lalinský | LGPL-2.1-or-later | https://acoustid.org/chromaprint | odcisk dźwięku (tylko apollond) |
+| TagLib | © Scott Wheeler i autorzy TagLib | LGPL-2.1-only OR MPL-1.1 | https://taglib.org | zapis tagów do plików (tylko apollond) |
 | OpenSSL | © The OpenSSL Project Authors | Apache-2.0 | https://www.openssl.org | szyfrowane połączenia libcurl |
 | yyjson | © 2020 YaoYuan | MIT | https://github.com/ibireme/yyjson | protokół IPC |
 | Inter | © 2016 The Inter Project Authors | OFL-1.1 | https://rsms.me/inter/ | krój pisma |

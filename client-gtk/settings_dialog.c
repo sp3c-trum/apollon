@@ -41,7 +41,9 @@ struct _ApollonSettingsDialog {
     AdwComboRow *watch_row;
     AdwSpinRow *interval_row;
     AdwPreferencesGroup *tagger_group;
-    AdwSwitchRow *ask_tags_row;
+    AdwSwitchRow *ask_tags_row, *write_files_row;
+    AdwActionRow *undo_row;
+    GtkButton *undo_button;
     AdwActionRow *review_row, *key_state_row;
     GtkButton *key_remove_button;
     AdwPasswordEntryRow *key_row;
@@ -75,6 +77,7 @@ struct _ApollonSettingsDialog {
     gboolean restore_queue;
     gboolean lyrics_online;
     gboolean lyrics_save_lrc;
+    gboolean tagger_write_files;
     protocol_library_watch library_watch;
     int scan_interval_min;
     guint interval_timer;
@@ -538,6 +541,43 @@ static void update_tagger(ApollonSettingsDialog *d)
     char *wait = n->undecided > 0 ? ui_text_proposals_ready(n->undecided) : NULL;
     adw_action_row_set_subtitle(d->review_row, wait != NULL ? wait : "");
     g_free(wait);
+    gint64 at = 0;
+    const gint64 undo = apollon_proposals_get_undo(d->proposals, &at);
+    gtk_widget_set_visible(GTK_WIDGET(d->undo_row), undo > 0);
+    gtk_widget_set_sensitive(GTK_WIDGET(d->undo_button),
+                             !apollon_proposals_get_writing(d->proposals, NULL, NULL));
+    if (undo > 0) {
+        char *what = ui_text_write_undo(undo, at);
+        adw_action_row_set_subtitle(d->undo_row, what);
+        g_free(what);
+    }
+}
+
+static void on_undo_response(AdwAlertDialog *alert, const char *response, gpointer user)
+{
+    (void)alert;
+    ApollonSettingsDialog *d = user;
+    if (g_strcmp0(response, "undo") == 0 && d->proposals != NULL)
+        apollon_proposals_undo(d->proposals);
+}
+
+static void on_undo_clicked(ApollonSettingsDialog *d)
+{
+    if (d->remove_dialog != NULL)
+        return;
+    AdwDialog *alert = adw_alert_dialog_new(
+        _("Cofnąć ostatnie tagowanie?"),
+        _("Z plików i biblioteki zniknie tylko to, co dopisał apollon. Pliki zmienione później "
+          "zostaną nietknięte. Propozycje wrócą do przejrzenia."));
+    adw_alert_dialog_add_responses(ADW_ALERT_DIALOG(alert), "cancel", _("Anuluj"), "undo",
+                                   _("Cofnij"), NULL);
+    adw_alert_dialog_set_response_appearance(ADW_ALERT_DIALOG(alert), "undo",
+                                             ADW_RESPONSE_DESTRUCTIVE);
+    adw_alert_dialog_set_default_response(ADW_ALERT_DIALOG(alert), "cancel");
+    adw_alert_dialog_set_close_response(ADW_ALERT_DIALOG(alert), "cancel");
+    g_signal_connect_object(alert, "response", G_CALLBACK(on_undo_response), d, 0);
+    g_set_weak_pointer(&d->remove_dialog, alert);
+    adw_dialog_present(alert, GTK_WIDGET(d));
 }
 
 static void on_ask_tags_changed(ApollonSettingsDialog *d)
@@ -627,6 +667,7 @@ static void update_playback(ApollonSettingsDialog *d)
                                           d->connected ? NULL : _("Brak połączenia z apollond"));
     const gboolean interval = d->library_watch == PROTOCOL_LIBRARY_WATCH_INTERVAL;
     gtk_widget_set_sensitive(GTK_WIDGET(d->watch_row), ready);
+    gtk_widget_set_sensitive(GTK_WIDGET(d->write_files_row), ready);
     gtk_widget_set_sensitive(GTK_WIDGET(d->interval_row), ready);
     gtk_widget_set_visible(GTK_WIDGET(d->interval_row), interval);
     if (d->has_settings) {
@@ -640,6 +681,7 @@ static void update_playback(ApollonSettingsDialog *d)
         adw_switch_row_set_active(d->restore_row, d->restore_queue);
         adw_switch_row_set_active(d->lyrics_row, d->lyrics_online);
         adw_switch_row_set_active(d->save_lrc_row, d->lyrics_save_lrc);
+        adw_switch_row_set_active(d->write_files_row, d->tagger_write_files);
         gtk_widget_set_sensitive(GTK_WIDGET(d->save_lrc_row), d->lyrics_online);
         adw_combo_row_set_selected(d->gain_row, (guint)d->replaygain);
         /* Wartość ustawiana właśnie ręką jest nowsza niż ta z demona. */
@@ -662,6 +704,7 @@ static void take_settings(ApollonSettingsDialog *d, const protocol_settings *s)
     d->restore_queue = s->restore_queue;
     d->lyrics_online = s->lyrics_online;
     d->lyrics_save_lrc = s->lyrics_save_lrc;
+    d->tagger_write_files = s->tagger_write_files;
     d->library_watch = s->library_watch;
     d->scan_interval_min = s->library_scan_interval_min;
     d->replaygain = s->replaygain;
@@ -780,6 +823,15 @@ static void on_save_lrc_changed(ApollonSettingsDialog *d)
     protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
     s.lyrics_save_lrc = adw_switch_row_get_active(d->save_lrc_row);
     send_setting(d, PROTOCOL_SETTING_LYRICS_SAVE_LRC, &s);
+}
+
+static void on_write_files_changed(ApollonSettingsDialog *d)
+{
+    if (d->updating)
+        return;
+    protocol_settings s = PROTOCOL_SETTINGS_DEFAULT;
+    s.tagger_write_files = adw_switch_row_get_active(d->write_files_row);
+    send_setting(d, PROTOCOL_SETTING_TAGGER_WRITE_FILES, &s);
 }
 
 static void on_gain_changed(ApollonSettingsDialog *d)
@@ -1068,6 +1120,9 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, interval_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, tagger_group);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, ask_tags_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, write_files_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, undo_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, undo_button);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, review_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, key_state_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, key_remove_button);
@@ -1115,6 +1170,8 @@ static void apollon_settings_dialog_init(ApollonSettingsDialog *d)
         {d->watch_row, "notify::selected", G_CALLBACK(on_watch_changed)},
         {d->interval_row, "notify::value", G_CALLBACK(on_interval_changed)},
         {d->ask_tags_row, "notify::active", G_CALLBACK(on_ask_tags_changed)},
+        {d->write_files_row, "notify::active", G_CALLBACK(on_write_files_changed)},
+        {d->undo_button, "clicked", G_CALLBACK(on_undo_clicked)},
         {d->key_row, "apply", G_CALLBACK(on_key_apply)},
         {d->key_remove_button, "clicked", G_CALLBACK(on_key_remove)},
         {d->gain_row, "notify::selected", G_CALLBACK(on_gain_changed)},

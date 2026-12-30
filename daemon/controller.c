@@ -1595,6 +1595,12 @@ static void cmd_settings_set(controller *c, const protocol_command *cmd, protoco
         c->settings.lyrics_save_lrc = value->lyrics_save_lrc;
         setting_changed(c, cmd->setting_key, false);
         break;
+    case PROTOCOL_SETTING_TAGGER_WRITE_FILES: /* używa go tagger (main.c: on_event) */
+        if (value->tagger_write_files == c->settings.tagger_write_files)
+            return;
+        c->settings.tagger_write_files = value->tagger_write_files;
+        setting_changed(c, cmd->setting_key, false);
+        break;
     case PROTOCOL_SETTING_LIBRARY_WATCH: /* używa go library_watch (main.c: on_event) */
         if (value->library_watch == c->settings.library_watch)
             return;

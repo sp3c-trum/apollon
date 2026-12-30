@@ -883,6 +883,10 @@ static int test_album_cover(const char *base)
     CHECK(db_migrate(d, db_migrations, db_migration_count, 13) == DB_OK);
     CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE untagged = 0") == 2);
     CHECK(q_int(d, "SELECT count(*) FROM tag_proposals") == 0);
+    /* Migracja 14: pusty dziennik zapisów, wszystkie tagi są z plików. */
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 14) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE tags_origin = 0") == 2);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_writes") == 0);
     db_close(d);
     d = NULL;
 
@@ -1392,6 +1396,86 @@ static void note_file(void *user, const char *file)
 }
 
 /* Pliki bez tagów i propozycje: kto je usuwa, kto chroni okładkę, co robi przeniesienie. */
+/* Dziennik zapisów: przejścia między stanami, wycofanie, zlecenia do cofnięcia, przeniesienie. */
+static int test_tag_writes(const char *base)
+{
+    int failed = 0;
+    db *d = NULL;
+    GPtrArray *rows = NULL;
+    char *path = g_build_filename(base, "zapisy.db", NULL);
+    int64_t folder = 0, count = -1;
+    db_write_batch last = {0};
+    static const char *const uris[] = {"local:C:/m/a.flac", "local:C:/m/b.flac",
+                                       "local:C:/m/c.flac"};
+
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK && db_set_durable(d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/m", &folder) == DB_OK);
+    for (int i = 0; i < 3; i++) {
+        db_track t = empty_track(uris[i]);
+        t.path = uris[i] + strlen("local:");
+        t.folder_id = folder;
+        t.untagged = true;
+        CHECK(db_track_put(d, &t, NULL) == DB_OK);
+        const db_proposal p = {.uri = uris[i],
+                               .source = DB_PROPOSAL_SOURCE_FILENAME,
+                               .confidence = 1,
+                               .score = NAN,
+                               .tags = {.artist = "Żółw", .title = "Gęśl"},
+                               .file_mtime = 7,
+                               .file_size = 8};
+        CHECK(db_proposal_put(d, &p) == DB_OK);
+    }
+    /* Bez zgody nie ma zlecenia. */
+    CHECK(db_write_request(d, uris[0], 1) == DB_ERR_NOT_FOUND);
+    for (int i = 0; i < 3; i++) {
+        CHECK(db_proposal_decide(d, uris[i], DB_PROPOSAL_ACCEPTED, NULL) == DB_OK);
+        CHECK(db_write_request(d, uris[i], i == 0 ? 1 : 2) == DB_OK);
+        CHECK(i > 0 || db_write_request(d, uris[i], 1) == DB_OK); /* zastępuje poprzednie */
+    }
+    /* Wycofanie oddaje propozycję bez decyzji. */
+    CHECK(db_writes_count(d, DB_WRITE_WAITING, &count) == DB_OK && count == 3);
+    CHECK(db_write_forget(d, uris[2]) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals WHERE decision = 0") == 1);
+    CHECK(db_writes_load(d, DB_WRITE_WAITING, &rows) == DB_OK && rows->len == 2);
+    const db_write *w = g_ptr_array_index(rows, 0);
+    CHECK(strcmp(w->tags.artist, "Żółw") == 0 && w->before_mtime == 7 && w->before_size == 8);
+    const int64_t id = w->id;
+
+    CHECK(db_write_begin(d, id, DB_WRITE_WRITING, "kopia", "zapas") == DB_OK);
+    CHECK(db_write_begin(d, id, DB_WRITE_WRITING, "kopia", "zapas") == DB_ERR_NOT_FOUND);
+    CHECK(db_write_prepared(d, w, 9, 10, 3) == DB_OK && db_write_done(d, w) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_writes WHERE state = 2 AND copy IS NULL"
+                   " AND after_mtime = 9 AND after_size = 10 AND fields = 3") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals") == 2);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE untagged = 0 AND mtime_us = -1") == 1);
+
+    /* Przeniesiony plik: czekające zlecenie idzie za nim. */
+    const db_move move = {.from = uris[1], .to = "local:C:/m/x/b.flac", .to_path = "C:/m/x/b.flac"};
+    CHECK(db_tracks_move(d, &move, 1) == DB_OK);
+    CHECK(q_int(d, "SELECT state FROM tag_writes WHERE uri = 'local:C:/m/x/b.flac'") == 0);
+
+    /* Cofa się ostatnie zlecenie, łącznie z plikami, które jeszcze czekały. */
+    CHECK(db_write_last(d, &last) == DB_OK && last.batch == 2 && last.files == 1);
+    CHECK(db_write_undo(d, 2) == DB_OK);
+    CHECK(db_write_last(d, &last) == DB_OK && last.batch == 1 && last.files == 1 && last.at > 0);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals WHERE decision = 0") == 2);
+    CHECK(db_write_undo(d, 1) == DB_OK);
+    CHECK(db_write_last(d, &last) == DB_OK && last.files == 0);
+    g_clear_pointer(&rows, db_writes_free);
+    CHECK(db_writes_load(d, DB_WRITE_UNDO, &rows) == DB_OK && rows->len == 1);
+    w = g_ptr_array_index(rows, 0);
+    CHECK(db_write_undone(d, w, 11, 12, 0) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM tag_proposals WHERE file_mtime = 11 AND decision = 0") ==
+          1);
+    CHECK(q_int(d, "SELECT count(*) FROM tracks WHERE untagged = 1") == 3);
+out:
+    if (rows != NULL)
+        db_writes_free(rows);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
 static int test_proposals(const char *base)
 {
     int failed = 0;
@@ -1507,15 +1591,15 @@ int main(void)
     if (base == NULL)
         return 1;
 
-    int failed = test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
-                 test_each_version(base) != 0 || test_likes_migration(base) != 0 ||
-                 test_failed_migration(base) != 0 || test_unsupported_version(base) != 0 ||
-                 test_uri_unique(base) != 0 || test_album_identity(base) != 0 ||
-                 test_album_mbid(base) != 0 || test_folders(base) != 0 || test_cascade(base) != 0 ||
-                 test_album_cover(base) != 0 || test_plays(base) != 0 ||
-                 test_read_only(base) != 0 || test_paths(base) != 0 ||
-                 test_folder_queries(base) != 0 || test_two_writers(base) != 0 ||
-                 test_replaygain(base) != 0 || test_proposals(base) != 0;
+    int failed =
+        test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
+        test_each_version(base) != 0 || test_likes_migration(base) != 0 ||
+        test_failed_migration(base) != 0 || test_unsupported_version(base) != 0 ||
+        test_uri_unique(base) != 0 || test_album_identity(base) != 0 ||
+        test_album_mbid(base) != 0 || test_folders(base) != 0 || test_cascade(base) != 0 ||
+        test_album_cover(base) != 0 || test_plays(base) != 0 || test_read_only(base) != 0 ||
+        test_paths(base) != 0 || test_folder_queries(base) != 0 || test_two_writers(base) != 0 ||
+        test_replaygain(base) != 0 || test_proposals(base) != 0 || test_tag_writes(base) != 0;
 
     remove_tree(base);
     g_free(base);

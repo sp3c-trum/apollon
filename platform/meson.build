@@ -20,6 +20,8 @@ if host_machine.system() == 'windows'
   # AddFontResourceExW w gdi32, AllowSetForegroundWindow i okno SMTC w user32.
   # Moduły z GTK (platform/window.h) — kompiluje je client-gtk.
   platform_gui_sources = files('win32/taskbar.c', 'win32/window.c')
+  # TagLib (platform/taglib_open.h) — kompiluje go demon.
+  platform_tag_sources = files('win32/taglib_open.c')
   platform_gui_deps = []
   # SHGetKnownFolderPath w shell32, CoTaskMemFree w ole32.
   platform_system_deps = [
@@ -54,6 +56,7 @@ else
   )
   platform_system_deps = []
   platform_gui_sources = files('posix/taskbar.c', 'posix/window.c')
+  platform_tag_sources = files('posix/taglib_open.c')
   platform_gui_deps = []
 endif
 

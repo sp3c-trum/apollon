@@ -92,6 +92,7 @@ typedef enum {
     PROTOCOL_CMD_TAGGER_CANCEL,
     PROTOCOL_CMD_TAGGER_STATUS,
     PROTOCOL_CMD_TAGGER_DECIDE,
+    PROTOCOL_CMD_TAGGER_UNDO,
     PROTOCOL_CMD_TAGGER_SET_USER_KEY,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
@@ -115,6 +116,8 @@ typedef enum {
     PROTOCOL_EVENT_TAGGER_PROGRESS,
     PROTOCOL_EVENT_TAGGER_FINISHED,
     PROTOCOL_EVENT_PROPOSALS_CHANGED,
+    PROTOCOL_EVENT_TAGGER_WRITE_PROGRESS,
+    PROTOCOL_EVENT_TAGGER_WRITE_FINISHED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -264,6 +267,7 @@ typedef enum {
     PROTOCOL_SETTING_LYRICS_SAVE_LRC,
     PROTOCOL_SETTING_LIBRARY_WATCH,
     PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN,
+    PROTOCOL_SETTING_TAGGER_WRITE_FILES,
     PROTOCOL_SETTING_COUNT,
 } protocol_setting;
 
@@ -306,6 +310,7 @@ typedef struct {
     bool lyrics_save_lrc;          /* pobrane zapisuj jako .lrc obok utworu (przy lyrics_online) */
     protocol_library_watch library_watch;
     int library_scan_interval_min;
+    bool tagger_write_files; /* przyjęte tagi do plików; false = tylko do biblioteki */
 } protocol_settings;
 
 /* Wartości, dopóki nikt ich nie zmienił. */
@@ -316,7 +321,8 @@ typedef struct {
                          .replaygain = PROTOCOL_REPLAYGAIN_AUTO,                                   \
                          .lyrics_online = true,                                                    \
                          .library_watch = PROTOCOL_LIBRARY_WATCH_WATCH,                            \
-                         .library_scan_interval_min = 60})
+                         .library_scan_interval_min = 60,                                          \
+                         .tagger_write_files = true})
 
 /* Urządzenie wyjściowe (wynik audio_devices). */
 typedef struct {
@@ -372,7 +378,26 @@ typedef enum {
     PROTOCOL_TAGGER_REASON_COUNT,
 } protocol_tagger_reason;
 
-/* Decyzja o propozycji tagów (tagger_decide). Zapisuje ją tylko baza, plików nie rusza. */
+/*
+ * Dlaczego plik nie dostał tagów albo dostał je tylko w bibliotece (tagger_write_finished
+ * i tag_writes.reason w bazie, więc numerów nie zmieniać).
+ */
+typedef enum {
+    PROTOCOL_WRITE_NONE = 0,
+    PROTOCOL_WRITE_CHANGED = 1,   /* plik zmienił się od rozpoznania */
+    PROTOCOL_WRITE_TAGGED = 2,    /* ma już wykonawcę albo tytuł */
+    PROTOCOL_WRITE_BUSY = 3,      /* używa go inny program albo odtwarzacz */
+    PROTOCOL_WRITE_READ_ONLY = 4, /* tylko do odczytu albo brak uprawnień */
+    PROTOCOL_WRITE_CLOUD = 5,     /* treść tylko w chmurze */
+    PROTOCOL_WRITE_LINKED = 6,    /* ma twarde dowiązania */
+    PROTOCOL_WRITE_SPACE = 7,     /* brak miejsca na kopię */
+    PROTOCOL_WRITE_FORMAT = 8,    /* budowa pliku nie pozwala na bezpieczny zapis */
+    PROTOCOL_WRITE_VERIFY = 9,    /* kopia nie przeszła sprawdzenia */
+    PROTOCOL_WRITE_IO = 10,       /* błąd dysku */
+    PROTOCOL_WRITE_COUNT = 11,
+} protocol_write_reason;
+
+/* Decyzja o propozycji tagów (tagger_decide); ACCEPT zleca zapis. */
 typedef enum {
     PROTOCOL_DECISION_NONE, /* cofnięta albo jeszcze żadna */
     PROTOCOL_DECISION_ACCEPT,
@@ -502,6 +527,7 @@ typedef struct {
     /* tagger_decide: 1 … PROTOCOL_DECIDE_MAX */
     protocol_tag_decision *decisions;
     size_t decision_count;
+    int64_t batch; /* wspólny numer części jednego kliknięcia; 0 = osobne */
     /* tagger_set_user_key: "" = usuń. Sekret: nie zapisywać poza platform/credentials.h */
     const char *key;
 } protocol_command;
@@ -576,11 +602,14 @@ typedef struct {
     bool lyrics_pending;    /* trwa szukanie w LRCLIB: wynik zapowie lyrics_changed */
     bool lyrics_searchable; /* source "none": tagi wystarczą, żeby szukać w LRCLIB */
 
-    /* PROTOCOL_RESULT_TAGGER_IDENTIFY: ile plików wzięto (tagger_total) */
+    /* PROTOCOL_RESULT_TAGGER_IDENTIFY (także tagger_undo): ile plików wzięto (tagger_total) */
     /* PROTOCOL_RESULT_TAGGER_STATUS: przy tagger_running także done i total */
     bool tagger_running;
     int64_t tagger_done, tagger_total;
     bool has_app_key, has_user_key;
+    int64_t write_waiting; /* przyjęte, czekające na zapis */
+    /* Co cofnie tagger_undo: liczba plików (0 = nic) i kiedy je zapisano (s od epoki). */
+    int64_t undo_files, undo_at;
     /* PROTOCOL_RESULT_TAGGER_DECIDE: zapisane i pominięte (plik się zmienił albo ma tagi) */
     int64_t decided, decide_skipped;
 } protocol_response;
@@ -643,7 +672,15 @@ typedef struct {
     int64_t tagger_done, tagger_total;
     /* tagger_finished: rozpoznane (także z nazwy), nierozpoznane, bez wyniku */
     int64_t tagger_identified, tagger_unrecognized, tagger_skipped;
+    int64_t tagger_cloud; /* w tym pominięte, bo są tylko w chmurze */
     protocol_tagger_reason tagger_reason;
+    /* tagger_write_progress: tagger_done i tagger_total; tagger_write_finished: */
+    bool write_undo;       /* koniec cofania, nie zapisu */
+    int64_t write_files;   /* zapisane w plikach (przy cofaniu: cofnięte) */
+    int64_t write_library; /* tylko w bibliotece */
+    int64_t write_waiting; /* czekają, aż plik będzie wolny */
+    int64_t write_skipped;
+    protocol_write_reason write_reason; /* najczęstszy powód pominięcia */
     /* proposals_changed: rośnie przy każdej zmianie w tym procesie demona */
     int64_t proposals_version;
 } protocol_event;
@@ -750,6 +787,7 @@ const char *protocol_error_name(protocol_error_code code);
 const char *protocol_lyrics_source_name(protocol_lyrics_source source);
 const char *protocol_lyrics_search_name(protocol_lyrics_search status);
 const char *protocol_tagger_reason_name(protocol_tagger_reason reason);
+const char *protocol_write_reason_name(protocol_write_reason reason);
 const char *protocol_decision_name(protocol_decision decision);
 
 /*

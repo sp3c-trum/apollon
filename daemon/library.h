@@ -13,6 +13,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <glib.h>
+
 #include "protocol.h"
 
 enum {
@@ -44,6 +46,8 @@ typedef struct {
      * w pamięci kontrolera musi dostać je osobno. Napisy ważne na czas wywołania.
      */
     void (*moved)(void *user, const char *const *from, const char *const *to, size_t count);
+    /* Zmiana pliku audio to własny zapis demona: obserwowanie ją pomija. NULL wolno. */
+    bool (*own_change)(void *user, const char *path);
     void *user;
 } library_config;
 
@@ -117,6 +121,9 @@ typedef struct {
  */
 int library_track_meta(library *lib, const char *uri, library_track_meta_info *out);
 void library_track_meta_clear(library_track_meta_info *info);
+
+/* Skan w tle tych katalogów (char*, bez podkatalogów); nie czeka. */
+void library_scan_dirs(library *lib, const GPtrArray *dirs);
 
 /* Blokada katalogu miniatur dla innego modułu, który je zapisuje (scanner_covers_lock). */
 void library_covers_lock(library *lib, bool lock);

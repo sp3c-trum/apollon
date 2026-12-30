@@ -122,9 +122,9 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 4. Wyłącznik czasowy i „Zatrzymaj po bieżącym”: `sleep_set` / `sleep_cancel` w demonie, `apollonctl sleep`, księżyc w „Teraz odtwarzane” (do wyłączenia w ustawieniach), Ctrl+T, ustawienie „Po wyłączniku zamknij apollona”.
 - [x] 5. Pasek zadań Windows: przyciski pod miniaturą, postęp na ikonie (do wyłączenia w ustawieniach), lista skoków z ostatnio odtwarzanymi i zadaniami, `apollon --action=…`. (platform/taskbar, platform/jump_list; DESIGN.md §7.)
 - [x] 6. Skróty klawiszowe: głośność, wyciszenie, przewijanie, widoki, „Teraz odtwarzane”, przejście do grającego (Ctrl+J), wstecz (Alt+←), nowa playlista i zmiana nazwy, ściąga (`?`, F1). Wszystko z tabeli `shortcuts.c`, lista w README.
-- [ ] 7. Rozpoznawanie i tagowanie plików bez tagów.
+- [x] 7. Rozpoznawanie i tagowanie plików bez tagów.
   - [x] Część A: skaner oznacza pliki bez tagów, demon rozpoznaje je po zgodzie (Chromaprint, AcoustID, MusicBrainz, Cover Art Archive, zapas z nazwy pliku), a propozycje czekają w `tag_proposals`. Pasek, okno przeglądu z poprawkami i klucz AcoustID w ustawieniach. Pliki się nie zmieniają. `platform/credentials.h` (Menedżer poświadczeń) powstał tu zamiast w M9.
-  - [ ] Część B: zapis przyjętych propozycji do plików.
+  - [x] Część B: zapis przyjętych propozycji do plików (TagLib): kopia, sprawdzenie, podmiana, dziennik w `tag_writes`, „Cofnij ostatnie tagowanie”, zajęty plik czeka, „Zapisuj tagi do plików” (wyłączone albo plik tylko do odczytu → tagi w bibliotece).
 - [ ] 8. Wersja angielska i język wg systemu.
 
 ## Później

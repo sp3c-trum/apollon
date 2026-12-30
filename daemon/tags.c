@@ -915,3 +915,48 @@ int tags_read_lyrics(const char *path, char ***out)
     file_close(&m);
     return rc;
 }
+
+static void dump_dict(GPtrArray *pairs, const AVDictionary *dict)
+{
+    const AVDictionaryEntry *e = NULL;
+    while ((e = av_dict_iterate(dict, e)) != NULL) {
+        char *key = g_ascii_strdown(e->key, -1);
+        g_ptr_array_add(pairs, g_strconcat(key, "\n", e->value, NULL));
+        g_free(key);
+    }
+}
+
+int tags_read_dump(const char *path, tags_dump *out)
+{
+    if (out == NULL)
+        return TAGS_ERR_INVAL;
+    out->pairs = out->pictures = NULL;
+    if (path == NULL || path[0] == '\0')
+        return TAGS_ERR_INVAL;
+    media_file m;
+    const int rc = file_open(path, &m);
+    if (rc == TAGS_OK) {
+        out->pairs = g_ptr_array_new_with_free_func(g_free);
+        out->pictures = g_ptr_array_new_with_free_func(g_free);
+        dump_dict(out->pairs, m.fmt->metadata);
+        for (unsigned i = 0; i < m.fmt->nb_streams; i++) {
+            const AVStream *st = m.fmt->streams[i];
+            if ((st->disposition & AV_DISPOSITION_ATTACHED_PIC) != 0)
+                g_ptr_array_add(out->pictures,
+                                g_compute_checksum_for_data(G_CHECKSUM_SHA1, st->attached_pic.data,
+                                                            (gsize)st->attached_pic.size));
+            else if (st->codecpar->codec_type == AVMEDIA_TYPE_AUDIO)
+                dump_dict(out->pairs, st->metadata);
+        }
+    }
+    file_close(&m);
+    return rc;
+}
+
+void tags_dump_clear(tags_dump *d)
+{
+    if (d == NULL)
+        return;
+    g_clear_pointer(&d->pairs, g_ptr_array_unref);
+    g_clear_pointer(&d->pictures, g_ptr_array_unref);
+}

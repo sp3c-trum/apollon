@@ -344,6 +344,19 @@ static void on_covers_lock(void *user, bool lock)
     library_covers_lock(ctx->lib, lock);
 }
 
+static void on_tagger_scan(void *user, const GPtrArray *dirs)
+{
+    daemon_ctx *ctx = user;
+    library_scan_dirs(ctx->lib, dirs);
+}
+
+/* Wątek obserwowania folderów. */
+static bool on_own_change(void *user, const char *path)
+{
+    daemon_ctx *ctx = user;
+    return tagger_owns_change(ctx->tagger, path);
+}
+
 /* Wątek skanera: przeniesione pliki. Kontroler tylko dostaje kopię, nie czekamy. */
 static void on_moved(void *user, const char *const *from, const char *const *to, size_t count)
 {
@@ -401,9 +414,12 @@ static void on_event(void *user, const protocol_message *event)
         lyrics_auto_set_playing(ctx->lyrics_auto, ev->state == PROTOCOL_STATE_PLAYING);
     else if (ev->type == PROTOCOL_EVENT_SETTINGS_CHANGED) {
         apply_lyrics_settings(ctx, &ev->settings);
+        tagger_set_write_files(ctx->tagger, ev->settings.tagger_write_files);
         library_set_watch(ctx->lib, ev->settings.library_watch,
                           ev->settings.library_scan_interval_min);
     }
+    if (ev->type == PROTOCOL_EVENT_TRACK_CHANGED || ev->type == PROTOCOL_EVENT_STATE_CHANGED)
+        tagger_file_released(ctx->tagger);
     ipc_server_broadcast(ctx->server, event);
     media_link_event(ctx->media, event);
 }
@@ -562,6 +578,7 @@ static void open_library(const daemon_options *o, daemon_ctx *ctx)
         .emit = on_library_event,
         .busy = on_busy,
         .moved = on_moved,
+        .own_change = on_own_change,
         .user = ctx,
     };
     library *lib = NULL;
@@ -580,6 +597,7 @@ static void open_library(const daemon_options *o, daemon_ctx *ctx)
             .emit = on_tagger_event,
             .busy = on_busy,
             .covers_lock = on_covers_lock,
+            .scan = on_tagger_scan,
             .user = ctx,
         };
         if (tagger_new(&tc, &ctx->tagger) != TAGGER_OK)
@@ -712,6 +730,8 @@ static int run_daemon(const daemon_options *o)
         }
         db_queue_clear(&ctx.saved_queue);
         library_rescan_tags(ctx.lib);
+        tagger_set_write_files(ctx.tagger, ctx.settings.tagger_write_files);
+        tagger_start(ctx.tagger);
         library_set_watch(ctx.lib, ctx.settings.library_watch,
                           ctx.settings.library_scan_interval_min);
         if (ipc_server_run(ctx.server) != IPC_SERVER_OK) {
@@ -728,6 +748,7 @@ static int run_daemon(const daemon_options *o)
      * (dopisanie tego, co czeka) idą po nim.
      */
     media_link_stop(ctx.media); /* koniec poleceń z nakładki przed końcem kontrolera */
+    tagger_stop(ctx.tagger);    /* kończy bieżący plik; skan po nim jeszcze przyjmie library */
     library_stop(ctx.lib);      /* skaner zgłasza przeniesione pliki kontrolerowi */
     controller_free(ctx.ctl);
     db_close(ctx.gain_db);

@@ -15,6 +15,7 @@ enum {
     PLATFORM_ERR_CLOSED = -7,      /* druga strona się rozłączyła albo operację przerwano */
     PLATFORM_ERR_TIMEOUT = -8,     /* upłynął limit czasu */
     PLATFORM_ERR_UNSUPPORTED = -9, /* nie ma implementacji na tym systemie */
+    PLATFORM_ERR_ACCESS = -10,     /* brak uprawnień albo plik tylko do odczytu */
 };
 
 #endif

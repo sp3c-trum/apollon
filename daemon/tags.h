@@ -21,6 +21,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <glib.h>
+
 #include "replaygain.h"
 
 /*
@@ -118,6 +120,18 @@ int tags_read_replaygain(const char *path, replaygain_tags *out);
  * pliku: nieczytelny blok tagów to false. Przy błędzie *untagged = false.
  */
 int tags_read_retag(const char *path, replaygain_tags *rg, bool *untagged);
+
+/*
+ * Wszystko, co libavformat odczytał z tagów pliku, do porównania dwóch wersji tego
+ * samego pliku (tagwrite.h). pairs: "klucz\nwartość", klucz małymi literami, bez zmian
+ * w wartości; pictures: SHA-1 każdego osadzonego obrazu. Kolejność jak w pliku.
+ */
+typedef struct {
+    GPtrArray *pairs, *pictures; /* char* */
+} tags_dump;
+
+int tags_read_dump(const char *path, tags_dump *out);
+void tags_dump_clear(tags_dump *d); /* NULL wolno */
 
 /* NULL wolno. */
 void tags_free(tags_info *t);

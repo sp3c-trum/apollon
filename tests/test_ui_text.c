@@ -10,6 +10,7 @@
 #include <glib.h>
 
 #include "platform/startup.h"
+#include "proposal_read.h"
 #include "ui_text.h"
 
 static int failed;
@@ -60,6 +61,37 @@ int main(int argc, char **argv)
         expect(ui_text_tracks(cases[i].n), cases[i].tracks, "utwory");
         expect(ui_text_albums(cases[i].n), cases[i].albums, "albumy");
     }
+
+    /* M12.7: zapis tagów. */
+    expect(ui_text_write_plan(1, true), "Tagi zostaną zapisane w 1 pliku.", "plan");
+    expect(ui_text_write_plan(8, true), "Tagi zostaną zapisane w 8 plikach.", "plan");
+    expect(ui_text_write_plan(3, false),
+           "Tagi 3 plików trafią tylko do biblioteki, pliki się nie zmienią.", "plan");
+    expect(ui_text_write_state(PROPOSAL_WRITE_FAILED, PROTOCOL_WRITE_TAGGED),
+           "Pominięto: plik ma już tagi", "stan wiersza");
+    expect(ui_text_write_state(PROPOSAL_WRITE_WAITING, PROTOCOL_WRITE_BUSY),
+           "Czeka, bo plik jest używany", "stan wiersza");
+    protocol_event written = {.write_files = 2,
+                              .write_library = 5,
+                              .write_waiting = 3,
+                              .write_skipped = 4,
+                              .write_reason = PROTOCOL_WRITE_CHANGED};
+    expect(ui_text_write_result(&written),
+           "Zapisano tagi w 2 plikach. Tagi 5 plików są tylko w bibliotece. 3 pliki są używane "
+           "i poczekają, aż się zwolnią. Pominięto 4 pliki, najczęściej: plik zmienił się od "
+           "rozpoznania.",
+           "wynik zapisu");
+    written = (protocol_event){.write_undo = true,
+                               .write_files = 22,
+                               .write_skipped = 1,
+                               .write_reason = PROTOCOL_WRITE_CHANGED};
+    expect(ui_text_write_result(&written),
+           "Cofnięto tagowanie 22 plików. Pominięto 1 plik: plik zmienił się od zapisu.",
+           "wynik cofania");
+    written = (protocol_event){.write_undo = true};
+    expect(ui_text_write_result(&written), "Wycofano pliki, które czekały na zapis.", "cofanie");
+    expect(ui_text_proposals_applied(0, 0, 3),
+           "Pominięto 3 pliki, bo zmieniły się od rozpoznania albo są tylko w chmurze.", "decyzje");
 
     expect(ui_text_folders(1), "1 folder", "foldery");
     expect(ui_text_folders(3), "3 foldery", "foldery");

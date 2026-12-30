@@ -33,6 +33,8 @@ typedef struct {
      * skanu któregoś z nich (s od epoki, 0 = nigdy). NULL = nie da się odczytać.
      */
     char **(*folders)(void *user, int64_t *oldest_scan);
+    /* Własny zapis demona, który niczego nie wymaga; NULL wolno. */
+    bool (*own_change)(void *user, const char *path);
     void *user;
 } library_watch_config;
 

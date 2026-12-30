@@ -1331,6 +1331,33 @@ if have_flac_files
   )
   test('fingerprint', test_fingerprint,
     args: [history_long_flac, sine_long_flac, sine_mono_48_flac])
+  # Zapis tagów (M12.7 B): spis budowy pliku i sam zapis; pliki składa test z tych próbek.
+  test_audio_region = executable(
+    'test_audio_region',
+    'test_audio_region.c',
+    'audio_files.c',
+    dependencies: apollond_core_dep,
+  )
+  test_tagwrite = executable(
+    'test_tagwrite',
+    'test_tagwrite.c',
+    'audio_files.c',
+    dependencies: apollond_core_dep,
+  )
+  tagwrite_args = [history_long_flac, cover_jpg]
+  if have_mp3_files
+    tagwrite_args += sine_44_mp3
+  endif
+  test('audio-region', test_audio_region, args: tagwrite_args)
+  test('tagwrite', test_tagwrite, args: tagwrite_args, timeout: 180)
+  # Cała droga zapisu: tagger, tagwriter, skaner i baza razem, bez sieci.
+  test_tagwriter = executable(
+    'test_tagwriter',
+    'test_tagwriter.c',
+    dependencies: [apollond_core_dep, sqlite_dep],
+  )
+  test('tagwriter', test_tagwriter, args: [tags_none_flac, cover_jpg, tags_pl_flac],
+    is_parallel: false, timeout: 180)
   test_tagger = executable(
     'test_tagger',
     'test_tagger.c',

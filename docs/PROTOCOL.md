@@ -497,6 +497,7 @@ je wyłącznie poleceniem `settings_set`, po jednym kluczu.
 | `lyrics_save_lrc` | bool | `false` | każdy tekst pobrany z LRCLIB zapisuj od razu jako `.lrc` obok utworu; działa tylko przy `lyrics_online` |
 | `library_watch` | `"watch"`, `"interval"`, `"manual"` | `"watch"` | jak demon dowiaduje się o zmianach w folderach biblioteki („Skany w tle” niżej) |
 | `library_scan_interval_min` | 15…1440 | 60 | odstęp skanów okresowych w minutach |
+| `tagger_write_files` | bool | `true` | tagi przyjęte przez `tagger_decide` zapisuj do plików; `false` = tylko do biblioteki, pliki zostają nietknięte |
 
 Gdy plik nie ma tagu wybranego rodzaju, demon bierze drugi. Wzmocnienie nigdy nie
 podnosi poziomu szczytowego ponad pełną skalę, a gdy szczyt jest nieznany, nie
@@ -530,7 +531,7 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 
 ```
 {"id":50,"cmd":"settings_get"}
-{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false,"library_watch":"watch","library_scan_interval_min":60}}}
+{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false,"library_watch":"watch","library_scan_interval_min":60,"tagger_write_files":true}}}
 {"id":51,"cmd":"settings_set","args":{"key":"prev_restart_ms","value":5000}}
 {"id":52,"cmd":"settings_set","args":{"key":"restore_queue","value":false}}
 {"id":53,"cmd":"settings_set","args":{"key":"output_device","value":"{0.0.0.00000000}.{a1}"}}
@@ -542,6 +543,7 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 {"id":68,"cmd":"settings_set","args":{"key":"lyrics_save_lrc","value":true}}
 {"id":69,"cmd":"settings_set","args":{"key":"library_watch","value":"interval"}}
 {"id":70,"cmd":"settings_set","args":{"key":"library_scan_interval_min","value":120}}
+{"id":71,"cmd":"settings_set","args":{"key":"tagger_write_files","value":false}}
 {"id":55,"cmd":"audio_devices"}
 {"id":55,"ok":true,"result":{"devices":[{"id":"{0.0.0.00000000}.{a1}","name":"Słuchawki (USB)","default":false}]}}
 ```
@@ -680,7 +682,8 @@ Plik bez tagów to plik w bibliotece bez wykonawcy (także wykonawcy albumu) i b
 puste i same spacje to brak. Plik, który ma którekolwiek z nich, nigdy nie jest
 rozpoznawany. Wynik to **propozycja** w tabeli `tag_proposals` (`DATABASE.md`), którą
 klienci czytają sami — po `proposals_changed`, po `library_scan_finished` i po każdym
-(ponownym) połączeniu. Żadne z tych poleceń nie pisze do plików z muzyką ani do `tracks`.
+(ponownym) połączeniu. Do plików z muzyką piszą wyłącznie `tagger_decide` z `accept`
+i `tagger_undo` („Zapis tagów do plików”).
 
 Bez `tagger_identify` nic nie wychodzi do sieci. Do AcoustID trafia odcisk dźwięku i długość
 utworu, do MusicBrainz i Cover Art Archive identyfikatory z odpowiedzi AcoustID.
@@ -688,9 +691,10 @@ utworu, do MusicBrainz i Cover Art Archive identyfikatory z odpowiedzi AcoustID.
 | `cmd` | Zachowanie | Błędy |
 | --- | --- | --- |
 | `tagger_identify` | Rozpoznaje w tle. Bez `uris`: wszystkie pliki bez tagów, które nie mają jeszcze propozycji ani wpisu „nie rozpoznano”; z `uris` (reguły jak w `queue_add`): wskazane, także ponownie; wskazane, które mają tagi albo nie są w bibliotece, odpadają. `offline` = `true`: tylko z nazw plików, bez sieci. Odpowiada od razu liczbą plików `files`; 0 = nie ma nic do zrobienia i nie będzie zdarzeń. | trwa inne rozpoznawanie, biblioteka niedostępna → `bad_state` |
-| `tagger_cancel` | Przerywa rozpoznawanie, także trwające zapytanie. Gotowe propozycje zostają. Gdy nic nie trwa: zwykłe `ok`. | — |
-| `tagger_status` | `running`, `done` i `total` jak w `tagger_progress` oraz czy są klucze AcoustID: aplikacji (`app_key`) i użytkownika (`user_key`). Samych kluczy demon nie oddaje. | — |
-| `tagger_decide` | Zapamiętuje decyzje o propozycjach: `accept`, `reject`, `none` (cofnięcie). `tags` (nieobowiązkowe) zastępuje wszystkie pola propozycji naraz i musi mieć każde z nich; `null` = puste. `accept` wymaga wykonawcy i tytułu oraz pliku, który od rozpoznania się nie zmienił i nadal nie ma tagów; inne pozycje liczy `skipped`. Najwyżej 200 pozycji. Czyta pliki, więc wysyłaj je osobnym połączeniem („Osobne połączenie na wolne polecenia”). | zły kształt pozycji → `bad_args` |
+| `tagger_cancel` | Przerywa rozpoznawanie, także trwające zapytanie. Gotowe propozycje zostają. Gdy zamiast niego trwa zapis tagów: kończy bieżący plik, a reszta zleceń wypada i ich propozycje wracają bez decyzji. Gdy nic nie trwa: zwykłe `ok`. | — |
+| `tagger_status` | `running`, `done` i `total` jak w `tagger_progress` oraz czy są klucze AcoustID: aplikacji (`app_key`) i użytkownika (`user_key`). Samych kluczy demon nie oddaje. `waiting`: przyjęte, które czekają na zapis; `undo_files` i `undo_at` (s od epoki): co cofnie `tagger_undo`, 0 = nic. | — |
+| `tagger_decide` | Zapamiętuje decyzje o propozycjach: `accept`, `reject`, `none` (cofnięcie). `tags` (nieobowiązkowe) zastępuje wszystkie pola propozycji naraz i musi mieć każde z nich; `null` = puste. `accept` wymaga wykonawcy i tytułu oraz pliku, który od rozpoznania się nie zmienił i nadal nie ma tagów; inne pozycje liczy `skipped`. `accept` zleca zapis („Zapis tagów do plików”); `reject` i `none` wycofują zlecenie, które jeszcze czeka. Najwyżej 200 pozycji; większe zlecenie wysyłaj w częściach o tym samym `batch` (dowolna liczba dodatnia, np. czas w µs), żeby cofało się razem. Czyta pliki, więc wysyłaj je osobnym połączeniem („Osobne połączenie na wolne polecenia”). | zły kształt pozycji → `bad_args` |
+| `tagger_undo` | Cofa ostatnie zlecenie zapisu: usuwa z plików to, co apollon dopisał, albo same wartości z biblioteki. Pliki tego zlecenia, które jeszcze czekają, wypadają. Odpowiada liczbą plików `files`; 0 = nie ma czego cofnąć. Wynik niesie `tagger_write_finished` z `undo` = `true`. Następne `tagger_undo` cofa wcześniejsze zlecenie. | biblioteka niedostępna → `bad_state` |
 | `tagger_set_user_key` | Zapisuje klucz użytkownika AcoustID w magazynie poświadczeń systemu (Windows: Menedżer poświadczeń, wpis `apollon/acoustid-user`); pusty go usuwa. Klucza nie ma w bazie, w plikach ani w dzienniku. | spacje w środku albo niedozwolone znaki → `bad_args`; system bez magazynu → `bad_state` |
 
 Rozpoznawanie podtrzymuje demona jak skan. Serwer, który prosi o przerwę (429, 503), demon
@@ -710,16 +714,43 @@ pyta ponownie po `Retry-After` (bez niego po 5 i 10 s), najwyżej trzy razy.
 Pliki, do których nie doszło, i te, przy których zawiodła sieć, liczy `skipped`: nie dostają
 wpisu „nie rozpoznano”, więc następne `tagger_identify` weźmie je znowu.
 
+#### Zapis tagów do plików
+
+Zapis dotyczy wyłącznie plików, które nadal nie mają wykonawcy ani tytułu i od rozpoznania się
+nie zmieniły. Demon dopisuje tylko brakujące pola i sprawdza gotową kopię przed podmianą;
+oryginał zostaje nietknięty po każdym błędzie. Pliki idą po jednym, w tle.
+
+Do biblioteki, bez zmiany pliku, tagi trafiają przy wyłączonym `tagger_write_files` oraz gdy
+plik jest tylko do odczytu albo nie ma prawa zapisu. Plik zajęty (na przykład grany) czeka i
+zapisuje się po zwolnieniu, także po ponownym uruchomieniu demona.
+
+`reason` w `tagger_write_finished` to najczęstszy powód wśród `skipped`:
+
+| `reason` | Znaczenie |
+|---|---|
+| `none` | nic nie pominięto |
+| `changed` | plik zmienił się od rozpoznania (przy cofaniu: od zapisu) |
+| `tagged` | plik ma już wykonawcę albo tytuł |
+| `cloud` | plik tylko w chmurze: zapis wymusiłby pobranie |
+| `linked` | plik ma twarde dowiązania, które podmiana by rozłączyła |
+| `space` | za mało miejsca na kopię |
+| `format` | budowa pliku nie pozwala na bezpieczny zapis |
+| `verify` | gotowa kopia nie przeszła sprawdzenia |
+| `io` | błąd dysku albo bazy |
+| `busy`, `read_only` | tylko przy cofaniu |
+
 ```
 {"id":80,"cmd":"tagger_identify"}
 {"id":80,"ok":true,"result":{"files":12}}
 {"id":81,"cmd":"tagger_identify","args":{"uris":["local:C:/Muzyka/track1.mp3"],"offline":true}}
 {"id":82,"cmd":"tagger_cancel"}
 {"id":83,"cmd":"tagger_status"}
-{"id":83,"ok":true,"result":{"tagger":{"running":true,"done":5,"total":12,"app_key":true,"user_key":false}}}
-{"id":84,"cmd":"tagger_decide","args":{"items":[{"uri":"local:C:/Muzyka/track1.mp3","decision":"accept","tags":{"artist":"Zażółć","title":"Gęśl","album":null,"album_artist":null,"track_no":3,"track_total":null,"disc_no":null,"disc_total":null,"year":1997}},{"uri":"local:C:/Muzyka/b.mp3","decision":"reject"}]}}
+{"id":83,"ok":true,"result":{"tagger":{"running":true,"done":5,"total":12,"app_key":true,"user_key":false,"waiting":1,"undo_files":8,"undo_at":1798640000}}}
+{"id":84,"cmd":"tagger_decide","args":{"items":[{"uri":"local:C:/Muzyka/track1.mp3","decision":"accept","tags":{"artist":"Zażółć","title":"Gęśl","album":null,"album_artist":null,"track_no":3,"track_total":null,"disc_no":null,"disc_total":null,"year":1997}},{"uri":"local:C:/Muzyka/b.mp3","decision":"reject"}],"batch":1798640000123456}}
 {"id":84,"ok":true,"result":{"decided":2,"skipped":0}}
 {"id":85,"cmd":"tagger_set_user_key","args":{"key":""}}
+{"id":86,"cmd":"tagger_undo"}
+{"id":86,"ok":true,"result":{"files":8}}
 ```
 
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
@@ -727,7 +758,7 @@ Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state`
 `playlist_add` i `like_add`, `items` — wynik `queue_list`, `folder` — `library_add_folder`,
 `folders` — `library_folders`, `scan_id` — `library_scan`, `playlist_id` —
 `playlist_create`, `settings` — `settings_get`, `devices` — `audio_devices`, `lines` —
-`lyrics_get`, `files` — `tagger_identify`, `tagger` — `tagger_status`, `decided` —
+`lyrics_get`, `files` — `tagger_identify` i `tagger_undo`, `tagger` — `tagger_status`, `decided` —
 `tagger_decide`.
 
 ## 6. Zdarzenia
@@ -752,8 +783,10 @@ Dostają je klienci z `events` równym `true`.
 | `lyrics_changed` | `uri`, `status`: `"found"`, `"none"` (LRCLIB nie ma tekstu) albo `"failed"` (brak sieci, błąd serwera, limit zapytań) | koniec szukania w LRCLIB, na które `lyrics_get` odpowiedziało `pending`; bywa, że wyprzedza tę odpowiedź, gdy idzie innym połączeniem |
 | `untagged_found` | `count` | po skanie (także w tle), gdy przybyło plików bez tagów, których nikt jeszcze nie rozpoznawał; `count` to ich liczba. Restart demona nie powtarza zdarzenia |
 | `tagger_progress` | `done`, `total` | po każdym pliku w trakcie rozpoznawania |
-| `tagger_finished` | `identified` (także z nazwy pliku), `unrecognized`, `skipped`, `reason` | koniec rozpoznawania — dokładnie raz na każde `tagger_identify` z `files` > 0 |
-| `proposals_changed` | `version` | nowe propozycje (co najwyżej 50 plików naraz) i udane `tagger_decide`, przed odpowiedzią |
+| `tagger_finished` | `identified` (także z nazwy pliku), `unrecognized`, `skipped`, `cloud` (w tym pominięte, bo są tylko w chmurze), `reason` | koniec rozpoznawania — dokładnie raz na każde `tagger_identify` z `files` > 0 |
+| `tagger_write_progress` | `done`, `total` | po każdym pliku w trakcie zapisu albo cofania |
+| `tagger_write_finished` | `undo`, `written` (zapisane w plikach; przy cofaniu: cofnięte), `library_only`, `waiting`, `skipped`, `reason` | koniec zapisu albo cofania; także po późniejszym zapisie pliku, który czekał |
+| `proposals_changed` | `version` | nowe propozycje (co najwyżej 50 plików naraz) i udane `tagger_decide`, przed odpowiedzią; po zapisie i cofnięciu |
 
 ```
 {"event":"state_changed","state":"paused"}
@@ -773,11 +806,13 @@ Dostają je klienci z `events` równym `true`.
 {"event":"playlists_changed","playlist_id":null,"version":1}
 {"event":"playlists_changed","playlist_id":7,"version":2}
 {"event":"likes_changed","version":1}
-{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false,"library_watch":"watch","library_scan_interval_min":60},"device_lost":false}
+{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false,"library_watch":"watch","library_scan_interval_min":60,"tagger_write_files":true},"device_lost":false}
 {"event":"lyrics_changed","uri":"local:C:/Muzyka/Łąka/żółw.flac","status":"found"}
 {"event":"untagged_found","count":12}
 {"event":"tagger_progress","done":5,"total":12}
-{"event":"tagger_finished","identified":9,"unrecognized":2,"skipped":1,"reason":"done"}
+{"event":"tagger_finished","identified":9,"unrecognized":2,"skipped":1,"cloud":0,"reason":"done"}
+{"event":"tagger_write_progress","done":3,"total":8}
+{"event":"tagger_write_finished","undo":false,"written":6,"library_only":0,"waiting":1,"skipped":1,"reason":"changed"}
 {"event":"proposals_changed","version":3}
 ```
 

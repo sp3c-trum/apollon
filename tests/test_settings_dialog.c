@@ -100,6 +100,7 @@ typedef struct {
     ApollonThemeManager *themes;
     ApollonSettingsDialog *dlg;
     ApollonProposals *proposals;
+    int64_t undo_files;
     bool user_key; /* klucz AcoustID zapisany */
     char *last_key_text;
 
@@ -154,6 +155,11 @@ static gboolean deliver(gpointer data)
     } else if (r->cmd == PROTOCOL_CMD_TAGGER_STATUS) {
         resp.has_app_key = true;
         resp.has_user_key = c->user_key;
+        resp.undo_files = c->undo_files;
+        resp.undo_at = 1798640000;
+    } else if (r->cmd == PROTOCOL_CMD_TAGGER_UNDO) {
+        resp.tagger_total = c->undo_files;
+        c->undo_files = 0;
     } else if (r->cmd == PROTOCOL_CMD_AUDIO_DEVICES) {
         resp.devices = (protocol_audio_device *)all_devices;
         resp.device_count = 2;
@@ -183,6 +189,8 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
                 c->settings.lyrics_online = cmd->setting.lyrics_online;
             else if (cmd->setting_key == PROTOCOL_SETTING_LYRICS_SAVE_LRC)
                 c->settings.lyrics_save_lrc = cmd->setting.lyrics_save_lrc;
+            else if (cmd->setting_key == PROTOCOL_SETTING_TAGGER_WRITE_FILES)
+                c->settings.tagger_write_files = cmd->setting.tagger_write_files;
             else if (cmd->setting_key == PROTOCOL_SETTING_LIBRARY_WATCH)
                 c->settings.library_watch = cmd->setting.library_watch;
             else if (cmd->setting_key == PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN)
@@ -551,6 +559,21 @@ static void test_tagger(ctx *c)
     CHECK(s.tagger_ask_off && !apollon_proposals_get_ask(c->proposals));
     adw_switch_row_set_active(child(c, "ask_tags_row"), TRUE);
 
+    /* Zapis do plików to ustawienie demona; cofanie widać, gdy jest co cofnąć. */
+    adw_switch_row_set_active(child(c, "write_files_row"), FALSE);
+    CHECK(c->last_key == PROTOCOL_SETTING_TAGGER_WRITE_FILES && !c->last_value.tagger_write_files);
+    CHECK(spin_until(settled, c, 5000) && !adw_switch_row_get_active(child(c, "write_files_row")));
+    CHECK(!gtk_widget_get_visible(child(c, "undo_row")));
+    c->undo_files = 8;
+    apollon_proposals_set_connected(c->proposals, TRUE);
+    CHECK(spin_until(settled, c, 5000) && gtk_widget_get_visible(child(c, "undo_row")));
+    CHECK(g_str_has_prefix(adw_action_row_get_subtitle(child(c, "undo_row")), "8 plików · "));
+    click(child(c, "undo_button"));
+    CHECK(answer_remove(c, "cancel") && c->undo_files == 8);
+    click(child(c, "undo_button"));
+    CHECK(answer_remove(c, "undo") && c->undo_files == 0);
+    CHECK(spin_until(settled, c, 5000) && !gtk_widget_get_visible(child(c, "undo_row")));
+
     CHECK(!gtk_widget_get_visible(remove));
     c->wait_len = c->sent->len;
     gtk_editable_set_text(child(c, "key_row"), "  tajny1 ");
@@ -785,8 +808,9 @@ out:
 
 static void test_about(ctx *c)
 {
-    static const char *const names[] = {"GTK 4",  "libadwaita", "GLib",   "miniaudio", "libFLAC",
-                                        "mpg123", "FFmpeg",     "SQLite", "yyjson",    "Inter"};
+    static const char *const names[] = {"GTK 4",   "libadwaita", "GLib",   "miniaudio",
+                                        "libFLAC", "mpg123",     "FFmpeg", "SQLite",
+                                        "yyjson",  "Inter",      "TagLib"};
     GPtrArray *legal = apollon_about_get_legal();
     fprintf(stderr, "O programie\n");
     CHECK(legal->len >= G_N_ELEMENTS(names));

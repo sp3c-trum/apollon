@@ -265,6 +265,7 @@ Przy domyślnej bazie to `%LOCALAPPDATA%\apollon\covers\`. Baza z `--db` albo
 | `rg_album_gain`, `rg_album_peak` | REAL | ReplayGain albumu |
 | `tags_version` | INTEGER NOT NULL | wersja reguł, którymi czytano tagi (`TAGS_VERSION`, niżej); 0 = sprzed migracji 10 |
 | `untagged` | INTEGER NOT NULL | 1 = plik bez tagów: brak wykonawcy (także wykonawcy albumu) i tytułu; puste i same spacje to brak (migracja 13). Kolumny `title`, `artist` i `album` mogą mieć wtedy wartości zgadnięte ze ścieżki |
+| `tags_origin` | INTEGER NOT NULL | 0 = tagi z pliku, 1 = z rozpoznania zapisanego tylko w bibliotece (migracja 14). Taki plik nadal ma `untagged` = 1, ale nie liczy się do „bez tagów”; skan zachowuje jego wartości i okładkę, dopóki plik nie dostanie własnych tagów |
 | `cover_id` | INTEGER → `covers`, ON DELETE SET NULL | okładka utworu |
 | `added_at` | INTEGER NOT NULL | pierwsze dodanie; zostaje przy aktualizacji |
 | `updated_at` | INTEGER NOT NULL | ostatni zapis tagów |
@@ -542,8 +543,8 @@ Migracja 12 (M12.1).
 
 ### `tag_proposals` — propozycje tagów
 
-Migracja 13 (M12.7). Wynik rozpoznawania plików bez tagów. **Nic stąd nie trafia do
-`tracks` ani do plików z muzyką**: „przyjęta” to zapamiętana decyzja użytkownika. Pisze
+Migracja 13 (M12.7). Wynik rozpoznawania plików bez tagów. Do plików z muzyką
+i do `tracks` trafiają stąd wyłącznie przyjęte, przez `tag_writes` (niżej). Pisze
 wyłącznie demon (`tagger_*` w `PROTOCOL.md`), klienci czytają `common/proposal_read.h`
 po `proposals_changed`.
 
@@ -569,7 +570,34 @@ po `proposals_changed`.
   jego plik. Przeniesiony plik zabiera ją ze sobą.
 - Okładki propozycji pilnuje `covers_keep_proposal`, jak okładki playlisty. Plik z `tagger`
   usuwa demon: po każdej zmianie propozycji, po skanie i przy starcie kasuje te, których nie
-  zna żadna propozycja.
+  zna żadna propozycja ani zlecenie zapisu.
+
+### `tag_writes` — dziennik zapisu tagów
+
+Migracja 14 (M12.7 B). Jeden wiersz na plik i kliknięcie „Zastosuj zaznaczone”. Z niego demon
+zapisuje, ponawia, sprząta po awarii i cofa. Klienci czytają tylko `state` i `reason`
+(`common/proposal_read.h`); resztę zna demon (`daemon/tagwriter.c`).
+
+| Kolumna | Typ | Opis |
+| --- | --- | --- |
+| `id` | INTEGER PK | kolejność zleceń |
+| `batch` | INTEGER NOT NULL | kliknięcie: to, co cofa się razem |
+| `uri` | TEXT NOT NULL | plik; bez klucza obcego, wiersz przeżywa usunięcie utworu |
+| `state` | INTEGER NOT NULL | 0 = czeka, 1 = w trakcie zapisu, 2 = zapisane, 3 = pominięte, 4 = czeka na cofnięcie, 5 = w trakcie cofania, 6 = cofnięte, 7 = cofnięcie odmówione |
+| `in_library` | INTEGER NOT NULL | 1 = tagi są tylko w bibliotece, plik nietknięty |
+| `reason` | INTEGER NOT NULL | powód ostatniej próby (`protocol_write_reason`, 0 = brak) |
+| `fields` | INTEGER NOT NULL | maska pól, które doszły do pliku (`TAGWRITE_*`); tylko te usuwa cofnięcie |
+| `source` … `cover_file` | | treść propozycji, żeby mogła wrócić po cofnięciu |
+| `before_mtime`, `before_size` | INTEGER NOT NULL | stan pliku, na który jest zgoda |
+| `after_mtime`, `after_size` | INTEGER | stan po zapisie; cofnięcie wymaga dokładnie takiego |
+| `undo_mtime`, `undo_size` | INTEGER | stan po cofnięciu |
+| `copy`, `backup` | TEXT | pliki robocze obok oryginału, tylko w stanach 1 i 5; demon usuwa wyłącznie pliki o tych nazwach |
+| `requested_at`, `finished_at` | INTEGER | s od epoki |
+
+- Wiersz przechodzi w stan 1 albo 5 i jest zatwierdzany na dysku (`synchronous=FULL`), zanim
+  obok pliku powstanie kopia. Po przerwaniu demona następny start czyta te dwa stany.
+- Po zapisie demon ustawia `tracks.mtime_us` = −1, żeby skan przeczytał plik od nowa.
+  Trigger `tracks_proposal_update` pomija przejścia przez tę wartość.
 
 ### `queue_items` i `queue_state` — zapamiętana kolejka odtwarzania
 
@@ -639,7 +667,7 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 - **Przeniesiony plik zachowuje wszystko.** Gdy skaner rozpozna, że zniknięty i nowy plik
   to ten sam (rozmiar, długość, tagi; bez tytułu, wykonawcy albo albumu w tagach także czas
   modyfikacji), `db_tracks_move` w jednej transakcji zmienia ścieżkę utworu (ten sam
-  `tracks.id` i `added_at`) oraz `uri` w `likes`, `playlist_items`, `queue_items`, `plays` i `tag_proposals`.
+  `tracks.id` i `added_at`) oraz `uri` w `likes`, `playlist_items`, `queue_items`, `plays`, `tag_proposals` i `tag_writes`.
   Gdy nowa ścieżka jest już w bibliotece (kopia dodana w ciągu 24 h przed usunięciem
   oryginału), oba utwory stają się jednym.
 - **Pozycje playlisty** mają `position` 0 … n−1 bez dziur; usunięcie playlisty usuwa jej
@@ -678,3 +706,4 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
 | 11 | `queue_items.original_position`, `queue_state.shuffle` i `repeat` (tryby odtwarzania) |
 | 12 | tabela `likes` (polubione utwory) |
 | 13 | `tracks.untagged` z indeksem częściowym, tabela `tag_proposals` z triggerami sprzątającymi i ochroną okładek |
+| 14 | `tracks.tags_origin`, tabela `tag_writes` (dziennik zapisu tagów), poprawiony trigger `tracks_proposal_update` |

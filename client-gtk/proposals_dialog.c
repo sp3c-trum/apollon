@@ -16,7 +16,7 @@ struct _ApollonProposalsDialog {
     ApollonEmptyState *empty;
     GtkListView *list;
     GtkBox *progress_box;
-    GtkLabel *progress_label, *privacy_label;
+    GtkLabel *progress_label, *privacy_label, *write_label;
     GtkProgressBar *progress_bar;
     GtkButton *identify_button, *cancel_button, *apply_button, *save_button;
     AdwPreferencesGroup *track_group, *number_group;
@@ -44,7 +44,8 @@ struct _ApollonProposalRow {
     GtkInscription *file;            /* nazwa pliku; nagłówek: schowana */
     GtkInscription *title, *details; /* propozycja; nagłówek: album i wykonawca */
     GtkWidget *facts;
-    GtkLabel *confidence, *source;
+    GtkLabel *confidence;
+    GtkInscription *source;
     GtkButton *edit, *retry;
     ApollonProposal *item;
     guint cover_request;
@@ -146,7 +147,15 @@ static void update_file(ApollonProposalRow *row)
     char *source =
         ui_text_proposal_source(apollon_proposal_get_source(p), apollon_proposal_get_edited(p),
                                 apollon_proposal_get_accepted(p));
-    gtk_label_set_text(row->source, source);
+    int reason = 0;
+    const int write = apollon_proposal_get_write(p, &reason);
+    if (write != PROPOSAL_WRITE_NONE && !apollon_proposal_get_edited(p)) {
+        g_free(source);
+        source = ui_text_write_state(write, (protocol_write_reason)reason);
+    }
+    gtk_inscription_set_text(row->source, source);
+    gtk_inscription_set_min_lines(row->source, write == PROPOSAL_WRITE_FAILED ? 2 : 1);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(row->source), source);
     g_free(source);
     char *label = g_strdup_printf(_("Zaznacz: %s"), name);
     gtk_accessible_update_property(GTK_ACCESSIBLE(row->check), GTK_ACCESSIBLE_PROPERTY_LABEL, label,
@@ -250,10 +259,9 @@ static void apollon_proposal_row_init(ApollonProposalRow *row)
     gtk_label_set_xalign(row->confidence, 0);
     gtk_widget_add_css_class(GTK_WIDGET(row->confidence), "confidence");
     gtk_box_append(GTK_BOX(row->facts), GTK_WIDGET(row->confidence));
-    row->source = GTK_LABEL(gtk_label_new(NULL));
-    gtk_label_set_xalign(row->source, 0);
-    gtk_widget_add_css_class(GTK_WIDGET(row->source), "secondary");
-    gtk_box_append(GTK_BOX(row->facts), GTK_WIDGET(row->source));
+    /* Powód pominięcia bywa długi, a szerokość kolumny ma zostać ta sama w każdym wierszu. */
+    row->source = inscription(row->facts, "secondary");
+    gtk_widget_set_hexpand(row->facts, FALSE);
     gtk_box_append(GTK_BOX(box), row->facts);
 
     row->retry = GTK_BUTTON(gtk_button_new_with_label(_("Spróbuj ponownie")));
@@ -320,9 +328,13 @@ static void update(ApollonProposalsDialog *d)
     const proposal_read_counts *n = apollon_proposals_get_counts(d->model);
     gint64 done = 0, total = 0;
     const gboolean running = apollon_proposals_get_running(d->model, &done, &total);
-    gtk_widget_set_visible(GTK_WIDGET(d->progress_box), running);
-    if (running) {
-        char *text = ui_text_tagger_progress(done, total);
+    const gboolean writing = !running && apollon_proposals_get_writing(d->model, &done, &total);
+    const gboolean undoing = writing && apollon_proposals_get_undoing(d->model);
+    gtk_widget_set_visible(GTK_WIDGET(d->progress_box), running || writing);
+    gtk_widget_set_visible(GTK_WIDGET(d->cancel_button), !undoing);
+    if (running || writing) {
+        char *text = writing ? ui_text_write_progress(done, total, undoing)
+                             : ui_text_tagger_progress(done, total);
         gtk_label_set_text(d->progress_label, text);
         g_free(text);
         gtk_progress_bar_set_fraction(d->progress_bar,
@@ -348,6 +360,11 @@ static void update(ApollonProposalsDialog *d)
     gtk_widget_set_sensitive(GTK_WIDGET(d->apply_button),
                              apollon_proposals_get_n_changes(d->model) > 0 &&
                                  !apollon_proposals_is_busy(d->model));
+    const guint writes = apollon_proposals_get_n_writes(d->model);
+    gtk_widget_set_visible(GTK_WIDGET(d->write_label), writes > 0);
+    char *plan = ui_text_write_plan(writes, apollon_proposals_get_write_files(d->model));
+    gtk_label_set_text(d->write_label, plan);
+    g_free(plan);
     /* Wynik widać tutaj, więc pasek w głównym oknie nie musi o nim mówić. */
     const untagged_bar_state bar = apollon_proposals_get_bar(d->model);
     if (bar == UNTAGGED_BAR_READY || bar == UNTAGGED_BAR_FAILED) {
@@ -368,7 +385,7 @@ static void on_cancel(ApollonProposalsDialog *d)
     apollon_proposals_cancel(d->model);
 }
 
-static void on_error(ApollonProposalsDialog *d, const char *text)
+static void on_message(ApollonProposalsDialog *d, const char *text)
 {
     apollon_proposals_dialog_toast(d, text);
 }
@@ -381,7 +398,8 @@ static void on_applied(gint64 accepted, gint64 revoked, gint64 skipped, const ch
     if (d != NULL) {
         char *text =
             error != NULL ? g_strdup(error) : ui_text_proposals_applied(accepted, revoked, skipped);
-        apollon_proposals_dialog_toast(d, text);
+        if (text != NULL) /* NULL: resztę powie koniec zapisu */
+            apollon_proposals_dialog_toast(d, text);
         g_free(text);
         g_object_unref(d);
     }
@@ -505,6 +523,7 @@ static void apollon_proposals_dialog_class_init(ApollonProposalsDialogClass *kla
     BIND(progress_box);
     BIND(progress_label);
     BIND(privacy_label);
+    BIND(write_label);
     BIND(progress_bar);
     BIND(identify_button);
     BIND(cancel_button);
@@ -560,7 +579,7 @@ ApollonProposalsDialog *apollon_proposals_dialog_new(ApollonProposals *model, co
     g_object_unref(selection);
     g_signal_connect_swapped(d->list, "activate", G_CALLBACK(on_row_activate), d);
     g_signal_connect_swapped(model, "changed", G_CALLBACK(update), d);
-    g_signal_connect_swapped(model, "error", G_CALLBACK(on_error), d);
+    g_signal_connect_swapped(model, "message", G_CALLBACK(on_message), d);
     update(d);
     return d;
 }

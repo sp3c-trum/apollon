@@ -171,7 +171,7 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Windows nie ma LeakSanitizera: wycieki sprawdza się czytaniem kodu.
 - Wersja posix warstwy platform/ nie była jeszcze kompilowana.
 - Zależności yyjson i miniaudio to wrapy Mesona (statycznie), nie pacman.
-- Pakiety MSYS2 poza toolchainem: gettext-tools (msgfmt/xgettext z clang64 —
+- Pakiety MSYS2 poza toolchainem: taglib (M12.7, tylko demon), gettext-tools (msgfmt/xgettext z clang64 —
   te z /usr/bin nie są w PATH builda), a dla GTK w czasie działania
   adwaita-icon-theme, hicolor-icon-theme, librsvg, gdk-pixbuf2. Z
   C:\msys64\clang64\bin w PATH GTK sam znajduje ikony, schematy GSettings
@@ -861,9 +861,9 @@ bieżącym krokiem i odhacz go po skończeniu.
   wyłącza to wszystko, więc build uruchomiony ręcznie bez nich przejmuje listę na swój exe.
 - --action=… (launch_action.c): pierwsza kopia trzyma akcję w `pending` do stanu z demona (album
   i playlista także do odczytu biblioteki), najwyżej 30 s. Test: mini-window-action.
-- Pliki bez tagów (M12.7 A): zasada nadrzędna użytkownika — plik z JAKIMKOLWIEK wykonawcą
-  (także albumu) lub tytułem nie jest ruszany w żaden sposób; w części A nie pisze się do
-  plików ani do `tracks` (poza flagą untagged). czytanie tagów sprawdza też ID3v1 i APEv2 na końcu
+- Pliki bez tagów (M12.7): zasada nadrzędna użytkownika — plik z JAKIMKOLWIEK wykonawcą
+  (także albumu) lub tytułem nie jest ruszany w żaden sposób (wyjątek: cofnięcie własnego
+  zapisu). Czytanie tagów sprawdza też ID3v1 i APEv2 na końcu
   MP3 (tags_tail_has_names; FFmpeg ich nie zgłasza); niepewność = „ma tagi”. Warunek sprawdza skan, tagger tuż
   przed rozpoznaniem i tagger_decide. Teksty pól propozycji porównuj przez identity_key.
 - daemon/tagger.c: jeden wątek, blokady `lock` i `db_lock` nigdy naraz, covers_lock przed
@@ -875,6 +875,26 @@ bieżącym krokiem i odhacz go po skończeniu.
   APOLLON_ACOUSTID_USER_ENTRY, serwery (APOLLON_ACOUSTID_URL, _MUSICBRAINZ_URL, _COVERART_URL)
   i APOLLON_CONFIG_DIR; udawane odpowiedzi: tests/fake_http.c. Ręcznie uruchomiony program
   testu bez tych zmiennych trafiłby do prawdziwych serwerów.
+- Zapis tagów (M12.7 B): do plików z muzyką pisze WYŁĄCZNIE daemon/tagwrite.c (TagLib), sam
+  odmawia plikowi z tagami. Kolejność: dziennik (tag_writes, synchronous=FULL) → kopia
+  obok → weryfikacja przez FFmpeg i porównanie bajtów dźwięku → platform_file_replace z plikiem
+  zapasowym → finish → db_write_done. „done” dopiero po usunięciu zapasu: jego nazwę zna
+  tylko dziennik. Nowy powód pominięcia = protocol_write_reason + reason_of w tagwriter.c.
+- NIGDY nie wołaj taglib_id3v2_set_default_text_encoding: przestawia też tekst ramki APIC na
+  UTF-8 i Eksplorator Windows przestaje pokazywać miniaturę. ID3v2.4 z TagLib Eksplorator
+  czyta poprawnie (też polskie znaki). TagLib dokłada MP3 ID3v1 na końcu, więc ogon pliku
+  od pierwszego bajtu dźwięku idzie z oryginału (audio_region.c).
+- daemon/tagwriter.c: własny wątek i połączenie. Zajęty plik czeka w bazie; próby po
+  track_changed/state_changed (tagger_file_released) i co minutę, bez trzymania demona.
+  Zlecenia ruszają dopiero po tagger_start(). Obserwowanie folderów pomija własny zapis
+  (tagger_owns_change: stan pliku równy zapamiętanemu). Koniec w main: tagger_stop PRZED
+  library_stop.
+- Tagi tylko w bibliotece: tracks.tags_origin = 1 przy untagged = 1; db_track_put nakłada je
+  z tag_writes przy każdym skanie. mtime_us = −1 znaczy „przeczytaj od nowa” i nie kasuje propozycji.
+- Pliki tylko w chmurze: platform_file_cloud_only() przed KAŻDYM otwarciem w taggerze (atrybutów
+  RECALL_* zwykły program nie ustawi, test używa OFFLINE). Sam skaner nadal czyta ich tagi.
+- W testach nie szukaj uri przez LIKE '%03%': losowa nazwa katalogu tymczasowego też to miewa.
+- Czas zapisu jednego pliku: build-rel/tests/test_tagwrite.exe --time <plik.flac|mp3> <okładka.jpg> (na kopii).
 - Plików SQLite nie usunie, więc okładki z %LOCALAPPDATA%\apollon\tagger kasuje sweep_covers
   (po zmianie propozycji, po skanie, przy starcie) — wszystkie, których nie zna żadna propozycja.
 - GUI: ApollonProposals (proposals_model.c, jeden w app.c) → untagged_bar, proposals_dialog,

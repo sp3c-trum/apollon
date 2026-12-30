@@ -57,7 +57,9 @@ static void on_event(void *user, platform_watch_event event, const char *root, c
     const bool other = !audio && !cover && event != PLATFORM_WATCH_MODIFIED && name[0] != '.' &&
                        (event == PLATFORM_WATCH_REMOVED ? !g_str_has_suffix(name, ".lrc")
                                                         : g_file_test(path, G_FILE_TEST_IS_DIR));
-    if (audio || cover || other) {
+    const bool own =
+        audio && w->config.own_change != NULL && w->config.own_change(w->config.user, path);
+    if ((audio && !own) || cover || other) {
         char *dir = other ? g_strdup(path) : g_path_get_dirname(path);
         g_mutex_lock(&w->lock);
         watch_logic_change(&w->logic, dir, other, cover, g_get_monotonic_time());

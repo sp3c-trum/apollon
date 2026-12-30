@@ -3316,8 +3316,10 @@ proposalrow.header .proposal-title {
   font-weight: 700;
 }
 
+/* Odstęp w pionie: GtkInscription mierzy dwie linie ciaśniej, niż rysuje, a wiersz ucina resztę. */
 proposalrow .proposal-facts {
   min-width: 180px;
+  padding: 4px 0;
 }
 
 proposalrow .confidence {

@@ -14,6 +14,9 @@ curl_dep = dependency('libcurl', version: '>=7.87', include_type: 'system')
 # Odcisk dźwięku dla AcoustID (fingerprint.c). FFmpeg z MSYS2 nie ma muxera chromaprint.
 chromaprint_dep = dependency('libchromaprint', version: '>=1.5', include_type: 'system')
 
+# Zapis tagów do plików (tagwrite.c): API C. 2.0: zapis obrazów (complex_property).
+taglib_dep = dependency('taglib_c', version: '>=2.0', include_type: 'system')
+
 # miniaudio zawsze z subprojektu (subprojects/miniaudio.wrap), okrojone do samego
 # odtwarzania: bez dekoderów, enkoderów, silnika i generatorów.
 miniaudio_proj = subproject(
@@ -36,6 +39,8 @@ miniaudio_dep = dependency('miniaudio', include_type: 'system')
 # Cała logika demona siedzi w bibliotece statycznej, żeby testy mogły ją linkować.
 apollond_core = static_library(
   'apollond-core',
+  platform_tag_sources,
+  'audio_region.c',
   'controller.c',
   'covers.c',
   'db.c',
@@ -69,6 +74,8 @@ apollond_core = static_library(
   'tagger.c',
   'tagger_logic.c',
   'tags.c',
+  'tagwrite.c',
+  'tagwriter.c',
   'watch_logic.c',
   dependencies: [
     common_dep,
@@ -85,6 +92,7 @@ apollond_core = static_library(
     swscale_dep,
     curl_dep,
     chromaprint_dep,
+    taglib_dep,
     yyjson_dep,
   ],
 )

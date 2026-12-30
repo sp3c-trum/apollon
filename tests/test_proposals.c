@@ -14,6 +14,7 @@
 #include <glib/gstdio.h>
 
 #include "db.h"
+#include "db_internal.h"
 #include "gui_settings.h"
 #include "identify_flow.h"
 #include "platform/startup.h"
@@ -46,6 +47,8 @@ typedef struct {
     bool user_key, refuse;
     GString *log; /* polecenia zmieniające */
     guint settings_opened;
+    protocol_settings settings; /* tylko tagger_write_files */
+    int64_t undo_files;
 } ctx;
 
 static void remove_tree(const char *path)
@@ -121,7 +124,9 @@ static void decide(ctx *c, const protocol_command *cmd, protocol_response *resp)
                                it->has_tags ? "+tagi" : "");
         g_free(name);
         if (db_proposal_decide(c->d, it->uri, (db_proposal_decision)it->decision,
-                               it->has_tags ? &tags : NULL) == DB_OK)
+                               it->has_tags ? &tags : NULL) == DB_OK &&
+            (it->decision == PROTOCOL_DECISION_ACCEPT ? db_write_request(c->d, it->uri, cmd->batch)
+                                                      : db_write_forget(c->d, it->uri)) == DB_OK)
             resp->decided++;
         else
             resp->decide_skipped++;
@@ -135,6 +140,9 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
     *r = (reply){.c = c, .done = done, .user = done_user, .ok = !c->refuse};
     r->resp.ok = true;
     r->resp.has_app_key = true;
+    r->resp.settings = c->settings;
+    r->resp.undo_files = c->undo_files;
+    r->resp.undo_at = 1798640000;
     r->resp.has_user_key = c->user_key;
     if (cmd->cmd == PROTOCOL_CMD_TAGGER_IDENTIFY) {
         g_string_append_printf(c->log, "identify%s:%d ", cmd->offline ? "-offline" : "",
@@ -142,6 +150,8 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
         r->resp.tagger_total = 3;
     } else if (cmd->cmd == PROTOCOL_CMD_TAGGER_CANCEL) {
         g_string_append(c->log, "cancel ");
+    } else if (cmd->cmd == PROTOCOL_CMD_TAGGER_UNDO) {
+        g_string_append(c->log, "undo ");
     } else if (cmd->cmd == PROTOCOL_CMD_TAGGER_DECIDE && r->ok) {
         decide(c, cmd, &r->resp);
     }
@@ -389,6 +399,49 @@ static bool selected_count_is(ctx *c, gint64 accepted)
     return refresh(c) && apollon_proposals_get_counts(c->m)->accepted == accepted;
 }
 
+static char *uri_of(const char *name)
+{
+    return g_strconcat("local:C:/Muzyka/", name, NULL);
+}
+
+/* Powód czekania zlecenia pliku, jak po nieudanej próbie demona. */
+static bool set_write(ctx *c, const char *name, protocol_write_reason reason)
+{
+    char *uri = uri_of(name);
+    char *sql =
+        g_strdup_printf("UPDATE tag_writes SET reason = %d WHERE uri = '%s'", (int)reason, uri);
+    const bool ok = sqlite3_exec(db_handle(c->d), sql, NULL, NULL, NULL) == SQLITE_OK;
+    g_free(sql);
+    g_free(uri);
+    return ok;
+}
+
+static bool fail_write(ctx *c, const char *name, protocol_write_reason reason)
+{
+    GPtrArray *rows = NULL;
+    char *uri = uri_of(name);
+    bool ok = db_writes_load(c->d, DB_WRITE_WAITING, &rows) == DB_OK;
+    int n = 0;
+    for (guint i = 0; ok && i < rows->len; i++) {
+        const db_write *w = g_ptr_array_index(rows, i);
+        if (strcmp(w->uri, uri) == 0)
+            n += db_write_failed(c->d, w, (int)reason) == DB_OK;
+    }
+    if (rows != NULL)
+        db_writes_free(rows);
+    g_free(uri);
+    return ok && n == 1;
+}
+
+static bool write_plan_is(ctx *c, const char *want)
+{
+    const char *got = gtk_label_get_text(child(c, "write_label"));
+    const bool ok = strcmp(got, want) == 0 && gtk_widget_get_visible(child(c, "write_label"));
+    if (!ok)
+        fprintf(stderr, "plan: „%s”, ma być „%s”\n", got, want);
+    return ok;
+}
+
 static void test_dialog(ctx *c)
 {
     open_dialog(c);
@@ -432,7 +485,7 @@ static void test_dialog(ctx *c)
 
     click(child(c, "apply_button"));
     CHECK(spin_until(idle, c));
-    CHECK(toast_is(c, "Zapamiętano decyzję dla 2 plików. Pliki nie zostały zmienione."));
+    CHECK(toast_is(c, "Demon odmówił")); /* o wyniku mówi dopiero koniec zapisu */
     CHECK(strstr(c->log->str, "accept:01.mp3+tagi") != NULL);
     CHECK(strstr(c->log->str, "accept:szum.mp3+tagi") != NULL);
     CHECK(strstr(c->log->str, "none:02.mp3+tagi") != NULL); /* sama poprawka */
@@ -440,13 +493,56 @@ static void test_dialog(ctx *c)
     g_string_truncate(c->log, 0);
     CHECK(selected_count_is(c, 2) && apollon_proposals_get_n_changes(c->m) == 0);
     CHECK(!gtk_widget_get_sensitive(child(c, "apply_button")));
+    CHECK(!gtk_widget_get_visible(child(c, "write_label")));
 
-    /* Decyzję można cofnąć. */
+    /* Postęp i koniec; jeden plik gra, więc czeka, a wycofać można go do końca. */
+    int reason = 0;
+    CHECK(apollon_proposal_get_write(row(c, "01.mp3"), &reason) == PROPOSAL_WRITE_WAITING);
+    send_event(c, (protocol_event){.type = PROTOCOL_EVENT_TAGGER_WRITE_PROGRESS,
+                                   .tagger_done = 1,
+                                   .tagger_total = 2});
+    CHECK(gtk_widget_get_visible(child(c, "progress_box")));
+    CHECK(strcmp(gtk_label_get_text(child(c, "progress_label")), "Zapisywanie tagów: 1 z 2") == 0);
+    CHECK(set_write(c, "01.mp3", PROTOCOL_WRITE_BUSY));
+    c->undo_files = 2;
+    send_event(c, (protocol_event){.type = PROTOCOL_EVENT_TAGGER_WRITE_FINISHED,
+                                   .write_files = 1,
+                                   .write_waiting = 1});
+    CHECK(toast_is(c, "Zapisano tagi w 1 pliku. 1 plik jest używany i poczeka, aż się zwolni."));
+    CHECK(spin_until(idle, c) && !gtk_widget_get_visible(child(c, "progress_box")));
+    CHECK(apollon_proposal_get_write(row(c, "01.mp3"), &reason) == PROPOSAL_WRITE_WAITING &&
+          reason == PROTOCOL_WRITE_BUSY);
+    CHECK(apollon_proposals_get_undo(c->m, NULL) == 2);
     apollon_proposals_select(c->m, row(c, "01.mp3"), FALSE);
     click(child(c, "apply_button"));
     CHECK(spin_until(idle, c) && log_is(c, "none:01.mp3 "));
-    CHECK(toast_is(c, "Cofnięto decyzję dla 1 pliku. Pliki nie zostały zmienione."));
+    CHECK(toast_is(c, "Cofnięto decyzję dla 1 pliku."));
+    /* Wysoka pewność nie zaznacza go z powrotem: następne „Zastosuj” by go zapisało. */
+    CHECK(refresh(c) && !apollon_proposal_get_selected(row(c, "01.mp3"), NULL));
     CHECK(selected_count_is(c, 1));
+
+    /* Pominięty przy zapisie: odznaczony, z powodem, można spróbować jeszcze raz. */
+    CHECK(fail_write(c, "szum.mp3", PROTOCOL_WRITE_SPACE) && refresh(c));
+    CHECK(apollon_proposal_get_write(row(c, "szum.mp3"), &reason) == PROPOSAL_WRITE_FAILED &&
+          reason == PROTOCOL_WRITE_SPACE);
+    CHECK(!apollon_proposal_get_selected(row(c, "szum.mp3"), NULL));
+    CHECK(apollon_proposals_get_n_changes(c->m) == 0);
+    apollon_proposals_select(c->m, row(c, "szum.mp3"), TRUE);
+    CHECK(write_plan_is(c, "Tagi zostaną zapisane w 1 pliku."));
+    c->settings.tagger_write_files = false;
+    send_event(c,
+               (protocol_event){.type = PROTOCOL_EVENT_SETTINGS_CHANGED, .settings = c->settings});
+    CHECK(write_plan_is(c, "Tagi 1 pliku trafią tylko do biblioteki, plik się nie zmieni."));
+    click(child(c, "apply_button"));
+    CHECK(spin_until(idle, c) && log_is(c, "accept:szum.mp3 "));
+
+    /* Zgoda z wersji, która nie zapisywała plików: zaznaczona, ale sama się nie zapisze. */
+    CHECK(sqlite3_exec(db_handle(c->d), "DELETE FROM tag_writes", NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(refresh(c) && apollon_proposal_get_selected(row(c, "szum.mp3"), NULL));
+    CHECK(apollon_proposals_get_n_writes(c->m) == 1 && log_is(c, ""));
+
+    apollon_proposals_undo(c->m);
+    CHECK(spin_until(idle, c) && log_is(c, "undo ") && toast_is(c, "Nie ma czego cofnąć"));
 
     /* Ponowne rozpoznanie zastępuje propozycję i jej zaznaczenie. */
     CHECK(put_proposal(c, "Abc - Def.mp3", DB_PROPOSAL_SOURCE_NONE, 0, NULL, NULL, NULL, 0));
@@ -505,6 +601,16 @@ static void dump(ctx *c, const char *dir)
     put_proposal(c, "02.mp3", DB_PROPOSAL_SOURCE_ACOUSTID, 2, "Łąki", "Zmierzch", "Pola", 2);
     put_proposal(c, "Abc - Def.mp3", DB_PROPOSAL_SOURCE_FILENAME, 1, "Abc", "Def", NULL, 0);
     put_proposal(c, "szum.mp3", DB_PROPOSAL_SOURCE_NONE, 0, NULL, NULL, NULL, 0);
+    /* Jeden czeka na zwolnienie, jeden pominięty z najdłuższym powodem. */
+    char *busy = uri_of("02.mp3"), *failed_uri = uri_of("Abc - Def.mp3");
+    db_proposal_decide(c->d, busy, DB_PROPOSAL_ACCEPTED, NULL);
+    db_proposal_decide(c->d, failed_uri, DB_PROPOSAL_ACCEPTED, NULL);
+    db_write_request(c->d, busy, 1);
+    db_write_request(c->d, failed_uri, 1);
+    set_write(c, "02.mp3", PROTOCOL_WRITE_BUSY);
+    fail_write(c, "Abc - Def.mp3", PROTOCOL_WRITE_CHANGED);
+    g_free(busy);
+    g_free(failed_uri);
     refresh(c);
     open_dialog(c);
     for (size_t i = 0; i < G_N_ELEMENTS(themes); i++) {
@@ -531,6 +637,7 @@ static void run(GtkApplication *app, ctx *c)
                                         "inny.mp3"};
     int64_t folder = 0;
     c->log = g_string_new(NULL);
+    c->settings = PROTOCOL_SETTINGS_DEFAULT;
     c->dir = g_dir_make_tmp("apollon-propozycje-XXXXXX", NULL);
     CHECK(c->dir != NULL);
     c->ini = g_build_filename(c->dir, "gui.ini", NULL);

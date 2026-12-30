@@ -73,7 +73,7 @@ static void on_keys(const protocol_response *ok, const char *error, gpointer use
     flow *f = user;
     GtkWidget *parent = g_weak_ref_get(&f->parent);
     if (ok == NULL)
-        g_signal_emit_by_name(f->model, "error", error);
+        g_signal_emit_by_name(f->model, "message", error);
     if (ok == NULL || parent == NULL || gtk_widget_get_root(parent) == NULL) {
         flow_free(f);
     } else if (!ok->has_app_key) {
@@ -90,7 +90,7 @@ static void on_keys(const protocol_response *ok, const char *error, gpointer use
     } else if (!apollon_proposals_get_consent(f->model)) {
         char *body = g_strdup_printf(
             "%s\n\n%s", ui_text_tagger_privacy(),
-            _("Wynik to propozycje do sprawdzenia. Pliki z muzyką się nie zmienią."));
+            _("Wynik to propozycje do sprawdzenia. Bez Twojej zgody nic się nie zapisze."));
         ask(f, parent, _("Rozpoznać pliki przez internet?"), body, "online", _("Rozpoznaj"));
         g_free(body);
     } else {

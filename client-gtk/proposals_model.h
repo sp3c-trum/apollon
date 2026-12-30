@@ -37,8 +37,10 @@ const char *apollon_proposal_get_uri(ApollonProposal *p);       /* nagłówek: N
 const char *apollon_proposal_get_file_name(ApollonProposal *p); /* nagłówek: NULL */
 /* Nagłówek albumu: pola pierwszego pliku. */
 const proposal_fields *apollon_proposal_get_fields(ApollonProposal *p);
-int apollon_proposal_get_source(ApollonProposal *p);        /* PROPOSAL_SOURCE_* */
-int apollon_proposal_get_confidence(ApollonProposal *p);    /* PROPOSAL_LOW … */
+int apollon_proposal_get_source(ApollonProposal *p);     /* PROPOSAL_SOURCE_* */
+int apollon_proposal_get_confidence(ApollonProposal *p); /* PROPOSAL_LOW … */
+/* PROPOSAL_WRITE_*; reason: protocol_write_reason, NULL wolno. */
+int apollon_proposal_get_write(ApollonProposal *p, int *reason);
 gboolean apollon_proposal_get_accepted(ApollonProposal *p); /* zapamiętana zgoda */
 gboolean apollon_proposal_get_edited(ApollonProposal *p);   /* poprawka niezapisana w bazie */
 const char *apollon_proposal_get_cover(ApollonProposal *p); /* hash; NULL = brak */
@@ -82,7 +84,18 @@ void apollon_proposals_set_ask(ApollonProposals *m, gboolean ask); /* zapis w gu
 gboolean apollon_proposals_get_consent(ApollonProposals *m);
 void apollon_proposals_give_consent(ApollonProposals *m);
 
-/* Rozpoznawanie. done NULL = błąd sygnałem "error". */
+/*
+ * Zapis przyjętych propozycji do plików. Wynik (także pliku, który czekał) przychodzi
+ * sygnałem "message", tak jak błędy.
+ */
+gboolean apollon_proposals_get_writing(ApollonProposals *m, gint64 *done, gint64 *total);
+gboolean apollon_proposals_get_undoing(ApollonProposals *m);     /* …a trwa cofanie, nie zapis */
+gboolean apollon_proposals_get_write_files(ApollonProposals *m); /* ustawienie demona */
+/* Ile plików i kiedy (s od epoki) cofnie apollon_proposals_undo(); 0 = nic. */
+gint64 apollon_proposals_get_undo(ApollonProposals *m, gint64 *at);
+void apollon_proposals_undo(ApollonProposals *m);
+
+/* Rozpoznawanie. Błąd przychodzi sygnałem "message". */
 gboolean apollon_proposals_get_running(ApollonProposals *m, gint64 *done, gint64 *total);
 /* Powód końca ostatniego rozpoznawania; DONE także przed pierwszym. */
 protocol_tagger_reason apollon_proposals_get_reason(ApollonProposals *m);
@@ -101,9 +114,11 @@ void apollon_proposals_edit(ApollonProposals *m, ApollonProposal *p, const propo
 
 /* Ile plików zmieniłoby decyzję („Zastosuj zaznaczone” jest wtedy aktywne). */
 guint apollon_proposals_get_n_changes(ApollonProposals *m);
+/* W ilu z nich „Zastosuj zaznaczone” zapisze tagi. */
+guint apollon_proposals_get_n_writes(ApollonProposals *m);
 /*
- * Wysyła decyzje w częściach. accepted: ile plików ma teraz zapamiętaną zgodę z tego
- * zlecenia, revoked: ile ją straciło, skipped: pliki zmienione od rozpoznania.
+ * Wysyła decyzje w częściach. accepted: ile plików poszło do zapisu, revoked: ile zgód
+ * cofnięto, skipped: pliki, które od rozpoznania się zmieniły albo są tylko w chmurze.
  */
 typedef void (*proposals_applied_fn)(gint64 accepted, gint64 revoked, gint64 skipped,
                                      const char *error, gpointer user);

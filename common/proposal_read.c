@@ -47,8 +47,10 @@ static int read_items(sqlite3 *conn, proposal_read_item **out, size_t *count)
         conn,
         "SELECT p.id, p.uri, t.path, p.source, p.confidence, p.decision, p.artist, p.title,"
         " p.album, p.album_artist, p.track_no, p.track_total, p.disc_no, p.disc_total, p.year,"
-        " c.hash FROM tag_proposals p JOIN tracks t ON t.uri = p.uri"
-        " LEFT JOIN covers c ON c.id = p.cover_id ORDER BY t.path",
+        " c.hash, w.state, w.reason, w.id FROM tag_proposals p JOIN tracks t ON t.uri = p.uri"
+        " LEFT JOIN covers c ON c.id = p.cover_id"
+        " LEFT JOIN tag_writes w ON w.id = (SELECT max(id) FROM tag_writes x"
+        "  WHERE x.uri = p.uri AND x.state IN (0, 1, 3)) ORDER BY t.path",
         -1, &st, NULL);
     if (rc != SQLITE_OK)
         return db_read_map(rc);
@@ -71,6 +73,11 @@ static int read_items(sqlite3 *conn, proposal_read_item **out, size_t *count)
                        .disc_total = sqlite3_column_int(st, 13),
                        .year = sqlite3_column_int(st, 14)},
             .cover = column_dup(st, 15),
+            .write_state = sqlite3_column_type(st, 16) == SQLITE_NULL ? PROPOSAL_WRITE_NONE
+                           : sqlite3_column_int(st, 16) == 3          ? PROPOSAL_WRITE_FAILED
+                                                                      : PROPOSAL_WRITE_WAITING,
+            .write_reason = sqlite3_column_int(st, 17),
+            .write_id = sqlite3_column_int64(st, 18),
         };
         g_array_append_val(list, it);
     }
@@ -96,6 +103,7 @@ int proposal_read_all(sqlite3 *conn, proposal_read_item **out, size_t *count,
     if (result == DB_READ_OK) {
         rc = sqlite3_prepare_v2(conn,
                                 "SELECT count(*) FROM tracks WHERE untagged = 1"
+                                " AND tags_origin = 0"
                                 " AND uri NOT IN (SELECT uri FROM tag_proposals)",
                                 -1, &st, NULL);
         if (rc == SQLITE_OK && (rc = sqlite3_step(st)) == SQLITE_ROW)

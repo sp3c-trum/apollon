@@ -2022,11 +2022,11 @@ static void on_review_tags(GSimpleAction *action, GVariant *param, gpointer user
     adw_dialog_present(ADW_DIALOG(d), GTK_WIDGET(self->main_win));
 }
 
-static void on_proposals_error(ApollonProposals *m, const char *text, gpointer user)
+static void on_proposals_message(ApollonProposals *m, const char *text, gpointer user)
 {
     (void)m;
     ApollonApp *self = user;
-    if (self->review == NULL) /* okno przeglądu pokazuje błąd samo */
+    if (self->review == NULL) /* okno przeglądu pokazuje komunikat samo */
         toast(self, text);
 }
 
@@ -2135,7 +2135,7 @@ static void apollon_app_startup(GApplication *app)
     const gui_sender slow = {.send = sender_send_slow, .user = self};
     self->proposals =
         apollon_proposals_new(apollon_library_get_db_path(self->library), NULL, &sender, &slow);
-    g_signal_connect(self->proposals, "error", G_CALLBACK(on_proposals_error), self);
+    g_signal_connect(self->proposals, "message", G_CALLBACK(on_proposals_message), self);
     self->sleep = apollon_sleep_new();
     apollon_sleep_set_sender(self->sleep, &sender);
     g_signal_connect(self->sleep, "failed", G_CALLBACK(on_sleep_failed), self);

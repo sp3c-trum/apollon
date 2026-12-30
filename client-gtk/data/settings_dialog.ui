@@ -192,6 +192,24 @@
               </object>
             </child>
             <child>
+              <object class="AdwSwitchRow" id="write_files_row">
+                <property name="title" translatable="yes">Zapisuj tagi do plików</property>
+                <property name="subtitle" translatable="yes">Po Twojej zgodzie w oknie przeglądu. Wyłączone: tagi trafiają tylko do biblioteki.</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="undo_row">
+                <property name="title" translatable="yes">Cofnij ostatnie tagowanie</property>
+                <property name="visible">False</property>
+                <child type="suffix">
+                  <object class="GtkButton" id="undo_button">
+                    <property name="label" translatable="yes">Cofnij</property>
+                    <property name="valign">center</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
               <object class="AdwActionRow" id="key_state_row">
                 <property name="title" translatable="yes">Klucz AcoustID</property>
                 <child type="suffix">
