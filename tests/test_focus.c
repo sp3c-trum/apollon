@@ -632,9 +632,10 @@ int main(int argc, char **argv)
                 .artist_id = item != NULL ? apollon_track_item_get_album_artist_id(item) : 1,
                 .playlist_id = playlist_id};
 
-    static const char *const all[] = {"ciemny", "jasny", "oled"};
-    const char *const *ids = argc > 1 ? (const char *const *)args + 1 : all;
-    const int n = argc > 1 ? argc - 1 : (int)G_N_ELEMENTS(all);
+    /* Domyślnie jeden motyw (czas); po zmianie kolorów: test_focus ciemny jasny oled. */
+    static const char *const one[] = {"ciemny"};
+    const char *const *ids = argc > 1 ? (const char *const *)args + 1 : one;
+    const int n = argc > 1 ? argc - 1 : (int)G_N_ELEMENTS(one);
     for (int i = 0; i < n; i++) {
         GError *error = NULL;
         CHECK(apollon_theme_manager_apply(themes, ids[i], &error));

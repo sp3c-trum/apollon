@@ -185,7 +185,7 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `set_repeat` | `mode` (`"off"`, `"all"`, `"one"`) | — |
 | `queue_add` | `uris` (niepusta tablica URI) | `added` |
 | `queue_clear` | — | — |
-| `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0), opcjonalnie `shuffle` (bool) | `added` |
+| `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0), opcjonalnie `shuffle` (bool) i `random_start` (bool) | `added` |
 | `queue_list` | opcjonalnie `offset` (≥ 0, domyślnie 0) i `limit` (1–500, domyślnie 100) | strona kolejki, patrz niżej |
 | `queue_insert` | `uris` (niepusta tablica URI), `position` (≥ 0), opcjonalnie `next` albo `mix` (bool) i `queue_version` | `added` |
 | `queue_play_next` | `uris` (niepusta tablica URI) | `added` |
@@ -230,7 +230,7 @@ na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
 | `set_repeat` | Ustawia powtarzanie; zasady w „Powtarzaj”. Ta sama wartość: zwykłe `ok` bez zdarzeń. | nieznany `mode` → `bad_args` |
 | `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` albo ścieżka względna → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
 | `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
-| `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`; `track_changed` przychodzi zawsze, także gdy `play_index` równa się poprzedniej pozycji. W trybie losowym wybrany utwór staje na początku, a reszta losowo za nim. `"shuffle":true` włącza tryb losowy razem z nową kolejką (przycisk „Losowo” albumu); bez tego pola i z `false` tryb się nie zmienia. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
+| `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`; `track_changed` przychodzi zawsze, także gdy `play_index` równa się poprzedniej pozycji. W trybie losowym wybrany utwór staje na początku, a reszta losowo za nim. `"shuffle":true` włącza tryb losowy razem z nową kolejką (przycisk „Losowo” albumu); bez tego pola i z `false` tryb się nie zmienia. `"random_start":true` to „Odtwórz” na albumie albo playliście, bez wskazanego utworu: w trybie losowym demon sam losuje pierwszy utwór (`play_index` jest wtedy pomijany, ale musi być poprawny), a bez trybu losowego gra `play_index` jak zwykle. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
 | `queue_insert` | Wstawia utwory przed pozycję `position` (0 = na początek, długość kolejki = na koniec), nie zaczyna odtwarzania. Bieżący utwór zostaje bieżącym — gdy wstawiono przed nim, rośnie tylko jego `queue_index` (`track_changed` z tym samym utworem). `added` jak w `queue_add`. | `position` za końcem → `bad_args`; adresy i pliki jak w `queue_add`. Przy błędzie nic się nie zmienia. |
 | `queue_play_next` | „Odtwórz następne”: wstawia utwory tuż za bieżącym i za utworami dodanymi wcześniej tym poleceniem, które jeszcze nie grały — kilka kliknięć zagra w kolejności kliknięć. Takie utwory są oznaczone, dopóki bieżący utwór ich nie minie (przejście na nie albo za nie, także `play` z `index` i `next`); `queue_replace` i `queue_clear` kasują oznaczenia razem z kolejką. Bez bieżącego utworu — na początek kolejki. | adresy i pliki jak w `queue_add` |
 | `queue_remove` | Usuwa wskazane pozycje (dowolna kolejność). Pozostałe zachowują kolejność. Usunięcie bieżącego to przejście do pierwszego zachowanego utworu za nim: grający gra dalej (od początku tamtego), wstrzymany czeka w pauzie, zatrzymany tylko zmienia bieżącą pozycję; za nim nic — koniec kolejki. `track_changed` przychodzi także wtedy, gdy nowy bieżący ma ten sam `queue_index`. | pozycja poza kolejką, powtórzona pozycja → `bad_args`; kolejka nietknięta |
@@ -279,12 +279,12 @@ wersją), a demon pamięta przy każdej pozycji jej miejsce w **pierwotnej kolej
 | `queue_insert`, `queue_play_next` | w podanym miejscu | tuż za utworem, za którym je wstawiono |
 | `queue_remove` | znika | znika |
 | `queue_move` | przeniesione | bez zmian (po wyłączeniu przeniesienie przepada) |
-| `queue_replace` | utwór `play_index` pierwszy, reszta losowo za nim | nowa lista w podanej kolejności |
+| `queue_replace` | utwór `play_index` (z `random_start`: losowy) pierwszy, reszta losowo za nim | nowa lista w podanej kolejności |
 | `queue_clear` | pusta, tryb zostaje | — |
 
 **`mix` w `queue_insert`.** `"mix":true` to dalsza część listy, która nie zmieściła się
 w jednym `queue_replace`: `position` liczy się w pierwotnej kolejności, a w trybie losowym
-nowe utwory trafiają w losowe miejsca za bieżącym i oznaczonymi `next`. Przy wyłączonym
+nowe utwory trafiają w losowe miejsca za bieżącym i oznaczonymi `next`. `random_start` losuje więc tylko z pierwszej części. Przy wyłączonym
 trybie losowym to zwykłe wstawienie. Razem z `next` → `bad_args`.
 
 **Powtarzaj.**
@@ -344,6 +344,7 @@ Przykłady:
 {"id":45,"ok":false,"error":{"code":"conflict","message":"kolejka się zmieniła"}}
 {"id":47,"cmd":"set_shuffle","args":{"enabled":true}}
 {"id":48,"cmd":"set_repeat","args":{"mode":"all"}}
+{"id":69,"cmd":"queue_replace","args":{"uris":["local:C:/Muzyka/Łąka/żółw.flac","local:C:/Muzyka/b.mp3"],"play_index":0,"random_start":true}}
 {"id":49,"cmd":"queue_replace","args":{"uris":["local:C:/Muzyka/Łąka/żółw.flac","local:C:/Muzyka/b.mp3"],"play_index":1,"shuffle":true}}
 {"id":50,"cmd":"queue_insert","args":{"uris":["local:C:/Muzyka/b.mp3"],"position":2,"mix":true}}
 ```
@@ -464,7 +465,8 @@ je wyłącznie poleceniem `settings_set`, po jednym kluczu.
 | `replaygain` | `"off"`, `"track"`, `"album"`, `"auto"` | `"auto"` | wyrównywanie głośności z tagów ReplayGain. `auto`: zysk albumu, gdy poprzedni albo następny utwór kolejki jest z tego samego albumu, inaczej zysk utworu |
 | `replaygain_preamp_db` | −6…+6 | 0 | dodawane do zysku z tagów |
 | `replaygain_untagged_db` | −15…+6 | 0 | wzmocnienie plików bez tagów (bez `replaygain_preamp_db`) |
-| `lyrics_online` | bool | `false` | szukaj w LRCLIB tekstu bieżącego utworu, gdy klient o niego pyta, a w plikach go nie ma |
+| `lyrics_online` | bool | `true` | pobieraj z LRCLIB tekst grającego utworu, gdy w plikach go nie ma; demon robi to sam po 2 s grania |
+| `lyrics_save_lrc` | bool | `false` | każdy tekst pobrany z LRCLIB zapisuj od razu jako `.lrc` obok utworu; działa tylko przy `lyrics_online` |
 
 Gdy plik nie ma tagu wybranego rodzaju, demon bierze drugi. Wzmocnienie nigdy nie
 podnosi poziomu szczytowego ponad pełną skalę, a gdy szczyt jest nieznany, nie
@@ -485,7 +487,7 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 
 ```
 {"id":50,"cmd":"settings_get"}
-{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":false}}}
+{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false}}}
 {"id":51,"cmd":"settings_set","args":{"key":"prev_restart_ms","value":5000}}
 {"id":52,"cmd":"settings_set","args":{"key":"restore_queue","value":false}}
 {"id":53,"cmd":"settings_set","args":{"key":"output_device","value":"{0.0.0.00000000}.{a1}"}}
@@ -493,7 +495,8 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 {"id":56,"cmd":"settings_set","args":{"key":"replaygain","value":"album"}}
 {"id":57,"cmd":"settings_set","args":{"key":"replaygain_preamp_db","value":1.5}}
 {"id":58,"cmd":"settings_set","args":{"key":"replaygain_untagged_db","value":-8.0}}
-{"id":59,"cmd":"settings_set","args":{"key":"lyrics_online","value":true}}
+{"id":59,"cmd":"settings_set","args":{"key":"lyrics_online","value":false}}
+{"id":68,"cmd":"settings_set","args":{"key":"lyrics_save_lrc","value":true}}
 {"id":55,"cmd":"audio_devices"}
 {"id":55,"ok":true,"result":{"devices":[{"id":"{0.0.0.00000000}.{a1}","name":"Słuchawki (USB)","default":false}]}}
 ```
@@ -529,9 +532,12 @@ a potem może zapytać `https://lrclib.net` o dokładne dopasowanie. Do serwera 
 odpowiada `source` równym `"none"` i `pending` równym `true`, a po zdarzeniu `lyrics_changed`
 ze `status` równym `"found"` klient pyta jeszcze raz.
 
-- Bez `online` demon pyta tylko przy włączonym `lyrics_online`, tylko o bieżący utwór,
-  najwyżej raz na odtworzenie i nie wcześniej niż sekundę po zmianie utworu. Brak tekstu
-  w LRCLIB pamięta 14 dni.
+- Przy włączonym `lyrics_online` demon sam szuka tekstu, gdy utwór przegra 2 s (pauza się
+  nie liczy), bez pytania od klienta. `lyrics_get` bez `online` zleca to samo szukanie. Pyta
+  tylko o bieżący utwór, najwyżej raz na odtworzenie i nie wcześniej niż 2 s po zmianie
+  utworu. Brak tekstu w LRCLIB pamięta 14 dni.
+- Przy `lyrics_save_lrc` znaleziony tekst trafia do pliku `<utwór>.lrc` przed zdarzeniem
+  `lyrics_changed`. Istniejący plik zostaje, a błąd zapisu widać tylko w dzienniku demona.
 - `online` równe `true` to wyraźne życzenie użytkownika: działa przy wyłączonym ustawieniu,
   dla dowolnego pliku, od razu i mimo zapamiętanego braku. Tekst, który już jest (w plikach
   albo pobrany), wraca bez zapytania. Za dużo takich szukań naraz → `bad_state`.
@@ -540,7 +546,8 @@ ze `status` równym `"found"` klient pyta jeszcze raz.
 
 `lyrics_save` zapisuje pobrany tekst jako `<utwór>.lrc` w folderze z muzyką i nigdy niczego
 nie nadpisuje: jest już taki plik → `bad_state`, nie ma tekstu z LRCLIB albo pliku audio →
-`not_found`, błąd zapisu → `internal`. To jedyne polecenie, które tam pisze.
+`not_found`, błąd zapisu → `internal`. To jedyne polecenie, które tam pisze (poza nim:
+ustawienie `lyrics_save_lrc`).
 
 **Osobne połączenie na wolne polecenia.** `lyrics_get` czeka na dysk (uśpiony HDD, dysk
 sieciowy: nawet kilka sekund). Nie wstrzymuje odtwarzania ani innych klientów, ale odpowiedzi
@@ -641,7 +648,7 @@ Dostają je klienci z `events` równym `true`.
 {"event":"queue_changed","queue_version":4,"queue_length":12}
 {"event":"playlists_changed","playlist_id":null,"version":1}
 {"event":"playlists_changed","playlist_id":7,"version":2}
-{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":false},"device_lost":false}
+{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false},"device_lost":false}
 {"event":"lyrics_changed","uri":"local:C:/Muzyka/Łąka/żółw.flac","status":"found"}
 ```
 

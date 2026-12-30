@@ -14,6 +14,7 @@
 #include "fake_lrclib.h"
 #include "lrclib.h"
 #include "lyrics.h"
+#include "lyrics_auto.h"
 #include "platform/startup.h"
 #include "uri.h"
 #include "version.h"
@@ -496,6 +497,81 @@ static bool copy_file(const char *from, const char *to)
     return ok;
 }
 
+/* ---- lyrics_auto: kiedy demon sam szuka ------------------------------------------- */
+
+#define AUTO_MS 300
+
+static void count_fetch(void *user, const char *uri)
+{
+    g_async_queue_push(user, g_strdup(uri));
+}
+
+/* Nic do końca `ms`. */
+static bool no_fetch(GAsyncQueue *q, int ms)
+{
+    char *uri = g_async_queue_timeout_pop(q, (guint64)ms * 1000);
+    const bool ok = uri == NULL;
+    g_free(uri);
+    return ok;
+}
+
+static bool fetched(GAsyncQueue *q, const char *want)
+{
+    char *uri = g_async_queue_timeout_pop(q, 5 * G_USEC_PER_SEC);
+    const bool ok = g_strcmp0(uri, want) == 0;
+    g_free(uri);
+    return ok;
+}
+
+static int test_auto(void)
+{
+    int failed = 0;
+    GAsyncQueue *q = g_async_queue_new_full(g_free);
+    const lyrics_auto_config config = {.play_ms = AUTO_MS, .fetch = count_fetch, .user = q};
+    lyrics_auto *a = lyrics_auto_new(&config);
+
+    /* Wyłączone, a potem włączone przy pauzie: nic. */
+    lyrics_auto_set_playing(a, true);
+    lyrics_auto_set_track(a, URI_A);
+    CHECK(no_fetch(q, 2 * AUTO_MS));
+    lyrics_auto_set_playing(a, false);
+    lyrics_auto_set_enabled(a, true);
+    CHECK(no_fetch(q, 2 * AUTO_MS));
+
+    /* Szybkie przeskakiwanie: tylko utwór, który pograł, i tylko raz. */
+    lyrics_auto_set_playing(a, true);
+    for (int i = 0; i < 10; i++) {
+        lyrics_auto_set_track(a, i % 2 == 0 ? URI_A : URI_B);
+        g_usleep(20 * 1000);
+    }
+    CHECK(fetched(q, URI_B));
+    CHECK(no_fetch(q, 2 * AUTO_MS));
+    lyrics_auto_set_playing(a, false);
+    lyrics_auto_set_playing(a, true);
+    CHECK(no_fetch(q, 2 * AUTO_MS));
+
+    /* Pauza przed czasem wstrzymuje, wznowienie dolicza to, co już zagrało. */
+    lyrics_auto_set_track(a, URI_A);
+    g_usleep(20 * 1000);
+    lyrics_auto_set_playing(a, false);
+    CHECK(no_fetch(q, 2 * AUTO_MS));
+    lyrics_auto_set_playing(a, true);
+    CHECK(fetched(q, URI_A));
+
+    /* Ten sam utwór od nowa to nowe odtworzenie; włączenie w trakcie też szuka. */
+    lyrics_auto_set_track(a, URI_A);
+    CHECK(fetched(q, URI_A));
+    lyrics_auto_set_enabled(a, false);
+    lyrics_auto_set_enabled(a, true);
+    CHECK(fetched(q, URI_A));
+    lyrics_auto_set_track(a, NULL);
+    CHECK(no_fetch(q, 2 * AUTO_MS));
+out:
+    lyrics_auto_free(a);
+    g_async_queue_unref(q);
+    return failed;
+}
+
 static int test_lyrics_get(const char *tagged, const char *untagged)
 {
     int failed = 0;
@@ -517,7 +593,7 @@ static int test_lyrics_get(const char *tagged, const char *untagged)
 
     /* Wyłączone: zero zapytań. Bez tagów nie ma o co pytać nawet ręcznie. */
     fake_lrclib_reply(f.server, 200, NULL,
-                      "{\"duration\":2,\"plainLyrics\":null,\"syncedLyrics\":\"[00:01.00]Idzie\"}",
+                      "{\"duration\":4,\"plainLyrics\":null,\"syncedLyrics\":\"[00:01.00]Idzie\"}",
                       0);
     lrclib_set_track(f.l, uri);
     CHECK(get_is(l, uri, false, PROTOCOL_LYRICS_NONE, false, true));
@@ -535,7 +611,7 @@ static int test_lyrics_get(const char *tagged, const char *untagged)
     last = fake_lrclib_last(f.server);
     CHECK(strstr(last, "artist_name=Za%C5%BC%C3%B3%C5%82%C4%87&") != NULL);
     CHECK(strstr(last, "track_name=%C5%BB%C3%B3%C5%82w%20%28feat.%20Kto%C5%9B%29&") != NULL);
-    CHECK(strstr(last, "album_name=%C5%81%C4%85ka%20%26%20Pole&duration=2 ") != NULL);
+    CHECK(strstr(last, "album_name=%C5%81%C4%85ka%20%26%20Pole&duration=4 ") != NULL);
     CHECK(get_is(l, uri, false, PROTOCOL_LYRICS_LRCLIB, false, false));
     CHECK(get_is(l, uri, true, PROTOCOL_LYRICS_LRCLIB, false, false));
     CHECK(fake_lrclib_count(f.server) == 1);
@@ -580,8 +656,8 @@ int main(int argc, char **argv)
     char **args = NULL;
     if (platform_args_utf8(argc, argv, &argc, &args) != PLATFORM_OK)
         return 1;
-    int failed =
-        test_query() != 0 || test_replies() != 0 || test_automatic() != 0 || test_limits() != 0;
+    int failed = test_query() != 0 || test_replies() != 0 || test_automatic() != 0 ||
+                 test_limits() != 0 || test_auto() != 0;
     if (!failed && argc == 3)
         failed = test_lyrics_get(args[1], args[2]);
     g_strfreev(args);

@@ -15,7 +15,7 @@
  * aplikacji sygnałami: "play-album" (gint64 album, gchararray uri albo NULL
  * = od początku), "shuffle-album" (gint64),
  * "play-track" (gchararray uri; Utwory), "play-uris" (GStrv, gint indeks
- * startu) i "shuffle-uris" (GStrv) — playlista.
+ * startu, −1 = „Odtwórz”) i "shuffle-uris" (GStrv) — playlista.
  *
  * Skróty (faza capture, poza polami tekstowymi): spacja = play/pauza,
  * Ctrl+→/← = następny/poprzedni; Ctrl+F = fokus pola wyszukiwania.

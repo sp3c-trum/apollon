@@ -870,6 +870,20 @@ button.back-button:hover {
               0 0 48px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
+/* Okładka nagłówka albumu i playlisty (§4): 200 px, a w punktach przełamania mniej.
+ * Klasy okna ustawia window.c razem z punktami 900 i 640 px z window.ui. */
+window.width-medium .album-hero-cover,
+window.width-medium .playlist-hero-cover {
+  min-width: 160px;
+  min-height: 160px;
+}
+
+window.width-narrow .album-hero-cover,
+window.width-narrow .playlist-hero-cover {
+  min-width: 128px;
+  min-height: 128px;
+}
+
 .album-hero-cover .cover-placeholder {
   -gtk-icon-size: 64px;
   color: var(--text-muted);

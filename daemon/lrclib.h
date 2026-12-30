@@ -1,8 +1,8 @@
 /*
  * lrclib — brakujące teksty z https://lrclib.net i ich pamięć na dysku (M8.4).
  *
- * Do serwera idą wykonawca, tytuł, album i czas trwania, nic więcej. Domyślnie
- * wyłączone (ustawienie lyrics_online). Zapytania robi jeden własny wątek, po
+ * Do serwera idą wykonawca, tytuł, album i czas trwania, nic więcej. Rządzi
+ * tym ustawienie lyrics_online. Zapytania robi jeden własny wątek, po
  * jednym naraz; pozostałe funkcje nie czekają na sieć.
  *
  * Zapytanie automatyczne: tylko o bieżący utwór, raz na odtworzenie i nie
@@ -26,7 +26,7 @@
 #include "protocol.h"
 #include "tags.h"
 
-#define LRCLIB_SETTLE_MS 1000
+#define LRCLIB_SETTLE_MS 2000
 #define LRCLIB_NONE_DAYS 14
 /* Tyle ręcznych zleceń może czekać (np. apollonctl w pętli). */
 #define LRCLIB_QUEUE_MAX 16
@@ -68,7 +68,12 @@ typedef struct {
 typedef struct lrclib lrclib;
 
 lrclib *lrclib_new(const lrclib_config *config);
-/* Przerywa zapytanie w toku i czeka na wątek (nie na sieć). NULL wolno. */
+/*
+ * Przerywa zapytanie w toku i czeka na wątek (nie na sieć): potem nie będzie już
+ * done(). Pozostałe funkcje dalej wolno wołać, ale nic nie wyślą.
+ */
+void lrclib_stop(lrclib *l);
+/* Robi też lrclib_stop(). NULL wolno. */
 void lrclib_free(lrclib *l);
 
 /* Ustawienie lyrics_online. Wyłączenie anuluje zapytania automatyczne. */

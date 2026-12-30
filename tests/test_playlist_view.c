@@ -610,6 +610,11 @@ static void test_unavailable(ctx *c, int64_t holes)
     CHECK(g_strcmp0(plog.uris[0], a0) == 0 && g_strcmp0(plog.uris[1], a1) == 0 &&
           g_strcmp0(plog.uris[2], b0) == 0);
     CHECK(plog.index == 1);
+    /* „Odtwórz”: bez wybranego utworu (−1), więc w trybie losowym start losowy. */
+    g_signal_emit_by_name(
+        gtk_widget_get_template_child(GTK_WIDGET(page), APOLLON_TYPE_PLAYLIST_VIEW, "play_button"),
+        "clicked");
+    CHECK(plog.plays == plays + 2 && plog.index == -1);
 out:
     g_free(a0);
     g_free(a1);

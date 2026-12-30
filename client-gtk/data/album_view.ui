@@ -54,19 +54,17 @@
                 </style>
                 <child>
                   <object class="GtkOverlay" id="cover">
+                    <property name="halign">start</property>
                     <property name="valign">start</property>
+                    <property name="hexpand">False</property>
+                    <property name="vexpand">False</property>
                     <property name="overflow">hidden</property>
                     <style>
                       <class name="album-hero-cover"/>
                     </style>
+                    <!-- Obraz jest nakładką: jako dziecko dawałby nagłówkowi rozmiar tekstury
+                         (512 px) wszędzie, gdzie jest miejsce. Rozmiar daje tylko CSS. -->
                     <property name="child">
-                      <object class="GtkPicture" id="picture">
-                        <property name="content-fit">cover</property>
-                        <property name="can-shrink">True</property>
-                        <property name="accessible-role">presentation</property>
-                      </object>
-                    </property>
-                    <child type="overlay">
                       <object class="GtkImage" id="placeholder">
                         <property name="icon-name">audio-x-generic-symbolic</property>
                         <property name="halign">center</property>
@@ -75,6 +73,13 @@
                         <style>
                           <class name="cover-placeholder"/>
                         </style>
+                      </object>
+                    </property>
+                    <child type="overlay">
+                      <object class="GtkPicture" id="picture">
+                        <property name="content-fit">cover</property>
+                        <property name="can-shrink">True</property>
+                        <property name="accessible-role">presentation</property>
                       </object>
                     </child>
                   </object>

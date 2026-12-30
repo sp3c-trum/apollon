@@ -41,7 +41,7 @@
 static const char *apollond_exe;
 static const char *audio_tiny;   /* 0,25 s; NULL, gdy plików nie ma */
 static const char *audio_short;  /* 1 s */
-static const char *audio_tagged; /* 2 s, tagi bez tekstu */
+static const char *audio_tagged; /* 4 s, tagi bez tekstu */
 
 /*
  * Uruchamia demona; `idle_seconds` NULL = domyślny limit bezczynności,
@@ -2308,10 +2308,11 @@ static int test_lrclib(void)
     char *uris[] = {uri, NULL};
     const protocol_command replace = {
         .id = 2, .cmd = PROTOCOL_CMD_QUEUE_REPLACE, .uris = uris, .uri_count = 1};
+    CHECK(command_ok(fast, lyrics_online_cmd(1, false)));
     CHECK(command_ok(fast, replace));
     CHECK(client_command_ok(fast, 3, "{\"id\":3,\"cmd\":\"pause\"}"));
 
-    /* Wyłączone (domyślnie): zero zapytań. */
+    /* Wyłączone: zero zapytań. */
     CHECK(lyrics_pending(slow, 2, uri, false, false));
     g_usleep(1500 * 1000);
     CHECK(fake_lrclib_count(server) == 0);
@@ -2326,7 +2327,7 @@ static int test_lrclib(void)
     CHECK(command_ok(fast, lyrics_online_cmd(4, true)));
     CHECK(lyrics_pending(slow, 4, uri, false, false));
     remove_tree(cache);
-    fake_lrclib_reply(server, 200, NULL, "{\"duration\":2,\"syncedLyrics\":\"[00:01.00]Z sieci\"}",
+    fake_lrclib_reply(server, 200, NULL, "{\"duration\":4,\"syncedLyrics\":\"[00:01.00]Z sieci\"}",
                       1000);
     CHECK(lyrics_pending(slow, 5, uri, false, true));
 
@@ -2391,6 +2392,141 @@ out:
     return failed;
 }
 
+/* Oba ustawienia tekstów według settings_get. */
+static bool lyrics_settings_are(test_client *tc, int64_t id, bool online, bool save)
+{
+    char *json = g_strdup_printf("{\"id\":%lld,\"cmd\":\"settings_get\"}", (long long)id);
+    const bool sent = client_send(tc, json);
+    g_free(json);
+    protocol_message *msg = sent ? client_recv_response(tc, id) : NULL;
+    const protocol_settings *s = msg != NULL ? &msg->u.response.settings : NULL;
+    const bool ok = s != NULL && s->lyrics_online == online && s->lyrics_save_lrc == save;
+    if (s != NULL && !ok)
+        fprintf(stderr, "lyrics_online %d, lyrics_save_lrc %d\n", s->lyrics_online,
+                s->lyrics_save_lrc);
+    protocol_message_free(msg);
+    return ok;
+}
+
+/*
+ * Tekst pobierany sam: świeża baza, żaden klient nie pyta o tekst, a po 2 s grania
+ * idzie jedno zapytanie. Z lyrics_save_lrc od razu powstaje .lrc, istniejący zostaje,
+ * a nieudany zapis nie psuje tekstu. Oba ustawienia przeżywają restart demona.
+ */
+static int test_lyrics_auto(void)
+{
+    if (audio_tagged == NULL)
+        return 0;
+    int failed = 0;
+    int code = -1;
+    char *name = test_unique_name("teksty-auto");
+    char *base = g_dir_make_tmp("apollond-teksty-XXXXXX", NULL);
+    char *path = g_build_filename(base, "żółw.flac", NULL);
+    char *lrc = g_build_filename(base, "żółw.lrc", NULL);
+    char *cache = g_build_filename(base, "pamięć", NULL);
+    char *db_path = g_build_filename(base, "library.db", NULL);
+    char *uri = uri_of(path);
+    char *data = NULL, *text = NULL;
+    gsize len = 0;
+    fake_lrclib *server = fake_lrclib_new();
+    GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_NONE);
+    GSubprocess *proc = NULL;
+    test_client *events = NULL, *ctl = NULL;
+    CHECK(server != NULL);
+    CHECK(g_file_get_contents(audio_tagged, &data, &len, NULL) && write_bytes(path, data, len));
+    fake_lrclib_reply(server, 200, NULL, "{\"duration\":4,\"syncedLyrics\":\"[00:01.00]Sam\"}", 0);
+    g_subprocess_launcher_setenv(launcher, "APOLLON_LRCLIB_URL", fake_lrclib_url(server), TRUE);
+    g_subprocess_launcher_setenv(launcher, "APOLLON_LYRICS_DIR", cache, TRUE);
+    const char *argv[] = {apollond_exe, "--output", "null",  "--ipc-name",
+                          name,         "--db",     db_path, NULL};
+    proc = g_subprocess_launcher_spawnv(launcher, argv, NULL);
+    CHECK(proc != NULL);
+    ctl = client_open_hello(name, "persistent", ",\"events\":false");
+    events = client_open_hello(name, "transient", ",\"events\":true");
+    CHECK(ctl != NULL && events != NULL);
+    CHECK(lyrics_settings_are(ctl, 2, true, false));
+
+    /* Domyślnie: samo pobranie, folder z muzyką nietknięty. */
+    char *uris[] = {uri, NULL};
+    protocol_command replace = {
+        .id = 3, .cmd = PROTOCOL_CMD_QUEUE_REPLACE, .uris = uris, .uri_count = 1};
+    const gint64 start = g_get_monotonic_time();
+    CHECK(command_ok(ctl, replace));
+    CHECK(lyrics_event_is(events, uri, PROTOCOL_LYRICS_SEARCH_FOUND));
+    const gint64 waited = g_get_monotonic_time() - start;
+    fprintf(stderr, "tekst sam z siebie po %d ms\n", (int)(waited / 1000));
+    CHECK(waited >= 1900 * 1000 && fake_lrclib_count(server) == 1);
+    CHECK(!g_file_test(lrc, G_FILE_TEST_EXISTS));
+    CHECK(lyrics_are(ctl, 4, uri, PROTOCOL_LYRICS_LRCLIB, true, 1000, "Sam"));
+
+    /* Zapis włączony: plik jest, zanim przyjdzie zdarzenie. */
+    const protocol_command save = {.id = 5,
+                                   .cmd = PROTOCOL_CMD_SETTINGS_SET,
+                                   .setting_key = PROTOCOL_SETTING_LYRICS_SAVE_LRC,
+                                   .setting = {.lyrics_save_lrc = true}};
+    CHECK(command_ok(ctl, save));
+    remove_tree(cache);
+    replace.id = 6;
+    CHECK(command_ok(ctl, replace));
+    CHECK(lyrics_event_is(events, uri, PROTOCOL_LYRICS_SEARCH_FOUND));
+    CHECK(g_file_get_contents(lrc, &text, NULL, NULL) && strcmp(text, "[00:01.00]Sam") == 0);
+    CHECK(fake_lrclib_count(server) == 2);
+
+    /* Pusty .lrc użytkownika: tekst pobrany, plik nietknięty. */
+    CHECK(write_bytes(lrc, "", 0));
+    remove_tree(cache);
+    replace.id = 7;
+    CHECK(command_ok(ctl, replace));
+    CHECK(lyrics_event_is(events, uri, PROTOCOL_LYRICS_SEARCH_FOUND));
+    g_clear_pointer(&text, g_free);
+    CHECK(g_file_get_contents(lrc, &text, &len, NULL) && len == 0);
+    CHECK(lyrics_are(ctl, 8, uri, PROTOCOL_LYRICS_LRCLIB, true, 1000, "Sam"));
+
+    /* Zapisu nie ma jak zrobić (katalog o tej nazwie): tekst i zdarzenie bez zmian. */
+    CHECK(g_remove(lrc) == 0 && g_mkdir(lrc, 0700) == 0);
+    remove_tree(cache);
+    replace.id = 9;
+    CHECK(command_ok(ctl, replace));
+    CHECK(lyrics_event_is(events, uri, PROTOCOL_LYRICS_SEARCH_FOUND));
+    CHECK(lyrics_are(ctl, 10, uri, PROTOCOL_LYRICS_LRCLIB, true, 1000, "Sam"));
+    CHECK(fake_lrclib_count(server) == 4);
+
+    /* Restart: jawne „wyłączone” zostaje mimo domyślnego „włączone”. */
+    CHECK(command_ok(ctl, lyrics_online_cmd(11, false)));
+    client_close(events);
+    client_close(ctl);
+    events = ctl = NULL;
+    CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);
+    g_clear_object(&proc);
+    proc = g_subprocess_launcher_spawnv(launcher, argv, NULL);
+    CHECK(proc != NULL);
+    ctl = client_open_hello(name, "persistent", ",\"events\":false");
+    CHECK(ctl != NULL && lyrics_settings_are(ctl, 2, false, true));
+    remove_tree(cache);
+    replace.id = 3;
+    CHECK(command_ok(ctl, replace));
+    g_usleep(3000 * 1000);
+    CHECK(fake_lrclib_count(server) == 4);
+
+out:
+    client_close(events);
+    client_close(ctl);
+    kill_daemon(proc);
+    g_object_unref(launcher);
+    fake_lrclib_free(server);
+    remove_tree(base);
+    g_free(text);
+    g_free(data);
+    g_free(uri);
+    g_free(db_path);
+    g_free(cache);
+    g_free(lrc);
+    g_free(path);
+    g_free(base);
+    g_free(name);
+    return failed;
+}
+
 int main(int argc, char **argv)
 {
     char **args = NULL;
@@ -2436,6 +2572,7 @@ int main(int argc, char **argv)
         test_settings,
         test_lyrics,
         test_lrclib,
+        test_lyrics_auto,
     };
     int failed = 0;
     for (size_t i = 0; failed == 0 && i < G_N_ELEMENTS(tests); i++)

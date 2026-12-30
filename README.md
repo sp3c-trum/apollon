@@ -43,7 +43,8 @@ własny motyw.
   „Wyczyść” i usuwanie z cofnięciem. Demon pamięta kolejkę i miejsce
   w utworze po restarcie (startuje w pauzie). **Losowo** (Ctrl+S) i **Powtarzaj**
   (Ctrl+R: wszystko albo jeden utwór) bez przerw na stykach; wyłączenie Losowo
-  oddaje pierwotną kolejność.
+  oddaje pierwotną kolejność. Przy włączonym Losowo „Odtwórz” na albumie albo
+  playliście zaczyna od losowego utworu, a dwuklik od wybranego.
 - **Wyszukiwanie globalne** (Ctrl+F) z wynikami na żywo: najlepszy wynik,
   utwory, albumy, wykonawcy i playlisty, bez polskich znaków („lzy” znajduje
   „Łzy”), poniżej 50 ms na 20 000 utworów.
@@ -56,8 +57,9 @@ własny motyw.
   z klatką p95 ok. 21–31 ms (cel: ≥ 45 fps), start okna z biblioteką
   w ok. 2,5 s.
 - **Teksty** przewijane w rytm utworu: z pliku `.lrc` obok utworu albo z tagu,
-  a gdy ich nie ma — z [LRCLIB](https://lrclib.net) (domyślnie wyłączone, patrz
-  „Prywatność”). **ReplayGain** w trybie utworu i albumu.
+  a gdy ich nie ma — z [LRCLIB](https://lrclib.net), pobierane same po 2 s grania
+  (można wyłączyć, patrz „Prywatność”) i na życzenie zapisywane jako `.lrc` obok
+  utworu. **ReplayGain** w trybie utworu i albumu.
 - **Statystyki** słuchania za tydzień, miesiąc, rok albo cały czas: liczniki
   z porównaniem do poprzedniego okresu, wykres dzień po dniu, mapa godzin i dni
   tygodnia, serie dni, najczęściej słuchane utwory, albumy i wykonawcy oraz
@@ -68,14 +70,16 @@ własny motyw.
 ## Prywatność
 
 apollon łączy się z siecią tylko w jednym celu: po brakujący tekst utworu z LRCLIB.
-Robi to wyłącznie po kliknięciu „Szukaj tekstu w LRCLIB” albo po włączeniu
-„Szukaj brakujących tekstów w LRCLIB” w Ustawieniach (wtedy tylko o bieżący utwór
-i tylko przy otwartym panelu tekstu).
+Robi to sam, gdy utwór bez tekstu gra dłużej niż 2 s (raz na odtworzenie). Wyłącza to
+przełącznik „Automatycznie pobieraj brakujące teksty” w Ustawieniach → Odtwarzanie;
+zostaje wtedy tylko przycisk „Szukaj tekstu w LRCLIB” w panelu tekstu.
 
 Do `https://lrclib.net` trafiają: wykonawca (pierwszy z kilku), tytuł, album i czas
 trwania utworu oraz nazwa i wersja programu. Serwer widzi też Twój adres IP. Nazwy
 plików, foldery i historia odsłuchań nigdzie nie są wysyłane. Pobrane teksty leżą
-w `%LOCALAPPDATA%\apollon\lyrics`; można je skasować w każdej chwili.
+w `%LOCALAPPDATA%\apollon\lyrics`; można je skasować w każdej chwili. Do folderów
+z muzyką apollon nic nie zapisuje, chyba że włączysz „Zapisuj pobrane teksty jako
+.lrc obok utworu” albo wybierzesz to w menu panelu tekstu.
 
 ## Jak to działa
 

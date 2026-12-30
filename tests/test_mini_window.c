@@ -426,12 +426,14 @@ static bool test_online(ApollonWindow *win)
         g_free(lrc);
         lrc = with_ext;
     }
+    /* Bez automatu: tu chodzi o przycisk. */
+    CHECK(command("settings_set", "{\"key\":\"lyrics_online\",\"value\":false}"));
     CHECK(command("queue_add", add) && command("next", NULL));
     apollon_window_open_lyrics(win);
     CHECK(spin_until(search_ready, win, 10000));
     CHECK(fake_lrclib_count(server) == 0); /* ustawienie jest wyłączone */
 
-    fake_lrclib_reply(server, 200, NULL, "{\"duration\":2,\"syncedLyrics\":\"[00:00.00]Z sieci\"}",
+    fake_lrclib_reply(server, 200, NULL, "{\"duration\":4,\"syncedLyrics\":\"[00:00.00]Z sieci\"}",
                       500);
     g_signal_emit_by_name(apollon_lyrics_view_get_child(lyrics_of(win), "search_button"),
                           "clicked");

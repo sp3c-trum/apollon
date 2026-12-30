@@ -221,8 +221,14 @@
             <property name="title" translatable="yes">Teksty</property>
             <child>
               <object class="AdwSwitchRow" id="lyrics_row">
-                <property name="title" translatable="yes">Szukaj brakujących tekstów w LRCLIB</property>
-                <property name="subtitle" translatable="yes">Do lrclib.net trafiają wykonawca, tytuł, album i czas trwania utworu, gdy otworzysz panel tekstu. Serwer widzi też Twój adres IP.</property>
+                <property name="title" translatable="yes">Automatycznie pobieraj brakujące teksty</property>
+                <property name="subtitle" translatable="yes">Do lrclib.net trafiają wykonawca, tytuł, album i czas trwania granego utworu, gdy nie ma on tekstu. Serwer widzi też Twój adres IP.</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="save_lrc_row">
+                <property name="title" translatable="yes">Zapisuj pobrane teksty jako .lrc obok utworu</property>
+                <property name="subtitle" translatable="yes">Pliki trafiają do folderów z muzyką. Istniejący plik .lrc nigdy nie jest nadpisywany.</property>
               </object>
             </child>
           </object>

@@ -497,7 +497,7 @@ if have_flac_files
     'lrclib.flac',
     input: 'tags/lrclib.ffmeta',
     output: 'lrclib.flac',
-    command: ffmpeg_gen + ['-i', 'sine=frequency=440:sample_rate=44100:duration=2', '-i', '@INPUT@',
+    command: ffmpeg_gen + ['-i', 'sine=frequency=440:sample_rate=44100:duration=4', '-i', '@INPUT@',
       '-map', '0:a', '-map_metadata', '1', '-c:a', 'flac', '-sample_fmt', 's16',
       '-fflags', '+bitexact', '@OUTPUT@'],
   )
@@ -510,7 +510,7 @@ if have_flac_files
   daemon_ipc_args += [sine_mono_48_flac, sine_16_44_flac, lrclib_flac]
 endif
 
-test('apollond-ipc', test_daemon_ipc, args: daemon_ipc_args, is_parallel: false, timeout: 90)
+test('apollond-ipc', test_daemon_ipc, args: daemon_ipc_args, is_parallel: false, timeout: 120)
 
 # Czyste funkcje apollonctl: czas, głośność, tekst, paczki queue_add.
 test_ctl_format = executable(
@@ -791,6 +791,15 @@ test_playlist_view = executable(
 test('playlist-view', test_playlist_view, env: gui_test_env, timeout: 180, is_parallel: false,
   depends: po_targets[0])
 
+# Stałe rozmiary okładek w nagłówkach przy każdym rozmiarze okna (DESIGN.md §4).
+test_cover_sizes = executable(
+  'test_cover_sizes',
+  'test_cover_sizes.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('cover-sizes', test_cover_sizes, env: gui_test_env, timeout: 180, is_parallel: false,
+  depends: po_targets[0])
+
 # Menu utworu i albumu (M6.4) w prawdziwym oknie: pozycje w każdym miejscu,
 # polecenia dla jednego i wielu, duplikaty, toasty, przeciąganie myszą
 # (komunikaty systemu, okno na wierzchu), 20 000 utworów w częściach.
@@ -899,7 +908,8 @@ test('now-view', test_now_view, env: gui_test_env, timeout: 120, is_parallel: fa
 test('now-view-perf', test_now_view, args: ['--perf'], env: gui_test_env, suite: 'perf',
   timeout: 120, is_parallel: false, depends: po_targets[0])
 
-# Tab dookoła głównych ekranów i widoczny pierścień fokusu w trzech motywach.
+# Tab dookoła głównych ekranów i widoczny pierścień fokusu, w jednym motywie
+# (inne: argumenty programu).
 test_focus = executable(
   'test_focus',
   'test_focus.c',

@@ -47,6 +47,7 @@ apollond_core = static_library(
   'logfile.c',
   'lrclib.c',
   'lyrics.c',
+  'lyrics_auto.c',
   'media_link.c',
   'media_logic.c',
   'output.c',

@@ -571,6 +571,7 @@ static void send_album(void *user, int64_t album_id, char **uris, int play_index
         .cmd = action == ALBUM_PLAYER_ADD ? PROTOCOL_CMD_QUEUE_ADD : PROTOCOL_CMD_QUEUE_REPLACE,
         .play_index = play_index,
         .replace_shuffle = action == ALBUM_PLAYER_SHUFFLE,
+        .random_start = action == ALBUM_PLAYER_START,
     };
     const gui_sender sender = {.send = action == ALBUM_PLAYER_ADD ? sender_send : sender_send_local,
                                .user = self};

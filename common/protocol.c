@@ -79,6 +79,7 @@ static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
     [PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB] = "replaygain_preamp_db",
     [PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB] = "replaygain_untagged_db",
     [PROTOCOL_SETTING_LYRICS_ONLINE] = "lyrics_online",
+    [PROTOCOL_SETTING_LYRICS_SAVE_LRC] = "lyrics_save_lrc",
 };
 
 static const char *const replaygain_names[PROTOCOL_REPLAYGAIN_COUNT] = {
@@ -386,6 +387,7 @@ static bool setting_valid(const protocol_command *c)
         break;
     case PROTOCOL_SETTING_RESTORE_QUEUE:
     case PROTOCOL_SETTING_LYRICS_ONLINE:
+    case PROTOCOL_SETTING_LYRICS_SAVE_LRC:
         break;
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         s.output_device = c->setting.output_device;
@@ -987,6 +989,11 @@ static int parse_setting(yyjson_val *args, protocol_command *c)
             return PROTOCOL_ERR_ARGS;
         c->setting.lyrics_online = yyjson_get_bool(value);
         return PROTOCOL_OK;
+    case PROTOCOL_SETTING_LYRICS_SAVE_LRC:
+        if (!yyjson_is_bool(value))
+            return PROTOCOL_ERR_ARGS;
+        c->setting.lyrics_save_lrc = yyjson_get_bool(value);
+        return PROTOCOL_OK;
     case PROTOCOL_SETTING_REPLAYGAIN: {
         const int mode = json_lookup(value, replaygain_names, PROTOCOL_REPLAYGAIN_COUNT);
         if (mode < 0)
@@ -1125,6 +1132,8 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
             rc = PROTOCOL_ERR_ARGS;
         if (rc == PROTOCOL_OK)
             rc = parse_flag(args, "shuffle", &c->replace_shuffle);
+        if (rc == PROTOCOL_OK)
+            rc = parse_flag(args, "random_start", &c->random_start);
         break;
     case PROTOCOL_CMD_LIBRARY_ADD_FOLDER:
     case PROTOCOL_CMD_LIBRARY_REMOVE_FOLDER:
@@ -1237,10 +1246,12 @@ static int parse_settings(yyjson_val *obj, protocol_settings *s)
 {
     yyjson_val *restore = yyjson_obj_get(obj, "restore_queue");
     yyjson_val *online = yyjson_obj_get(obj, "lyrics_online");
+    yyjson_val *save_lrc = yyjson_obj_get(obj, "lyrics_save_lrc");
     if (!json_int(yyjson_obj_get(obj, "prev_restart_ms"), &s->prev_restart_ms) ||
-        !yyjson_is_bool(restore) || !yyjson_is_bool(online))
+        !yyjson_is_bool(restore) || !yyjson_is_bool(online) || !yyjson_is_bool(save_lrc))
         return PROTOCOL_ERR_MESSAGE;
     s->lyrics_online = yyjson_get_bool(online);
+    s->lyrics_save_lrc = yyjson_get_bool(save_lrc);
     s->restore_queue = yyjson_get_bool(restore);
     const int mode =
         json_lookup(yyjson_obj_get(obj, "replaygain"), replaygain_names, PROTOCOL_REPLAYGAIN_COUNT);
@@ -1765,6 +1776,8 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             chk(ok, yyjson_mut_obj_add_int(doc, args, "play_index", c->play_index));
         if (c->cmd == PROTOCOL_CMD_QUEUE_REPLACE && c->replace_shuffle)
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "shuffle", true));
+        if (c->cmd == PROTOCOL_CMD_QUEUE_REPLACE && c->random_start)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "random_start", true));
         if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT)
             chk(ok, yyjson_mut_obj_add_int(doc, args, "position", c->position));
         if (c->cmd == PROTOCOL_CMD_QUEUE_INSERT && c->insert_next)
@@ -1853,6 +1866,8 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.restore_queue));
         else if (c->setting_key == PROTOCOL_SETTING_LYRICS_ONLINE)
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.lyrics_online));
+        else if (c->setting_key == PROTOCOL_SETTING_LYRICS_SAVE_LRC)
+            chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.lyrics_save_lrc));
         else if (c->setting_key == PROTOCOL_SETTING_REPLAYGAIN)
             chk(ok, yyjson_mut_obj_add_str(doc, args, "value",
                                            replaygain_names[c->setting.replaygain]));
@@ -1884,6 +1899,7 @@ static void add_settings(yyjson_mut_doc *doc, yyjson_mut_val *obj, const protoco
     chk(ok, yyjson_mut_obj_add_real(doc, settings, "replaygain_untagged_db",
                                     s->replaygain_untagged_db));
     chk(ok, yyjson_mut_obj_add_bool(doc, settings, "lyrics_online", s->lyrics_online));
+    chk(ok, yyjson_mut_obj_add_bool(doc, settings, "lyrics_save_lrc", s->lyrics_save_lrc));
     chk(ok, yyjson_mut_obj_add_val(doc, obj, "settings", settings));
 }
 

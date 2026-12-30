@@ -415,10 +415,8 @@ lrclib *lrclib_new(const lrclib_config *config)
     return l;
 }
 
-void lrclib_free(lrclib *l)
+void lrclib_stop(lrclib *l)
 {
-    if (l == NULL)
-        return;
     g_mutex_lock(&l->lock);
     l->stop = true;
     g_cond_signal(&l->wake);
@@ -426,6 +424,14 @@ void lrclib_free(lrclib *l)
     http_client_wake(l->http);
     if (l->thread != NULL)
         g_thread_join(l->thread);
+    l->thread = NULL;
+}
+
+void lrclib_free(lrclib *l)
+{
+    if (l == NULL)
+        return;
+    lrclib_stop(l);
     http_client_free(l->http);
     g_queue_clear_full(&l->jobs, job_free);
     g_free(l->track);
@@ -493,6 +499,8 @@ static job *find_queued(lrclib *l, const char *uri)
 static lrclib_answer add_job(lrclib *l, const char *uri, const lrclib_query *q, bool manual)
 {
     const gint64 now = g_get_monotonic_time();
+    if (l->stop)
+        return LRCLIB_NO;
     if (manual && l->jobs.length >= LRCLIB_QUEUE_MAX)
         return LRCLIB_BUSY;
     if (!manual &&

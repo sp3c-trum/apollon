@@ -2412,6 +2412,36 @@ static int test_shuffle_playing(void)
     g_free(text);
     text = queue_text(c, uris, names);
     CHECK(strcmp(text, names) == 0);
+    /* „random_start” bez trybu losowego nic nie zmienia. */
+    protocol_command start = cmd_replace(uris, 6, 2, false);
+    start.random_start = true;
+    CHECK(ok(c, start) && status_is(c, PROTOCOL_STATE_PLAYING, 2, 6));
+    /* W trybie losowym zaczyna losowy utwór, a wyłączenie przywraca podaną kolejność. */
+    CHECK(ok(c, cmd_shuffle(true)));
+    unsigned starts = 0;
+    for (int i = 0; i < 40; i++) {
+        CHECK(ok(c, start) && status_is(c, PROTOCOL_STATE_PLAYING, 0, 6));
+        g_free(text);
+        text = queue_text(c, uris, names);
+        CHECK(strlen(text) == 6);
+        starts |= 1u << (strchr(names, text[0]) - names);
+        drain(&h);
+    }
+    CHECK(starts != 0 && (starts & (starts - 1)) != 0); /* nie zawsze ten sam */
+    const char first = text[0];
+    /* „Odtwórz następne” wchodzi tuż za bieżącym także w trybie losowym. */
+    protocol_command after_it = cmd_of(PROTOCOL_CMD_QUEUE_PLAY_NEXT);
+    after_it.uris = &uris[3];
+    after_it.uri_count = 1;
+    CHECK(ok(c, after_it));
+    g_free(text);
+    text = queue_text(c, uris, names);
+    CHECK(strlen(text) == 7 && text[0] == first && text[1] == 'd');
+    CHECK(ok(c, cmd_shuffle(false)));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, first - 'a', 7));
+    g_free(text);
+    text = queue_text(c, uris, names);
+    CHECK(strlen(text) == 7 && text[first - 'a'] == first && text[first - 'a' + 1] == 'd');
     /* clear zostawia tryb. */
     CHECK(ok(c, cmd_shuffle(true)) && ok(c, cmd_of(PROTOCOL_CMD_QUEUE_CLEAR)));
     CHECK(modes_are(c, true, PROTOCOL_REPEAT_OFF));

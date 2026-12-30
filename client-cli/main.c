@@ -240,6 +240,7 @@ static int send_uris(ipc_client *c, const char *what, char **uris, size_t count,
                                                       : PROTOCOL_CMD_QUEUE_INSERT);
         cmd.has_position = cmd.insert_mix = replace && done > 0;
         cmd.position = (int64_t)done;
+        cmd.random_start = cmd.cmd == PROTOCOL_CMD_QUEUE_REPLACE;
         cmd.uris = uris + done;
         cmd.uri_count = batch;
         const int code = request(c, what, cmd, NULL);

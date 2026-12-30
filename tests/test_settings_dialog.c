@@ -175,6 +175,8 @@ static void fake_send(gpointer user, protocol_command *cmd, gui_reply_fn done, g
                 c->settings.restore_queue = cmd->setting.restore_queue;
             else if (cmd->setting_key == PROTOCOL_SETTING_LYRICS_ONLINE)
                 c->settings.lyrics_online = cmd->setting.lyrics_online;
+            else if (cmd->setting_key == PROTOCOL_SETTING_LYRICS_SAVE_LRC)
+                c->settings.lyrics_save_lrc = cmd->setting.lyrics_save_lrc;
             else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN)
                 c->settings.replaygain = cmd->setting.replaygain;
             else if (cmd->setting_key == PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB)
@@ -476,15 +478,25 @@ static void test_playback(ctx *c)
     CHECK(g_strcmp0(gtk_string_list_get_string(GTK_STRING_LIST(adw_combo_row_get_model(device)), 0),
                     "Domyślne systemu") == 0);
 
-    /* LRCLIB: domyślnie wyłączone, opis mówi, co i dokąd idzie. */
+    /* LRCLIB: domyślnie włączone, opis mówi, co i dokąd idzie; zapis .lrc zależy od niego. */
     AdwSwitchRow *lyrics = child(c, "lyrics_row");
     const char *about = adw_action_row_get_subtitle(ADW_ACTION_ROW(lyrics));
-    CHECK(!adw_switch_row_get_active(lyrics) && strstr(about, "lrclib.net") != NULL &&
+    AdwSwitchRow *save_lrc = child(c, "save_lrc_row");
+    CHECK(adw_switch_row_get_active(lyrics) && strstr(about, "lrclib.net") != NULL &&
           strstr(about, "wykonawca, tytuł, album i czas") != NULL);
+    CHECK(!adw_switch_row_get_active(save_lrc) && gtk_widget_get_sensitive(GTK_WIDGET(save_lrc)));
+    adw_switch_row_set_active(save_lrc, TRUE);
+    CHECK(c->sent->len == n + 1 && c->last_key == PROTOCOL_SETTING_LYRICS_SAVE_LRC &&
+          c->last_value.lyrics_save_lrc);
+    CHECK(spin_until(settled, c, 5000));
+    adw_switch_row_set_active(lyrics, FALSE);
+    CHECK(c->sent->len == n + 2 && c->last_key == PROTOCOL_SETTING_LYRICS_ONLINE &&
+          !c->last_value.lyrics_online);
+    CHECK(spin_until(settled, c, 5000) && !adw_switch_row_get_active(lyrics));
+    /* Wyłączone pobieranie: drugi przełącznik nieaktywny, ale pamięta wartość. */
+    CHECK(!gtk_widget_get_sensitive(GTK_WIDGET(save_lrc)) && adw_switch_row_get_active(save_lrc));
     adw_switch_row_set_active(lyrics, TRUE);
-    CHECK(c->sent->len == n + 1 && c->last_key == PROTOCOL_SETTING_LYRICS_ONLINE &&
-          c->last_value.lyrics_online);
-    CHECK(spin_until(settled, c, 5000) && adw_switch_row_get_active(lyrics));
+    CHECK(spin_until(settled, c, 5000) && gtk_widget_get_sensitive(GTK_WIDGET(save_lrc)));
     c->refuse = true;
     adw_switch_row_set_active(lyrics, FALSE);
     CHECK(spin_until(settled, c, 5000) && adw_switch_row_get_active(lyrics)); /* odmowa cofa */

@@ -290,7 +290,8 @@ static void play_from(ApollonPlaylistView *view, size_t clicked, gboolean shuffl
         if (shuffle)
             g_signal_emit(view, signals[SIGNAL_SHUFFLE_URIS], 0, uris);
         else
-            g_signal_emit(view, signals[SIGNAL_PLAY_URIS], 0, uris, start);
+            g_signal_emit(view, signals[SIGNAL_PLAY_URIS], 0, uris,
+                          clicked == SIZE_MAX ? -1 : start);
         g_strfreev(uris);
     }
     g_free(idx);

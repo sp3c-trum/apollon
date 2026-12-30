@@ -1858,6 +1858,25 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonWindow, queue_panel);
 }
 
+/*
+ * Klasa okna dla CSS (rozmiary okładek w nagłówkach). „compact” ustawiają punkty
+ * przełamania z window.ui: widoku od 900 px, paska od 640 px.
+ */
+static void on_width_class(ApollonWindow *win)
+{
+    gboolean medium = FALSE, narrow = FALSE;
+    g_object_get(win->now_view, "compact", &medium, NULL);
+    g_object_get(win->player_bar, "compact", &narrow, NULL);
+    static const char *const classes[] = {"width-medium", "width-narrow"};
+    const gboolean on[] = {medium && !narrow, narrow};
+    for (guint i = 0; i < G_N_ELEMENTS(classes); i++) {
+        if (on[i])
+            gtk_widget_add_css_class(GTK_WIDGET(win), classes[i]);
+        else
+            gtk_widget_remove_css_class(GTK_WIDGET(win), classes[i]);
+    }
+}
+
 static void apollon_window_init(ApollonWindow *win)
 {
     gtk_widget_init_template(GTK_WIDGET(win));
@@ -1868,6 +1887,10 @@ static void apollon_window_init(ApollonWindow *win)
     g_signal_connect(win->nav_list, "row-selected", G_CALLBACK(on_nav_selected), win);
     g_signal_connect(win->nav_list, "row-activated", G_CALLBACK(on_nav_activated), win);
     g_signal_connect(win, "map", G_CALLBACK(on_map), NULL);
+    g_signal_connect_object(win->now_view, "notify::compact", G_CALLBACK(on_width_class), win,
+                            G_CONNECT_SWAPPED);
+    g_signal_connect_object(win->player_bar, "notify::compact", G_CALLBACK(on_width_class), win,
+                            G_CONNECT_SWAPPED);
     /* Czarny margines CSD na Windowsie z GL (platform/window.h). */
     platform_window_hide_csd_margin(GTK_WINDOW(win));
     g_signal_connect(win->albums_view, "add-folder", G_CALLBACK(on_add_folder), win);

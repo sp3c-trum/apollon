@@ -35,7 +35,8 @@ typedef struct {
     /*
      * Wysyła queue_replace {uris, play_index} (ALBUM_PLAYER_REPLACE) albo
      * queue_add {uris} (ALBUM_PLAYER_ADD); ALBUM_PLAYER_SHUFFLE to queue_replace
-     * z "shuffle":true. album_id 0 przy play_uris. Wymagane.
+     * z "shuffle":true, a ALBUM_PLAYER_START („Odtwórz”, bez wybranego utworu)
+     * z "random_start":true. album_id 0 przy play_uris. Wymagane.
      */
     void (*send)(void *user, int64_t album_id, char **uris, int play_index, int action);
     void *user;
@@ -43,7 +44,7 @@ typedef struct {
     guint32 shuffle_seed;
 } album_player_ops;
 
-enum { ALBUM_PLAYER_REPLACE, ALBUM_PLAYER_ADD, ALBUM_PLAYER_SHUFFLE };
+enum { ALBUM_PLAYER_REPLACE, ALBUM_PLAYER_ADD, ALBUM_PLAYER_SHUFFLE, ALBUM_PLAYER_START };
 
 typedef struct album_player album_player;
 
@@ -51,7 +52,8 @@ album_player *album_player_new(const char *db_path, const album_player_ops *ops)
 /* Anuluje trwający odczyt; jego wynik nie zostanie już wysłany. NULL dozwolony. */
 void album_player_free(album_player *p);
 
-/* Zlecenie: zagraj album od początku. Zwraca numer zlecenia (rośnie od 1). */
+/* Zlecenie: zagraj album od początku, a w trybie losowym od losowego utworu. Zwraca numer zlecenia
+ * (rośnie od 1). */
 guint64 album_player_play(album_player *p, int64_t album_id);
 
 /* Zagraj album od utworu `uri` (nie ma go w albumie → od początku). */
@@ -60,7 +62,10 @@ guint64 album_player_play_from(album_player *p, int64_t album_id, const char *ur
 /* Zagraj album w trybie losowym (włącza go w demonie), od losowego utworu. */
 guint64 album_player_shuffle(album_player *p, int64_t album_id);
 
-/* Zagraj podane utwory od pozycji `index` (bez odczytu; np. utwór bez albumu). */
+/*
+ * Zagraj podane utwory od pozycji `index` (bez odczytu; np. utwór bez albumu);
+ * < 0: jak album_player_play, bez wybranego utworu.
+ */
 guint64 album_player_play_uris(album_player *p, char *const *uris, int index);
 
 /* Jak album_player_shuffle, z podanymi utworami (bez odczytu; np. playlista). */

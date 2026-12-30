@@ -51,6 +51,7 @@
 #include "logfile.h"
 #include "lrclib.h"
 #include "lyrics.h"
+#include "lyrics_auto.h"
 #include "media_link.h"
 #include "platform/ipc.h"
 #include "platform/startup.h"
@@ -205,6 +206,10 @@ typedef struct {
     controller *ctl;
     lrclib *lrclib; /* teksty z sieci; NULL tylko przed startem */
     lyrics *lyrics;
+    lyrics_auto *lyrics_auto;
+    char *lyrics_uri;               /* bieżący utwór dla tekstów; tylko wątek kontrolera */
+    int64_t lyrics_index;           /* i jego miejsce w kolejce */
+    gint save_lyrics;               /* atomowo: zapisuj pobrane jako .lrc */
     library *lib;                   /* NULL: biblioteka niedostępna */
     db *gain_db;                    /* odczyt ReplayGain przez kontroler; NULL: bez bazy */
     history *history;               /* NULL: bez biblioteki nie ma też historii */
@@ -294,6 +299,41 @@ static void on_library_event(void *user, const protocol_message *event)
     ipc_server_broadcast(ctx->server, event);
 }
 
+/* lyrics_online i lyrics_save_lrc; przy starcie i po każdej zmianie. */
+static void apply_lyrics_settings(daemon_ctx *ctx, const protocol_settings *s)
+{
+    g_atomic_int_set(&ctx->save_lyrics, s->lyrics_online && s->lyrics_save_lrc);
+    lrclib_set_enabled(ctx->lrclib, s->lyrics_online);
+    lyrics_auto_set_enabled(ctx->lyrics_auto, s->lyrics_online);
+}
+
+/*
+ * Nowe odtworzenie dla szukania tekstu. Ten sam utwór na innym miejscu to tylko
+ * zmiana kolejki: nie zaczyna od nowa, bo „jedno zapytanie na odtworzenie”.
+ */
+static void lyrics_track(daemon_ctx *ctx, const protocol_event *ev)
+{
+    const char *uri = ev->has_track ? ev->track.uri : NULL;
+    const bool moved =
+        uri != NULL && g_strcmp0(uri, ctx->lyrics_uri) == 0 && ev->queue_index != ctx->lyrics_index;
+    ctx->lyrics_index = ev->queue_index;
+    if (moved)
+        return;
+    g_free(ctx->lyrics_uri);
+    ctx->lyrics_uri = g_strdup(uri);
+    lrclib_set_track(ctx->lrclib, uri);
+    lyrics_auto_set_track(ctx->lyrics_auto, uri);
+}
+
+/* Wątek lyrics_auto: zwykłe pytanie o tekst, wynik zostaje w pamięci. */
+static void fetch_lyrics(void *user, const char *uri)
+{
+    daemon_ctx *ctx = user;
+    protocol_response resp = {0};
+    lyrics_get(ctx->lyrics, uri, false, &resp);
+    protocol_response_clear(&resp);
+}
+
 /*
  * Zdarzenia kontrolera: do klientów i do nakładki. ctx->media jest ustawiane
  * przed ipc_server_run(), a kontroler emituje dopiero po pierwszym poleceniu.
@@ -302,10 +342,13 @@ static void on_event(void *user, const protocol_message *event)
 {
     daemon_ctx *ctx = user;
     /* Przed rozgłoszeniem: klient po zdarzeniu od razu pyta o tekst. */
-    if (event->u.event.type == PROTOCOL_EVENT_TRACK_CHANGED)
-        lrclib_set_track(ctx->lrclib, event->u.event.has_track ? event->u.event.track.uri : NULL);
-    else if (event->u.event.type == PROTOCOL_EVENT_SETTINGS_CHANGED)
-        lrclib_set_enabled(ctx->lrclib, event->u.event.settings.lyrics_online);
+    const protocol_event *ev = &event->u.event;
+    if (ev->type == PROTOCOL_EVENT_TRACK_CHANGED)
+        lyrics_track(ctx, ev);
+    else if (ev->type == PROTOCOL_EVENT_STATE_CHANGED)
+        lyrics_auto_set_playing(ctx->lyrics_auto, ev->state == PROTOCOL_STATE_PLAYING);
+    else if (ev->type == PROTOCOL_EVENT_SETTINGS_CHANGED)
+        apply_lyrics_settings(ctx, &ev->settings);
     ipc_server_broadcast(ctx->server, event);
     media_link_event(ctx->media, event);
 }
@@ -314,6 +357,9 @@ static void on_event(void *user, const protocol_message *event)
 static void on_lyrics_done(void *user, const char *uri, protocol_lyrics_search status)
 {
     daemon_ctx *ctx = user;
+    /* Przed zdarzeniem: klient, który po nim zapyta, dostanie już plik. */
+    if (status == PROTOCOL_LYRICS_SEARCH_FOUND && g_atomic_int_get(&ctx->save_lyrics))
+        lyrics_save_fetched(ctx->lyrics, uri);
     protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
     msg.u.event.type = PROTOCOL_EVENT_LYRICS_CHANGED;
     msg.u.event.lyrics_uri = uri;
@@ -525,6 +571,8 @@ static int run_daemon(const daemon_options *o)
     const lrclib_config lrclib_config = {.done = on_lyrics_done, .user = &ctx};
     ctx.lrclib = lrclib_new(&lrclib_config);
     ctx.lyrics = lyrics_new(ctx.lrclib);
+    const lyrics_auto_config auto_config = {.fetch = fetch_lyrics, .user = &ctx};
+    ctx.lyrics_auto = lyrics_auto_new(&auto_config);
     const ipc_server_config config = {
         .name = name,
         .idle_timeout_ms = o->idle_timeout_ms,
@@ -535,7 +583,7 @@ static int run_daemon(const daemon_options *o)
     const int rc = ipc_server_new(&config, &ctx.server);
     if (rc == IPC_SERVER_OK)
         open_library(o, &ctx);
-    lrclib_set_enabled(ctx.lrclib, ctx.settings.lyrics_online);
+    apply_lyrics_settings(&ctx, &ctx.settings);
 
     /*
      * Klienci mogą się już łączyć, ale obsłuży ich dopiero ipc_server_run(),
@@ -622,8 +670,12 @@ static int run_daemon(const daemon_options *o)
     media_link_free(ctx.media); /* czyta bibliotekę: przed library_free */
     history_free(ctx.history);
     library_free(ctx.lib);
+    /* Oba wątki tekstów wołają lyrics.h, a lrclib rozgłasza przez serwer. */
+    lyrics_auto_free(ctx.lyrics_auto);
+    lrclib_stop(ctx.lrclib);
     lyrics_free(ctx.lyrics);
-    lrclib_free(ctx.lrclib); /* rozgłasza przez serwer: przed ipc_server_free */
+    lrclib_free(ctx.lrclib);
+    g_free(ctx.lyrics_uri);
     ipc_server_free(ctx.server);
     if (reason != LIFECYCLE_RUNNING)
         logfile_write(LOGFILE_INFO, "koniec pracy: %s", exit_reason_text(reason));

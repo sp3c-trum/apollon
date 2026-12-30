@@ -15,7 +15,7 @@
  * są odkładane (zostaje ostatni) i stosowane, gdy odpowiedzą wszystkie.
  * Błąd przestawienia = odczyt od nowa (wycofanie) i sygnał "error".
  *
- * Sygnały: "play-uris" (GStrv uri, gint indeks startu) — granie dostępnych
+ * Sygnały: "play-uris" (GStrv uri, gint indeks startu; −1 = „Odtwórz”) — granie dostępnych
  * pozycji przez queue_replace; "shuffle-uris" (GStrv); "error" (gchararray
  * tekst do pokazania jako toast).
  */

@@ -80,7 +80,11 @@
             </style>
             <child>
               <object class="GtkButton" id="cover_button">
+                <!-- Jawnie bez expand: podpowiedź w nakładce ma go dla siebie. -->
+                <property name="halign">start</property>
                 <property name="valign">start</property>
+                <property name="hexpand">False</property>
+                <property name="vexpand">False</property>
                 <property name="action-name">playlist.set-cover</property>
                 <accessibility>
                   <property name="label" translatable="yes">Zmień okładkę playlisty</property>

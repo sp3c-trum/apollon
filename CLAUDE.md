@@ -217,7 +217,8 @@ bieżącym krokiem i odhacz go po skończeniu.
   Test theme-contrast czyta wartości z plików (theme_file_token_color: #hex, rgb(),
   var(); color-mix nie) uzupełnione style.css; tokeny z alfą składa na window_bg.
   Zmiana wartości motywu = sprawdź jego tabelę (stderr testu, od najmniejszego zapasu).
-- Arkusze zrzutów motywów (ręcznie, nie meson test): ./build-rel/tests/theme_shots.exe
+- Arkusze zrzutów motywów (ręcznie, nie meson test; zwykle wystarczy jeden motyw):
+  ./build-rel/tests/theme_shots.exe
   <katalog> [ciemny jasny oled] — PrintWindow (platform_native_capture) daje OSTATNI
   obraz DWM, więc zasłonięte okno = stary zrzut: narzędzie robi okno topmost (nie
   zasłaniaj go w trakcie). Popover to osobny HWND (zrzucany osobno, przycięty do węzła
@@ -342,6 +343,11 @@ bieżącym krokiem i odhacz go po skończeniu.
   96 MB, brak pliku nie jest zapamiętywany. Karta odwołuje żądanie przy
   unbind. Kwadrat okładki (ApollonSquare w album_card.c) liczy wysokość
   z szerokości.
+- Okładki o stałym rozmiarze (nagłówki, test cover-sizes): GtkPicture nigdy jako główne
+  dziecko nakładki — jego naturalny rozmiar to tekstura (512 px) i rośnie, gdy jest miejsce.
+  Główne dziecko to zastępnik, obraz jest `<child type="overlay">`, rozmiar daje CSS. Klasy
+  okna .width-medium/.width-narrow (900/640 px) ustawia window.c. Okna większego niż ekran
+  Windows nie da: test rozkłada wtedy treść przez gtk_widget_allocate.
 - CSS: GtkGridView/GtkListView mają same z siebie klasę `view` — nie używaj
   `.view` jako własnej klasy (strony widoków mają `.view-page`); reguła
   `.view > * + *` przesuwała wszystkie karty siatki poza pierwszą (test
@@ -653,7 +659,8 @@ bieżącym krokiem i odhacz go po skończeniu.
   GtkStack — odmapowanie starej strony przelicza style (~14 ms) i GtkStack robił to
   w ostatniej klatce przenikania; tu stara strona jest parkowana i odmapowana 1 s
   po ruchu. Lot okładki: cover_flight.c (tylko snapshot).
-- Fokus (M7.4): test `focus` (tests/test_focus.c, szeregowo, wymaga AKTYWNEGO okna,
+- Fokus (M7.4): test `focus` (domyślnie jeden motyw, ciemny; po zmianie kolorów ręcznie
+  test_focus ciemny jasny oled; tests/test_focus.c, szeregowo, wymaga AKTYWNEGO okna,
   inaczej SKIP; APOLLON_TEST_FOCUS_LIST=1 wypisuje przystanki) szuka pierścienia
   w pikselach. Listy i siatki mają tab-behavior=item; GtkListBox zaznacza wiersz
   przy samym wejściu Tabem, więc widok wybiera row-activated. GtkScrolledWindow bez
@@ -732,6 +739,14 @@ bieżącym krokiem i odhacz go po skończeniu.
   połączeniem, więc bywa PRZED odpowiedzią z wolnego (lyrics_fetch.c to pamięta). Anulowanie
   (zmiana utworu, wyłączenie) nie wysyła zdarzenia. Adres repo w User-Agent: stała
   USER_AGENT_HOMEPAGE, pusta, dopóki repozytorium jest prywatne.
+- Tekst pobiera sam DEMON (lyrics_online domyślnie true): daemon/lyrics_auto.c liczy 2 s
+  grania bez pauz i we własnym wątku woła zwykłe lyrics_get() — nigdy z wątku kontrolera
+  (dysk). Zdarzenia dostaje z on_event w main.c. lyrics_save_lrc: zapis .lrc w wątku lrclib
+  (on_lyrics_done), przed rozgłoszeniem lyrics_changed. Kolejność końca w main:
+  lyrics_auto_free → lrclib_stop → lyrics_free → lrclib_free (oba wątki wołają lyrics.h).
+- Ustawienie demona bez wiersza w tabeli settings = „nie ustawiono” i bierze
+  PROTOCOL_SETTINGS_DEFAULT; wiersz powstaje dopiero przy zmianie wartości. Zmiana domyślnej
+  nie potrzebuje więc migracji, a jawne „false” zostaje.
 - Testy nie mogą dotknąć lrclib.net: add_test_setup daje APOLLON_LRCLIB_URL na zamknięty port
   (tylko z tą zmienną wolno http) i APOLLON_LYRICS_DIR. Odpowiedzi udaje tests/fake_lrclib.c.
   Program testu uruchomiony ręcznie, bez meson, tych zmiennych nie ma — ustaw je.
@@ -749,6 +764,9 @@ bieżącym krokiem i odhacz go po skończeniu.
   Nowy obieg losuje się dwa razy: utwór otwierający, gdy rusza ostatni (musi być
   przygotowany do gapless), reszta w chwili przejścia. W testach stałe ziarno:
   controller_config.shuffle_seed.
+- „Odtwórz” bez wskazanego utworu (album, playlista, karta, apollonctl play) idzie jako
+  queue_replace z random_start (ALBUM_PLAYER_START, "play-uris" z indeksem −1): losuje demon
+  i tylko w trybie losowym. Dwuklik na utworze nigdy go nie ustawia.
 - Losowo/Powtarzaj w GUI: GtkToggleButton przełącza się sam, więc on_shuffle/on_repeat
   (playback_controls.c) od razu cofają go do stanu demona; zmienia go modes_changed.
 - Statystyki (M11.1): common/stats.c, definicje w DATABASE.md „Statystyki” (zmieniasz

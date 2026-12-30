@@ -417,3 +417,13 @@ int lyrics_save(lyrics *l, const char *uri, protocol_response *resp)
     g_free(path);
     return LYRICS_OK;
 }
+
+void lyrics_save_fetched(lyrics *l, const char *uri)
+{
+    protocol_response resp = {0};
+    if (lyrics_save(l, uri, &resp) == LYRICS_OK && !resp.ok &&
+        resp.error != PROTOCOL_ERROR_BAD_STATE) /* bad_state: .lrc już jest */
+        logfile_write(LOGFILE_WARNING, "teksty: bez zapisu .lrc obok utworu: %s",
+                      resp.error_message != NULL ? resp.error_message : uri);
+    protocol_response_clear(&resp);
+}

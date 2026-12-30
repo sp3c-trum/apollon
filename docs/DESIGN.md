@@ -145,6 +145,11 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 - Treść widoku: odstęp 32 px góra/dół, 40 px lewo/prawo. Odstęp między blokami: 24 px.
 - Siatka albumów i wykonawców: kolumny min. 150 px, odstęp 28 px pionowo × 24 px poziomo.
 - Panel boczny: 240 px (220–240). Pasek odtwarzania: min. 84 px wysokości.
+- Okładka w nagłówku albumu i playlisty ma stały rozmiar, niezależny od miejsca i długości
+  listy: 200 px, w oknie do 900 px 160 px, do 640 px 128 px (klasy okna `.width-medium`
+  i `.width-narrow`). Stałe są też: „Teraz odtwarzane” 400 px (z tekstem 320, wąsko 280),
+  „Najlepszy wynik” 96 px, pasek 56 px, mini 108 px. Skalują się tylko karty w siatkach,
+  razem z kolumną.
 - Promienie: 6 (miniatury w tabeli), 8 (wiersze, miniatura na pasku), 10 (karty, okładki
   w siatce, elementy panelu, pola), 12 (grupy pigułek, okładka w widoku albumu), 14 (panele),
   18 (duża okładka „Teraz odtwarzane”), 999 (pigułki i przyciski okrągłe).
@@ -259,7 +264,7 @@ Ostatnio dodane. Siatka kart: okładka 1:1, pod nią tytuł (`.item-title`, jedn
 z wielokropkiem) i „wykonawca · rok”. Grający album ma „halo z płyty” wokół okładki (§5).
 
 ### Widok albumu (`album.png`)
-Przycisk „‹ Albumy” (powrót). Nagłówek: okładka 200 px (promień 12, cień + słaba poświata
+Przycisk „‹ Albumy” (powrót). Nagłówek: okładka 200 px (wąsko mniejsza, §4; promień 12, cień + słaba poświata
 w akcencie), obok etykieta „ALBUM” w akcencie, tytuł (`.title-album`), wiersz „Wykonawca
 (link) · rok · N utworów na K płytach · czas”, przyciski: Odtwórz (główny), Losowo
 (drugorzędny), „…” (ikona) i plakietka formatu. Lista: nagłówek „# / Tytuł / Czas”,
@@ -280,7 +285,7 @@ element panelu (`raised`, `text_strong` 600). Widok „Playlisty” (korzeń): �
 (`.title-view`), „N playlist”, „Nowa playlista” (drugorzędny) i siatka kart jak albumy
 (mozaika 1:1, promień 10, nazwa, „N utworów”); bez playlist — stan pusty jak `start.png`.
 
-Strona playlisty jak widok albumu: „‹ Playlisty”, mozaika 200 px (promień 12, cień
+Strona playlisty jak widok albumu: „‹ Playlisty”, mozaika 200 px (wąsko mniejsza, §4; promień 12, cień
 i poświata jak okładka albumu), „PLAYLISTA” w akcencie, nazwa (`.title-album`, klik =
 zmiana nazwy w miejscu, Enter zatwierdza, Esc wraca), opis (`.body`, `text_2`, tylko gdy
 jest), „N utworów (K niedostępnych) · czas”, Odtwórz / Losowo / „…” (Zmień nazwę,
@@ -503,7 +508,10 @@ nagłówki grup 16/700.
   z potwierdzeniem, „Skanuj teraz” i ta sama karta skanu co w pustej bibliotece.
 - **Odtwarzanie:** urządzenie wyjściowe, próg „Poprzedni”, grupa „Wyrównywanie
   głośności” (tryb ReplayGain, przedwzmocnienie i pliki bez tagów w dB; oba wiersze dB
-  nieaktywne przy „Wyłączone”), pamięć kolejki. Wartości trzyma demon, więc bez połączenia wiersze są nieaktywne, a odrzucona zmiana wraca z toastem.
+  nieaktywne przy „Wyłączone”), pamięć kolejki, grupa „Teksty”:
+  „Automatycznie pobieraj brakujące teksty” (domyślnie włączone; opis mówi, co trafia do
+  lrclib.net) i „Zapisuj pobrane teksty jako .lrc obok utworu” (domyślnie wyłączone,
+  nieaktywne bez pierwszego). Wartości trzyma demon, więc bez połączenia wiersze są nieaktywne, a odrzucona zmiana wraca z toastem.
 - **Powiadomienia:** przełącznik i „Pokaż przykładowe”.
 - **Skróty:** z tabeli, która je rejestruje; klawisze w `.keycap`.
 - **O programie:** wersja i `AdwAboutDialog` z licencjami z docs/THIRD_PARTY.md.

@@ -127,7 +127,7 @@ static void on_read(char **uris, void *token)
         case REQ_PLAY:
         default:
             p->ops.send(p->ops.user, r->album_id, uris, track_logic_play_index(uris, r->start_uri),
-                        ALBUM_PLAYER_REPLACE);
+                        r->start_uri != NULL ? ALBUM_PLAYER_REPLACE : ALBUM_PLAYER_START);
             break;
         }
     }
@@ -212,7 +212,8 @@ guint64 album_player_play_uris(album_player *p, char *const *uris, int index)
 {
     g_return_val_if_fail(p != NULL && uris != NULL && uris[0] != NULL, 0);
     next_play(p);
-    p->ops.send(p->ops.user, 0, (char **)uris, index, ALBUM_PLAYER_REPLACE);
+    p->ops.send(p->ops.user, 0, (char **)uris, MAX(index, 0),
+                index < 0 ? ALBUM_PLAYER_START : ALBUM_PLAYER_REPLACE);
     return p->serial;
 }
 

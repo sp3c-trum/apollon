@@ -61,6 +61,12 @@ int lyrics_get(lyrics *l, const char *uri, bool online, protocol_response *resp)
  */
 int lyrics_save(lyrics *l, const char *uri, protocol_response *resp);
 
+/*
+ * Tekst właśnie pobrany z LRCLIB od razu jako .lrc (ustawienie lyrics_save_lrc).
+ * Istniejący plik zostaje, a błąd trafia tylko do dziennika. Czeka na dysk.
+ */
+void lyrics_save_fetched(lyrics *l, const char *uri);
+
 /* Ile razy czytano z dysku zamiast z pamięci (testy). */
 unsigned lyrics_reads(lyrics *l);
 

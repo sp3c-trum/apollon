@@ -223,6 +223,7 @@ typedef enum {
     PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB,
     PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB,
     PROTOCOL_SETTING_LYRICS_ONLINE,
+    PROTOCOL_SETTING_LYRICS_SAVE_LRC,
     PROTOCOL_SETTING_COUNT,
 } protocol_setting;
 
@@ -249,7 +250,8 @@ typedef struct {
     protocol_replaygain_mode replaygain;
     double replaygain_preamp_db;   /* dodawane do zysku z tagów */
     double replaygain_untagged_db; /* zamiast zysku dla plików bez tagów */
-    bool lyrics_online;            /* szukaj brakujących tekstów w LRCLIB; domyślnie nie */
+    bool lyrics_online;            /* szukaj brakujących tekstów w LRCLIB */
+    bool lyrics_save_lrc;          /* pobrane zapisuj jako .lrc obok utworu (przy lyrics_online) */
 } protocol_settings;
 
 /* Wartości, dopóki nikt ich nie zmienił. */
@@ -257,7 +259,8 @@ typedef struct {
     ((protocol_settings){.prev_restart_ms = 3000,                                                  \
                          .restore_queue = true,                                                    \
                          .output_device = NULL,                                                    \
-                         .replaygain = PROTOCOL_REPLAYGAIN_AUTO})
+                         .replaygain = PROTOCOL_REPLAYGAIN_AUTO,                                   \
+                         .lyrics_online = true})
 
 /* Urządzenie wyjściowe (wynik audio_devices). */
 typedef struct {
@@ -336,6 +339,11 @@ typedef struct {
     int64_t play_index;
     /* queue_replace: opcjonalne "shuffle":true — włącza tryb losowy razem z nową kolejką */
     bool replace_shuffle;
+    /*
+     * queue_replace: opcjonalne "random_start":true — w trybie losowym zaczyna
+     * losowy utwór, a nie play_index (bez trybu losowego nic nie zmienia)
+     */
+    bool random_start;
 
     /* library_add_folder, library_remove_folder; playlist_set_cover (pole
      * wymagane, NULL = null: usuń własną okładkę) */

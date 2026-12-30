@@ -654,6 +654,13 @@ static void test_player(const char *base)
     CHECK(f.sent->len == 1 && g_array_index(f.sent, int64_t, 0) == 2);
     CHECK(f.last_uris != NULL && strcmp(f.last_uris[0], "local:C:/M/album2.flac") == 0);
 
+    /* „Odtwórz” bez wybranego utworu: w trybie losowym start losuje demon. */
+    CHECK(f.last_index == 0 && f.last_action == ALBUM_PLAYER_START);
+    char **again = g_strdupv(f.last_uris);
+    album_player_play_uris(p, again, -1);
+    CHECK(f.last_index == 0 && f.last_action == ALBUM_PLAYER_START);
+    album_player_play_uris(p, again, 0);
+    g_strfreev(again);
     CHECK(f.last_index == 0 && f.last_action == ALBUM_PLAYER_REPLACE);
 
     /* Start od utworu: indeks na liście albumu; nieznany utwór → 0. */
@@ -692,7 +699,7 @@ static void test_player(const char *base)
     spin_for(500);
     CHECK(f.sent->len == 2);
     CHECK(g_array_index(f.sent, int64_t, 0) == 2 && g_array_index(f.sent, int64_t, 1) == 1);
-    CHECK(f.last_action == ALBUM_PLAYER_REPLACE);
+    CHECK(f.last_action == ALBUM_PLAYER_START);
     g_array_set_size(f.sent, 0);
     album_player_enqueue(p, 2);
     album_player_play(p, 3); /* granie po dodaniu nie anuluje dodania */

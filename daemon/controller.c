@@ -1350,9 +1350,14 @@ static void cmd_queue_replace(controller *c, const protocol_command *cmd, protoc
         fail(resp, PROTOCOL_ERROR_INTERNAL, "brak pamięci");
         return;
     }
-    /* Tryb losowy: wybrany utwór gra pierwszy, reszta losowo za nim. */
-    const bool front =
-        queue_shuffled(c->q) && queue_shuffle_from(c->q, cmd->play_index, c->rand) == QUEUE_OK;
+    /* Tryb losowy: wybrany (albo wylosowany) utwór gra pierwszy, reszta losowo za nim. */
+    bool front = false;
+    if (queue_shuffled(c->q)) {
+        const int64_t first = cmd->random_start
+                                  ? g_rand_int_range(c->rand, 0, (gint32)cmd->uri_count)
+                                  : cmd->play_index;
+        front = queue_shuffle_from(c->q, first, c->rand) == QUEUE_OK;
+    }
     const int rc = start_from(c, front ? 0 : cmd->play_index, true, END_STOPPED);
     report_start(resp, rc);
     /* Nowa kolejka na tym samym indeksie co stara (album B od utworu 1 po albumie A
@@ -1550,6 +1555,12 @@ static void cmd_settings_set(controller *c, const protocol_command *cmd, protoco
         if (value->lyrics_online == c->settings.lyrics_online)
             return;
         c->settings.lyrics_online = value->lyrics_online;
+        setting_changed(c, cmd->setting_key, false);
+        break;
+    case PROTOCOL_SETTING_LYRICS_SAVE_LRC: /* jak wyżej */
+        if (value->lyrics_save_lrc == c->settings.lyrics_save_lrc)
+            return;
+        c->settings.lyrics_save_lrc = value->lyrics_save_lrc;
         setting_changed(c, cmd->setting_key, false);
         break;
     case PROTOCOL_SETTING_OUTPUT_DEVICE:

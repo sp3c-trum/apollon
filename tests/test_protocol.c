@@ -668,6 +668,8 @@ static const char *const doc_examples[] = {
     "{\"id\":6,\"cmd\":\"set_volume\",\"args\":{\"volume\":80}}",
     "{\"id\":47,\"cmd\":\"set_shuffle\",\"args\":{\"enabled\":true}}",
     "{\"id\":48,\"cmd\":\"set_repeat\",\"args\":{\"mode\":\"all\"}}",
+    "{\"id\":69,\"cmd\":\"queue_replace\",\"args\":{\"uris\":[\"local:C:/Muzyka/Łąka/"
+    "żółw.flac\",\"local:C:/Muzyka/b.mp3\"],\"play_index\":0,\"random_start\":true}}",
     "{\"id\":49,\"cmd\":\"queue_replace\",\"args\":{\"uris\":[\"local:C:/Muzyka/Łąka/"
     "żółw.flac\",\"local:C:/Muzyka/b.mp3\"],\"play_index\":1,\"shuffle\":true}}",
     "{\"id\":50,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/"
@@ -753,7 +755,7 @@ static const char *const doc_examples[] = {
     "{\"id\":50,\"cmd\":\"settings_get\"}",
     "{\"id\":50,\"ok\":true,\"result\":{\"settings\":{\"prev_restart_ms\":3000,\"restore_queue\":"
     "true,\"output_device\":null,\"replaygain\":\"auto\",\"replaygain_preamp_db\":0.0,"
-    "\"replaygain_untagged_db\":0.0,\"lyrics_online\":false}}}",
+    "\"replaygain_untagged_db\":0.0,\"lyrics_online\":true,\"lyrics_save_lrc\":false}}}",
     "{\"id\":51,\"cmd\":\"settings_set\",\"args\":{\"key\":\"prev_restart_ms\",\"value\":5000}}",
     "{\"id\":52,\"cmd\":\"settings_set\",\"args\":{\"key\":\"restore_queue\",\"value\":false}}",
     "{\"id\":53,\"cmd\":\"settings_set\",\"args\":{\"key\":\"output_device\",\"value\":\"{0.0.0."
@@ -765,7 +767,8 @@ static const char *const doc_examples[] = {
     "1.5}}",
     "{\"id\":58,\"cmd\":\"settings_set\",\"args\":{\"key\":\"replaygain_untagged_db\","
     "\"value\":-8.0}}",
-    "{\"id\":59,\"cmd\":\"settings_set\",\"args\":{\"key\":\"lyrics_online\",\"value\":true}}",
+    "{\"id\":59,\"cmd\":\"settings_set\",\"args\":{\"key\":\"lyrics_online\",\"value\":false}}",
+    "{\"id\":68,\"cmd\":\"settings_set\",\"args\":{\"key\":\"lyrics_save_lrc\",\"value\":true}}",
     "{\"id\":55,\"cmd\":\"audio_devices\"}",
     "{\"id\":55,\"ok\":true,\"result\":{\"devices\":[{\"id\":\"{0.0.0.00000000}.{a1}\",\"name\":"
     "\"Słuchawki (USB)\",\"default\":false}]}}",
@@ -773,7 +776,8 @@ static const char *const doc_examples[] = {
     "liczbą >= 0\"}}",
     "{\"event\":\"settings_changed\",\"settings\":{\"prev_restart_ms\":5000,\"restore_queue\":true,"
     "\"output_device\":null,\"replaygain\":\"auto\",\"replaygain_preamp_db\":0.0,"
-    "\"replaygain_untagged_db\":0.0,\"lyrics_online\":false},\"device_lost\":false}",
+    "\"replaygain_untagged_db\":0.0,\"lyrics_online\":true,\"lyrics_save_lrc\":false},\"device_"
+    "lost\":false}",
     "{\"event\":\"lyrics_changed\",\"uri\":\"local:C:/Muzyka/Łąka/żółw.flac\",\"status\":"
     "\"found\"}",
     "{\"id\":40,\"cmd\":\"queue_insert\",\"args\":{\"uris\":[\"local:C:/Muzyka/b.mp3\"],"
@@ -1276,6 +1280,8 @@ static const struct {
     {CMD("\"set_repeat\",\"args\":{\"mode\":\"All\"}"), PROTOCOL_ERR_ARGS},
     {CMD("\"set_repeat\",\"args\":{\"mode\":1}"), PROTOCOL_ERR_ARGS},
     {CMD("\"queue_replace\",\"args\":{\"uris\":[\"local:a\"],\"play_index\":0,\"shuffle\":1}"),
+     PROTOCOL_ERR_ARGS},
+    {CMD("\"queue_replace\",\"args\":{\"uris\":[\"local:a\"],\"play_index\":0,\"random_start\":1}"),
      PROTOCOL_ERR_ARGS},
     {CMD("\"queue_insert\",\"args\":{\"uris\":[\"local:a\"],\"position\":0,\"mix\":\"x\"}"),
      PROTOCOL_ERR_ARGS},
