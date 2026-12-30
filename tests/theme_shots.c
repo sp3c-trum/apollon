@@ -4,6 +4,7 @@
  *   build-rel/tests/theme_shots.exe [--demo] <katalog> [id motywu…]
  *
  * --demo: wymyślona biblioteka z demo_library (zrzuty do README, docs/img).
+ * Z LANGUAGE=en okno, nazwy playlist i tekst utworu są po angielsku (docs/img/en).
  * Buduje okno apollon na bibliotece z library_gen (stan „gra”, kolejka,
  * playlista — bez demona) i dla każdego motywu (domyślnie ciemny, jasny,
  * oled) zrzuca samo okno (platform_native_capture: PrintWindow, menu
@@ -35,6 +36,7 @@
 #include "db.h"
 #include "demo_library.h"
 #include "heart_button.h"
+#include "language.h"
 #include "library_gen.h"
 #include "library_model.h"
 #include "list_drag.h"
@@ -65,6 +67,12 @@
 /* uri utworu z biblioteki, na której robimy zrzuty (library_gen albo demo_library). */
 static char *(*track_uri)(int album, int track) = library_gen_uri;
 static bool demo; /* --demo */
+
+/* Treść wymyślona na potrzeby zrzutów: nie idzie przez gettext. */
+static const char *sample(const char *pl, const char *en)
+{
+    return strcmp(language_current(), "en") == 0 ? en : pl;
+}
 
 static void run_for(int ms)
 {
@@ -471,22 +479,37 @@ typedef struct {
 /* Tekst utworu z bieżącą linią w środku (M8.2). */
 static void set_lyrics(ApollonWindow *win, const char *uri)
 {
-    static char *const lines[] = {"Na szybie rośnie szron",
-                                  "a miasto cicho śpi",
-                                  "",
-                                  "Liczę latarnie do domu",
-                                  "i kroki, których już nie słychać",
-                                  "Zostań jeszcze chwilę",
-                                  "zanim zgaśnie ostatnie okno",
-                                  "Na szybie rośnie szron",
-                                  "a miasto cicho śpi",
-                                  "",
-                                  "Liczę latarnie do domu",
-                                  "Zostań jeszcze chwilę"};
-    int64_t times[G_N_ELEMENTS(lines)];
-    for (size_t i = 0; i < G_N_ELEMENTS(lines); i++)
+    static char *const lines_pl[] = {"Na szybie rośnie szron",
+                                     "a miasto cicho śpi",
+                                     "",
+                                     "Liczę latarnie do domu",
+                                     "i kroki, których już nie słychać",
+                                     "Zostań jeszcze chwilę",
+                                     "zanim zgaśnie ostatnie okno",
+                                     "Na szybie rośnie szron",
+                                     "a miasto cicho śpi",
+                                     "",
+                                     "Liczę latarnie do domu",
+                                     "Zostań jeszcze chwilę"};
+    static char *const lines_en[] = {"Frost is growing on the window",
+                                     "and the town is fast asleep",
+                                     "",
+                                     "I count the street lamps home",
+                                     "and footsteps no one hears",
+                                     "Stay a little longer",
+                                     "until the last light fades",
+                                     "Frost is growing on the window",
+                                     "and the town is fast asleep",
+                                     "",
+                                     "I count the street lamps home",
+                                     "Stay a little longer"};
+    _Static_assert(G_N_ELEMENTS(lines_pl) == G_N_ELEMENTS(lines_en),
+                   "te same linie w obu językach");
+    char *const *lines = strcmp(language_current(), "en") == 0 ? lines_en : lines_pl;
+    int64_t times[G_N_ELEMENTS(lines_pl)];
+    for (size_t i = 0; i < G_N_ELEMENTS(lines_pl); i++)
         times[i] = 70000 + (int64_t)i * 5000;
-    lyrics_text *t = lyrics_text_new(uri, true, G_N_ELEMENTS(lines), times, lines);
+    lyrics_text *t = lyrics_text_new(uri, true, G_N_ELEMENTS(lines_pl), times, lines);
     ApollonLyricsView *v = apollon_now_view_get_lyrics(apollon_window_get_now_view(win));
     apollon_lyrics_view_set_content(v, LYRICS_FETCH_READY, t, NULL);
     apollon_lyrics_view_set_position(v, 97000, g_get_monotonic_time() / 1000);
@@ -614,7 +637,8 @@ static void shoot_theme(scene *sc)
     }
 
     apollon_window_set_view(win, "albums");
-    apollon_window_toast(win, "Dodano 12 utworów do kolejki");
+    apollon_window_toast(win,
+                         sample("Dodano 12 utworów do kolejki", "Added 12 tracks to the queue"));
     take_after(w, NULL, "Toast", 1500);
     run_for(300);
 
@@ -704,8 +728,10 @@ int main(int argc, char **argv)
     int64_t playlist_id = 0;
     db *d = NULL;
     if (db_open(db_path, DB_READ_WRITE, &d) == DB_OK) {
-        if (db_playlist_create(d, "Wieczór przy oknie", "Spokojne utwory na koniec dnia",
-                               &playlist_id) == DB_OK) {
+        if (db_playlist_create(
+                d, sample("Wieczór przy oknie", "Evening by the window"),
+                sample("Spokojne utwory na koniec dnia", "Quiet tracks for the end of the day"),
+                &playlist_id) == DB_OK) {
             char *uris[12];
             for (int i = 0; i < 12; i++)
                 uris[i] = track_uri(i % 3 + 2, i / 3);
@@ -715,7 +741,9 @@ int main(int argc, char **argv)
                 g_free(uris[i]);
         }
         if (demo) {
-            static const char *const names[] = {"Do pracy", "Na rower", "Odkrycia 2026"};
+            const char *const names[] = {sample("Do pracy", "For work"),
+                                         sample("Na rower", "Bike rides"),
+                                         sample("Odkrycia 2026", "Finds of 2026")};
             for (int p = 0; p < (int)G_N_ELEMENTS(names); p++) {
                 int64_t id = 0;
                 char *uris[14];
@@ -801,7 +829,7 @@ int main(int argc, char **argv)
         const ipc_async_status connected = {.state = IPC_ASYNC_CONNECTED};
         apollon_window_show_status(win, &connected, NULL);
         const gint64 now = g_get_real_time() / G_USEC_PER_SEC;
-        char *footer = ui_text_library(1, "C:/Muzyka", 144, now, now);
+        char *footer = ui_text_library(1, sample("C:/Muzyka", "C:/Music"), 144, now, now);
         apollon_window_set_library_text(win, footer);
         g_free(footer);
         apollon_window_set_playing(win, TRUE);

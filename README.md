@@ -25,7 +25,7 @@ A native music player for Windows, written in C and GTK 4.
 
 <div align="center">
 
-<img src="docs/img/start.png" alt="Home view: recently played albums, new additions to the library and a summary of the week" width="860">
+<img src="docs/img/en/home.png" alt="Home view: recently played albums, new additions to the library and a summary of the week" width="860">
 
 </div>
 
@@ -44,24 +44,24 @@ A native music player for Windows, written in C and GTK 4.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/img/teraz.png" alt="Now playing with lyrics"></td>
-<td width="50%"><img src="docs/img/albumy.png" alt="Album grid"></td>
+<td width="50%"><img src="docs/img/en/now-playing.png" alt="Now playing with lyrics"></td>
+<td width="50%"><img src="docs/img/en/albums.png" alt="Album grid"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>Now playing</b>: lyrics scroll in time with the track</sub></td>
 <td align="center"><sub><b>Albums</b>: the whole collection in one grid</sub></td>
 </tr>
 <tr>
-<td><img src="docs/img/statystyki.png" alt="Listening stats"></td>
-<td><img src="docs/img/szukaj.png" alt="Search results"></td>
+<td><img src="docs/img/en/stats.png" alt="Listening stats"></td>
+<td><img src="docs/img/en/search.png" alt="Search results"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>Stats</b>: how much, when and what you listen to</sub></td>
 <td align="center"><sub><b>Search</b>: live results, even if you leave out accents and diacritics</sub></td>
 </tr>
 <tr>
-<td><img src="docs/img/album-jasny.png" alt="Album view in the light theme"></td>
-<td align="center"><img src="docs/img/mini.png" alt="Mini player" width="380"></td>
+<td><img src="docs/img/en/album-light.png" alt="Album view in the light theme"></td>
+<td align="center"><img src="docs/img/en/mini.png" alt="Mini player" width="380"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>Light theme</b> with an accent taken from the cover</sub></td>
@@ -69,8 +69,8 @@ A native music player for Windows, written in C and GTK 4.
 </tr>
 </table>
 
-<sub>Real screenshots of apollon, taken with the Polish interface; the app is available in English
-too. The library is a sample: the artists, albums and covers are made up.</sub>
+<sub>Real screenshots of apollon. The library is a sample: the artists, albums and covers are
+made up.</sub>
 
 ## What it can do
 
@@ -156,7 +156,8 @@ meson test -C build --print-errorlogs
 
 The audio files for the tests are generated during the build (ffmpeg); without ffmpeg those tests are
 skipped. Timing measurements (`--suite perf`) are not part of the default run. The screenshots on this
-page come from `./build-rel/tests/theme_shots.exe --demo <directory> ciemny jasny`.
+page come from `./build-rel/tests/theme_shots.exe --demo <directory> ciemny jasny`, run with
+`LANGUAGE=en`.
 
 The interface looks best with the [Inter](https://rsms.me/inter/) typeface installed in the system
 (files in `third_party/inter`). Without it, Segoe UI is used.
