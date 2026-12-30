@@ -5,8 +5,9 @@
  *   test_single_instance                 — test
  *   test_single_instance hold <nazwa> <ms>
  *       zdobywa instancję, wypisuje "ready", czeka na prośbę najwyżej <ms>;
- *       kod 0 — dostał activate, 7 — dostał mini, 1 — nic, 3 — nazwa zajęta
- *   test_single_instance second <nazwa> [mini]
+ *       kod 0 — dostał activate, 7 — mini, 8 — „action album:12”, 9 — co innego,
+ *       1 — nic, 3 — nazwa zajęta
+ *   test_single_instance second <nazwa> [prośba]
  *       jak druga kopia GUI: BUSY -> signal -> kod 0; 4 — był pierwszy
  */
 #include <stdio.h>
@@ -33,13 +34,13 @@
 static GMutex lock;
 static GCond cond;
 static int activations;
-static platform_instance_request last_request;
+static char last_request[PLATFORM_INSTANCE_REQUEST_MAX + 1];
 
-static void on_activate(void *user, platform_instance_request request)
+static void on_activate(void *user, const char *request)
 {
     (void)user;
     g_mutex_lock(&lock);
-    last_request = request;
+    g_strlcpy(last_request, request, sizeof(last_request));
     activations++;
     g_cond_broadcast(&cond);
     g_mutex_unlock(&lock);
@@ -61,15 +62,20 @@ static int run_hold(const char *name, int ms)
     while (activations == 0 && g_cond_wait_until(&cond, &lock, deadline)) {
     }
     const int got = activations;
-    const platform_instance_request request = last_request;
+    char request[sizeof(last_request)];
+    memcpy(request, last_request, sizeof(request));
     g_mutex_unlock(&lock);
     platform_single_instance_free(s);
     if (got == 0)
         return 1;
-    return request == PLATFORM_INSTANCE_MINI ? 7 : 0;
+    if (strcmp(request, "action album:12") == 0)
+        return 8;
+    return strcmp(request, PLATFORM_INSTANCE_MINI) == 0       ? 7
+           : strcmp(request, PLATFORM_INSTANCE_ACTIVATE) == 0 ? 0
+                                                              : 9;
 }
 
-static int run_second(const char *name, platform_instance_request request)
+static int run_second(const char *name, const char *request)
 {
     platform_single_instance *s = NULL;
     const int rc = platform_single_instance_acquire(name, on_activate, NULL, &s);
@@ -144,6 +150,27 @@ static int run_test(const char *self)
     CHECK(g_subprocess_wait(first, NULL, NULL));
     CHECK(g_subprocess_get_if_exited(first) && g_subprocess_get_exit_status(first) == 7);
 
+    /* E: apollon --action=album:12 — treść dociera w całości. */
+    g_free(line);
+    line = NULL;
+    g_clear_object(&in);
+    g_clear_object(&first);
+    first = g_subprocess_newv(hold, G_SUBPROCESS_FLAGS_STDOUT_PIPE, &error);
+    CHECK(first != NULL);
+    in = g_data_input_stream_new(g_subprocess_get_stdout_pipe(first));
+    line = g_data_input_stream_read_line_utf8(in, NULL, NULL, NULL);
+    CHECK(line != NULL && g_str_has_prefix(line, "ready"));
+    /* Prośby niemieszczącej się w jednej krótkiej linii nie da się wysłać. */
+    CHECK(platform_single_instance_signal(name, "") == PLATFORM_ERR_INVAL);
+    CHECK(platform_single_instance_signal(name, "mini\nmini") == PLATFORM_ERR_INVAL);
+    CHECK(platform_single_instance_signal(
+              name, "action 0123456789012345678901234567890123456789012345678901234567890") ==
+          PLATFORM_ERR_INVAL);
+    const char *second_action[] = {self, "second", name, "action album:12", NULL};
+    CHECK(run_helper(self, second_action) == 0);
+    CHECK(g_subprocess_wait(first, NULL, NULL));
+    CHECK(g_subprocess_get_if_exited(first) && g_subprocess_get_exit_status(first) == 8);
+
     /* Bez pierwszej kopii sygnał nie ma dokąd iść. */
     CHECK(platform_single_instance_signal(name, PLATFORM_INSTANCE_ACTIVATE) ==
           PLATFORM_ERR_NOT_FOUND);
@@ -173,8 +200,7 @@ int main(int argc, char **argv)
     if (argc == 4 && strcmp(args[1], "hold") == 0) {
         code = run_hold(args[2], atoi(args[3]));
     } else if ((argc == 3 || argc == 4) && strcmp(args[1], "second") == 0) {
-        const bool mini = argc == 4 && strcmp(args[3], "mini") == 0;
-        code = run_second(args[2], mini ? PLATFORM_INSTANCE_MINI : PLATFORM_INSTANCE_ACTIVATE);
+        code = run_second(args[2], argc == 4 ? args[3] : PLATFORM_INSTANCE_ACTIVATE);
     } else if (argc == 1) {
         platform_single_instance *probe = NULL;
         char *name = test_unique_name("probe");

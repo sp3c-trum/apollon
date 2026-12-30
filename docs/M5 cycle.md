@@ -87,7 +87,8 @@ klawisze multimedialne (pkt 1) okazały się częścią SMTC (pkt 2).
   interfejsu i zależy od fokusu okien.
 - **Proces nie ustawia AppUserModelID.** Nakładka SMTC bierze nazwę i ikonę
   z VERSIONINFO exe. Toast potrzebuje AUMID tylko jako argumentu
-  `CreateToastNotifierWithId`, zarejestrowanego w HKCU.
+  `CreateToastNotifierWithId`, zarejestrowanego w HKCU. (Od M12.5 proces GUI
+  ustawia go sobie dla paska zadań i listy skoków; demon dalej nie.)
 - **Miniodtwarzacz to drugie okno tego samego procesu**, nie osobny klient:
   wspólne połączenie IPC, wspólna `cover_cache`, ta sama logika sterowania
   (`ApollonPlaybackControls`). GUI jest dla demona jednym klientem persistent

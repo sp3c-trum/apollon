@@ -1,7 +1,7 @@
 /*
  * Jedna kopia GUI na Windowsie: serwer named pipe z platform/ipc.h (dostęp
  * tylko dla bieżącego użytkownika). Druga kopia łączy się, wysyła
- * "activate\n" albo "mini\n" i kończy się.
+ * jedną linię z prośbą i kończy się.
  */
 #include "platform/single_instance.h"
 
@@ -17,14 +17,12 @@
 
 #define SINGLE_INSTANCE_PREFIX "apollon-gui-"
 #define DEFAULT_PREFIX "apollon-"
-#define ACTIVATE_LINE "activate\n"
-#define MINI_LINE "mini\n"
 #define SIGNAL_TIMEOUT_MS 2000
 
 struct platform_single_instance {
     platform_ipc_server *server;
     GThread *thread;
-    void (*on_request)(void *user, platform_instance_request request);
+    void (*on_request)(void *user, const char *request);
     void *user;
 };
 
@@ -58,7 +56,7 @@ static gpointer listen_main(gpointer data)
             continue;
 
         /* Jedna krótka linia; wszystko inne pomijamy. */
-        char buf[64];
+        char buf[PLATFORM_INSTANCE_REQUEST_MAX + 2];
         size_t have = 0;
         while (have < sizeof(buf)) {
             size_t n = 0;
@@ -69,16 +67,17 @@ static gpointer listen_main(gpointer data)
                 break;
         }
         platform_ipc_conn_free(conn);
-        if (have == strlen(ACTIVATE_LINE) && memcmp(buf, ACTIVATE_LINE, have) == 0)
-            s->on_request(s->user, PLATFORM_INSTANCE_ACTIVATE);
-        else if (have == strlen(MINI_LINE) && memcmp(buf, MINI_LINE, have) == 0)
-            s->on_request(s->user, PLATFORM_INSTANCE_MINI);
+        if (have > 1 && memchr(buf, '\n', have) == buf + have - 1 &&
+            memchr(buf, '\0', have) == NULL) {
+            buf[have - 1] = '\0';
+            if (g_str_is_ascii(buf))
+                s->on_request(s->user, buf);
+        }
     }
 }
 
 int platform_single_instance_acquire(const char *name,
-                                     void (*on_request)(void *user,
-                                                        platform_instance_request request),
+                                     void (*on_request)(void *user, const char *request),
                                      void *user, platform_single_instance **out)
 {
     if (out == NULL)
@@ -111,9 +110,11 @@ int platform_single_instance_acquire(const char *name,
     return PLATFORM_OK;
 }
 
-int platform_single_instance_signal(const char *name, platform_instance_request request)
+int platform_single_instance_signal(const char *name, const char *request)
 {
-    const char *line = request == PLATFORM_INSTANCE_MINI ? MINI_LINE : ACTIVATE_LINE;
+    if (request == NULL || request[0] == '\0' || strlen(request) > PLATFORM_INSTANCE_REQUEST_MAX ||
+        strchr(request, '\n') != NULL)
+        return PLATFORM_ERR_INVAL;
     char *full = NULL;
     int rc = resolve_name(name, &full);
     if (rc != PLATFORM_OK)
@@ -134,7 +135,9 @@ int platform_single_instance_signal(const char *name, platform_instance_request 
     if (GetNamedPipeServerProcessId(platform_ipc_conn_win32_handle(conn), &pid))
         AllowSetForegroundWindow(pid);
 
+    char *line = g_strconcat(request, "\n", NULL);
     rc = platform_ipc_conn_write(conn, line, strlen(line), SIGNAL_TIMEOUT_MS);
+    g_free(line);
     platform_ipc_conn_free(conn);
     return rc;
 }

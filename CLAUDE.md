@@ -32,6 +32,8 @@ bieżącym krokiem i odhacz go po skończeniu.
   [okładka.jpg] [--seconds N] — dwa toasty z tym samym tagiem (zostaje jeden
   wpis), kliknięcie wypisuje „kliknięto”. Historia toastów apollona w
   PowerShellu: ToastNotificationManager.History.GetHistory('io.github.sp3c_trum.Apollon')
+- Pasek zadań bez demona (próba ręczna): ./build-rel/tools/taskbar_smoke.exe [--seconds N]
+  — okno z przyciskami i postępem, własna lista skoków („…Smoke”), usuwana na końcu
 - Statystyki w terminalu: apollonctl [--db <baza>] stats [week|month|year|all].
   Wymyślona historia do podglądu: build-rel/tests/gen_library.exe <baza> 300, potem
   build-rel/tests/gen_plays.exe <baza> [--years N] [--plays N] [--seed N] [--replace]
@@ -61,7 +63,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Wątek audio (callback miniaudio): zero malloc, zero locków, zero I/O.
   Dane tylko przez lock-free ring buffer i atomiki.
 - GUI: żadnych kolorów, rozmiarów czcionek ani odstępów w kodzie C,
-  tylko klasy CSS — inaczej motywy przestaną działać.
+  tylko klasy CSS — inaczej motywy przestaną działać. Jedyny wyjątek: biel i czerń ikon
+  przycisków paska zadań (platform/win32/taskbar.c), bo rysuje je system na swoim tle.
 - Każde *_new() ma *_free(). ASan bez wycieków.
 - Funkcje zwracają int: 0 = OK, < 0 = kod błędu. Bez abort() poza asercjami.
 - Nazwy: snake_case z prefiksem modułu (queue_push, scanner_run).
@@ -226,7 +229,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   apollon-*-symbolic wymagają gtk_icon_theme_add_resource_path.
 - Jedna kopia GUI: GApplication robi to przez D-Bus, którego na Windowsie
   nie ma, więc platform/single_instance.h (pipe apollon-gui-<użytkownik>) +
-  G_APPLICATION_NON_UNIQUE. Druga kopia wysyła "activate" i wychodzi z kodem 0
+  G_APPLICATION_NON_UNIQUE. Druga kopia wysyła linię z prośbą i wychodzi z kodem 0
   w handle_local_options. Testy/ręcznie: --instance-name, --ipc-name, --apollond.
 - Fonty: aplikacja nie ładuje ani nie instaluje fontów. Inter jest oczekiwany
   jako font systemowy (instaluje go instalator M10: plik w
@@ -481,7 +484,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   WM_APPCOMMAND przy fokusie w oknie apollon) — czy klawisze wtedy działają,
   sprawdzać ręcznie. Nazwę i ikonę w nakładce Windows bierze z VERSIONINFO exe
   (platform/win32/apollon.rc.in; llvm-windres potrzebuje --codepage=65001,
-  #pragma code_page pomija) — proces nie ustawia AppUserModelID. Sesje SMTC
+  #pragma code_page pomija) — demon nie ustawia AppUserModelID (GUI tak, M12.5). Sesje SMTC
   systemu da się odczytać i sterować nimi z PowerShella
   (Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager).
 - Miniodtwarzacz (M5.2): client-gtk/mini_window.c + data/mini_window.ui, drugie
@@ -499,7 +502,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   i default size 360×200 — mini zeruje oba w .ui. :focus-within nie nadaje się
   do „pokaż na fokusie”: fokus startowy okna (bez klawiatury) go włącza —
   krycie na przyciskach z :focus-visible. Druga kopia: single_instance niesie
-  prośbę ("activate\n" / "mini\n"). Na Windowsie g_application_run czyta wiersz
+  prośbę ("activate\n" / "mini\n" / "action <treść>\n", launch_action.h). Na Windowsie g_application_run czyta wiersz
   poleceń procesu sam (argv ignoruje), więc test mini-window daje ścieżki
   zmiennymi APOLLON_TEST_* i opcje przez apollon_app_set_options. Podgląd
   wyglądu bez zrzutu ekranu: APOLLON_TEST_MINI_PNG=<plik> meson test mini-window.
@@ -837,6 +840,16 @@ bieżącym krokiem i odhacz go po skończeniu.
   (sleepbutton > menubutton > button). Skróty okna działają w capture, więc przy fokusie
   w popoverze spacja i Esc muszą zostać dla niego (gui_shortcuts_in_popover).
   Podgląd: APOLLON_TEST_SLEEP_PNG=<katalog> ./build-rel/tests/test_sleep_button.exe.
+- Pasek zadań (M12.5): platform/taskbar (GDK, więc platform_gui_sources) + client-gtk/taskbar.c,
+  logika w taskbar_logic.c. Przyciski wolno dodać dopiero po TaskbarButtonCreated i za każdym
+  razem od nowa (pokazanie schowanego okna, restart explorera); filtr GDK tylko zapisuje
+  zdarzenie, COM idzie w idle. AppUserModelID ustawia sobie wyłącznie GUI, przed pierwszym oknem.
+- Lista skoków: jump_model.c (GTask, najwyżej co 30 s, zapis tylko przy zmianie). Windows odrzuca
+  całą kategorię, gdy jest w niej pozycja usunięta przez użytkownika od ostatniego zapisu —
+  stąd [taskbar] hidden w gui.ini. APOLLON_TASKBAR=off (gui_test_env) albo --instance-name
+  wyłącza to wszystko, więc build uruchomiony ręcznie bez nich przejmuje listę na swój exe.
+- --action=… (launch_action.c): pierwsza kopia trzyma akcję w `pending` do stanu z demona (album
+  i playlista także do odczytu biblioteki), najwyżej 30 s. Test: mini-window-action.
 - „Dodano N do Polubionych” liczy `added` z odpowiedzi demona (gui_send.c), nie długość listy.
 - gtk_accessible_announce na Windowsie PADA (GTK 4.18: GtkTestATContext nie ma tej funkcji,
   skok pod NULL) na widżecie z ustawioną rolą. W lyrics_view działa tylko dlatego, że

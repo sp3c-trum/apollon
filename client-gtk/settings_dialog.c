@@ -5,6 +5,7 @@
 #include "about.h"
 #include "animations.h"
 #include "gui_settings.h"
+#include "platform/taskbar.h"
 #include "scan_card.h"
 #include "shortcuts.h"
 #include "theme_preview.h"
@@ -31,7 +32,7 @@ struct _ApollonSettingsDialog {
     AdwPreferencesGroup *device_group, *queue_group;
     AdwComboRow *device_row, *prev_row;
     AdwSwitchRow *restore_row;
-    AdwSwitchRow *sleep_button_row, *sleep_quit_row;
+    AdwSwitchRow *sleep_button_row, *sleep_quit_row, *taskbar_row;
     AdwPreferencesGroup *lyrics_group;
     AdwSwitchRow *lyrics_row;
     AdwSwitchRow *save_lrc_row;
@@ -85,6 +86,7 @@ enum {
     SIGNAL_FOLDERS_CHANGED,
     SIGNAL_NOTIFICATIONS_CHANGED,
     SIGNAL_SLEEP_BUTTON_CHANGED,
+    SIGNAL_TASKBAR_CHANGED,
     SIGNAL_NOTIFICATION_SAMPLE,
     N_SIGNALS
 };
@@ -291,6 +293,16 @@ static void on_start_changed(ApollonSettingsDialog *d)
     if (gui_settings_save_start(d->settings_path, adw_combo_row_get_selected(d->start_row) == 1) !=
         0)
         apollon_settings_dialog_toast(d, _("Nie udało się zapisać ustawień"));
+}
+
+static void on_taskbar_changed(ApollonSettingsDialog *d)
+{
+    if (d->updating)
+        return;
+    const gboolean show = adw_switch_row_get_active(d->taskbar_row);
+    if (gui_settings_save_taskbar_progress(d->settings_path, show) != 0)
+        apollon_settings_dialog_toast(d, _("Nie udało się zapisać ustawień"));
+    g_signal_emit(d, signals[SIGNAL_TASKBAR_CHANGED], 0, show);
 }
 
 static void on_sleep_button_changed(ApollonSettingsDialog *d)
@@ -933,6 +945,9 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     signals[SIGNAL_NOTIFICATIONS_CHANGED] =
         g_signal_new("notifications-changed", APOLLON_TYPE_SETTINGS_DIALOG, G_SIGNAL_RUN_LAST, 0,
                      NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
+    signals[SIGNAL_TASKBAR_CHANGED] =
+        g_signal_new("taskbar-changed", APOLLON_TYPE_SETTINGS_DIALOG, G_SIGNAL_RUN_LAST, 0, NULL,
+                     NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
     signals[SIGNAL_SLEEP_BUTTON_CHANGED] =
         g_signal_new("sleep-button-changed", APOLLON_TYPE_SETTINGS_DIALOG, G_SIGNAL_RUN_LAST, 0,
                      NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_BOOLEAN);
@@ -958,6 +973,7 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, prev_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, restore_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, sleep_button_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, taskbar_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, sleep_quit_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, lyrics_group);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, lyrics_row);
@@ -999,6 +1015,7 @@ static void apollon_settings_dialog_init(ApollonSettingsDialog *d)
         {d->device_row, "notify::selected", G_CALLBACK(on_device_changed)},
         {d->prev_row, "notify::selected", G_CALLBACK(on_prev_changed)},
         {d->restore_row, "notify::active", G_CALLBACK(on_restore_changed)},
+        {d->taskbar_row, "notify::active", G_CALLBACK(on_taskbar_changed)},
         {d->sleep_button_row, "notify::active", G_CALLBACK(on_sleep_button_changed)},
         {d->sleep_quit_row, "notify::active", G_CALLBACK(on_sleep_quit_changed)},
         {d->lyrics_row, "notify::active", G_CALLBACK(on_lyrics_changed)},
@@ -1037,6 +1054,8 @@ ApollonSettingsDialog *apollon_settings_dialog_new(const settings_dialog_deps *d
     adw_combo_row_set_selected(d->start_row, s.start_last ? 1 : 0);
     adw_switch_row_set_active(d->notifications_row, !s.notifications_off);
     adw_switch_row_set_active(d->sleep_button_row, !s.sleep_button_off);
+    adw_switch_row_set_active(d->taskbar_row, !s.taskbar_progress_off);
+    gtk_widget_set_visible(GTK_WIDGET(d->taskbar_row), platform_taskbar_supported());
     adw_switch_row_set_active(d->sleep_quit_row, s.sleep_quit);
     d->updating = FALSE;
     gui_settings_clear(&s);

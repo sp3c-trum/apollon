@@ -100,7 +100,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 
 - [ ] 1. Skrypt, który zbiera apollon.exe, apollond.exe i apollonctl.exe razem ze wszystkimi potrzebnymi DLL z MSYS2 (GTK, GLib, FFmpeg) oraz zasobami GTK (ikony, schematy). Pierwszą wersję zrób już po M4.
 - [x] 2. Ikona aplikacji i informacje o wersji w plikach .exe. (Zrobione w M5.1.)
-- [ ] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem. Instalator instaluje Inter (third_party/inter) dla bieżącego użytkownika: plik w %LOCALAPPDATA%\Microsoft\Windows\Fonts i wpis w HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts; deinstalator usuwa oba. Aplikacja sama fontów nie instaluje (docs/M4 cycle.md „Start GUI”).
+- [ ] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem. Instalator instaluje Inter (third_party/inter) dla bieżącego użytkownika: plik w %LOCALAPPDATA%\Microsoft\Windows\Fonts i wpis w HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts; deinstalator usuwa oba. Aplikacja sama fontów nie instaluje (docs/M4 cycle.md „Start GUI”). Skrót w menu Start musi mieć AppUserModelID `io.github.sp3c_trum.Apollon` (Inno Setup: `AppUserModelID` w [Icons]), inaczej przypięta ikona i okno to dwie pozycje na pasku zadań; deinstalator usuwa też listę skoków (`platform_jump_list_delete`).
 - [ ] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3.
 
 ## M11 — Statystyki i podsumowanie roku
@@ -119,7 +119,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 2. Obserwowanie folderów z muzyką: nowe, zmienione i usunięte pliki trafiają do biblioteki bez ręcznego skanu. Do tego rozpoznawanie przeniesionych plików: plik zniknął z jednej ścieżki i pojawił się w innej (w tym samym skanie albo oknie obserwowania) z tym samym rozmiarem i tagami/odciskiem → aktualizacja URI w `likes`, `playlist_items` i `queue_items` i `plays` zamiast niedostępnej pozycji.
 - [x] 3. Strona startowa: „Wróć do”, ostatnio dodane, tydzień, dawno niesłuchane i polubione; ustawienie „Widok startowy”.
 - [x] 4. Wyłącznik czasowy i „Zatrzymaj po bieżącym”: `sleep_set` / `sleep_cancel` w demonie, `apollonctl sleep`, księżyc w „Teraz odtwarzane” (do wyłączenia w ustawieniach), Ctrl+T, ustawienie „Po wyłączniku zamknij apollona”.
-- [ ] 5. Pasek zadań Windows.
+- [x] 5. Pasek zadań Windows: przyciski pod miniaturą, postęp na ikonie (do wyłączenia w ustawieniach), lista skoków z ostatnio odtwarzanymi i zadaniami, `apollon --action=…`. (platform/taskbar, platform/jump_list; DESIGN.md §7.)
 - [ ] 6. Skróty klawiszowe.
 - [ ] 7. Rozpoznawanie i tagowanie plików bez tagów.
 - [ ] 8. Wersja angielska i język wg systemu.

@@ -48,14 +48,16 @@ typedef struct {
     bool queue_panel;
     bool has_position;
     int x, y;
-    char *view;            /* NULL = brak */
-    bool start_last;       /* [view] start; brak = „Start” */
-    char *home_visits;     /* NULL = brak */
-    bool sleep_quit;       /* [sleep] quit; brak = nie */
-    bool sleep_button_off; /* [sleep] button=false; brak = przycisk widoczny */
-    char *albums_sort;     /* NULL = brak */
-    char *artists_sort;    /* NULL = brak */
-    char *tracks_sort;     /* NULL = brak */
+    char *view;                /* NULL = brak */
+    bool start_last;           /* [view] start; brak = „Start” */
+    char *home_visits;         /* NULL = brak */
+    bool sleep_quit;           /* [sleep] quit; brak = nie */
+    bool sleep_button_off;     /* [sleep] button=false; brak = przycisk widoczny */
+    bool taskbar_progress_off; /* [taskbar] progress=false; brak = postęp jest */
+    char *jump_hidden;         /* [taskbar] hidden (jump_logic.h); NULL = brak */
+    char *albums_sort;         /* NULL = brak */
+    char *artists_sort;        /* NULL = brak */
+    char *tracks_sort;         /* NULL = brak */
     bool tracks_descending;
     char *stats_period;     /* NULL = brak */
     int volume_before_mute; /* 0 = brak */
@@ -108,6 +110,10 @@ int gui_settings_save_start(const char *path, bool last);
 int gui_settings_save_sleep_quit(const char *path, bool quit);
 /* Ustawienia: tylko [sleep] button. */
 int gui_settings_save_sleep_button(const char *path, bool show);
+/* Ustawienia: tylko [taskbar] progress. */
+int gui_settings_save_taskbar_progress(const char *path, bool show);
+/* Lista skoków: tylko [taskbar] hidden; NULL = nic nie jest ukryte. */
+int gui_settings_save_jump_hidden(const char *path, const char *hidden);
 
 void gui_settings_clear(gui_settings *s); /* NULL dozwolony */
 

@@ -91,6 +91,12 @@
                 </property>
               </object>
             </child>
+            <child>
+              <object class="AdwSwitchRow" id="taskbar_row">
+                <property name="title" translatable="yes">Pokazuj postęp na pasku zadań</property>
+                <property name="subtitle" translatable="yes">Pasek na ikonie: zielony, gdy muzyka gra, żółty podczas pauzy.</property>
+              </object>
+            </child>
           </object>
         </child>
       </object>

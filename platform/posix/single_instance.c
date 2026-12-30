@@ -6,8 +6,7 @@
 #include <stddef.h>
 
 int platform_single_instance_acquire(const char *name,
-                                     void (*on_request)(void *user,
-                                                        platform_instance_request request),
+                                     void (*on_request)(void *user, const char *request),
                                      void *user, platform_single_instance **out)
 {
     (void)name;
@@ -18,7 +17,7 @@ int platform_single_instance_acquire(const char *name,
     return PLATFORM_ERR_UNSUPPORTED;
 }
 
-int platform_single_instance_signal(const char *name, platform_instance_request request)
+int platform_single_instance_signal(const char *name, const char *request)
 {
     (void)name;
     (void)request;

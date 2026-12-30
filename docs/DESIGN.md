@@ -602,6 +602,19 @@ powiadomienie zastępuje poprzednie (jeden wpis w centrum powiadomień), wygasa 
 długości utworu + 1 min. Kliknięcie przywraca ostatnio używane okno (mini albo główne).
 Wyłączenie: `[notifications] enabled=false` w gui.ini (Ustawienia → Powiadomienia).
 
+### Pasek zadań Windows (bez makiety, M12.5)
+Wygląd rysuje system, my dajemy treść. Oba okna (główne i mini) mają to samo.
+
+- **Pod miniaturą okna** trzy przyciski: Poprzedni, Odtwórz albo Wstrzymaj, Następny.
+  Nieaktywne bez połączenia z apollond i gdy nic nie jest wczytane.
+- **Postęp na ikonie:** zielony, gdy muzyka gra, żółty podczas pauzy. Bez postępu, gdy nic
+  nie gra albo długość utworu jest nieznana. Do wyłączenia w Ustawienia → Wygląd.
+- **Lista skoków** (prawy klik na ikonie): „Ostatnio odtwarzane”, do 8 albumów i playlist
+  w kolejności „Wróć do” (§7 „Start”), bez Polubionych; klik otwiera stronę i gra od
+  początku. Niżej zadania: Odtwórz/Wstrzymaj, Następny, Poprzedni, Miniodtwarzacz. Trzy
+  pierwsze nie wyciągają okna na wierzch; gdy apollon nie działa, uruchamiają go.
+  Pozycja usunięta z listy wraca dopiero po ponownym użyciu albumu albo playlisty.
+
 ### Ustawienia (bez makiety, M7.6)
 `AdwPreferencesDialog` nad głównym oknem (Ctrl+, albo przycisk na dole panelu bocznego),
 sześć stron w przełączniku. Każda zmiana działa od razu, bez „Zapisz”. Kolory biorą się
@@ -614,7 +627,8 @@ nagłówki grup 16/700.
   2 px w akcencie. Motyw z błędem ma pod nazwą „Błąd w linii N” i nie daje się wybrać
   (toast, zostaje poprzedni). Pod siatką „Otwórz folder motywów”. Dalej „Kolory z okładki”
   i animacje: jak w systemie („Efekty animacji” Windowsa), ograniczone, pełne. Na końcu
-  „Widok startowy”: Start albo ostatnio otwarty.
+  „Widok startowy”: Start albo ostatnio otwarty, i „Pokazuj postęp na pasku zadań”
+  (domyślnie włączone; tylko Windows).
 - **Biblioteka:** foldery (ścieżka, liczba utworów, ostatni skan), Dodaj, Usuń
   z potwierdzeniem, „Skanuj teraz” i ta sama karta skanu co w pustej bibliotece.
   Niżej „Odświeżanie biblioteki”: od razu po zmianie plików (domyślnie), co pewien czas
@@ -659,6 +673,10 @@ z tekstem): `media-playback-start/pause-symbolic`, `media-skip-backward/forward-
 `folder-music-symbolic`, `view-more-symbolic`, `go-previous-symbolic`. Ikony, których tam
 nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu (np. para
 `apollon-heart-outline/filled-symbolic`). Żadnych emoji.
+
+Wyjątek: ikony przycisków pod miniaturą na pasku zadań (M12.5) rysuje system na swoim tle,
+nie na naszym motywie. Te same symboliczne SVG są tam białe albo czarne, według trybu
+paska zadań Windows, i zmieniają się razem z nim.
 
 ## 10. Ruch
 

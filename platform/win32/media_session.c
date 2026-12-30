@@ -9,7 +9,7 @@
  * „skrzynkę” (ostatni stan + flagi zmian) i budzą go komunikatem WM_APP.
  *
  * Nazwę i ikonę w nakładce Windows bierze z zasobów exe (VERSIONINFO
- * FileDescription, ICON) — proces nie ustawia AppUserModelID.
+ * FileDescription, ICON) — demon nie ustawia AppUserModelID.
  *
  * Przyciski (także klawisze multimedialne) przychodzą z puli wątków WinRT
  * do delegatów (obiekty COM w C niżej). Delegat trzyma referencję do

@@ -602,6 +602,22 @@ test_sleep_logic = executable(
 )
 test('sleep-logic', test_sleep_logic, depends: po_targets[0])
 
+# Pasek zadań (M12.5) bez Windows: przyciski, postęp i --action.
+test_taskbar_logic = executable(
+  'test_taskbar_logic',
+  'test_taskbar_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('taskbar-logic', test_taskbar_logic, depends: po_targets[0])
+
+# Lista skoków: ostatnie albumy i playlisty z bazy, usunięte pozycje, odstępy.
+test_jump_list = executable(
+  'test_jump_list',
+  'test_jump_list.c',
+  dependencies: [apollond_core_dep, apollon_gui_text_dep, sqlite_dep],
+)
+test('jump-list', test_jump_list, depends: po_targets[0])
+
 # „Start” (M12.3) bez okna: sekcje z bazy przy podanym dniu (granice 90 dni
 # i 10 odsłuchań), powitanie, pamięć playlist i kolejność „Wróć do”.
 test_home_query = executable(
@@ -634,10 +650,12 @@ test_gtk_css = executable(
 )
 
 # APOLLON_NOTIFICATIONS=off: testy GUI nie pokazują toastów i nie rejestrują
-# AppUserModelID w HKCU (client-gtk/app.c, platform/notify.h).
+# AppUserModelID w HKCU (client-gtk/app.c, platform/notify.h). APOLLON_TASKBAR=off:
+# bez przycisków, postępu i listy skoków na prawdziwym pasku zadań.
 gui_test_env = {
   'ASAN_OPTIONS': 'halt_on_error=1:abort_on_error=1:malloc_context_size=0',
   'APOLLON_NOTIFICATIONS': 'off',
+  'APOLLON_TASKBAR': 'off',
 }
 test('gtk-css', test_gtk_css, env: gui_test_env, timeout: 120)
 
@@ -980,6 +998,14 @@ if have_flac_files
   mini_sleep_env.set('APOLLON_TEST_AUDIO', sine_long_flac.full_path())
   mini_sleep_env.set('APOLLON_TEST_TAGGED', lrclib_flac.full_path())
   mini_sleep_env.set('APOLLON_TEST_SLEEP', '1')
+  # Akcje listy skoków (M12.5): przy starcie i od drugiej kopii, na prawdziwym demonie.
+  mini_action_env = environment(gui_test_env)
+  mini_action_env.set('APOLLON_TEST_APOLLOND', apollond.full_path())
+  mini_action_env.set('APOLLON_TEST_AUDIO', sine_long_flac.full_path())
+  mini_action_env.set('APOLLON_TEST_TAGGED', lrclib_flac.full_path())
+  mini_action_env.set('APOLLON_TEST_ACTION', '1')
+  test('mini-window-action', test_mini_window, env: mini_action_env, timeout: 60,
+    is_parallel: false, depends: [po_targets[0], apollond, sine_long_flac, lrclib_flac])
   test('mini-window-sleep', test_mini_window, env: mini_sleep_env, timeout: 60, is_parallel: false,
     depends: [po_targets[0], apollond, sine_long_flac, lrclib_flac])
 else

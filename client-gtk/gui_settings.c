@@ -12,6 +12,7 @@
 #define GROUP_VIEW "view"
 #define GROUP_HOME "home"
 #define GROUP_SLEEP "sleep"
+#define GROUP_TASKBAR "taskbar"
 #define GROUP_ALBUMS "albums"
 #define GROUP_ARTISTS "artists"
 #define GROUP_TRACKS "tracks"
@@ -92,6 +93,10 @@ void gui_settings_load(const char *path, gui_settings *out)
         char *button = get_name(kf, GROUP_SLEEP, "button");
         out->sleep_button_off = g_strcmp0(button, "false") == 0;
         g_free(button);
+        char *progress = get_name(kf, GROUP_TASKBAR, "progress");
+        out->taskbar_progress_off = g_strcmp0(progress, "false") == 0;
+        g_free(progress);
+        out->jump_hidden = get_name(kf, GROUP_TASKBAR, "hidden");
         out->albums_sort = get_name(kf, GROUP_ALBUMS, "sort");
         out->artists_sort = get_name(kf, GROUP_ARTISTS, "sort");
         out->tracks_sort = get_name(kf, GROUP_TRACKS, "sort");
@@ -164,6 +169,10 @@ int gui_settings_save(const char *path, const gui_settings *s)
         g_key_file_set_boolean(kf, GROUP_SLEEP, "quit", TRUE);
     if (s->sleep_button_off)
         g_key_file_set_boolean(kf, GROUP_SLEEP, "button", FALSE);
+    if (s->taskbar_progress_off)
+        g_key_file_set_boolean(kf, GROUP_TASKBAR, "progress", FALSE);
+    if (s->jump_hidden != NULL)
+        g_key_file_set_string(kf, GROUP_TASKBAR, "hidden", s->jump_hidden);
     if (s->home_visits != NULL)
         g_key_file_set_string(kf, GROUP_HOME, "playlists", s->home_visits);
     if (s->albums_sort != NULL)
@@ -241,6 +250,8 @@ int gui_settings_save_main(const char *path, const gui_settings *s)
     merged.start_last = old.start_last; /* jw. */
     merged.sleep_quit = old.sleep_quit; /* jw. */
     merged.sleep_button_off = old.sleep_button_off;
+    merged.taskbar_progress_off = old.taskbar_progress_off;
+    merged.jump_hidden = old.jump_hidden; /* napis należy do `old` */
     const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&old);
     return rc;
@@ -316,12 +327,34 @@ int gui_settings_save_sleep_button(const char *path, bool show)
     return rc;
 }
 
+int gui_settings_save_taskbar_progress(const char *path, bool show)
+{
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    merged.taskbar_progress_off = !show;
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
+    return rc;
+}
+
+int gui_settings_save_jump_hidden(const char *path, const char *hidden)
+{
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    g_free(merged.jump_hidden);
+    merged.jump_hidden = g_strdup(hidden);
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
+    return rc;
+}
+
 void gui_settings_clear(gui_settings *s)
 {
     if (s == NULL)
         return;
     g_free(s->view);
     g_free(s->home_visits);
+    g_free(s->jump_hidden);
     g_free(s->albums_sort);
     g_free(s->artists_sort);
     g_free(s->tracks_sort);

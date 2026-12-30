@@ -275,6 +275,48 @@ int home_query_run(home_query *q, const home_options *options, home_report **out
     return HOME_QUERY_OK;
 }
 
+int home_query_recent(home_query *q, size_t limit, home_album **out, size_t *count)
+{
+    if (q == NULL || out == NULL || count == NULL)
+        return HOME_QUERY_ERR_INVAL;
+    *out = NULL;
+    *count = 0;
+    const home_options o = {.recent = limit};
+    home_report r = {0};
+    const int rc = read_albums(q->conn, &o, &r);
+    if (rc != DB_READ_OK)
+        return rc;
+    g_free(r.forgotten);
+    *out = r.recent;
+    *count = r.recent_count;
+    return HOME_QUERY_OK;
+}
+
+int home_query_name(home_query *q, bool playlist, int64_t id, char **title, char **artist)
+{
+    if (q == NULL || title == NULL || artist == NULL)
+        return HOME_QUERY_ERR_INVAL;
+    *title = *artist = NULL;
+    sqlite3_stmt *st = NULL;
+    int rc = sqlite3_prepare_v2(
+        q->conn,
+        playlist ? "SELECT name, NULL FROM playlists WHERE id = ?1"
+                 : "SELECT b.title, a.name FROM albums b LEFT JOIN artists a ON a.id = b.artist_id"
+                   " WHERE b.id = ?1",
+        -1, &st, NULL);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_bind_int64(st, 1, id);
+    if (rc == SQLITE_OK)
+        rc = sqlite3_step(st);
+    if (rc == SQLITE_ROW) {
+        *title = g_strdup((const char *)sqlite3_column_text(st, 0));
+        *artist = g_strdup((const char *)sqlite3_column_text(st, 1));
+        rc = SQLITE_DONE;
+    }
+    sqlite3_finalize(st);
+    return rc == SQLITE_DONE ? HOME_QUERY_OK : db_read_map(rc);
+}
+
 void home_report_free(home_report *r)
 {
     if (r == NULL)

@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: apollon\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 09:52+0100\n"
+"POT-Creation-Date: 2026-12-30 10:09+0100\n"
 "Language: pl\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -48,7 +48,7 @@ msgstr "Bez tytułu"
 
 #: client-gtk/album_view.c:109 client-gtk/artist_card.c:68
 #: client-gtk/artist_card.c:109 client-gtk/artist_page.c:37
-#: client-gtk/stats_view.c:796 client-gtk/ui_text.c:299 client-gtk/window.c:554
+#: client-gtk/stats_view.c:796 client-gtk/ui_text.c:299 client-gtk/window.c:555
 msgid "Nieznany wykonawca"
 msgstr "Nieznany wykonawca"
 
@@ -57,79 +57,95 @@ msgstr "Nieznany wykonawca"
 msgid "Wróć: %s"
 msgstr "Wróć: %s"
 
-#: client-gtk/app.c:171
+#: client-gtk/app.c:186
 msgid "Nazwa kanału IPC demona"
 msgstr "Nazwa kanału IPC demona"
 
-#: client-gtk/app.c:171 client-gtk/app.c:174
+#: client-gtk/app.c:186 client-gtk/app.c:189
 msgid "NAZWA"
 msgstr "NAZWA"
 
-#: client-gtk/app.c:172
+#: client-gtk/app.c:187
 msgid "Ścieżka programu apollond"
 msgstr "Ścieżka programu apollond"
 
-#: client-gtk/app.c:172
+#: client-gtk/app.c:187
 msgid "ŚCIEŻKA"
 msgstr "ŚCIEŻKA"
 
-#: client-gtk/app.c:173
+#: client-gtk/app.c:188
 msgid "Nazwa kanału jednej kopii okna"
 msgstr "Nazwa kanału jednej kopii okna"
 
-#: client-gtk/app.c:175
+#: client-gtk/app.c:191
+msgid "Polecenie: play-pause, next, prev, mini, album:<id>, playlist:<id>"
+msgstr "Polecenie: play-pause, next, prev, mini, album:<id>, playlist:<id>"
+
+#: client-gtk/app.c:191
+msgid "POLECENIE"
+msgstr "POLECENIE"
+
+#: client-gtk/app.c:192
 msgid "Pokaż miniodtwarzacz zamiast głównego okna"
 msgstr "Pokaż miniodtwarzacz zamiast głównego okna"
 
-#: client-gtk/app.c:176
+#: client-gtk/app.c:193
 msgid "Motyw (id: nazwa pliku bez .css)"
 msgstr "Motyw (id: nazwa pliku bez .css)"
 
-#: client-gtk/app.c:176
+#: client-gtk/app.c:193
 msgid "ID"
 msgstr "ID"
 
-#: client-gtk/app.c:244
+#: client-gtk/app.c:261
 msgid "Aktualizuję bibliotekę…"
 msgstr "Aktualizuję bibliotekę…"
 
-#: client-gtk/app.c:343 client-gtk/app.c:393 client-gtk/app.c:960
+#: client-gtk/app.c:382 client-gtk/app.c:432 client-gtk/app.c:1000
 #: client-gtk/likes_model.c:187 client-gtk/lyrics_view.c:457
-#: client-gtk/mini_window.c:162 client-gtk/settings_dialog.c:534
+#: client-gtk/mini_window.c:162 client-gtk/settings_dialog.c:546
 #: client-gtk/track_actions.c:125
 msgid "Brak połączenia z apollond"
 msgstr "Brak połączenia z apollond"
 
-#: client-gtk/app.c:345
+#: client-gtk/app.c:384
 msgid "apollond odrzucił polecenie"
 msgstr "apollond odrzucił polecenie"
 
-#: client-gtk/app.c:433
+#: client-gtk/app.c:472
 msgid "Nie da się odczytać biblioteki"
 msgstr "Nie da się odczytać biblioteki"
 
-#: client-gtk/app.c:941
+#: client-gtk/app.c:981
 msgid "Zapisano plik .lrc obok utworu."
 msgstr "Zapisano plik .lrc obok utworu."
 
-#: client-gtk/app.c:1219 client-gtk/shortcuts.c:49
-#: client-gtk/data/settings_dialog.ui:265 client-gtk/data/sleep_popover.ui:14
+#: client-gtk/app.c:1260 client-gtk/shortcuts.c:49
+#: client-gtk/data/settings_dialog.ui:271 client-gtk/data/sleep_popover.ui:14
 msgid "Wyłącznik czasowy"
 msgstr "Wyłącznik czasowy"
 
-#: client-gtk/app.c:1220
+#: client-gtk/app.c:1261
 msgid "Wyłącznik zatrzymał muzykę"
 msgstr "Wyłącznik zatrzymał muzykę"
 
-#: client-gtk/app.c:1327
+#: client-gtk/app.c:1372
 msgid "Urządzenie wyjściowe zniknęło. Gram na domyślnym systemu."
 msgstr "Urządzenie wyjściowe zniknęło. Gram na domyślnym systemu."
 
-#: client-gtk/app.c:1634
+#: client-gtk/app.c:1438
+msgid "Tego albumu nie ma już w bibliotece"
+msgstr "Tego albumu nie ma już w bibliotece"
+
+#: client-gtk/app.c:1447
+msgid "Tej playlisty już nie ma"
+msgstr "Tej playlisty już nie ma"
+
+#: client-gtk/app.c:1846
 msgid "Tytuł utworu"
 msgstr "Tytuł utworu"
 
-#: client-gtk/app.c:1634
+#: client-gtk/app.c:1846
 msgid "Wykonawca · Album"
 msgstr "Wykonawca · Album"
 
@@ -340,7 +356,7 @@ msgstr "Wstrzymaj (spacja)"
 msgid "Odtwórz (spacja)"
 msgstr "Odtwórz (spacja)"
 
-#: client-gtk/playback_controls.c:85
+#: client-gtk/playback_controls.c:85 client-gtk/taskbar_logic.c:22
 msgid "Wstrzymaj"
 msgstr "Wstrzymaj"
 
@@ -349,7 +365,7 @@ msgstr "Wstrzymaj"
 #: client-gtk/track_thumb.c:192 client-gtk/data/album_view.ui:178
 #: client-gtk/data/mini_window.ui:156 client-gtk/data/now_view.ui:323
 #: client-gtk/data/player_bar.ui:175 client-gtk/data/playlist_view.ui:213
-#: client-gtk/data/search_view.ui:123
+#: client-gtk/data/search_view.ui:123 client-gtk/taskbar_logic.c:16
 msgid "Odtwórz"
 msgstr "Odtwórz"
 
@@ -455,11 +471,11 @@ msgid "Playlista zniknie razem z kolejnością utworów. Pliki muzyki zostają."
 msgstr "Playlista zniknie razem z kolejnością utworów. Pliki muzyki zostają."
 
 #: client-gtk/playlist_view.c:929 client-gtk/playlist_view.c:1153
-#: client-gtk/settings_dialog.c:385
+#: client-gtk/settings_dialog.c:397
 msgid "Anuluj"
 msgstr "Anuluj"
 
-#: client-gtk/playlist_view.c:930 client-gtk/settings_dialog.c:386
+#: client-gtk/playlist_view.c:930 client-gtk/settings_dialog.c:398
 msgid "Usuń"
 msgstr "Usuń"
 
@@ -481,7 +497,7 @@ msgid "Wybierz okładkę playlisty"
 msgstr "Wybierz okładkę playlisty"
 
 #. Translators: filtr w oknie wyboru pliku.
-#: client-gtk/playlist_view.c:1091 client-gtk/window.c:1224
+#: client-gtk/playlist_view.c:1091 client-gtk/window.c:1226
 msgid "Playlisty M3U (*.m3u8, *.m3u)"
 msgstr "Playlisty M3U (*.m3u8, *.m3u)"
 
@@ -558,32 +574,32 @@ msgstr ""
 "Sprawdź pisownię albo wpisz mniej słów — polskie znaki nie są potrzebne."
 
 #
-#: client-gtk/settings_dialog.c:162 client-gtk/settings_dialog.c:293
-#: client-gtk/settings_dialog.c:302 client-gtk/settings_dialog.c:312
-#: client-gtk/settings_dialog.c:841
+#: client-gtk/settings_dialog.c:164 client-gtk/settings_dialog.c:295
+#: client-gtk/settings_dialog.c:304 client-gtk/settings_dialog.c:314
+#: client-gtk/settings_dialog.c:324 client-gtk/settings_dialog.c:853
 msgid "Nie udało się zapisać ustawień"
 msgstr "Nie udało się zapisać ustawień"
 
-#: client-gtk/settings_dialog.c:185
+#: client-gtk/settings_dialog.c:187
 #, c-format
 msgid "Błąd w linii %d"
 msgstr "Błąd w linii %d"
 
-#: client-gtk/settings_dialog.c:187
+#: client-gtk/settings_dialog.c:189
 msgid "Nie można odczytać pliku"
 msgstr "Nie można odczytać pliku"
 
-#: client-gtk/settings_dialog.c:189
+#: client-gtk/settings_dialog.c:191
 msgid "Słabo czytelny tekst"
 msgstr "Słabo czytelny tekst"
 
 #. Translators: %s to ścieżka folderu.
-#: client-gtk/settings_dialog.c:380
+#: client-gtk/settings_dialog.c:392
 #, c-format
 msgid "Usunąć „%s” z biblioteki?"
 msgstr "Usunąć „%s” z biblioteki?"
 
-#: client-gtk/settings_dialog.c:382
+#: client-gtk/settings_dialog.c:394
 msgid ""
 "Utwory znikną z biblioteki, ale zostaną na playlistach jako niedostępne. "
 "Pliki na dysku zostają."
@@ -594,25 +610,25 @@ msgstr ""
 #
 #
 #
-#: client-gtk/settings_dialog.c:407
+#: client-gtk/settings_dialog.c:419
 msgid "Usuń folder z biblioteki"
 msgstr "Usuń folder z biblioteki"
 
 #. Translators: %s to ścieżka folderu.
-#: client-gtk/settings_dialog.c:409
+#: client-gtk/settings_dialog.c:421
 #, c-format
 msgid "Usuń folder %s z biblioteki"
 msgstr "Usuń folder %s z biblioteki"
 
-#: client-gtk/settings_dialog.c:457
+#: client-gtk/settings_dialog.c:469
 msgid "Biblioteka nie ma jeszcze żadnego folderu."
 msgstr "Biblioteka nie ma jeszcze żadnego folderu."
 
-#: client-gtk/settings_dialog.c:603
+#: client-gtk/settings_dialog.c:615
 msgid "Domyślne systemu"
 msgstr "Domyślne systemu"
 
-#: client-gtk/settings_dialog.c:612
+#: client-gtk/settings_dialog.c:624
 msgid "Urządzenie odłączone"
 msgstr "Urządzenie odłączone"
 
@@ -689,7 +705,7 @@ msgstr "Przesuń zaznaczone w górę"
 msgid "Przesuń zaznaczone w dół"
 msgstr "Przesuń zaznaczone w dół"
 
-#: client-gtk/shortcuts.c:143 client-gtk/data/settings_dialog.ui:173
+#: client-gtk/shortcuts.c:143 client-gtk/data/settings_dialog.ui:179
 msgid "Odtwarzanie"
 msgstr "Odtwarzanie"
 
@@ -1232,7 +1248,7 @@ msgstr "Posłuchaj czegoś — statystyki uzupełniają się same."
 msgid "Kiedy słuchasz"
 msgstr "Kiedy słuchasz"
 
-#: client-gtk/theme_manager.c:31 client-gtk/data/settings_dialog.ui:199
+#: client-gtk/theme_manager.c:31 client-gtk/data/settings_dialog.ui:205
 msgid "Automatyczny"
 msgstr "Automatyczny"
 
@@ -1251,7 +1267,7 @@ msgstr "Czarny OLED"
 #
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
 #: client-gtk/track_actions.c:48 client-gtk/ui_text.c:761
-#: client-gtk/window.c:807
+#: client-gtk/window.c:809
 msgid "Playlista"
 msgstr "Playlista"
 
@@ -1334,8 +1350,8 @@ msgstr "Wykonawca"
 
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
 #: client-gtk/tracks_view.c:646 client-gtk/ui_text.c:742
-#: client-gtk/window.c:525 client-gtk/data/playlist_view.ui:306
-#: client-gtk/data/settings_dialog.ui:198
+#: client-gtk/window.c:526 client-gtk/data/playlist_view.ui:306
+#: client-gtk/data/settings_dialog.ui:204
 msgid "Album"
 msgstr "Album"
 
@@ -1767,7 +1783,7 @@ msgstr "Brak wyników dla „%s”"
 
 #
 #. Translators: rodzaj najlepszego wyniku wyszukiwania.
-#: client-gtk/ui_text.c:748 client-gtk/data/settings_dialog.ui:197
+#: client-gtk/ui_text.c:748 client-gtk/data/settings_dialog.ui:203
 msgid "Utwór"
 msgstr "Utwór"
 
@@ -1783,46 +1799,46 @@ msgstr "Nie można wczytać motywu %s"
 
 #
 #. Translators: tytuł okna wyboru plików M3U.
-#: client-gtk/window.c:1222
+#: client-gtk/window.c:1224
 msgid "Importuj playlistę"
 msgstr "Importuj playlistę"
 
-#: client-gtk/window.c:1256
+#: client-gtk/window.c:1258
 msgid "Ten folder nie leży na dysku tego komputera."
 msgstr "Ten folder nie leży na dysku tego komputera."
 
-#: client-gtk/window.c:1272
+#: client-gtk/window.c:1274
 msgid "Wybierz folder z muzyką"
 msgstr "Wybierz folder z muzyką"
 
-#: client-gtk/window.c:1273
+#: client-gtk/window.c:1275
 msgid "Dodaj folder"
 msgstr "Dodaj folder"
 
-#: client-gtk/window.c:1316
+#: client-gtk/window.c:1318
 msgid "Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8."
 msgstr "Przeciągnij folder z muzyką albo plik playlisty .m3u lub .m3u8."
 
-#: client-gtk/window.c:1427
+#: client-gtk/window.c:1429
 msgid "Cofnij"
 msgstr "Cofnij"
 
-#: client-gtk/window.c:1480
+#: client-gtk/window.c:1482
 msgid "Kolejka zmieniła się — spróbuj jeszcze raz"
 msgstr "Kolejka zmieniła się — spróbuj jeszcze raz"
 
-#: client-gtk/window.c:2141 client-gtk/data/window.ui:358
+#: client-gtk/window.c:2146 client-gtk/data/window.ui:358
 msgid "Łączę z apollond…"
 msgstr "Łączę z apollond…"
 
 #. Translators: %s to przyczyna, np. „apollond nie działa”.
-#: client-gtk/window.c:2151
+#: client-gtk/window.c:2156
 #, c-format
 msgid "Brak połączenia z apollond (%s) — ponawiam"
 msgstr "Brak połączenia z apollond (%s) — ponawiam"
 
 #. Translators: %s to przyczyna, %d — liczba sekund do następnej próby.
-#: client-gtk/window.c:2154
+#: client-gtk/window.c:2159
 #, c-format
 msgid "Brak połączenia z apollond (%s) — ponawiam za %d s"
 msgstr "Brak połączenia z apollond (%s) — ponawiam za %d s"
@@ -1981,7 +1997,8 @@ msgid "Poprzedni (Ctrl+←)"
 msgstr "Poprzedni (Ctrl+←)"
 
 #: client-gtk/data/mini_window.ui:143 client-gtk/data/now_view.ui:310
-#: client-gtk/data/player_bar.ui:162
+#: client-gtk/data/player_bar.ui:162 client-gtk/jump_model.c:148
+#: client-gtk/taskbar_logic.c:15
 msgid "Poprzedni"
 msgstr "Poprzedni"
 
@@ -1991,7 +2008,8 @@ msgid "Następny (Ctrl+→)"
 msgstr "Następny (Ctrl+→)"
 
 #: client-gtk/data/mini_window.ui:170 client-gtk/data/now_view.ui:337
-#: client-gtk/data/player_bar.ui:188
+#: client-gtk/data/player_bar.ui:188 client-gtk/jump_model.c:147
+#: client-gtk/taskbar_logic.c:17
 msgid "Następny"
 msgstr "Następny"
 
@@ -2021,7 +2039,7 @@ msgid "Zwiń"
 msgstr "Zwiń"
 
 #: client-gtk/data/now_view.ui:64 client-gtk/data/player_bar.ui:332
-#: client-gtk/data/settings_dialog.ui:239 client-gtk/data/window.ui:417
+#: client-gtk/data/settings_dialog.ui:245 client-gtk/data/window.ui:417
 msgid "Kolejka"
 msgstr "Kolejka"
 
@@ -2049,7 +2067,7 @@ msgstr "Brak połączenia z apollond — sterowanie niedostępne"
 msgid "Miniodtwarzacz (Ctrl+M)"
 msgstr "Miniodtwarzacz (Ctrl+M)"
 
-#: client-gtk/data/player_bar.ui:303
+#: client-gtk/data/player_bar.ui:303 client-gtk/jump_model.c:149
 msgid "Miniodtwarzacz"
 msgstr "Miniodtwarzacz"
 
@@ -2244,80 +2262,88 @@ msgstr "Start"
 msgid "Ostatnio otwarty"
 msgstr "Ostatnio otwarty"
 
+#: client-gtk/data/settings_dialog.ui:96
+msgid "Pokazuj postęp na pasku zadań"
+msgstr "Pokazuj postęp na pasku zadań"
+
+#: client-gtk/data/settings_dialog.ui:97
+msgid "Pasek na ikonie: zielony, gdy muzyka gra, żółty podczas pauzy."
+msgstr "Pasek na ikonie: zielony, gdy muzyka gra, żółty podczas pauzy."
+
 #
-#: client-gtk/data/settings_dialog.ui:101
+#: client-gtk/data/settings_dialog.ui:107
 msgid "Biblioteka"
 msgstr "Biblioteka"
 
-#: client-gtk/data/settings_dialog.ui:105
+#: client-gtk/data/settings_dialog.ui:111
 msgid "Foldery z muzyką"
 msgstr "Foldery z muzyką"
 
-#: client-gtk/data/settings_dialog.ui:108
+#: client-gtk/data/settings_dialog.ui:114
 msgid "Dodaj folder…"
 msgstr "Dodaj folder…"
 
-#: client-gtk/data/settings_dialog.ui:118
+#: client-gtk/data/settings_dialog.ui:124
 msgid "Szukaj zmian w folderach"
 msgstr "Szukaj zmian w folderach"
 
-#: client-gtk/data/settings_dialog.ui:119
+#: client-gtk/data/settings_dialog.ui:125
 msgid "Dodaje nowe pliki i usuwa z biblioteki te, których już nie ma."
 msgstr "Dodaje nowe pliki i usuwa z biblioteki te, których już nie ma."
 
-#: client-gtk/data/settings_dialog.ui:122
+#: client-gtk/data/settings_dialog.ui:128
 msgid "Skanuj teraz"
 msgstr "Skanuj teraz"
 
-#: client-gtk/data/settings_dialog.ui:138
+#: client-gtk/data/settings_dialog.ui:144
 msgid "Odświeżanie biblioteki"
 msgstr "Odświeżanie biblioteki"
 
-#: client-gtk/data/settings_dialog.ui:139
+#: client-gtk/data/settings_dialog.ui:145
 msgid "Na dyskach sieciowych i USB system może nie zgłaszać zmian od razu."
 msgstr "Na dyskach sieciowych i USB system może nie zgłaszać zmian od razu."
 
-#: client-gtk/data/settings_dialog.ui:143
+#: client-gtk/data/settings_dialog.ui:149
 msgid "Od razu po zmianie plików"
 msgstr "Od razu po zmianie plików"
 
-#: client-gtk/data/settings_dialog.ui:144
+#: client-gtk/data/settings_dialog.ui:150
 msgid "Co pewien czas"
 msgstr "Co pewien czas"
 
-#: client-gtk/data/settings_dialog.ui:145
+#: client-gtk/data/settings_dialog.ui:151
 msgid "Tylko ręcznie"
 msgstr "Tylko ręcznie"
 
-#: client-gtk/data/settings_dialog.ui:153
+#: client-gtk/data/settings_dialog.ui:159
 msgid "Odstęp (minuty)"
 msgstr "Odstęp (minuty)"
 
-#: client-gtk/data/settings_dialog.ui:154
+#: client-gtk/data/settings_dialog.ui:160
 msgid "Od 15 minut do doby."
 msgstr "Od 15 minut do doby."
 
-#: client-gtk/data/settings_dialog.ui:177
+#: client-gtk/data/settings_dialog.ui:183
 msgid "Dźwięk"
 msgstr "Dźwięk"
 
-#: client-gtk/data/settings_dialog.ui:180
+#: client-gtk/data/settings_dialog.ui:186
 msgid "Urządzenie wyjściowe"
 msgstr "Urządzenie wyjściowe"
 
-#: client-gtk/data/settings_dialog.ui:187
+#: client-gtk/data/settings_dialog.ui:193
 msgid "Wyrównywanie głośności"
 msgstr "Wyrównywanie głośności"
 
-#: client-gtk/data/settings_dialog.ui:188
+#: client-gtk/data/settings_dialog.ui:194
 msgid "Na podstawie tagów ReplayGain w plikach."
 msgstr "Na podstawie tagów ReplayGain w plikach."
 
-#: client-gtk/data/settings_dialog.ui:191
+#: client-gtk/data/settings_dialog.ui:197
 msgid "Tryb"
 msgstr "Tryb"
 
-#: client-gtk/data/settings_dialog.ui:192
+#: client-gtk/data/settings_dialog.ui:198
 msgid ""
 "Automatyczny wyrównuje całe albumy, gdy grają w całości, a w mieszanej "
 "kolejce pojedyncze utwory."
@@ -2325,15 +2351,15 @@ msgstr ""
 "Automatyczny wyrównuje całe albumy, gdy grają w całości, a w mieszanej "
 "kolejce pojedyncze utwory."
 
-#: client-gtk/data/settings_dialog.ui:196
+#: client-gtk/data/settings_dialog.ui:202
 msgid "Wyłączone"
 msgstr "Wyłączone"
 
-#: client-gtk/data/settings_dialog.ui:207
+#: client-gtk/data/settings_dialog.ui:213
 msgid "Przedwzmocnienie (dB)"
 msgstr "Przedwzmocnienie (dB)"
 
-#: client-gtk/data/settings_dialog.ui:208
+#: client-gtk/data/settings_dialog.ui:214
 msgid ""
 "Dodawane do wartości z tagów. Głośność nigdy nie rośnie ponad próg "
 "przesterowania."
@@ -2341,68 +2367,68 @@ msgstr ""
 "Dodawane do wartości z tagów. Głośność nigdy nie rośnie ponad próg "
 "przesterowania."
 
-#: client-gtk/data/settings_dialog.ui:222
+#: client-gtk/data/settings_dialog.ui:228
 msgid "Pliki bez tagów (dB)"
 msgstr "Pliki bez tagów (dB)"
 
-#: client-gtk/data/settings_dialog.ui:223
+#: client-gtk/data/settings_dialog.ui:229
 msgid "Bez znanego poziomu szczytowego utwór można tylko ściszyć."
 msgstr "Bez znanego poziomu szczytowego utwór można tylko ściszyć."
 
-#: client-gtk/data/settings_dialog.ui:242
+#: client-gtk/data/settings_dialog.ui:248
 msgid "Przycisk „Poprzedni” zaczyna utwór od początku"
 msgstr "Przycisk „Poprzedni” zaczyna utwór od początku"
 
-#: client-gtk/data/settings_dialog.ui:243
+#: client-gtk/data/settings_dialog.ui:249
 msgid "Przed tym czasem przechodzi do poprzedniego utworu."
 msgstr "Przed tym czasem przechodzi do poprzedniego utworu."
 
-#: client-gtk/data/settings_dialog.ui:247
+#: client-gtk/data/settings_dialog.ui:253
 msgid "Nigdy"
 msgstr "Nigdy"
 
-#: client-gtk/data/settings_dialog.ui:248
+#: client-gtk/data/settings_dialog.ui:254
 msgid "Po 3 sekundach"
 msgstr "Po 3 sekundach"
 
-#: client-gtk/data/settings_dialog.ui:249
+#: client-gtk/data/settings_dialog.ui:255
 msgid "Po 5 sekundach"
 msgstr "Po 5 sekundach"
 
 #
-#: client-gtk/data/settings_dialog.ui:257
+#: client-gtk/data/settings_dialog.ui:263
 msgid "Pamiętaj kolejkę"
 msgstr "Pamiętaj kolejkę"
 
-#: client-gtk/data/settings_dialog.ui:258
+#: client-gtk/data/settings_dialog.ui:264
 msgid "Po ponownym uruchomieniu wraca ta sama kolejka i miejsce w utworze."
 msgstr "Po ponownym uruchomieniu wraca ta sama kolejka i miejsce w utworze."
 
-#: client-gtk/data/settings_dialog.ui:268
+#: client-gtk/data/settings_dialog.ui:274
 msgid "Przycisk w „Teraz odtwarzane”"
 msgstr "Przycisk w „Teraz odtwarzane”"
 
-#: client-gtk/data/settings_dialog.ui:269
+#: client-gtk/data/settings_dialog.ui:275
 msgid "Bez niego wyłącznik otwiera Ctrl+T."
 msgstr "Bez niego wyłącznik otwiera Ctrl+T."
 
-#: client-gtk/data/settings_dialog.ui:274
+#: client-gtk/data/settings_dialog.ui:280
 msgid "Po wyłączniku zamknij apollona"
 msgstr "Po wyłączniku zamknij apollona"
 
-#: client-gtk/data/settings_dialog.ui:275
+#: client-gtk/data/settings_dialog.ui:281
 msgid "Gdy wyłącznik zatrzyma muzykę, apollon się zakończy."
 msgstr "Gdy wyłącznik zatrzyma muzykę, apollon się zakończy."
 
-#: client-gtk/data/settings_dialog.ui:282
+#: client-gtk/data/settings_dialog.ui:288
 msgid "Teksty"
 msgstr "Teksty"
 
-#: client-gtk/data/settings_dialog.ui:285
+#: client-gtk/data/settings_dialog.ui:291
 msgid "Automatycznie pobieraj brakujące teksty"
 msgstr "Automatycznie pobieraj brakujące teksty"
 
-#: client-gtk/data/settings_dialog.ui:286
+#: client-gtk/data/settings_dialog.ui:292
 msgid ""
 "Do lrclib.net trafiają wykonawca, tytuł, album i czas trwania granego "
 "utworu, gdy nie ma on tekstu. Serwer widzi też Twój adres IP."
@@ -2410,11 +2436,11 @@ msgstr ""
 "Do lrclib.net trafiają wykonawca, tytuł, album i czas trwania granego "
 "utworu, gdy nie ma on tekstu. Serwer widzi też Twój adres IP."
 
-#: client-gtk/data/settings_dialog.ui:291
+#: client-gtk/data/settings_dialog.ui:297
 msgid "Zapisuj pobrane teksty jako .lrc obok utworu"
 msgstr "Zapisuj pobrane teksty jako .lrc obok utworu"
 
-#: client-gtk/data/settings_dialog.ui:292
+#: client-gtk/data/settings_dialog.ui:298
 msgid ""
 "Pliki trafiają do folderów z muzyką. Istniejący plik .lrc nigdy nie jest "
 "nadpisywany."
@@ -2422,44 +2448,44 @@ msgstr ""
 "Pliki trafiają do folderów z muzyką. Istniejący plik .lrc nigdy nie jest "
 "nadpisywany."
 
-#: client-gtk/data/settings_dialog.ui:302
+#: client-gtk/data/settings_dialog.ui:308
 msgid "Powiadomienia"
 msgstr "Powiadomienia"
 
-#: client-gtk/data/settings_dialog.ui:308
+#: client-gtk/data/settings_dialog.ui:314
 msgid "Pokazuj, co gra"
 msgstr "Pokazuj, co gra"
 
-#: client-gtk/data/settings_dialog.ui:309
+#: client-gtk/data/settings_dialog.ui:315
 msgid "Gdy utwór zmieni się sam, a okno apollona nie jest aktywne."
 msgstr "Gdy utwór zmieni się sam, a okno apollona nie jest aktywne."
 
-#: client-gtk/data/settings_dialog.ui:314
+#: client-gtk/data/settings_dialog.ui:320
 msgid "Wygląd powiadomienia"
 msgstr "Wygląd powiadomienia"
 
-#: client-gtk/data/settings_dialog.ui:315
+#: client-gtk/data/settings_dialog.ui:321
 msgid "Jeśli się nie pojawi, sprawdź powiadomienia w ustawieniach systemu."
 msgstr "Jeśli się nie pojawi, sprawdź powiadomienia w ustawieniach systemu."
 
 #
-#: client-gtk/data/settings_dialog.ui:318
+#: client-gtk/data/settings_dialog.ui:324
 msgid "Pokaż przykładowe"
 msgstr "Pokaż przykładowe"
 
-#: client-gtk/data/settings_dialog.ui:331
+#: client-gtk/data/settings_dialog.ui:337
 msgid "Skróty"
 msgstr "Skróty"
 
-#: client-gtk/data/settings_dialog.ui:338
+#: client-gtk/data/settings_dialog.ui:344
 msgid "O programie"
 msgstr "O programie"
 
-#: client-gtk/data/settings_dialog.ui:344
+#: client-gtk/data/settings_dialog.ui:350
 msgid "Wersja"
 msgstr "Wersja"
 
-#: client-gtk/data/settings_dialog.ui:349
+#: client-gtk/data/settings_dialog.ui:355
 msgid "Autor, kod źródłowy i licencje"
 msgstr "Autor, kod źródłowy i licencje"
 
@@ -2603,6 +2629,14 @@ msgstr "apollond nie może wystartować"
 #: client-gtk/data/window.ui:617
 msgid "Szczegóły są w dzienniku demona:"
 msgstr "Szczegóły są w dzienniku demona:"
+
+#: client-gtk/jump_model.c:146
+msgid "Odtwórz/Wstrzymaj"
+msgstr "Odtwórz/Wstrzymaj"
+
+#: client-gtk/jump_model.c:153
+msgid "Ostatnio odtwarzane"
+msgstr "Ostatnio odtwarzane"
 
 #, c-format
 #~ msgid "Utwór %d z %d"

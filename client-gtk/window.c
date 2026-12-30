@@ -109,6 +109,7 @@ enum {
     SIGNAL_PLAY_TRACK,
     SIGNAL_PLAY_URIS,
     SIGNAL_PLAY_PLAYLIST,
+    SIGNAL_RECENTS_CHANGED,
     SIGNAL_SHUFFLE_URIS,
     N_SIGNALS
 };
@@ -719,6 +720,7 @@ static void note_playlist(ApollonWindow *win, int64_t id)
     apollon_home_note_playlist(win->home, id);
     if (gtk_widget_get_realized(GTK_WIDGET(win)))
         apollon_window_save_settings(win);
+    g_signal_emit(win, signals[SIGNAL_RECENTS_CHANGED], 0);
 }
 
 static void on_home_play_playlist(GtkWidget *view, gint64 id, gpointer user)
@@ -1948,6 +1950,9 @@ static void apollon_window_class_init(ApollonWindowClass *klass)
     signals[SIGNAL_PLAY_URIS] =
         g_signal_new("play-uris", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 2, G_TYPE_STRV, G_TYPE_INT);
+    signals[SIGNAL_RECENTS_CHANGED] =
+        g_signal_new("recents-changed", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                     NULL, G_TYPE_NONE, 0);
     signals[SIGNAL_PLAY_PLAYLIST] =
         g_signal_new("play-playlist", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                      NULL, G_TYPE_NONE, 1, G_TYPE_INT64);

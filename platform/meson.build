@@ -6,6 +6,7 @@ if host_machine.system() == 'windows'
     'win32/file.c',
     'win32/folder_watch.c',
     'win32/ipc.c',
+    'win32/jump_list.c',
     'win32/locale.c',
     'win32/media_session.c',
     'win32/notify.c',
@@ -17,7 +18,7 @@ if host_machine.system() == 'windows'
   # nazwa użytkownika i deskryptor bezpieczeństwa pipe — w advapi32;
   # AddFontResourceExW w gdi32, AllowSetForegroundWindow i okno SMTC w user32.
   # Moduły z GTK (platform/window.h) — kompiluje je client-gtk.
-  platform_gui_sources = files('win32/window.c')
+  platform_gui_sources = files('win32/taskbar.c', 'win32/window.c')
   platform_gui_deps = []
   # SHGetKnownFolderPath w shell32, CoTaskMemFree w ole32.
   platform_system_deps = [
@@ -41,6 +42,7 @@ else
     'posix/file.c',
     'posix/folder_watch.c',
     'posix/ipc.c',
+    'posix/jump_list.c',
     'posix/locale.c',
     'posix/media_session.c',
     'posix/notify.c',
@@ -49,7 +51,7 @@ else
     'posix/startup.c',
   )
   platform_system_deps = []
-  platform_gui_sources = files('posix/window.c')
+  platform_gui_sources = files('posix/taskbar.c', 'posix/window.c')
   platform_gui_deps = []
 endif
 

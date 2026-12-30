@@ -33,6 +33,8 @@ void apollon_app_install_accels(GtkApplication *app);
  * --instance-name, --mini), przed g_application_run. Na Windowsie
  * g_application_run czyta wiersz poleceń procesu sam, nie argv.
  */
+/* Jak --action=…: czeka na połączenie z demonem. */
+void apollon_app_set_action(ApollonApp *app, const char *action);
 void apollon_app_set_options(ApollonApp *app, const char *ipc_name, const char *apollond,
                              const char *instance_name, gboolean mini);
 

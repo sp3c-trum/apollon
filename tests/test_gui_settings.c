@@ -266,6 +266,21 @@ int main(int argc, char **argv)
     CHECK(!s.sleep_quit);
     gui_settings_clear(&s);
 
+    /* [taskbar]: postęp domyślnie jest; ukryte pozycje listy skoków przeżywają zapis okien. */
+    CHECK(!s.taskbar_progress_off && s.jump_hidden == NULL);
+    CHECK(gui_settings_save_taskbar_progress(path, false) == 0);
+    CHECK(gui_settings_save_jump_hidden(path, "album:5@100") == 0);
+    CHECK(gui_settings_save_main(path, &visits) == 0);
+    CHECK(gui_settings_save_mini(path, &mini) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.taskbar_progress_off && g_strcmp0(s.jump_hidden, "album:5@100") == 0);
+    gui_settings_clear(&s);
+    CHECK(gui_settings_save_taskbar_progress(path, true) == 0);
+    CHECK(gui_settings_save_jump_hidden(path, NULL) == 0);
+    gui_settings_load(path, &s);
+    CHECK(!s.taskbar_progress_off && s.jump_hidden == NULL);
+    gui_settings_clear(&s);
+
     /* [sleep] button: bez wpisu przycisk jest; zapis okna go nie rusza. */
     CHECK(!s.sleep_button_off && gui_settings_save_sleep_button(path, false) == 0);
     CHECK(gui_settings_save_main(path, &visits) == 0);

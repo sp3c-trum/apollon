@@ -8,6 +8,7 @@
 #ifndef APOLLON_HOME_QUERY_H
 #define APOLLON_HOME_QUERY_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -53,6 +54,10 @@ void home_query_close(home_query *q); /* NULL dozwolony */
 
 /* Zwolnić przez home_report_free(). */
 int home_query_run(home_query *q, const home_options *options, home_report **out);
+/* Same ostatnio słuchane albumy, najnowsze pierwsze (lista skoków). g_free(). */
+int home_query_recent(home_query *q, size_t limit, home_album **out, size_t *count);
+/* Tytuł i wykonawca albumu albo nazwa playlisty; g_free(). NULL = nie ma. */
+int home_query_name(home_query *q, bool playlist, int64_t id, char **title, char **artist);
 void home_report_free(home_report *r); /* NULL dozwolony */
 
 #endif

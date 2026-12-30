@@ -19,3 +19,13 @@ if host_machine.system() == 'windows'
     dependencies: [platform_dep, glib_dep],
   )
 endif
+
+# Pasek zadań bez demona: ./build-rel/tools/taskbar_smoke.exe [--seconds N]
+if host_machine.system() == 'windows'
+  taskbar_smoke = executable(
+    'taskbar_smoke',
+    'taskbar_smoke.c',
+    platform_win_resources_app,
+    dependencies: [apollon_gui_core_dep, platform_dep],
+  )
+endif

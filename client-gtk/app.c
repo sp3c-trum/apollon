@@ -13,6 +13,8 @@
 #include "gui_settings.h"
 #include "heart_button.h"
 #include "ipc_client_async.h"
+#include "jump_model.h"
+#include "launch_action.h"
 #include "library_model.h"
 #include "likes_model.h"
 #include "lyrics_fetch.h"
@@ -21,12 +23,14 @@
 #include "notify_logic.h"
 #include "now_playing.h"
 #include "paths.h"
+#include "platform/jump_list.h"
 #include "platform/single_instance.h"
 #include "queue_fetch.h"
 #include "settings_dialog.h"
 #include "shortcuts.h"
 #include "sleep_model.h"
 #include "startup_trace.h"
+#include "taskbar.h"
 #include "theme.h"
 #include "theme_manager.h"
 #include "track_notify.h"
@@ -156,7 +160,18 @@ struct _ApollonApp {
     /* Otwarte okno ustawień (M7.6; słaba referencja) i „Ogranicz animacje”. */
     ApollonSettingsDialog *settings;
     gui_animations_mode animations;
+
+    /* Pasek zadań Windows (M12.5); NULL: APOLLON_TASKBAR=off albo inny system. */
+    taskbar *taskbar;
+    jump_model *jumps;
+    gboolean taskbar_progress;
+    /* --action czekające na stan demona i bibliotekę; NONE = nic nie czeka. */
+    launch_action pending;
+    gint64 pending_at;
 };
+
+/* Po takim czasie akcja z listy skoków, której nie dało się wykonać, przepada. */
+#define PENDING_ACTION_US (30 * G_USEC_PER_SEC)
 
 /* „albumy pojawiają się na bieżąco”: co tyle sekund odczyt bazy w trakcie skanu. */
 #define SCAN_REFRESH_S 3
@@ -172,6 +187,8 @@ static const GOptionEntry options[] = {
     {"apollond", 0, 0, G_OPTION_ARG_STRING, NULL, N_("Ścieżka programu apollond"), N_("ŚCIEŻKA")},
     {"instance-name", 0, 0, G_OPTION_ARG_STRING, NULL, N_("Nazwa kanału jednej kopii okna"),
      N_("NAZWA")},
+    {"action", 0, 0, G_OPTION_ARG_STRING, NULL,
+     N_("Polecenie: play-pause, next, prev, mini, album:<id>, playlist:<id>"), N_("POLECENIE")},
     {"mini", 0, 0, G_OPTION_ARG_NONE, NULL, N_("Pokaż miniodtwarzacz zamiast głównego okna"), NULL},
     {"theme", 0, 0, G_OPTION_ARG_STRING, NULL, N_("Motyw (id: nazwa pliku bez .css)"), N_("ID")},
     G_OPTION_ENTRY_NULL,
@@ -286,8 +303,30 @@ static void sync_mini(ApollonApp *self)
 
 static void pump_lyrics(ApollonApp *self);
 
+static void update_taskbar(ApollonApp *self)
+{
+    const taskbar_input in = {
+        .connected = self->state == IPC_ASYNC_CONNECTED && self->status_received,
+        .has_track = self->has_track,
+        .state = self->play_state,
+        .position_ms = self->position_ms,
+        .duration_ms = self->duration_ms,
+        .show_progress = self->taskbar_progress,
+    };
+    taskbar_update(self->taskbar, &in);
+}
+
+static void poke_jumps(ApollonApp *self)
+{
+    if (self->jumps != NULL)
+        jump_model_poke(self->jumps);
+}
+
+static void run_pending(ApollonApp *self);
+
 static void sync_windows(ApollonApp *self)
 {
+    update_taskbar(self);
     update_now_playing(self);
     /* Pauza, stop, brak utworu: NULL — kolory ostatniego utworu zostają. */
     if (self->cover_theme != NULL)
@@ -433,6 +472,7 @@ static void on_library_changed(ApollonLibrary *lib, gpointer user)
         self->library_text = g_strdup(_("Nie da się odczytać biblioteki"));
     }
     sync_windows(self);
+    run_pending(self);
 }
 
 static gboolean scan_tick(gpointer data)
@@ -1076,6 +1116,7 @@ static void on_status_reply(int rc, const protocol_message *reply, void *user)
                             r->state);
         set_playing(self, r->state);
         trace_check_mini_ready(self);
+        run_pending(self);
     }
 }
 
@@ -1228,6 +1269,8 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_STATE_CHANGED:
         self->state_events++;
         set_playing(self, ev->state);
+        if (ev->state == PROTOCOL_STATE_STOPPED)
+            poke_jumps(self);
         if (ev->state == PROTOCOL_STATE_STOPPED && self->main_win != NULL)
             apollon_window_play_ended(self->main_win);
         {
@@ -1242,6 +1285,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_TRACK_CHANGED:
         self->state_events++;
         set_track(self, ev->has_track, &ev->track);
+        poke_jumps(self); /* poprzedni trafił do historii */
         if (self->main_win != NULL)
             apollon_window_play_ended(self->main_win); /* poprzedni trafił do historii */
         self->queue_index = ev->queue_index;
@@ -1265,6 +1309,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->position_ms = ev->position_ms;
         self->position_at = monotonic_ms();
         self->duration_ms = ev->duration_ms;
+        update_taskbar(self);
         each_player(self, player_position);
         if (self->mini != NULL)
             apollon_mini_window_set_position(self->mini, self->position_ms, self->duration_ms);
@@ -1327,6 +1372,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
             toast(self, _("Urządzenie wyjściowe zniknęło. Gram na domyślnym systemu."));
         break;
     case PROTOCOL_EVENT_PLAYLISTS_CHANGED:
+        poke_jumps(self); /* zmieniona nazwa albo usunięta */
         if (self->library_loaded)
             apollon_playlists_refresh(self->playlists);
         if (self->main_win != NULL)
@@ -1342,6 +1388,7 @@ static void on_ipc_event(const protocol_message *event, void *user)
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
         self->last_finished_scan = MAX(self->last_finished_scan, ev->scan.scan_id);
         set_scanning(self, FALSE);
+        poke_jumps(self);
         if (self->library_loaded) {
             apollon_library_refresh(self->library);
             /* Dostępność pozycji i mozaiki zależą od biblioteki. */
@@ -1379,12 +1426,147 @@ static gboolean mini_idle(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-static void on_instance_request(void *user, platform_instance_request request)
+/* ---- --action i lista skoków (M12.5) ---------------------------------------- */
+
+static void show_main(ApollonApp *self, gboolean close_mini);
+
+/* Strona albumu albo playlisty i granie od początku (przy Losowo: od losowego). */
+static void open_and_play(ApollonApp *self, launch_action a)
+{
+    if (a.kind == LAUNCH_ACTION_ALBUM) {
+        if (apollon_library_find_album(self->library, a.id) == NULL) {
+            toast(self, _("Tego albumu nie ma już w bibliotece"));
+            return;
+        }
+        apollon_window_close_now_playing(self->main_win);
+        apollon_window_open_album(self->main_win, a.id);
+        album_player_play(self->player, a.id);
+        return;
+    }
+    if (apollon_playlists_find(self->playlists, a.id) == NULL) {
+        toast(self, _("Tej playlisty już nie ma"));
+        return;
+    }
+    apollon_window_close_now_playing(self->main_win);
+    apollon_window_open_playlist(self->main_win, a.id, FALSE);
+    album_player_play_playlist(self->player, a.id);
+}
+
+/* Wykonuje czekającą akcję, gdy jest już z czego: stan z demona, a dla albumu i lista. */
+static void run_pending(ApollonApp *self)
+{
+    const launch_action a = self->pending;
+    if (a.kind == LAUNCH_ACTION_NONE)
+        return;
+    if (g_get_monotonic_time() - self->pending_at > PENDING_ACTION_US) {
+        self->pending = (launch_action){0};
+        return;
+    }
+    const gboolean opens = a.kind == LAUNCH_ACTION_ALBUM || a.kind == LAUNCH_ACTION_PLAYLIST;
+    if (self->state != IPC_ASYNC_CONNECTED || !self->status_received ||
+        (opens &&
+         (self->main_win == NULL || !self->library_loaded ||
+          apollon_library_is_busy(self->library) || apollon_playlists_is_busy(self->playlists))))
+        return;
+    self->pending = (launch_action){0};
+    switch (a.kind) {
+    case LAUNCH_ACTION_PLAY_PAUSE:
+        on_bar_play_pause(NULL, self);
+        break;
+    case LAUNCH_ACTION_NEXT:
+        on_bar_next(NULL, self);
+        break;
+    case LAUNCH_ACTION_PREV:
+        on_bar_prev(NULL, self);
+        break;
+    case LAUNCH_ACTION_ALBUM:
+    case LAUNCH_ACTION_PLAYLIST:
+        open_and_play(self, a);
+        break;
+    default:
+        break;
+    }
+}
+
+static void set_pending(ApollonApp *self, launch_action a)
+{
+    self->pending = a;
+    self->pending_at = g_get_monotonic_time();
+}
+
+/* Prośba drugiej kopii. Odtwórz, następny i poprzedni nie ruszają okien. */
+static gboolean action_idle(gpointer data)
+{
+    GObject *holder = data;
+    ApollonApp *self = g_object_get_data(holder, "app");
+    launch_action a;
+    if (!launch_action_parse(g_object_get_data(holder, "action"), &a))
+        return G_SOURCE_REMOVE;
+    if (a.kind == LAUNCH_ACTION_MINI) {
+        show_mini(self);
+        return G_SOURCE_REMOVE;
+    }
+    if (a.kind == LAUNCH_ACTION_ALBUM || a.kind == LAUNCH_ACTION_PLAYLIST)
+        show_main(self, FALSE);
+    set_pending(self, a);
+    run_pending(self);
+    return G_SOURCE_REMOVE;
+}
+
+#define ACTION_REQUEST "action "
+
+static void on_instance_request(void *user, const char *request)
 {
     /* g_idle_add zawsze kolejkuje w domyślnym kontekście (wątek GTK). */
-    g_idle_add_full(G_PRIORITY_DEFAULT,
-                    request == PLATFORM_INSTANCE_MINI ? mini_idle : activate_idle,
-                    g_object_ref(user), g_object_unref);
+    if (strcmp(request, PLATFORM_INSTANCE_ACTIVATE) == 0) {
+        g_idle_add_full(G_PRIORITY_DEFAULT, activate_idle, g_object_ref(user), g_object_unref);
+    } else if (strcmp(request, PLATFORM_INSTANCE_MINI) == 0) {
+        g_idle_add_full(G_PRIORITY_DEFAULT, mini_idle, g_object_ref(user), g_object_unref);
+    } else if (g_str_has_prefix(request, ACTION_REQUEST)) {
+        GObject *holder = g_object_new(G_TYPE_OBJECT, NULL);
+        g_object_set_data_full(holder, "app", g_object_ref(user), g_object_unref);
+        g_object_set_data_full(holder, "action", g_strdup(request + strlen(ACTION_REQUEST)),
+                               g_free);
+        g_idle_add_full(G_PRIORITY_DEFAULT, action_idle, holder, g_object_unref);
+    }
+}
+
+static gboolean taskbar_wanted(ApollonApp *self)
+{
+    /* Kopia pod własną nazwą (testy, próby) nie podmienia listy skoków tej zwykłej. */
+    return self->instance_name == NULL && g_strcmp0(g_getenv("APOLLON_TASKBAR"), "off") != 0;
+}
+
+static void on_taskbar_clicked(void *user, int button)
+{
+    switch (button) {
+    case TASKBAR_BUTTON_PREV:
+        on_bar_prev(NULL, user);
+        break;
+    case TASKBAR_BUTTON_PLAY:
+        on_bar_play_pause(NULL, user);
+        break;
+    default:
+        on_bar_next(NULL, user);
+        break;
+    }
+}
+
+static void setup_taskbar(ApollonApp *self)
+{
+    if (!taskbar_wanted(self))
+        return;
+    gui_settings settings;
+    gui_settings_load(NULL, &settings);
+    self->taskbar_progress = !settings.taskbar_progress_off;
+    gui_settings_clear(&settings);
+    self->taskbar = taskbar_new(on_taskbar_clicked, self);
+    if (self->taskbar == NULL)
+        return;
+    const jump_model_options o = {.db_path = apollon_library_get_db_path(self->library),
+                                  .app_id = APOLLON_APP_ID};
+    self->jumps = jump_model_new(&o);
+    jump_model_poke(self->jumps);
 }
 
 static void start_ipc(ApollonApp *self)
@@ -1423,21 +1605,43 @@ static gint apollon_app_handle_local_options(GApplication *app, GVariantDict *op
     take_option(opts, "theme", &self->theme_option);
     if (g_variant_dict_contains(opts, "mini"))
         self->start_mini = TRUE;
+    char *action = NULL;
+    launch_action launch = {0};
+    take_option(opts, "action", &action);
+    if (action != NULL && !launch_action_parse(action, &launch)) {
+        g_printerr("apollon: nieznane --action=%s\n", action);
+        g_free(action);
+        return 2;
+    }
+    g_free(action);
+    if (launch.kind == LAUNCH_ACTION_MINI) {
+        self->start_mini = TRUE;
+        launch.kind = LAUNCH_ACTION_NONE;
+    }
 
     const int rc = platform_single_instance_acquire(self->instance_name, on_instance_request, self,
                                                     &self->instance);
     if (rc == PLATFORM_ERR_BUSY) {
-        /* Inna kopia już działa: niech pokaże okno (albo mini), a my kończymy. */
-        const platform_instance_request req =
-            self->start_mini ? PLATFORM_INSTANCE_MINI : PLATFORM_INSTANCE_ACTIVATE;
+        /* Inna kopia już działa: niech zrobi, o co prosimy, a my kończymy. */
+        char *text = launch_action_format(launch);
+        char *req = text != NULL ? g_strconcat(ACTION_REQUEST, text, NULL)
+                                 : g_strdup(self->start_mini ? PLATFORM_INSTANCE_MINI
+                                                             : PLATFORM_INSTANCE_ACTIVATE);
         if (platform_single_instance_signal(self->instance_name, req) != PLATFORM_OK)
             g_warning("apollon: nie da się przywołać działającego okna");
+        g_free(req);
+        g_free(text);
         return 0;
     }
     if (rc == PLATFORM_OK) {
         /* Jedną kopię pilnuje platform/, nie D-Bus (którego na Windowsie nie ma). */
         g_application_set_flags(app, g_application_get_flags(app) | G_APPLICATION_NON_UNIQUE);
     }
+    if (launch.kind != LAUNCH_ACTION_NONE)
+        set_pending(self, launch);
+    /* Tożsamość okien na pasku zadań: przed pierwszym oknem. */
+    if (taskbar_wanted(self))
+        platform_app_id_set(APOLLON_APP_ID);
     startup_trace_mark("opcje i jedna kopia");
     /*
      * Demon od pierwszej chwili: połączenie (i ewentualny start apollond) idzie
@@ -1620,6 +1824,14 @@ static void on_settings_notifications(ApollonSettingsDialog *d, gboolean enabled
     notify_logic_set_enabled(&self->notify, enabled && self->notifier != NULL);
 }
 
+static void on_settings_taskbar(ApollonSettingsDialog *d, gboolean show, gpointer user)
+{
+    (void)d;
+    ApollonApp *self = user;
+    self->taskbar_progress = show;
+    update_taskbar(self);
+}
+
 static void on_settings_sleep_button(ApollonSettingsDialog *d, gboolean show, gpointer user)
 {
     (void)d;
@@ -1669,6 +1881,7 @@ static void on_preferences(GSimpleAction *action, GVariant *param, gpointer user
     g_signal_connect(d, "cancel-scan", G_CALLBACK(on_cancel_scan), self);
     g_signal_connect(d, "folders-changed", G_CALLBACK(on_settings_folders_changed), self);
     g_signal_connect(d, "notifications-changed", G_CALLBACK(on_settings_notifications), self);
+    g_signal_connect(d, "taskbar-changed", G_CALLBACK(on_settings_taskbar), self);
     g_signal_connect(d, "sleep-button-changed", G_CALLBACK(on_settings_sleep_button), self);
     g_signal_connect(d, "notification-sample", G_CALLBACK(on_settings_sample), self);
     g_signal_connect(d, "closed", G_CALLBACK(on_settings_closed), self);
@@ -1775,6 +1988,7 @@ static void apollon_app_startup(GApplication *app)
     self->playlists = apollon_playlists_new(apollon_library_get_db_path(self->library));
     const gui_sender sender = {.send = sender_send, .user = self};
     self->likes = apollon_likes_new(apollon_library_get_db_path(self->library), &sender);
+    g_signal_connect_swapped(self->playlists, "changed", G_CALLBACK(run_pending), self);
     g_signal_connect(self->likes, "error", G_CALLBACK(on_likes_error), self);
     self->sleep = apollon_sleep_new();
     apollon_sleep_set_sender(self->sleep, &sender);
@@ -1787,6 +2001,7 @@ static void apollon_app_startup(GApplication *app)
     g_free(db_dir);
     self->np = apollon_now_playing_new();
     setup_notifications(self);
+    setup_taskbar(self);
     setup_cover_theme(self);
     /* Motyw (i color-scheme libadwaita wg jego base) przed pierwszym oknem. */
     setup_themes(self);
@@ -1963,6 +2178,8 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_free(settings);
     g_set_weak_pointer(&self->main_win, APOLLON_WINDOW(win));
     startup_trace_mark("okno zbudowane");
+    taskbar_add_window(self->taskbar, win);
+    g_signal_connect_swapped(win, "recents-changed", G_CALLBACK(poke_jumps), self);
     apollon_heart_set_root_likes(GTK_WIDGET(win), self->likes);
     apollon_sleep_set_root(GTK_WIDGET(win), self->sleep);
     if (startup_trace_enabled())
@@ -2035,6 +2252,7 @@ static void show_mini(ApollonApp *self)
         g_free(settings);
         g_set_weak_pointer(&self->mini, mini);
         startup_trace_mark("mini zbudowane");
+        taskbar_add_window(self->taskbar, GTK_WINDOW(mini));
         apollon_heart_set_root_likes(GTK_WIDGET(mini), self->likes);
         apollon_sleep_set_root(GTK_WIDGET(mini), self->sleep);
         if (startup_trace_enabled())
@@ -2070,6 +2288,8 @@ static void apollon_app_shutdown(GApplication *app)
 {
     ApollonApp *self = APOLLON_APP(app);
     close_slow(self);
+    g_clear_pointer(&self->taskbar, taskbar_free);
+    g_clear_pointer(&self->jumps, jump_model_free);
     /* Rozłączenie ostatniego klienta persistent kończy demona (reguła 2). */
     g_clear_pointer(&self->ipc, ipc_async_free);
     /* Czeka na wątek powiadomień; kliknięcia po tym już nie przyjdą. */
@@ -2123,6 +2343,8 @@ static void apollon_app_finalize(GObject *object)
     /* Okna (i karty z żądaniami okładek) zniknęły przed finalize aplikacji. */
     g_clear_pointer(&self->covers, cover_cache_free);
     g_clear_object(&self->library);
+    if (self->playlists != NULL)
+        g_signal_handlers_disconnect_by_data(self->playlists, self);
     g_clear_object(&self->playlists);
     if (self->likes != NULL)
         g_signal_handlers_disconnect_by_data(self->likes, self);
@@ -2161,6 +2383,14 @@ static void apollon_app_init(ApollonApp *self)
     apollon_queue_set_sender(self->queue_model, &sender);
     notify_logic_init(&self->notify, FALSE); /* właściwe ustawienie: startup */
     g_application_add_main_option_entries(G_APPLICATION(self), options);
+}
+
+void apollon_app_set_action(ApollonApp *app, const char *action)
+{
+    g_return_if_fail(APOLLON_IS_APP(app));
+    launch_action a;
+    if (launch_action_parse(action, &a))
+        set_pending(app, a);
 }
 
 void apollon_app_set_options(ApollonApp *app, const char *ipc_name, const char *apollond,

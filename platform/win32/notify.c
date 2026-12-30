@@ -5,8 +5,8 @@
  * Aplikacja bez MSIX: CreateToastNotifierWithId wymaga AppUserModelID
  * zarejestrowanego w HKCU\Software\Classes\AppUserModelId\<id>
  * (DisplayName, IconUri). Klucz zakłada pierwsze pokazanie; wartości są
- * zapisywane tylko, gdy się różnią (np. exe przeniesiony). Proces nie
- * ustawia sobie AppUserModelID (nakładka SMTC z M5.1 tego nie potrzebuje).
+ * zapisywane tylko, gdy się różnią (np. exe przeniesiony). Ten sam
+ * identyfikator nosi od M12.5 proces GUI (platform_app_id_set).
  *
  * Cały COM żyje w wątku notifiera (MTA). show() tylko odkłada ostatnie
  * powiadomienie do skrzynki. Kliknięcie przychodzi z puli wątków do

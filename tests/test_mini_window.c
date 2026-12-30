@@ -42,7 +42,9 @@
 #include "gui_settings.h"
 #include "heart_button.h"
 #include "ipc_test_client.h"
+#include "library_query.h"
 #include "mini_window.h"
+#include "platform/single_instance.h"
 #include "platform/startup.h"
 #include "platform/window.h"
 #include "player_bar.h"
@@ -64,7 +66,7 @@ static int failed;
 static const char *daemon_exe, *audio_path;
 static char *tagged_path; /* utwór z tagami, bez tekstu; kopia we własnym katalogu */
 static fake_lrclib *server;
-static char *ipc_name, *ini_path;
+static char *ipc_name, *ini_path, *instance;
 static GSubprocess *daemon_proc;
 static bool daemon_done;
 static int daemon_code = -1;
@@ -629,6 +631,113 @@ out:
     return G_SOURCE_REMOVE;
 }
 
+/* ---- akcje listy skoków (APOLLON_TEST_ACTION=1, test mini-window-action) ---------- */
+
+/* Jedyny album testowej biblioteki (żółw.flac); 0 = jeszcze go nie ma. */
+static int64_t tagged_album(void)
+{
+    library_query *q = NULL;
+    library_query_album *albums = NULL;
+    size_t n = 0;
+    int64_t id = 0;
+    if (library_query_open(g_getenv("APOLLON_DB"), &q) != LIBRARY_QUERY_OK)
+        return 0;
+    if (library_query_albums(q, &albums, &n) == LIBRARY_QUERY_OK) {
+        for (size_t i = 0; i < n; i++) {
+            if (g_strcmp0(albums[i].title, "Łąka & Pole") == 0)
+                id = albums[i].id;
+        }
+        library_query_albums_free(albums, n);
+    }
+    library_query_close(q);
+    return id;
+}
+
+static bool album_scanned(gpointer data)
+{
+    (void)data;
+    return tagged_album() > 0;
+}
+
+/* Przed startem GUI: biblioteka i kolejka, w której nic jeszcze nie gra. */
+static bool action_prepare(void)
+{
+    char *dir = g_path_get_dirname(audio_path);
+    g_strdelimit(dir, "\\", '/');
+    char *json = g_strdup_printf("{\"path\":\"%s\"}", dir);
+    bool ok = command("library_add_folder", json) && command("library_scan", NULL) &&
+              spin_until(album_scanned, NULL, 15000);
+    g_free(json);
+    char *path = g_strdelimit(g_strdup(audio_path), "\\", '/');
+    json = g_strdup_printf("{\"uris\":[\"local:%s\",\"local:%s\"]}", path, path);
+    ok = ok && command("queue_add", json);
+    g_free(json);
+    g_free(path);
+    g_free(dir);
+    return ok;
+}
+
+static bool mini_not_playing(gpointer data)
+{
+    return !mini_playing(data);
+}
+
+/* Nic nie gra: „odtwórz” zamiast „wstrzymaj”. */
+static bool bar_idle(gpointer data)
+{
+    return !bar_plays(data);
+}
+
+static bool album_plays(gpointer data)
+{
+    (void)data;
+    ApollonWindow *win = apollon_app_get_main_window(the_app);
+    return win != NULL && gtk_widget_get_mapped(GTK_WIDGET(win)) &&
+           strcmp(bar_label(win, "title_label"), "Żółw (feat. Ktoś)") == 0 && bar_plays(win);
+}
+
+static bool toast_shown(gpointer data)
+{
+    (void)data;
+    return g_strcmp0(apollon_window_get_last_toast(apollon_app_get_main_window(the_app)),
+                     "Tego albumu nie ma już w bibliotece") == 0;
+}
+
+static bool second_copy(const char *request)
+{
+    return platform_single_instance_signal(instance, request) == PLATFORM_OK;
+}
+
+static gboolean action_scenario(gpointer data)
+{
+    (void)data;
+    CHECK(spin_until(mini_connected, NULL, 15000));
+    ApollonMiniWindow *mini = apollon_app_get_mini_window(the_app);
+    /* Akcja ze startu poczekała na połączenie i stan. */
+    CHECK(spin_until(mini_playing, mini, 5000));
+
+    CHECK(second_copy("action play-pause"));
+    CHECK(spin_until(mini_not_playing, mini, 5000));
+    CHECK(second_copy("action album:x") && second_copy("nieznane"));
+    spin_for(200);
+    CHECK(mini_not_playing(mini));
+    CHECK(second_copy("action play-pause"));
+    CHECK(spin_until(mini_playing, mini, 5000));
+    /* Odtwórz i wstrzymaj nie wyciągają głównego okna. */
+    CHECK(apollon_app_get_main_window(the_app) == NULL);
+
+    char *album = g_strdup_printf("action album:%d", (int)tagged_album());
+    const bool sent = second_copy(album);
+    g_free(album);
+    CHECK(sent && spin_until(album_plays, NULL, 15000));
+    CHECK(second_copy("action album:999999") && spin_until(toast_shown, NULL, 5000));
+    CHECK(second_copy("action next")); /* koniec jednoutworowej kolejki */
+    CHECK(spin_until(bar_idle, apollon_app_get_main_window(the_app), 5000));
+out:
+    g_application_quit(G_APPLICATION(the_app));
+    return G_SOURCE_REMOVE;
+}
+
 static gboolean scenario(gpointer data)
 {
     (void)data;
@@ -799,7 +908,10 @@ static void on_activate_after(GApplication *app, gpointer data)
     if (started)
         return;
     started = TRUE;
-    g_idle_add(g_getenv("APOLLON_TEST_SLEEP") != NULL ? sleep_scenario : scenario, NULL);
+    g_idle_add(g_getenv("APOLLON_TEST_SLEEP") != NULL    ? sleep_scenario
+               : g_getenv("APOLLON_TEST_ACTION") != NULL ? action_scenario
+                                                         : scenario,
+               NULL);
 }
 
 int main(int argc, char **argv)
@@ -878,7 +990,7 @@ int main(int argc, char **argv)
     g_free(delay);
 
     ipc_name = test_unique_name("mini");
-    char *instance = g_strconcat(ipc_name, "-gui", NULL);
+    instance = g_strconcat(ipc_name, "-gui", NULL);
     char *missing = g_build_filename(base, "brak-apollond.exe", NULL);
     GError *error = NULL;
     ApollonApp *app = NULL;
@@ -895,6 +1007,10 @@ int main(int argc, char **argv)
     g_signal_connect_after(app, "activate", G_CALLBACK(on_activate_after), NULL);
     /* --apollond nieistniejący: GUI nigdy nie uruchomi demona na prawdziwej karcie. */
     apollon_app_set_options(app, ipc_name, missing, instance, TRUE);
+    if (g_getenv("APOLLON_TEST_ACTION") != NULL) {
+        CHECK(action_prepare());
+        apollon_app_set_action(app, "play-pause");
+    }
     char *gui_args[] = {"apollon", NULL};
     const int status = g_application_run(G_APPLICATION(app), 1, gui_args);
     CHECK(status == 0);

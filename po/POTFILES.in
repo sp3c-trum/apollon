@@ -60,3 +60,5 @@ client-gtk/data/sleep_popover.ui
 client-gtk/data/stats_view.ui
 client-gtk/data/tracks_view.ui
 client-gtk/data/window.ui
+client-gtk/jump_model.c
+client-gtk/taskbar_logic.c

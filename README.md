@@ -55,6 +55,8 @@ własny motyw.
 - **Integracja z Windowsem**: tytuł i okładka w nakładce multimediów (Win+A,
   klawisz głośności), klawisze multimedialne bez hooków, powiadomienie przy
   zmianie utworu, gdy apollon jest w tle.
+- **Pasek zadań Windows**: poprzedni, odtwórz i następny pod miniaturą okna, postęp
+  utworu na ikonie, a pod prawym klikiem ostatnio odtwarzane albumy i playlisty.
 - **Miniodtwarzacz** (`apollon --mini`, Ctrl+M): małe okno z okładką
   i przyciskami, z opcją „zawsze na wierzchu”; startuje szybciej niż pełne okno.
 - **Płynność**: przewijanie siatki 2000 albumów i tabeli 20 000 utworów
@@ -201,8 +203,9 @@ powiadomienia, playlisty z własnymi okładkami oraz importem i eksportem M3U,
 przestawialna kolejka z pamięcią po restarcie, globalne wyszukiwanie, motywy
 z kolorami z okładki, okno ustawień, teksty utworów, ReplayGain, tryby losowo
 i powtarzaj. Z **M11** gotowe są statystyki, mapa nawyków i odkrycia, z **M12**
-polubione utwory, obserwowanie folderów, strona startowa i wyłącznik czasowy.
-Dalej: reszta M12 (pasek zadań, wersja angielska), serwer Subsonic (M9), instalator (M10).
+polubione utwory, obserwowanie folderów, strona startowa, wyłącznik
+czasowy i pasek zadań Windows.
+Dalej: reszta M12 (skróty, tagowanie, wersja angielska), serwer Subsonic (M9), instalator (M10).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
 raport cyklu M6: [docs/M6 cycle.md](docs/M6%20cycle.md).

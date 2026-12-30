@@ -106,8 +106,12 @@ size_t home_logic_targets(const home_album *albums, size_t album_count, const ho
     while (n < limit && (a < album_count || p < visits->count)) {
         const bool album =
             p >= visits->count || (a < album_count && albums[a].last_at >= visits->items[p].at);
-        out[n++] = album ? (home_target){false, albums[a++].id}
-                         : (home_target){true, visits->items[p++].id};
+        out[n++] = album ? (home_target){false, albums[a].id, albums[a].last_at}
+                         : (home_target){true, visits->items[p].id, visits->items[p].at};
+        if (album)
+            a++;
+        else
+            p++;
     }
     return n;
 }

@@ -45,6 +45,7 @@ void home_visits_note(home_visits *v, int64_t id, int64_t at);
 typedef struct {
     bool playlist;
     int64_t id; /* albums.id albo playlists.id */
+    int64_t at; /* czas Uniksa ostatniego użycia */
 } home_target;
 
 /*
