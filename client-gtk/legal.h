@@ -1,5 +1,5 @@
 /*
- * legal — lista licencji zależności z tabeli w docs/THIRD_PARTY.md
+ * legal — lista licencji zależności z tabeli w docs/THIRD_PARTY.pl.md
  * (wkompilowanej w zasoby). Bez GTK, żeby czytanie dało się testować bez okna.
  */
 #ifndef APOLLON_GUI_LEGAL_H

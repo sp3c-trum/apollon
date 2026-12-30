@@ -1,49 +1,46 @@
-# apollon — raport z cyklu M5 i aktualna specyfikacja techniczna
+# apollon — report on the M5 cycle and current technical specification
 
-Stan na 2026-12-11, commit `36d2b52` (M5.3), gałąź `m5-powiadomienia`
-(jeszcze nie scalona do `main`).
+**English** · [Polski](M5%20cycle.pl.md)
 
-Ten dokument opisuje, **co faktycznie jest w repozytorium** po zamknięciu M5:
-jak przebiegła praca, jak zbudowane są nowe części, co jest przetestowane, a co
-nie. Uzupełnia `docs/M4 cycle.md` i wcześniejsze raporty; tu są tylko zmiany
-i nowe moduły. Wygląd rozstrzyga `docs/DESIGN.md`, protokół `docs/PROTOCOL.md`,
-bazę `docs/DATABASE.md`, plan `docs/ROADMAP.md`, zasady i pułapki `CLAUDE.md`.
+As of 2026-12-11, commit `36d2b52` (M5.3), branch `m5-powiadomienia`
+(not merged into `main` yet).
+
+This document describes **what is actually in the repository** after M5 was closed: how the work went, how the
+new parts are built, what is tested and what isn't. It complements `docs/M4 cycle.md` and the earlier reports; here
+are only the changes and new modules. The look is decided by `docs/DESIGN.md`, the protocol by `docs/PROTOCOL.md`,
+the database by `docs/DATABASE.md`, the plan by `docs/ROADMAP.md`, the rules and pitfalls by `CLAUDE.md`.
 
 ---
 
-## 1. Stan w skrócie
+## 1. State at a glance
 
 | | |
 | --- | --- |
-| Zrobione | M0 (4/4), M1 (6/6), M2 (7/7), M3 (6/6), M4 (6/6), M5 (4/4 kroków w 3 commitach) |
-| Następny krok | M6 — playlisty, kolejka i wyszukiwanie |
-| Build | zero ostrzeżeń przy `-Wall -Wextra -Wpedantic -Werror` (build i build-rel) |
-| Testy | 51/51 OK pod ASan + UBSan; suite `perf` ma 5 testów (z M5 mierzony `gui-startup-perf`) |
-| Kod | 288 plików w repozytorium, ok. 59 900 linii C (z testami); M5 to +5 900 linii C w 58 plikach (+6 900 linii w 82 plikach razem z UI, CSS, tłumaczeniami i dokumentami) |
-| GUI | ok. 15 600 linii C w `client-gtk/` |
-| Schemat bazy | bez zmian (wersja 5) |
-| Nowe zależności | brak — WinRT przez nagłówki i biblioteki toolchainu mingw-w64 (`runtimeobject`, `shcore`) |
+| Done | M0 (4/4), M1 (6/6), M2 (7/7), M3 (6/6), M4 (6/6), M5 (4/4 steps in 3 commits) |
+| Next step | M6 — playlists, queue and search |
+| Build | zero warnings with `-Wall -Wextra -Wpedantic -Werror` (build and build-rel) |
+| Tests | 51/51 OK under ASan + UBSan; the `perf` suite has 5 tests (of M5, `gui-startup-perf` was measured) |
+| Code | 288 files in the repository, about 59,900 lines of C (with tests); M5 is +5,900 lines of C in 58 files (+6,900 lines in 82 files including UI, CSS, translations and documents) |
+| GUI | about 15,600 lines of C in `client-gtk/` |
+| Database schema | unchanged (version 5) |
+| New dependencies | none — WinRT through the headers and libraries of the mingw-w64 toolchain (`runtimeobject`, `shcore`) |
 
-Co doszło w M5:
+What was added in M5:
 
-- **Nakładka multimediów Windows (SMTC)** — tytuł, wykonawca, album, okładka
-  512 i pasek czasu w nakładce głośności (Win+A, klawisz głośności). Prowadzi ją
-  **demon**, więc działa przy zamkniętym oknie i przy samym miniodtwarzaczu.
-- **Klawisze multimedialne** (odtwórz/pauza, następny, poprzedni) — Windows
-  kieruje je do sesji SMTC; bez hooków i `RegisterHotKey`.
-- **VERSIONINFO i ikona** we wszystkich trzech exe (część z M10 przeniesiona
-  tu, bo nakładka bierze nazwę i ikonę z zasobów exe).
-- **Miniodtwarzacz** `apollon --mini` — drugie okno procesu apollon 380×140
-  według `mini.png`: okładka, tytuł, wykonawca, poprzedni/odtwórz/następny,
-  pasek postępu, przyciski na najechaniu (zawsze na wierzchu, pełne okno,
-  zamknij). Ctrl+M i przycisk paska przełączają okna; pozycja i „zawsze na
-  wierzchu” w `gui.ini`.
-- **Powiadomienie przy zmianie utworu** — toast Windows z tytułem,
-  „wykonawca · album” i okładką, tylko gdy apollon nie ma fokusu i utworu nie
-  zmieniło kliknięcie w apollonie. Kliknięcie toastu przywraca okno.
-- **GUI z katalogu build znajduje demona** bez `--apollond` (`../daemon/`).
+- **The Windows media overlay (SMTC)** — title, artist, album, a 512 cover and a time bar in the volume overlay (Win+A,
+  a volume key). The **daemon** runs it, so it works with the window closed and with the mini player alone.
+- **Media keys** (play/pause, next, previous) — Windows routes them to the SMTC session; without hooks and
+  `RegisterHotKey`.
+- **VERSIONINFO and an icon** in all three exes (a part of M10 moved here, because the overlay takes the name and icon
+  from the exe's resources).
+- **The mini player** `apollon --mini` — a second, 380×140 window of the apollon process following `mini.png`: cover,
+  title, artist, previous/play/next, a progress bar, buttons on hover (always on top, full window, close). Ctrl+M and the
+  bar button switch the windows; the position and "always on top" are in `gui.ini`.
+- **A notification on a track change** — a Windows toast with the title, "artist · album" and the cover, only when apollon
+  has no focus and the track wasn't changed by a click in apollon. Clicking the toast brings the window back.
+- **The GUI from the build directory finds the daemon** without `--apollond` (`../daemon/`).
 
-Ostatni pełny przebieg:
+The last full run:
 
 ```
 $ meson test -C build --print-errorlogs
@@ -58,298 +55,269 @@ Fail:              0
 
 ---
 
-## 2. Przebieg cyklu
+## 2. How the cycle went
 
-Tor kroku bez zmian: gałąź → plan (zatwierdzany przez użytkownika z poprawkami)
-→ implementacja → `meson test` → sprawdzenie ręczne → `/code-review` → poprawki
-od razu → commit na polecenie → nowa gałąź od poprzedniej. Gałęzie tworzą jedną
-liniową historię od `main` (M4).
+The route of a step is unchanged: branch → plan (approved by the user with corrections) → implementation →
+`meson test` → manual check → `/code-review` → fixes at once → commit on request → a new branch from the previous one. The
+branches form a single linear history from `main` (M4).
 
-| Commit | Gałąź | Krok ROADMAP | Co doszło |
+| Commit | Branch | ROADMAP step | What was added |
 | --- | --- | --- | --- |
-| `a10d46f` | `m5-smtc` | M5.1 + M5.2 | `platform/media_session.h` (SMTC przez surowe WinRT w C), `daemon/media_logic.c`, `daemon/media_link.c`, `library_track_meta`, VERSIONINFO i ikona (`tools/make_icon.py`), `tools/smtc_smoke`, `queue_replace` zawsze z `track_changed` |
-| `a796ce5` | `m5-mini` | M5.3 | `ApollonMiniWindow`, `--mini` i prośba „mini” w jednej kopii, `platform_window_place_corner`, `[mini]` w `gui.ini` z zapisem scalającym, opis utworu w `library_query_track_detail`, `find_apollond` szuka `../daemon/` |
-| `36d2b52` | `m5-powiadomienia` | M5.4 | `platform/notify.h` (toast WinRT w C), `notify_logic.c`, `track_notify.c`, `track_detail.c`, `[notifications]` w `gui.ini`, `tools/toast_smoke` |
+| `a10d46f` | `m5-smtc` | M5.1 + M5.2 | `platform/media_session.h` (SMTC through raw WinRT in C), `daemon/media_logic.c`, `daemon/media_link.c`, `library_track_meta`, VERSIONINFO and an icon (`tools/make_icon.py`), `tools/smtc_smoke`, `queue_replace` always with `track_changed` |
+| `a796ce5` | `m5-mini` | M5.3 | `ApollonMiniWindow`, `--mini` and the "mini" request in the single instance, `platform_window_place_corner`, `[mini]` in `gui.ini` with merging writes, the track description in `library_query_track_detail`, `find_apollond` looks in `../daemon/` |
+| `36d2b52` | `m5-powiadomienia` | M5.4 | `platform/notify.h` (a WinRT toast in C), `notify_logic.c`, `track_notify.c`, `track_detail.c`, `[notifications]` in `gui.ini`, `tools/toast_smoke` |
 
-Numeracja commitów (M5.1–M5.3) jest przesunięta względem ROADMAP o jeden, bo
-klawisze multimedialne (pkt 1) okazały się częścią SMTC (pkt 2).
+The commit numbering (M5.1–M5.3) is shifted by one relative to the ROADMAP, because the media keys (item 1) turned out to be
+part of SMTC (item 2).
 
-### Decyzje projektowe, które zostają na dłużej
+### Design decisions that stay for longer
 
-- **WinRT w czystym C.** Nagłówki mingw-w64 (`windows.media.h`,
-  `windows.ui.notifications.h`, `windows.data.xml.dom.h`, `windows.foundation.h`)
-  mają interfejsy C (`lpVtbl`), więc nie potrzeba C++ ani nowych zależności.
-  Delegaty zdarzeń (przyciski SMTC, kliknięcie toastu) to małe obiekty COM w C
-  z `IAgileObject`; trzymają referencję do „węzła” (hub z SRWLOCK i flagą
-  `closed`), nie do właściciela — WinRT może zwolnić delegat po `*_free()`.
-- **SMTC w demonie, powiadomienia w GUI.** Nakładka musi działać bez okna
-  (demon gra też przy samym `apollonctl`), a powiadomienie jest funkcją
-  interfejsu i zależy od fokusu okien.
-- **Proces nie ustawia AppUserModelID.** Nakładka SMTC bierze nazwę i ikonę
-  z VERSIONINFO exe. Toast potrzebuje AUMID tylko jako argumentu
-  `CreateToastNotifierWithId`, zarejestrowanego w HKCU. (Od M12.5 proces GUI
-  ustawia go sobie dla paska zadań i listy skoków; demon dalej nie.)
-- **Miniodtwarzacz to drugie okno tego samego procesu**, nie osobny klient:
-  wspólne połączenie IPC, wspólna `cover_cache`, ta sama logika sterowania
-  (`ApollonPlaybackControls`). GUI jest dla demona jednym klientem persistent
-  niezależnie od liczby okien.
-- **`--mini` nie czyta biblioteki.** `ApollonLibrary` ładuje się przy pierwszym
-  głównym oknie (`library_loaded`); mini czyta opis jednego utworu sam.
-- **„Czy pokazać powiadomienie” bez progów czasu.** PROTOCOL.md gwarantuje, że
-  zdarzenia wywołane poleceniem przychodzą przed odpowiedzią na nie, więc
-  `track_changed` w czasie, gdy polecenie z GUI czeka na odpowiedź, jest
-  skutkiem kliknięcia.
+- **WinRT in plain C.** The mingw-w64 headers (`windows.media.h`, `windows.ui.notifications.h`,
+  `windows.data.xml.dom.h`, `windows.foundation.h`) have C interfaces (`lpVtbl`), so neither C++ nor new dependencies are
+  needed. Event delegates (SMTC buttons, a toast click) are small COM objects in C with `IAgileObject`; they hold a
+  reference to a "node" (a hub with an SRWLOCK and a `closed` flag), not to the owner, because WinRT may release a delegate
+  after `*_free()`.
+- **SMTC in the daemon, notifications in the GUI.** The overlay has to work without a window (the daemon also plays with
+  `apollonctl` alone), while a notification is a feature of the interface and depends on window focus.
+- **The process doesn't set an AppUserModelID.** The SMTC overlay takes the name and icon from the exe's VERSIONINFO. A toast
+  needs the AUMID only as an argument of `CreateToastNotifierWithId`, registered in HKCU. (Since M12.5 the GUI process sets
+  it for itself for the taskbar and jump list; the daemon still doesn't.)
+- **The mini player is a second window of the same process**, not a separate client: a shared IPC connection, a shared
+  `cover_cache`, the same control logic (`ApollonPlaybackControls`). For the daemon the GUI is one persistent client
+  regardless of the number of windows.
+- **`--mini` doesn't read the library.** `ApollonLibrary` is loaded with the first main window (`library_loaded`); the mini
+  player reads the description of a single track itself.
+- **"Whether to show a notification" without time thresholds.** PROTOCOL.md guarantees that events caused by a command come
+  before the response to it, so a `track_changed` while a command from the GUI is waiting for its response is the result of a
+  click.
 
-### Poprawki planów przez użytkownika
+### The user's corrections to the plans
 
 - **M5.1:**
-  - Callback przycisku SMTC tylko dopisuje do kolejki `media_link` i wraca. Polecenie do kontrolera wysyła wątek linku. Test: przycisk w trakcie `media_link_stop` bez zakleszczenia.
-  - `tools/smtc_smoke` do prób ręcznych.
-  - Osobny opis VERSIONINFO dla `apollonctl` („apollon (wiersz poleceń)”).
-  - Ręcznie sprawdzić, czy pasek czasu w nakładce płynie między aktualizacjami co 5 s.
+  - The SMTC button callback only appends to the `media_link` queue and returns. The link thread sends the command to the controller. A test: a button during `media_link_stop` without a deadlock.
+  - `tools/smtc_smoke` for trying things by hand.
+  - A separate VERSIONINFO description for `apollonctl` („apollon (wiersz poleceń)”, "apollon (command line)").
+  - Check by hand whether the time bar in the overlay flows between the updates every 5 s.
 - **M5.2:**
-  - Pierwsze otwarcie mini w prawym dolnym rogu obszaru roboczego monitora z głównym oknem (`platform_window_place_corner`).
-  - Pasek postępu: tor 3 px, ale obszar kliknięcia ≥ 16 px; gałka tylko na najechaniu.
-  - Tooltip i etykieta „Zamknij” zależne od tego, czy główne okno jest widoczne.
-  - Tooltipy nad oknem „zawsze na wierzchu” — na listę do sprawdzenia ręcznego.
+  - The first opening of the mini player in the bottom right corner of the work area of the monitor with the main window (`platform_window_place_corner`).
+  - Progress bar: a 3 px track, but a click area ≥ 16 px; the knob only on hover.
+  - The tooltip and label "Close" depend on whether the main window is visible.
+  - Tooltips above an "always on top" window — onto the list for checking by hand.
 - **M5.3:**
-  - Wybór rejestracji AUMID: opcja (a), przy pierwszym powiadomieniu, spośród (a), (b) tylko instalator i (c) dymek `Shell_NotifyIcon`.
-  - Kliknięcie toastu przywraca ostatnio używane okno.
-  - `ExpirationTime` = długość utworu + 1 min.
-  - Komendy `reg delete` w CLAUDE.md.
+  - The choice of AUMID registration: option (a), at the first notification, out of (a), (b) the installer only and (c) a `Shell_NotifyIcon` balloon.
+  - Clicking the toast brings back the most recently used window.
+  - `ExpirationTime` = track length + 1 min.
+  - The `reg delete` commands in CLAUDE.md.
 
-### Błędy znalezione w trakcie pracy, które warto pamiętać
+### Bugs found during the work that are worth remembering
 
-- **`queue_replace` bez `track_changed`** (przegląd M5.1). „Odtwórz album” przy
-  tym samym indeksie (album A od 1. utworu → album B od 1. utworu) dawał tylko
-  `queue_changed`. Nakładka i pasek zostawały przy starym tytule. Kontroler
-  wysyła teraz `track_changed` po każdym `queue_replace`.
-- **`g_application_run` na Windowsie ignoruje argv** i czyta wiersz poleceń
-  procesu. Test `mini-window` dostaje ścieżki zmiennymi `APOLLON_TEST_*`
-  i opcje przez `apollon_app_set_options`.
-- **AdwApplicationWindow ma domyślny size request 360×200** — mini zeruje
-  go w `.ui`, inaczej okno miało 200 px wysokości.
-- **`:focus-within` włącza się od fokusu startowego okna** (bez klawiatury),
-  więc przyciski mini były widoczne od razu. Krycie idzie z `:focus-visible`
-  na każdym przycisku.
-- **`gtk_widget_get_height` nie liczy paddingu** — obszar kliknięcia paska
-  postępu test mierzy `gtk_widget_compute_bounds`.
-- **GUI z katalogu build nie znajdowało demona** (`client-gtk/` i `daemon/`
-  to różne katalogi) — `find_apollond` szuka też `../daemon/`.
-- **GNotification z GLib 2.86 na Windowsie to zaślepka.** `GWin32NotificationBackend`
-  nic nie wysyła — DLL nie importuje WinRT ani `Shell_NotifyIcon`.
+- **`queue_replace` without `track_changed`** (the M5.1 review). "Play album" at the same index (album A from track 1 → album
+  B from track 1) gave only `queue_changed`. The overlay and the bar stayed at the old title. The controller now sends
+  `track_changed` after every `queue_replace`.
+- **`g_application_run` on Windows ignores argv** and reads the process's command line. The `mini-window` test gets its paths
+  through `APOLLON_TEST_*` variables and its options through `apollon_app_set_options`.
+- **AdwApplicationWindow has a default size request of 360×200** — the mini player zeroes it in the `.ui`, otherwise the
+  window was 200 px high.
+- **`:focus-within` turns on from the window's initial focus** (without the keyboard), so the mini player's buttons were
+  visible right away. The opacity goes by `:focus-visible` on each button.
+- **`gtk_widget_get_height` doesn't count padding** — the test measures the click area of the progress bar with
+  `gtk_widget_compute_bounds`.
+- **The GUI from the build directory didn't find the daemon** (`client-gtk/` and `daemon/` are different directories) —
+  `find_apollond` also looks in `../daemon/`.
+- **GNotification from GLib 2.86 on Windows is a stub.** `GWin32NotificationBackend` sends nothing: the DLL imports neither
+  WinRT nor `Shell_NotifyIcon`.
 
-### Wydajność
+### Performance
 
-Start GUI (`gui-startup-perf`, build-rel, mediana „gotowe”):
+GUI startup (`gui-startup-perf`, build-rel, median of "ready"):
 
-| | główne okno | `--mini` |
+| | main window | `--mini` |
 | --- | --- | --- |
-| zimny demon | 2470 ms | 1764 ms |
-| ciepły demon | 2515 ms | 1937 ms |
+| cold daemon | 2470 ms | 1764 ms |
+| warm daemon | 2515 ms | 1937 ms |
 
-`--mini` jest ok. 0,6–0,7 s szybszy, bo nie czyta biblioteki ani nie buduje
-widoków. Pozostałych testów `perf` M5 nie dotyka (bez zmian w listach i
-widokach).
-
----
-
-## 3. Środowisko i budowanie
-
-Bez zmian względem M4 poza:
-
-- `platform/win32/apollon.rc.in` + `apollon.ico` → zasoby każdego exe
-  (`llvm-windres --codepage=65001`; `#pragma code_page` jest pomijane).
-- Ikona po zmianie `data/icons/apollon.svg`: `python tools/make_icon.py`
-  (`rsvg-convert` z clang64).
-- `apollon.ico` jest kopiowane obok `apollon.exe` (IconUri powiadomień).
-- Narzędzia prób ręcznych w `tools/`: `smtc_smoke.exe`, `toast_smoke.exe`.
+`--mini` is about 0.6–0.7 s faster, because it doesn't read the library or build the views. M5 doesn't touch the other `perf`
+tests (no changes in lists and views).
 
 ---
 
-## 4. Struktura repozytorium (nowe w M5)
+## 3. Environment and building
 
-| Plik | Rola |
+Unchanged from M4 apart from:
+
+- `platform/win32/apollon.rc.in` + `apollon.ico` → the resources of every exe (`llvm-windres --codepage=65001`;
+  `#pragma code_page` is ignored).
+- The icon after changing `data/icons/apollon.svg`: `python tools/make_icon.py` (`rsvg-convert` from clang64).
+- `apollon.ico` is copied next to `apollon.exe` (the IconUri of notifications).
+- Tools for trying things by hand in `tools/`: `smtc_smoke.exe`, `toast_smoke.exe`.
+
+---
+
+## 4. Repository structure (new in M5)
+
+| File | Role |
 | --- | --- |
-| `platform/media_session.h`, `win32/media_session.c`, `posix/media_session.c` | SMTC: ukryte okno najwyższego poziomu + `ISystemMediaTransportControlsInterop::GetForWindow`, własny wątek (MTA), skrzynka zmian |
-| `platform/notify.h`, `win32/notify.c`, `posix/notify.c` | toasty: rejestracja AUMID w HKCU, własny wątek (MTA), „ostatnie wygrywa”, tag + grupa, wygasanie, delegat `Activated` |
-| `platform/window.h` (+`place_corner`) | położenie okna przez HWND, „zawsze na wierzchu”, ucinanie marginesu CSD |
-| `platform/single_instance.h` | prośby „activate” / „mini” od drugiej kopii |
-| `platform/win32/apollon.rc.in`, `apollon.ico` | VERSIONINFO i ikona |
-| `daemon/media_logic.c` | czysta logika: zdarzenia → stan/utwór/pozycja nakładki, przyciski → polecenia |
-| `daemon/media_link.c` | wątek łączący kontroler z sesją SMTC: tagi i okładka przez `library_track_meta` |
-| `client-gtk/mini_window.c`, `data/mini_window.ui` | miniodtwarzacz |
-| `client-gtk/notify_logic.c` | kiedy pokazać powiadomienie (bez GTK) |
-| `client-gtk/track_notify.c` | treść i wysyłka powiadomienia |
-| `client-gtk/track_detail.c` | opis utworu z bazy w GTask, jedno zlecenie na gniazdo (mini i powiadomienia) |
-| `tools/smtc_smoke.c`, `tools/toast_smoke.c`, `tools/make_icon.py` | próby ręczne, ikona |
+| `platform/media_session.h`, `win32/media_session.c`, `posix/media_session.c` | SMTC: a hidden top-level window + `ISystemMediaTransportControlsInterop::GetForWindow`, its own thread (MTA), a mailbox of changes |
+| `platform/notify.h`, `win32/notify.c`, `posix/notify.c` | toasts: AUMID registration in HKCU, its own thread (MTA), "the last one wins", tag + group, expiry, the `Activated` delegate |
+| `platform/window.h` (+`place_corner`) | window position through the HWND, "always on top", trimming the CSD margin |
+| `platform/single_instance.h` | the "activate" / "mini" requests from a second instance |
+| `platform/win32/apollon.rc.in`, `apollon.ico` | VERSIONINFO and the icon |
+| `daemon/media_logic.c` | pure logic: events → the state/track/position of the overlay, buttons → commands |
+| `daemon/media_link.c` | the thread connecting the controller with the SMTC session: tags and cover through `library_track_meta` |
+| `client-gtk/mini_window.c`, `data/mini_window.ui` | the mini player |
+| `client-gtk/notify_logic.c` | when to show a notification (without GTK) |
+| `client-gtk/track_notify.c` | content and sending of a notification |
+| `client-gtk/track_detail.c` | the description of a track from the database in a GTask, one request per slot (mini player and notifications) |
+| `tools/smtc_smoke.c`, `tools/toast_smoke.c`, `tools/make_icon.py` | manual trials, the icon |
 
 ---
 
-## 5. Specyfikacja modułów
+## 5. Module specification
 
-### 5.1 Nakładka multimediów (demon)
+### 5.1 Media overlay (daemon)
 
-- `media_link` subskrybuje zdarzenia kontrolera. Przy zmianie utworu czyta tagi
-  i okładkę 512 (`library_track_meta`) we własnym wątku i ustawia sesję.
-  Plik spoza biblioteki: tytuł z nazwy pliku, bez okładki.
-- Pozycja idzie do nakładki rzadko: przy zmianie utworu, pauzie, seek
-  (skok > 1,5 s) i co 5 s w stanie „gra” (`MEDIA_LOGIC_TIMELINE_INTERVAL_MS`).
-- Przycisk z nakładki albo klawisz multimedialny przychodzi z puli wątków
-  WinRT, trafia do kolejki linku, a wątek linku woła `controller_command`.
-- Przy `--output null` (wszystkie testy) nakładki nie ma.
-- Kolejność końca w `main`: `media_link_stop` → `controller_free` →
-  `media_link_free` → … `library_free`.
+- `media_link` subscribes to the controller's events. On a track change it reads the tags and the 512 cover
+  (`library_track_meta`) in its own thread and sets up the session. A file from outside the library: the title from the file
+  name, no cover.
+- The position goes to the overlay rarely: on a track change, a pause, a seek (a jump > 1.5 s) and every 5 s in the "playing"
+  state (`MEDIA_LOGIC_TIMELINE_INTERVAL_MS`).
+- A button from the overlay or a media key comes from the WinRT thread pool, goes into the link's queue, and the link thread
+  calls `controller_command`.
+- With `--output null` (all the tests) there is no overlay.
+- The shutdown order in `main`: `media_link_stop` → `controller_free` → `media_link_free` → … `library_free`.
 
-### 5.2 Miniodtwarzacz (GUI)
+### 5.2 Mini player (GUI)
 
-- `app.c` trzyma słabe wskaźniki `main_win` i `mini`. Akcje:
-  - `app.toggle-mini` (Ctrl+M) — kierunek według aktywnego okna;
+- `app.c` holds the weak pointers `main_win` and `mini`. Actions:
+  - `app.toggle-mini` (Ctrl+M) — the direction depends on the active window;
   - `app.show-main`.
-- Główne → mini: główne zapisuje `gui.ini` i się chowa. Zamknięcie mini przy
-  schowanym głównym niszczy oba (koniec procesu). Zamknięcie głównego przy
-  mini nie rusza połączenia IPC.
-- `gui.ini` piszą dwa okna. `gui_settings_save_main` i `gui_settings_save_mini`
-  robią load → swoje pola → save.
-- Opis utworu w mini: `library_query_track_detail` daje tytuł, wykonawcę,
-  album i okładkę (utworu, a bez niej albumu).
+- Main → mini: the main window saves `gui.ini` and hides. Closing the mini player while the main window is hidden destroys both
+  (the end of the process). Closing the main window with the mini player open doesn't touch the IPC connection.
+- Two windows write `gui.ini`. `gui_settings_save_main` and `gui_settings_save_mini` do load → their own fields → save.
+- The track description in the mini player: `library_query_track_detail` gives the title, artist, album and cover (of the
+  track, or without one of the album).
 
-### 5.3 Powiadomienia (GUI)
+### 5.3 Notifications (GUI)
 
-- **`notify_logic`** — stan: ostatni utwór (`queue_index`, `uri`), `pending`,
-  licznik poleceń lokalnych w toku, `synced`.
-  - Pokazuje, gdy utwór się zmienił, gra i żadne okno nie ma fokusu.
-  - Zmiana na pauzie albo przy zatrzymaniu czeka na `state_changed → playing`.
-  - Status po połączeniu ustawia stan wyjściowy bez powiadomienia.
-  - Ten sam klucz to uzupełnienie danych, nie zmiana.
-- **Polecenia lokalne** (odtwórz/pauza/następny/poprzedni/pozycja kolejki,
-  `queue_replace`) idą przez `send_local` w `app.c`, które prowadzi licznik.
-  `ipc_async` woła odpowiedź dokładnie raz, także przy zerwanym połączeniu.
+- **`notify_logic`** — state: the last track (`queue_index`, `uri`), `pending`, a counter of local commands in progress,
+  `synced`.
+  - It shows a notification when the track has changed, is playing and no window has focus.
+  - A change while paused or stopped waits for `state_changed → playing`.
+  - The status after connecting sets the initial state without a notification.
+  - The same key is a completion of the data, not a change.
+- **Local commands** (play/pause/next/previous/queue position, `queue_replace`) go through `send_local` in `app.c`, which keeps
+  the counter. `ipc_async` calls the response exactly once, also when the connection is broken.
 - **`track_notify`**:
-  - opis z bazy przez `track_detail`, nowsze żądanie unieważnia starsze;
-  - druga linia z `ui_text_now_subtitle`;
-  - okładka `<covers>/<hash>_256.jpg` (`cover_cache_path`), jeśli plik istnieje;
-  - `expire_ms` = długość + 60 s (nieznana: 10 min).
-  - Notifier systemu powstaje przy pierwszym pokazaniu.
-- **Rejestracja (opcja a):**
-  - klucz `HKCU\Software\Classes\AppUserModelId\io.github.sp3c_trum.Apollon`,
-    `DisplayName` = „apollon”, `IconUri` = `apollon.ico` obok exe;
-  - wartości są zapisywane tylko, gdy się różnią;
-  - Windows sam dokłada `…\Notifications\Settings\<AUMID>`.
-- **Kliknięcie toastu:** delegat `Activated` → `g_idle_add` → okno z
-  `last_active` (mini) albo `show_main`.
-- **Ustawienie:** `[notifications] enabled` w `gui.ini`; w strukturze
-  `notifications_off`, więc zero oznacza „włączone”.
-  `APOLLON_NOTIFICATIONS=off` wyłącza wszystko (testy GUI).
+  - the description from the database through `track_detail`, a newer request invalidates an older one;
+  - the second line from `ui_text_now_subtitle`;
+  - the cover `<covers>/<hash>_256.jpg` (`cover_cache_path`), if the file exists;
+  - `expire_ms` = length + 60 s (unknown: 10 min).
+  - The system notifier is created at the first showing.
+- **Registration (option a):**
+  - the key `HKCU\Software\Classes\AppUserModelId\io.github.sp3c_trum.Apollon`, `DisplayName` = "apollon", `IconUri` =
+    `apollon.ico` next to the exe;
+  - the values are written only when they differ;
+  - Windows itself adds `…\Notifications\Settings\<AUMID>`.
+- **Clicking a toast:** the `Activated` delegate → `g_idle_add` → the window from `last_active` (mini) or `show_main`.
+- **Setting:** `[notifications] enabled` in `gui.ini`; in the struct it is `notifications_off`, so zero means "on".
+  `APOLLON_NOTIFICATIONS=off` turns everything off (GUI tests).
 
-### 5.4 Protokół
+### 5.4 Protocol
 
-Bez nowych poleceń i zdarzeń. Jedna zmiana zachowania: `queue_replace` zawsze
-daje `track_changed` (PROTOCOL.md, testy zdarzeń).
+No new commands or events. One change of behavior: `queue_replace` always gives `track_changed` (PROTOCOL.md, event tests).
 
 ---
 
-## 6. Testy
+## 6. Tests
 
-Nowe i zmienione w M5:
+New and changed in M5:
 
-| Test Mesona | Co sprawdza |
+| Meson test | What it checks |
 | --- | --- |
-| `media-logic` | zdarzenia → stan/utwór/pozycja nakładki (rzadkie aktualizacje, skoki), przyciski → polecenia; bez prawdziwego SMTC |
-| `media-link` | wątek linku z wstrzykniętą sesją: tagi i okładka z bazy, plik spoza biblioteki, przycisk w trakcie `media_link_stop` bez zakleszczenia |
-| `controller`, `db` | + `track_changed` po `queue_replace` przy tym samym indeksie, `cover_hash` w `db_track_info` |
-| `mini-window` | prawdziwy demon + oba okna: róg ekranu, etykiety i tooltipy (także „Zamknij” zależne od stanu), obszar paska ≥ 16 px, jeden odczyt opisu, przypięcie w `gui.ini`, przełączanie, zamknięcie głównego przy mini (IPC zostaje), zamknięcie mini kończy proces i demona |
-| `single-instance` | + prośba „mini” |
-| `gui-settings` | + `[mini]` z zapisem scalającym, `[notifications] enabled` (domyślnie włączone, przetrwa zapisy obu okien, śmieci = włączone) |
-| `library-query` | + tytuł, wykonawca, album i okładka (utworu → albumu) w opisie utworu |
-| `notify-logic` | fokus, polecenia z GUI w toku, klawisz multimedialny, wyłączenie, ponowne połączenie, uzupełnienie danych, koniec kolejki, pauza i zatrzymanie, brak pokazywania wstecz |
-| `player-bar` | + przycisk „Miniodtwarzacz” |
-| suite `perf`: `gui-startup-perf` | + warianty `--mini` (zimny i ciepły demon) |
+| `media-logic` | events → the state/track/position of the overlay (rare updates, jumps), buttons → commands; without the real SMTC |
+| `media-link` | the link thread with an injected session: tags and cover from the database, a file from outside the library, a button during `media_link_stop` without a deadlock |
+| `controller`, `db` | + `track_changed` after `queue_replace` at the same index, `cover_hash` in `db_track_info` |
+| `mini-window` | the real daemon + both windows: the screen corner, labels and tooltips (also "Close" depending on the state), a bar area ≥ 16 px, one read of the description, pinning in `gui.ini`, switching, closing the main window with the mini player open (IPC stays), closing the mini player ends the process and the daemon |
+| `single-instance` | + the "mini" request |
+| `gui-settings` | + `[mini]` with merging writes, `[notifications] enabled` (on by default, survives writes from both windows, garbage = on) |
+| `library-query` | + title, artist, album and cover (track → album) in the track description |
+| `notify-logic` | focus, commands from the GUI in progress, a media key, turning off, reconnecting, completion of data, end of the queue, pause and stop, no showing after the fact |
+| `player-bar` | + the "Mini player" button |
+| suite `perf`: `gui-startup-perf` | + `--mini` variants (cold and warm daemon) |
 
-Prawdziwych nakładki i toastów `meson test` nie dotyka. Do tego są
-`smtc_smoke` i `toast_smoke`, a historię toastów czyta PowerShell
-(`ToastNotificationManager.History.GetHistory(...)`).
+`meson test` doesn't touch the real overlay and toasts. `smtc_smoke` and `toast_smoke` are for that, and PowerShell reads the
+toast history (`ToastNotificationManager.History.GetHistory(...)`).
 
-Próba całości powiadomień (ręczny skrypt, build-rel):
-- **izolacja:** demon z `--output null`, GUI `--mini` z osobnym kanałem
-  i konfiguracją, utwory z `apollonctl`;
-- **okno z fokusem:** brak toastów (dziennik `G_MESSAGES_DEBUG=all`:
-  „fokus 1, pokaż 0”);
-- **okno zminimalizowane:**
-  - toast przy starcie grania i przy automatycznym przejściu;
-  - w historii jeden wpis z tagiem `track`, wygasanie = długość + 1 min;
-  - brak toastu na końcu kolejki.
+A trial of notifications as a whole (a manual script, build-rel):
+- **isolation:** a daemon with `--output null`, the GUI `--mini` with a separate channel and configuration, tracks from
+  `apollonctl`;
+- **a window with focus:** no toasts (the `G_MESSAGES_DEBUG=all` log: „fokus 1, pokaż 0”, i.e. "focus 1, show 0");
+- **a minimized window:**
+  - a toast when playback starts and on an automatic transition;
+  - one entry in the history with the tag `track`, expiry = length + 1 min;
+  - no toast at the end of the queue.
 
 ---
 
-## 7. Czego nie sprawdzono i znane ograniczenia
+## 7. What wasn't checked, and known limitations
 
-**Do sprawdzenia ręcznie przez użytkownika** (listy z kroków):
+**To be checked by hand by the user** (the lists from the steps):
 
-- **Nakładka SMTC:**
-  - okładka, tytuł i album;
-  - czy pasek czasu płynie między aktualizacjami co 5 s;
-  - klawisze multimedialne przy fokusie w oknie apollon (GDK 4.18 nie
-    przepuszcza `WM_KEYDOWN` do `DefWindowProc`).
-- **Mini:**
-  - wygląd na tle makiety;
-  - przeciąganie;
-  - tooltipy nad oknem „zawsze na wierzchu”;
-  - pierwsze otwarcie na drugim monitorze;
-  - pozycja po odłączeniu monitora.
-- **Toasty:**
-  - widok okładki ze ścieżki z „ł”, nagłówek z ikoną;
-  - kliknięcie przywracające okno;
-  - zachowanie przy powiadomieniach apollona wyłączonych w Ustawieniach Windows.
+- **SMTC overlay:**
+  - cover, title and album;
+  - whether the time bar flows between the updates every 5 s;
+  - media keys with focus in the apollon window (GDK 4.18 doesn't pass `WM_KEYDOWN` on to `DefWindowProc`).
+- **Mini player:**
+  - the look compared with the mockup;
+  - dragging;
+  - tooltips above an "always on top" window;
+  - the first opening on a second monitor;
+  - the position after unplugging a monitor.
+- **Toasts:**
+  - the cover displayed from a path with "ł", the header with the icon;
+  - a click that brings back the window;
+  - behavior with apollon's notifications turned off in Windows Settings.
 
-**Nigdy nie uruchomione:** warstwa `platform/posix/` (nadal nie kompilowana;
-MPRIS i GNotification później), ekran HiDPI > 2×.
+**Never run:** the `platform/posix/` layer (still not compiled; MPRIS and GNotification later), a HiDPI screen > 2×.
 
-**Znane ograniczenia:**
+**Known limitations:**
 
-- Kliknięcie toastu przy zamkniętym apollonie nic nie robi (bez COM
-  activatora i protokołu — zaakceptowane).
-- Klucze rejestru powiadomień zostają po usunięciu programu, dopóki nie
-  usunie ich deinstalator M10 albo `reg delete` (CLAUDE.md).
-- Przełącznik powiadomień w ustawieniach — M7 (dziś tylko `gui.ini`).
-- Mini nie ma głośności ani długości utworu (zgodnie z makietą).
-- Losowo i Powtarzaj nadal nieaktywne (tryby demona — później), kolejka bez
-  przestawiania (M6.4).
+- Clicking a toast when apollon is closed does nothing (no COM activator or protocol — accepted).
+- The registry keys of notifications stay after the program is removed until the M10 uninstaller or `reg delete` (CLAUDE.md)
+  removes them.
+- A notification switch in the settings — M7 (today only `gui.ini`).
+- The mini player has no volume or track length (as in the mockup).
+- Shuffle and Repeat are still inactive (daemon modes — later), the queue without reordering (M6.4).
 
 ---
 
-## 8. Stan gita
+## 8. State of git
 
-- Gałęzie `m5-smtc` → `m5-mini` → `m5-powiadomienia` tworzą liniową historię
-  od `main` (M4 + README). `main` nie zawiera jeszcze M5 — scalenie
-  (fast-forward) i wypchnięcie na `origin` czekają na decyzję użytkownika.
-- Commity po polsku, `M5.x: opis`, ze stopką `Co-Authored-By`.
+- The branches `m5-smtc` → `m5-mini` → `m5-powiadomienia` form a linear history from `main` (M4 + README). `main` doesn't
+  contain M5 yet — merging (fast-forward) and pushing to `origin` wait for the user's decision.
+- Commits in Polish, `M5.x: opis` (description), with a `Co-Authored-By` footer.
 
 ---
 
-## 9. Co dalej: M6 — playlisty, kolejka i wyszukiwanie
+## 9. What's next: M6 — playlists, queue and search
 
-Kroki z `ROADMAP.md`:
-1. Playlisty w bazie i IPC.
-2. Widok playlisty z mozaiką okładek i przestawianiem.
-3. Menu kontekstowe (dodaj do playlisty, odtwórz następne, dodaj do kolejki).
-4. Przestawialna kolejka.
-5. Globalne wyszukiwanie ze skrótem.
-6. Import i eksport M3U.
+The steps from `ROADMAP.md`:
+1. Playlists in the database and IPC.
+2. A playlist view with a cover mosaic and reordering.
+3. A context menu (add to playlist, play next, add to queue).
+4. A reorderable queue.
+5. Global search with a shortcut.
+6. M3U import and export.
 
-Co z obecnego kodu ma znaczenie dla M6:
+What matters for M6 in the current code:
 
-- **Zmiana schematu = nowa migracja** w `daemon/db.c` (wersja 6) + DATABASE.md
-  + `test_db.c`. Pisze wyłącznie demon; GUI czyta przez `common/library_query.c`.
-  `SEARCH_SCHEMA_VERSION` musi nadążać za `DB_SCHEMA_VERSION`.
-- **Nowe polecenia kolejki** (przestaw, usuń, wstaw po bieżącym) zmieniają
-  `queue_version` i kolejność zdarzeń. Trzeba poprawić PROTOCOL.md,
-  `test_protocol.c` (przykłady dosłownie) i testy zdarzeń (controller,
-  apollond-ipc, integracja).
-- **Polecenia z GUI zmieniające utwór** muszą iść przez `send_local` w `app.c`,
-  inaczej dadzą powiadomienie systemowe.
-- **Kolejka w GUI** to `ApollonQueueTail` + `queue_fetch` (jedno `queue_list`
-  naraz, tylko przy otwartym widoku). Przestawianie przeciąganiem powinno
-  zachować wspólny początek listy (bez przebudowy wszystkich wierszy).
-- **Wyszukiwanie**: `common/search.c` (FTS5, `search_fold`) jest gotowe po
-  stronie odczytu; `apollonctl search` i `play --search` już go używają.
+- **A schema change = a new migration** in `daemon/db.c` (version 6) + DATABASE.md + `test_db.c`. Only the daemon writes; the
+  GUI reads through `common/library_query.c`. `SEARCH_SCHEMA_VERSION` has to keep up with `DB_SCHEMA_VERSION`.
+- **New queue commands** (move, remove, insert after the current one) change `queue_version` and the order of events.
+  PROTOCOL.md, `test_protocol.c` (examples verbatim) and the event tests (controller, apollond-ipc, integracja) need updating.
+- **Commands from the GUI that change the track** have to go through `send_local` in `app.c`, otherwise they will cause a system
+  notification.
+- **The queue in the GUI** is `ApollonQueueTail` + `queue_fetch` (one `queue_list` at a time, only with the view open).
+  Reordering by dragging should keep the common beginning of the list (without rebuilding all rows).
+- **Search**: `common/search.c` (FTS5, `search_fold`) is ready on the reading side; `apollonctl search` and `play --search`
+  already use it.

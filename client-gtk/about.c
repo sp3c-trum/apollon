@@ -10,7 +10,7 @@
 #define THIRD_PARTY "/io/github/sp3c_trum/Apollon/THIRD_PARTY.md"
 #define WEBSITE "https://github.com/sp3c-trum/apollon"
 
-/* Polskie słowa z kolumny „Prawa autorskie” w THIRD_PARTY.md: dla xgettext. */
+/* Polskie słowa z kolumny „Prawa autorskie” w THIRD_PARTY.pl.md: dla xgettext. */
 G_GNUC_UNUSED static const char *const copyright_texts[] = {
     N_("© Purism SPC i autorzy libadwaita"),
     N_("© Autorzy GLib"),

@@ -1,36 +1,39 @@
-# Licencje zależności
+# Licenses of dependencies
 
-apollon jest na licencji MIT (`LICENSE`). Korzysta z bibliotek poniżej. Ta tabela jest
-też źródłem listy licencji w oknie „O programie”: plik jest wkompilowany w apollon.exe,
-a czyta go `client-gtk/legal.c`. Wiersz ma pięć pól w tej kolejności; nowa zależność to
-nowy wiersz (test settings-dialog sprawdza, że nic nie zniknęło).
+**English** · [Polski](THIRD_PARTY.pl.md)
 
-| Biblioteka | Prawa autorskie | Licencja (SPDX) | Strona | Do czego |
+apollon is licensed under MIT (`LICENSE`). It uses the libraries below. The list of licenses in the
+"About" window comes from the same table in the Polish copy, `THIRD_PARTY.pl.md`: that file is compiled
+into apollon.exe and read by `client-gtk/legal.c` (the program's source strings are in Polish and
+translated at run time). A row has five fields in this order; a new dependency means a new row in both
+files (the settings-dialog test checks that nothing has gone missing).
+
+| Library | Copyright | License (SPDX) | Website | Used for |
 | --- | --- | --- | --- | --- |
-| GTK 4 | © The GTK Team | LGPL-2.1-or-later | https://www.gtk.org | interfejs |
-| libadwaita | © Purism SPC i autorzy libadwaita | LGPL-2.1-or-later | https://gnome.pages.gitlab.gnome.org/libadwaita/ | interfejs |
-| GLib | © Autorzy GLib | LGPL-2.1-or-later | https://gitlab.gnome.org/GNOME/glib | baza wszystkich programów |
-| miniaudio | © David Reid | Unlicense OR MIT-0 | https://miniaud.io | wyjście dźwięku |
-| libFLAC | © Josh Coalson, Xiph.Org Foundation | BSD-3-Clause | https://xiph.org/flac/ | dekoder FLAC |
-| mpg123 | © Michael Hipp i autorzy mpg123 | LGPL-2.1-or-later | https://www.mpg123.de | dekoder MP3 |
-| FFmpeg | © Autorzy FFmpeg | GPL-3.0-or-later | https://ffmpeg.org | tagi i okładki |
-| SQLite | domena publiczna | blessing | https://www.sqlite.org | biblioteka i historia |
-| libcurl | © Daniel Stenberg i autorzy curl | curl | https://curl.se | teksty i rozpoznawanie plików (tylko apollond) |
-| Chromaprint | © Lukáš Lalinský | LGPL-2.1-or-later | https://acoustid.org/chromaprint | odcisk dźwięku (tylko apollond) |
-| TagLib | © Scott Wheeler i autorzy TagLib | LGPL-2.1-only OR MPL-1.1 | https://taglib.org | zapis tagów do plików (tylko apollond) |
-| OpenSSL | © The OpenSSL Project Authors | Apache-2.0 | https://www.openssl.org | szyfrowane połączenia libcurl |
-| yyjson | © 2020 YaoYuan | MIT | https://github.com/ibireme/yyjson | protokół IPC |
-| Inter | © 2016 The Inter Project Authors | OFL-1.1 | https://rsms.me/inter/ | krój pisma |
+| GTK 4 | © The GTK Team | LGPL-2.1-or-later | https://www.gtk.org | user interface |
+| libadwaita | © Purism SPC and libadwaita authors | LGPL-2.1-or-later | https://gnome.pages.gitlab.gnome.org/libadwaita/ | user interface |
+| GLib | © GLib authors | LGPL-2.1-or-later | https://gitlab.gnome.org/GNOME/glib | foundation of all the programs |
+| miniaudio | © David Reid | Unlicense OR MIT-0 | https://miniaud.io | audio output |
+| libFLAC | © Josh Coalson, Xiph.Org Foundation | BSD-3-Clause | https://xiph.org/flac/ | FLAC decoder |
+| mpg123 | © Michael Hipp and mpg123 authors | LGPL-2.1-or-later | https://www.mpg123.de | MP3 decoder |
+| FFmpeg | © FFmpeg authors | GPL-3.0-or-later | https://ffmpeg.org | tags and covers |
+| SQLite | public domain | blessing | https://www.sqlite.org | library and history |
+| libcurl | © Daniel Stenberg and curl authors | curl | https://curl.se | lyrics and file identification (apollond only) |
+| Chromaprint | © Lukáš Lalinský | LGPL-2.1-or-later | https://acoustid.org/chromaprint | audio fingerprint (apollond only) |
+| TagLib | © Scott Wheeler and TagLib authors | LGPL-2.1-only OR MPL-1.1 | https://taglib.org | writing tags to files (apollond only) |
+| OpenSSL | © The OpenSSL Project Authors | Apache-2.0 | https://www.openssl.org | encrypted connections for libcurl |
+| yyjson | © 2020 YaoYuan | MIT | https://github.com/ibireme/yyjson | IPC protocol |
+| Inter | © 2016 The Inter Project Authors | OFL-1.1 | https://rsms.me/inter/ | typeface |
 
-## Do rozstrzygnięcia przed wydaniem (M10)
+## To be settled before release (M10)
 
-- **FFmpeg z MSYS2 jest na GPL-3.0-or-later.** Sam FFmpeg ma licencję LGPL-2.1, ale
-  paczka MSYS2 włącza części GPL, więc instalator z jej bibliotekami DLL podlegałby jako
-  całość GPL-3.0. Żeby wydać apollona na samym MIT i LGPL, instalator musi dostać FFmpeg
-  zbudowany bez `--enable-gpl` i `--enable-version3`. apollon używa tylko libavformat,
-  libavcodec, libavutil i libswscale. Po zmianie paczki popraw wiersz w tabeli.
-- Pełne teksty licencji, także bibliotek z GTK i FFmpeg, zbiera `tools/make_dist.py`
-  do `share/licenses` (spis: `PACKAGES.txt`). Pakiety MSYS2 libtheora, libvorbis, libvpx
-  i p11-kit nie zawierają tekstu swojej licencji (BSD): trzeba go dołączyć przed wydaniem.
-  Wszystkie cztery przychodzą z FFmpeg, więc znikną razem z jego zmianą na okrojony.
-- Biblioteki LGPL są linkowane dynamicznie (DLL obok programu), więc można je podmienić.
+- **FFmpeg from MSYS2 is GPL-3.0-or-later.** FFmpeg itself is licensed under LGPL-2.1, but the MSYS2
+  package enables GPL parts, so an installer with its DLLs would as a whole be subject to GPL-3.0. To
+  release apollon under MIT and LGPL alone, the installer has to get an FFmpeg built without
+  `--enable-gpl` and `--enable-version3`. apollon uses only libavformat, libavcodec, libavutil and
+  libswscale. After changing the package, correct the row in the table.
+- The full license texts, including those of the libraries that come with GTK and FFmpeg, are collected
+  by `tools/make_dist.py` into `share/licenses` (list: `PACKAGES.txt`). The MSYS2 packages libtheora,
+  libvorbis, libvpx and p11-kit don't contain the text of their license (BSD): it has to be added before
+  release. All four come in through FFmpeg, so they will disappear once it is replaced with a trimmed one.
+- LGPL libraries are linked dynamically (DLLs next to the program), so they can be replaced.

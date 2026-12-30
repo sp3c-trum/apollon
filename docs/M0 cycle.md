@@ -1,33 +1,34 @@
-# apollon — raport z cyklu M0–M1 i aktualna specyfikacja techniczna
+# apollon — report on the M0–M1 cycle and current technical specification
 
-Stan na 2026-12-08, commit `ee302de` (gałąź `m1-sciezki-utf8`).
+**English** · [Polski](M0%20cycle.pl.md)
 
-Ten dokument opisuje, **co faktycznie jest w repozytorium**: jak przebiegła praca,
-jakie API mają moduły, co jest przetestowane, a co nie. Zamierzenia i dalsze kroki
-są w `docs/SPEC.md` i `docs/ROADMAP.md`; zasady pracy w `CLAUDE.md`.
+As of 2026-12-08, commit `ee302de` (branch `m1-sciezki-utf8`).
 
-Zakres: cały dotychczasowy cykl, czyli M0 (szkielet) i M1 (odtwarzanie
-z terminala). Oba kamienie są zamknięte; następny krok to **M2.1**.
+This document describes **what is actually in the repository**: how the work went, what APIs the modules
+have, what is tested and what isn't. Intentions and further steps are in `docs/SPEC.md` and
+`docs/ROADMAP.md`; the working rules in `CLAUDE.md`.
+
+Scope: the whole cycle so far, i.e. M0 (skeleton) and M1 (playback from the terminal). Both milestones are
+closed; the next step is **M2.1**.
 
 ---
 
-## 1. Stan w skrócie
+## 1. State at a glance
 
 | | |
 | --- | --- |
-| Zrobione | M0 (4/4 kroki), M1 (6/6 kroków) |
-| Następny krok | M2.1 — protokół IPC w `common/protocol.h` + `docs/PROTOCOL.md` |
-| Build | zero ostrzeżeń przy `-Wall -Wextra -Wpedantic -Werror` |
-| Testy | 9/9 OK pod ASan + UBSan |
-| Kod | 40 plików w repozytorium, ok. 4270 linii (z dokumentacją) |
-| Gałęzie | łańcuch gałęzi na kroki; `main` **nie istnieje**, nic nie jest wypchnięte |
+| Done | M0 (4/4 steps), M1 (6/6 steps) |
+| Next step | M2.1 — the IPC protocol in `common/protocol.h` + `docs/PROTOCOL.md` |
+| Build | zero warnings with `-Wall -Wextra -Wpedantic -Werror` |
+| Tests | 9/9 OK under ASan + UBSan |
+| Code | 40 files in the repository, about 4270 lines (including documentation) |
+| Branches | a chain of branches per step; `main` **doesn't exist**, nothing has been pushed |
 
-Co program dziś umie: `apollond --play <plik> [--output default|null]` gra jeden
-plik FLAC albo MP3, z pauzą (`p`), przewijaniem (`s <sekundy>`) i wyjściem (`q`)
-z klawiatury. Ścieżka może zawierać dowolne znaki Unicode. `apollonctl` wypisuje
-tylko wersję. Nie ma jeszcze IPC, kolejki, biblioteki ani GUI.
+What the program can do today: `apollond --play <file> [--output default|null]` plays a single FLAC or MP3
+file, with pause (`p`), seeking (`s <seconds>`) and quit (`q`) from the keyboard. The path may contain any
+Unicode characters. `apollonctl` prints only its version. There is no IPC, queue, library or GUI yet.
 
-Ostatni pełny przebieg:
+The last full run:
 
 ```
 $ meson setup build -Db_sanitize=address,undefined
@@ -49,132 +50,125 @@ Fail:              0
 
 ---
 
-## 2. Przebieg cyklu
+## 2. How the cycle went
 
-Każdy krok szedł tym samym torem: gałąź → implementacja → `meson test` →
-odsłuch ręczny → `/code-review` → poprawki → commit.
+Every step took the same route: branch → implementation → `meson test` → listening by hand →
+`/code-review` → fixes → commit.
 
-| Commit | Gałąź | Krok | Co doszło |
+| Commit | Branch | Step | What was added |
 | --- | --- | --- | --- |
 | `82cf5bc` | `m0-szkielet` | — | `docs/SPEC.md`, `CLAUDE.md` |
-| `c15da47` | `m0-szkielet` | M0.1–M0.4 | Meson, `.clang-format`, `.gitignore`, `ROADMAP.md`, `apollond`/`apollonctl --version`, wrap yyjson, test `version` |
-| `4644ac4` | `m1-dekoder-flac` | M1.1 | `decoder.h`, tablica backendów, dekoder FLAC, `platform/file.h` |
-| `1f2ef25` | `m1-dekoder-mp3` | M1.2 | dekoder MP3 (libmpg123), dane gapless z nagłówka LAME |
-| `82fd969` | `m1-ring-buffer` | M1.3 | ring buffer SPSC lock-free, test dwuwątkowy |
-| `634aafe` | `m1-wyjscie-audio` | M1.4 | `output.h` na miniaudio (WASAPI współdzielony) + backend `null` |
-| `530d4b5` | `m1-odtwarzacz` | M1.5 | `player.h`, wątek dekodujący, `apollond --play` |
-| `ee302de` | `m1-sciezki-utf8` | M1.6 | `platform/startup.h`: argumenty i konsola w UTF-8, test ścieżek |
+| `c15da47` | `m0-szkielet` | M0.1–M0.4 | Meson, `.clang-format`, `.gitignore`, `ROADMAP.md`, `apollond`/`apollonctl --version`, the yyjson wrap, the `version` test |
+| `4644ac4` | `m1-dekoder-flac` | M1.1 | `decoder.h`, the table of backends, the FLAC decoder, `platform/file.h` |
+| `1f2ef25` | `m1-dekoder-mp3` | M1.2 | the MP3 decoder (libmpg123), gapless data from the LAME header |
+| `82fd969` | `m1-ring-buffer` | M1.3 | a lock-free SPSC ring buffer, a two-thread test |
+| `634aafe` | `m1-wyjscie-audio` | M1.4 | `output.h` on miniaudio (shared WASAPI) + the `null` backend |
+| `530d4b5` | `m1-odtwarzacz` | M1.5 | `player.h`, the decoding thread, `apollond --play` |
+| `ee302de` | `m1-sciezki-utf8` | M1.6 | `platform/startup.h`: arguments and console in UTF-8, a path test |
 
-### M0 — przygotowanie
+### M0 — preparation
 
-- Repozytorium było puste, a `C:\msys64\clang64\bin` nie zawierał narzędzi.
-  Pakiety CLANG64 zostały doinstalowane pacmanem; `PATH` zmienił użytkownik.
-- Zagnieżdżone, puste `docs/.git` zostało usunięte (blokowało commit `docs/SPEC.md`).
-- yyjson z WrapDB budował się domyślnie jako DLL — wymuszone `default_library=static`.
-- `SPEC.md` mówi w M0 o checkliście „M0–M9”, ale definiuje też M10; `ROADMAP.md`
-  obejmuje M0–M10.
+- The repository was empty, and `C:\msys64\clang64\bin` didn't contain the tools. The CLANG64 packages were
+  installed with pacman; the user changed `PATH`.
+- A nested, empty `docs/.git` was removed (it blocked committing `docs/SPEC.md`).
+- yyjson from WrapDB was built as a DLL by default, so `default_library=static` was forced.
+- `SPEC.md` mentions an "M0–M9" checklist in M0 but also defines M10; `ROADMAP.md` covers M0–M10.
 
-### M1 — decyzje projektowe, które zostają na dłużej
+### M1 — design decisions that stay for longer
 
-- **Jeden format wewnętrzny**: float32, kanały przeplecione, częstotliwość i układ
-  kanałów pliku. Resamplingu w apollonie nie ma — robi go system (WASAPI shared).
-- **Dekoder to „pull”**: `decoder_read()` wypełnia bufor w całości albo zgłasza
-  koniec. libFLAC ma API „push”, więc dekoder FLAC trzyma jeden blok w buforze
-  pośrednim.
-- **Błędy dekodera są zatrzaśnięte**: po błędzie każdy odczyt zwraca ten sam kod,
-  dopóki nie uda się `decoder_seek()`.
-- **Trzy wątki w odtwarzaczu**: sterujący, dekodujący, audio. Wątek audio nie
-  dotyka żadnej blokady.
-- **Przewijanie w trakcie grania** nie zatrzymuje karty: wątek dekodujący prosi
-  wątek audio (atomik `flush_req`) o wyczyszczenie bufora, bo ring buffer wolno
-  czyścić tylko od strony konsumenta.
-- **Wyjście otwiera i zamyka wątek dekodujący**, bo na Windowsie obie operacje
-  muszą iść z tego samego wątku (COM).
-- **Argumenty programu nie pochodzą z `main()`**: na Windowsie `argv` jest już
-  przekodowane na stronę kodową i znaki spoza niej są stracone.
+- **One internal format**: float32, interleaved channels, the sample rate and channel layout of the file.
+  There is no resampling in apollon; the system does it (WASAPI shared).
+- **The decoder is "pull"**: `decoder_read()` fills the whole buffer or reports the end. libFLAC has a "push"
+  API, so the FLAC decoder keeps one block in an intermediate buffer.
+- **Decoder errors are latched**: after an error every read returns the same code until `decoder_seek()`
+  succeeds.
+- **Three threads in the player**: control, decoding, audio. The audio thread doesn't touch any lock.
+- **Seeking during playback** doesn't stop the card: the decoding thread asks the audio thread (the atomic
+  `flush_req`) to clear the buffer, because a ring buffer may only be cleared from the consumer's side.
+- **The decoding thread opens and closes the output**, because on Windows both operations have to come from
+  the same thread (COM).
+- **Program arguments don't come from `main()`**: on Windows `argv` has already been converted to the code
+  page, and characters outside it are lost.
 
-### Przeglądy kodu
+### Code reviews
 
-Każdy krok M1 przeszedł `/code-review`; znaleziska były poprawiane przed commitem.
-Dokładne liczby są zapisane dla dwóch ostatnich przeglądów:
+Every step of M1 went through `/code-review`; findings were fixed before the commit. Exact numbers were
+recorded for the last two reviews:
 
-- **M1.5 (poziom xhigh): 14 uwag.** 12 poprawionych w tym samym commicie, 2
-  (argumenty spoza strony kodowej, krzaczki w konsoli) przeniesione do M1.6
-  i tam załatwione. Najważniejsze: odrzucone przewinięcie w trakcie grania
-  wycinało do 4096 ramek dźwięku; nieudany start karty zostawiał odtwarzacz
-  w stanie „gra” bez dźwięku; `s nan` / `s 1e30` dawały niezdefiniowane
-  zachowanie; pośredni bufor miniaudio gubił ok. 10 ms przy pauzie.
-- **M1.6 (poziom xhigh): 10 uwag.** 9 poprawionych, 1 zostaje jako opisane
-  ograniczenie (dwa programy w jednym oknie konsoli, patrz rozdział 7).
-  Najważniejsze: konsola zostawała na stronie 65001 po Ctrl+C; testy brały
-  argumenty od systemu, ale ich liczbę z `main()`, co przy cudzysłowach
-  w wierszu poleceń kończyło się czytaniem poza tablicą (potwierdzone przez ASan).
+- **M1.5 (level xhigh): 14 remarks.** 12 fixed in the same commit, 2 (arguments outside the code page, garbled
+  characters in the console) moved to M1.6 and settled there. The most important: a rejected seek during
+  playback cut out up to 4096 frames of sound; a failed card start left the player in the "playing" state
+  without sound; `s nan` / `s 1e30` gave undefined behavior; miniaudio's intermediate buffer lost about 10 ms on
+  a pause.
+- **M1.6 (level xhigh): 10 remarks.** 9 fixed, 1 stays as a described limitation (two programs in one console
+  window, see chapter 7). The most important: the console stayed on code page 65001 after Ctrl+C; the tests took
+  the arguments from the system but their number from `main()`, which with quotation marks on the command line
+  ended in reading past the array (confirmed by ASan).
 
-Jedno znalezisko z M1.1 (wyciek `FILE*` przy nieudanym
-`FLAC__stream_decoder_init_FILE`) zostało uznane za fałszywy alarm **z pamięci
-o kodzie libFLAC, bez sprawdzenia w źródłach wersji 1.5.0**.
+One finding from M1.1 (a `FILE*` leak when `FLAC__stream_decoder_init_FILE` fails) was judged a false alarm **from
+memory of the libFLAC code, without checking the sources of version 1.5.0**.
 
 ---
 
-## 3. Środowisko i budowanie
+## 3. Environment and building
 
-| Element | Wersja / ustawienie |
+| Element | Version / setting |
 | --- | --- |
-| System | Windows 11, MSYS2 w środowisku CLANG64 |
-| Kompilator | clang 21.1.5 |
-| Meson | 1.12.1 (wymagane ≥ 1.7.0 przez wrap miniaudio) |
+| System | Windows 11, MSYS2 in the CLANG64 environment |
+| Compiler | clang 21.1.5 |
+| Meson | 1.12.1 (≥ 1.7.0 required by the miniaudio wrap) |
 | Standard | C17, `warning_level=3`, `werror=true`, `b_lundef=false` |
-| Sanitizery | AddressSanitizer + UBSan. LeakSanitizer i TSan nie działają na Windowsie |
-| GLib | 2.86.1 (wymagane ≥ 2.70) |
+| Sanitizers | AddressSanitizer + UBSan. LeakSanitizer and TSan don't work on Windows |
+| GLib | 2.86.1 (≥ 2.70 required) |
 | libFLAC | 1.5.0 |
-| libmpg123 | 1.33.3 (wymagane ≥ 1.33.0 — przenośne API 64-bitowe) |
-| miniaudio | 0.11.22, wrap Mesona, statycznie, tylko odtwarzanie |
-| yyjson | 0.12.0, wrap Mesona, statycznie |
-| ffmpeg | 8.0 — tylko do generowania plików testowych |
-| Zainstalowane, jeszcze nieużywane | GTK4 4.18.6, libadwaita 1.7.8, SQLite 3.51.0 |
+| libmpg123 | 1.33.3 (≥ 1.33.0 required — the portable 64-bit API) |
+| miniaudio | 0.11.22, Meson wrap, static, playback only |
+| yyjson | 0.12.0, Meson wrap, static |
+| ffmpeg | 8.0 — only for generating test files |
+| Installed, not used yet | GTK4 4.18.6, libadwaita 1.7.8, SQLite 3.51.0 |
 
-`meson` i `ninja` w tej instalacji rozwiązują się do `C:\Program Files\Meson`,
-nie do MSYS2; kompilator i biblioteki pochodzą z `C:\msys64\clang64\bin`.
+`meson` and `ninja` in this installation resolve to `C:\Program Files\Meson`, not to MSYS2; the compiler and
+the libraries come from `C:\msys64\clang64\bin`.
 
-Komendy są w `CLAUDE.md`. Projekt ma wersję `0.1.0` i licencję MIT (pole
-w `meson.build`; pliku `LICENSE` jeszcze nie ma).
+The commands are in `CLAUDE.md`. The project has version `0.1.0` and the MIT license (the field in
+`meson.build`; there is no `LICENSE` file yet).
 
 ---
 
-## 4. Struktura repozytorium
+## 4. Repository structure
 
 ```
-meson.build              projekt, glib_dep, lista podkatalogów
-common/                  version.h (generowany), yyjson_dep, common_dep
-platform/                file.h, startup.h + win32/ i posix/ (platform_dep)
-daemon/                  biblioteka apollond-core + program apollond
-  decoder.h/.c           interfejs i wybór dekodera
-  decoder_backend.h      tablica funkcji backendu
+meson.build              project, glib_dep, list of subdirectories
+common/                  version.h (generated), yyjson_dep, common_dep
+platform/                file.h, startup.h + win32/ and posix/ (platform_dep)
+daemon/                  the apollond-core library + the apollond program
+  decoder.h/.c           decoder interface and selection
+  decoder_backend.h      backend function table
   decoder_flac.c         libFLAC
   decoder_mp3.c          libmpg123
-  ringbuf.h/.c           ring buffer SPSC
-  output.h/.c            wyjście audio (miniaudio)
-  player.h/.c            odtwarzacz jednego pliku
+  ringbuf.h/.c           SPSC ring buffer
+  output.h/.c            audio output (miniaudio)
+  player.h/.c            single-file player
   main.c                 apollond --version / --play
 client-cli/main.c        apollonctl --version
-client-gtk/              pusty (.gitkeep) — GUI od M4
-tests/                   5 programów testowych, 9 testów Mesona
-subprojects/*.wrap       yyjson, miniaudio (źródła pobierane, nie commitowane)
-docs/                    SPEC.md, ROADMAP.md, ten plik
+client-gtk/              empty (.gitkeep) — GUI from M4
+tests/                   5 test programs, 9 Meson tests
+subprojects/*.wrap       yyjson, miniaudio (sources downloaded, not committed)
+docs/                    SPEC.md, ROADMAP.md, this file
 ```
 
-Cała logika demona jest w bibliotece statycznej `apollond-core`, żeby testy mogły
-ją linkować; `daemon/main.c` to tylko wiersz poleceń.
+All the daemon's logic is in the static library `apollond-core`, so that the tests can link it;
+`daemon/main.c` is just the command line.
 
-Zależności Mesona między katalogami: `common_dep`, `platform_dep` (zawiera GLib
-i na Windowsie `shell32`), `apollond_core_dep`.
+Meson dependencies between directories: `common_dep`, `platform_dep` (contains GLib and, on Windows,
+`shell32`), `apollond_core_dep`.
 
 ---
 
-## 5. Specyfikacja modułów
+## 5. Module specification
 
-Wspólna konwencja: funkcje zwracają `int`, `0` = OK, `< 0` = kod błędu. Każdy
-moduł ma własny `enum` kodów. Funkcje zwalniające przyjmują `NULL`.
+A common convention: functions return `int`, `0` = OK, `< 0` = error code. Every module has its own `enum`
+of codes. Freeing functions accept `NULL`.
 
 ### 5.1 `daemon/decoder.h`
 
@@ -186,46 +180,43 @@ int  decoder_read(decoder *d, float *out, size_t frames, size_t *frames_read);
 int  decoder_seek(decoder *d, int64_t frame);
 ```
 
-| Kod | Wartość | Znaczenie |
+| Code | Value | Meaning |
 | --- | --- | --- |
 | `DECODER_OK` | 0 | |
-| `DECODER_ERR_INVAL` | -1 | błędny argument |
-| `DECODER_ERR_NOMEM` | -2 | brak pamięci |
-| `DECODER_ERR_IO` | -3 | nie da się otworzyć albo odczytać pliku |
-| `DECODER_ERR_UNSUPPORTED` | -4 | żaden dekoder nie obsługuje pliku |
-| `DECODER_ERR_FORMAT` | -5 | plik uszkodzony |
-| `DECODER_ERR_SEEK` | -6 | przewijanie nieobsługiwane albo nieudane |
+| `DECODER_ERR_INVAL` | -1 | invalid argument |
+| `DECODER_ERR_NOMEM` | -2 | out of memory |
+| `DECODER_ERR_IO` | -3 | the file can't be opened or read |
+| `DECODER_ERR_UNSUPPORTED` | -4 | no decoder supports the file |
+| `DECODER_ERR_FORMAT` | -5 | damaged file |
+| `DECODER_ERR_SEEK` | -6 | seeking unsupported or failed |
 
-`decoder_format`: `sample_rate`, `channels`, `bits_per_sample` (0 dla kodeków
-stratnych), `total_frames` (-1 = nieznana; dla uszkodzonego pliku bywa zawyżona),
-`seekable`, `codec` (`"flac"`, `"mp3"`).
+`decoder_format`: `sample_rate`, `channels`, `bits_per_sample` (0 for lossy codecs), `total_frames` (-1 =
+unknown; for a damaged file it may be too high), `seekable`, `codec` (`"flac"`, `"mp3"`).
 
-Kontrakt:
+Contract:
 
-- Ścieżka w UTF-8. Backend jest wybierany **po rozszerzeniu pliku**, bez
-  rozróżniania wielkości liter; zawartość nie jest sondowana.
-- Wyjście: float32 przeplecione, pełna skala `[-1.0, 1.0)`. Kodeki stratne mogą
-  ją przekraczać — dekoder nie przycina, robi to dopiero wyjście.
-- `decoder_read()` wypełnia bufor w całości, chyba że skończył się strumień;
-  krótszy odczyt = koniec utworu, kolejne wywołania dają 0 ramek.
-- Przy błędzie `*frames_read` mówi, ile poprawnych ramek trafiło do bufora.
-  Błąd jest zatrzaśnięty do udanego `decoder_seek()`.
-- `decoder_seek()`: `0 <= frame <= total_frames`; poza zakresem `ERR_INVAL`
-  (dekoder nietknięty), strumień bez przewijania `ERR_SEEK`.
-- Nie jest bezpieczny wątkowo; nie wolno go wołać z wątku audio.
+- The path is in UTF-8. The backend is chosen **by file extension**, regardless of letter case; the contents
+  aren't probed.
+- Output: interleaved float32, full scale `[-1.0, 1.0)`. Lossy codecs may exceed it; the decoder doesn't clip,
+  only the output does.
+- `decoder_read()` fills the whole buffer unless the stream has ended; a shorter read = end of the track, and
+  further calls give 0 frames.
+- On an error `*frames_read` says how many valid frames got into the buffer. The error is latched until a
+  successful `decoder_seek()`.
+- `decoder_seek()`: `0 <= frame <= total_frames`; out of range `ERR_INVAL` (the decoder is untouched), a stream
+  without seeking `ERR_SEEK`.
+- It isn't thread-safe; it must not be called from the audio thread.
 
-Nowy dekoder (np. FFmpeg) to nowa struktura `decoder_backend` w
-`decoder_backend.h` — pola `name`, `extensions`, `open`, `read`, `seek`, `close`
-— dopisana do listy w `decoder.c`.
+A new decoder (e.g. FFmpeg) is a new `decoder_backend` structure in `decoder_backend.h` (the fields `name`,
+`extensions`, `open`, `read`, `seek`, `close`) added to the list in `decoder.c`.
 
-Szczegóły backendów:
+Backend details:
 
-- **FLAC**: plik otwierany przez `g_fopen`, przekazywany do libFLAC przez
-  `init_FILE`. Obsługuje do 24 bitów bez strat.
-- **MP3**: własne funkcje odczytu na `FILE*` z `g_fopen` i 64-bitowe
-  `platform_file_seek/tell`. Wyjście float32, bez resamplingu w mpg123.
-  Opóźnienie enkodera i dopełnienie są obcinane na podstawie nagłówka LAME;
-  gdy go nie ma, plik jest skanowany, żeby poznać długość.
+- **FLAC**: the file is opened with `g_fopen` and passed to libFLAC through `init_FILE`. Supports up to 24 bits
+  without loss.
+- **MP3**: our own read functions on a `FILE*` from `g_fopen` and the 64-bit `platform_file_seek/tell`. float32
+  output, without resampling in mpg123. Encoder delay and padding are trimmed based on the LAME header; when
+  there is none, the file is scanned to find out its length.
 
 ### 5.2 `daemon/ringbuf.h`
 
@@ -233,20 +224,19 @@ Szczegóły backendów:
 int    ringbuf_new(size_t min_capacity, ringbuf **out);
 void   ringbuf_free(ringbuf *rb);
 size_t ringbuf_capacity(const ringbuf *rb);
-size_t ringbuf_write(ringbuf *rb, const float *src, size_t count);   /* producent */
-size_t ringbuf_read(ringbuf *rb, float *dst, size_t count);          /* konsument */
-size_t ringbuf_clear(ringbuf *rb);                                   /* konsument */
-size_t ringbuf_available_read(const ringbuf *rb);                    /* dowolny wątek */
-size_t ringbuf_available_write(const ringbuf *rb);                   /* dowolny wątek */
+size_t ringbuf_write(ringbuf *rb, const float *src, size_t count);   /* producer */
+size_t ringbuf_read(ringbuf *rb, float *dst, size_t count);          /* consumer */
+size_t ringbuf_clear(ringbuf *rb);                                   /* consumer */
+size_t ringbuf_available_read(const ringbuf *rb);                    /* any thread */
+size_t ringbuf_available_write(const ringbuf *rb);                   /* any thread */
 ```
 
-- Dokładnie jeden wątek pisze i dokładnie jeden czyta. Jednostką jest próbka
-  `float`, nie ramka.
-- Pojemność zaokrąglana w górę do potęgi dwójki. Liczniki głowy i ogona są
-  monotoniczne (`stdatomic.h`), rozdzielone dopełnieniem do linii cache.
-- Poza `new`/`free` nic nie blokuje, nie alokuje i nie robi I/O.
-- Zapis nigdy nie nadpisuje nieodczytanych próbek; zwraca, ile się zmieściło.
-- Kody: `RINGBUF_OK` 0, `RINGBUF_ERR_INVAL` -1, `RINGBUF_ERR_NOMEM` -2.
+- Exactly one thread writes and exactly one reads. The unit is a `float` sample, not a frame.
+- The capacity is rounded up to a power of two. The head and tail counters are monotonic (`stdatomic.h`),
+  separated by padding to a cache line.
+- Apart from `new`/`free` nothing blocks, allocates or does I/O.
+- A write never overwrites unread samples; it returns how many fit.
+- Codes: `RINGBUF_OK` 0, `RINGBUF_ERR_INVAL` -1, `RINGBUF_ERR_NOMEM` -2.
 
 ### 5.3 `daemon/output.h`
 
@@ -262,18 +252,15 @@ bool output_is_lost(output *o);
 
 `output_config`: `backend`, `sample_rate`, `channels`, `render`, `user`.
 
-- Backendy: `"default"` albo `NULL` — domyślne urządzenie systemu (WASAPI,
-  tryb współdzielony); `"null"` — bez karty, próbki pobierane w tempie
-  prawdziwego odtwarzania i wyrzucane.
-- Częstotliwość 8000–384000 Hz (`OUTPUT_MIN/MAX_SAMPLE_RATE`).
-- Wyjście otwiera się zatrzymane. `output_stop()` wraca dopiero, gdy `render`
-  na pewno się nie wykonuje.
-- `render` dostaje dokładnie tyle ramek, ile chce urządzenie (miniaudio bez
-  pośredniego bufora stałej wielkości); obowiązują go zasady wątku audio.
-- `output_open()` i `output_close()` z tego samego wątku.
-- Utraconego urządzenia nie da się wznowić — trzeba zamknąć i otworzyć od nowa.
-- Kody: `OUTPUT_OK` 0, `ERR_INVAL` -1, `ERR_NOMEM` -2, `ERR_UNSUPPORTED` -3,
-  `ERR_DEVICE` -4.
+- Backends: `"default"` or `NULL` — the system default device (WASAPI, shared mode); `"null"` — without a card,
+  samples are taken at the pace of real playback and thrown away.
+- Sample rate 8000–384000 Hz (`OUTPUT_MIN/MAX_SAMPLE_RATE`).
+- The output opens stopped. `output_stop()` returns only when `render` is certainly not running.
+- `render` gets exactly as many frames as the device wants (miniaudio without the fixed-size intermediate
+  buffer); the audio thread rules apply to it.
+- `output_open()` and `output_close()` from the same thread.
+- A lost device can't be resumed; it has to be closed and opened again.
+- Codes: `OUTPUT_OK` 0, `ERR_INVAL` -1, `ERR_NOMEM` -2, `ERR_UNSUPPORTED` -3, `ERR_DEVICE` -4.
 
 ### 5.4 `daemon/player.h`
 
@@ -286,201 +273,177 @@ int  player_seek(player *p, int64_t frame);
 int  player_get_status(player *p, player_status *status);
 ```
 
-Stany: `PLAYER_PAUSED` (także zaraz po otwarciu), `PLAYER_PLAYING`,
-`PLAYER_ENDED`, `PLAYER_FAILED`.
+States: `PLAYER_PAUSED` (also right after opening), `PLAYER_PLAYING`, `PLAYER_ENDED`, `PLAYER_FAILED`.
 
-`player_status`: `state`, `error`, `position_frames`, `total_frames`,
-`sample_rate`, `channels`, `bits_per_sample`, `codec`, `underruns`.
+`player_status`: `state`, `error`, `position_frames`, `total_frames`, `sample_rate`, `channels`,
+`bits_per_sample`, `codec`, `underruns`.
 
-Kody błędów -1…-6 są równe kodom dekodera (pilnuje tego `_Static_assert`);
-dodatkowo `PLAYER_ERR_OUTPUT` = -7.
+Error codes -1…-6 equal the decoder's codes (a `_Static_assert` guards this); in addition
+`PLAYER_ERR_OUTPUT` = -7.
 
-Zachowanie:
+Behavior:
 
-- Odtwarzacz startuje wstrzymany i od razu buforuje początek, więc `player_play()`
-  daje dźwięk bez zwłoki.
-- Pozycja to liczba ramek **oddanych wyjściu**, nie zdekodowanych.
-- Pauza zachowuje bufor. Przewinięcie na pauzie ustawia pozycję co do ramki.
-- Złe przewinięcie (`< 0`, `> total_frames`, strumień bez przewijania) jest
-  odrzucane przed obudzeniem wątku dekodującego i nie zakłóca dźwięku.
-- Przewinięcie po końcu utworu wznawia granie od nowego miejsca.
-- Błąd dekodera jest zgłaszany dopiero po dograniu tego, co zdążyło się
-  zdekodować.
-- Utracone wyjście jest zamykane i co 1 s otwierane od nowa; bufor i pozycja
-  zostają. W tym czasie stan to `PLAYER_FAILED` z `PLAYER_ERR_OUTPUT`.
-- Jednego odtwarzacza nie należy sterować z kilku wątków naraz.
+- The player starts paused and buffers the beginning at once, so `player_play()` gives sound without delay.
+- The position is the number of frames **handed to the output**, not decoded.
+- A pause keeps the buffer. Seeking while paused sets the position to the exact frame.
+- An invalid seek (`< 0`, `> total_frames`, a stream without seeking) is rejected before the decoding thread is
+  woken and doesn't disturb the sound.
+- Seeking after the end of a track resumes playback from the new place.
+- A decoder error is reported only after what had been decoded has finished playing.
+- A lost output is closed and reopened every 1 s; the buffer and position stay. Meanwhile the state is
+  `PLAYER_FAILED` with `PLAYER_ERR_OUTPUT`.
+- One player shouldn't be controlled from several threads at once.
 
-Parametry wewnętrzne (`player.c`):
+Internal parameters (`player.c`):
 
-| Stała | Wartość | Znaczenie |
+| Constant | Value | Meaning |
 | --- | --- | --- |
-| `PLAYER_CHUNK_FRAMES` | 4096 | ile ramek dekoduje jedno wywołanie |
-| bufor | 0,5 s dźwięku, min. 4 × 4096 ramek | pojemność ring buffera |
-| `PLAYER_POLL_US` | 5 ms | jak często wątek dekodujący sprawdza miejsce |
-| `PLAYER_FLUSH_TIMEOUT_US` | 500 ms | ile czeka na wątek audio po przewinięciu |
-| `PLAYER_REOPEN_INTERVAL_US` | 1 s | odstęp prób ponownego otwarcia wyjścia |
+| `PLAYER_CHUNK_FRAMES` | 4096 | how many frames one call decodes |
+| buffer | 0.5 s of sound, min. 4 × 4096 frames | capacity of the ring buffer |
+| `PLAYER_POLL_US` | 5 ms | how often the decoding thread checks for space |
+| `PLAYER_FLUSH_TIMEOUT_US` | 500 ms | how long it waits for the audio thread after a seek |
+| `PLAYER_REOPEN_INTERVAL_US` | 1 s | interval between attempts to reopen the output |
 
-Atomiki wspólne z wątkiem audio: `flush_req`, `flush_pos`, `position`,
-`source_done`, `ended`, `underruns`, `refilling`. Reszta stanu jest pod blokadą
-i wątek audio jej nie dotyka.
+Atomics shared with the audio thread: `flush_req`, `flush_pos`, `position`, `source_done`, `ended`,
+`underruns`, `refilling`. The rest of the state is under a lock and the audio thread doesn't touch it.
 
 ### 5.5 `platform/`
 
 ```c
 /* platform/file.h */
-int     platform_file_seek(FILE *file, int64_t offset, int whence);  /* 0 albo -1 */
-int64_t platform_file_tell(FILE *file);                              /* pozycja albo -1 */
+int     platform_file_seek(FILE *file, int64_t offset, int whence);  /* 0 or -1 */
+int64_t platform_file_tell(FILE *file);                              /* position or -1 */
 
 /* platform/startup.h */
 int  platform_args_utf8(int argc, char **argv, int *out_argc, char ***out);
 void platform_console_init(void);
 ```
 
-- `platform_file_*`: 64-bitowe przesunięcia w pliku (na Windowsie `long` ma 32 bity).
-- `platform_args_utf8()`: nowa tablica argumentów w UTF-8, zwalniana przez
-  `g_strfreev()`. Na Windowsie bierze wiersz poleceń w UTF-16 od systemu
-  i **ignoruje `argc`/`argv`** — liczba argumentów może się różnić od `argc`
-  z `main()`, dalej trzeba używać `*out_argc`. Kody: `PLATFORM_OK` 0,
-  `ERR_INVAL` -1, `ERR_NOMEM` -2, `ERR_ENCODING` -3.
-- `platform_console_init()`: jeśli stdout albo stderr jest konsolą, przestawia ją
-  na stronę kodową UTF-8 i przywraca poprzednią przy wyjściu, także po Ctrl+C.
-  Przy wyjściu do pliku albo potoku nic nie robi.
-- Wersja posix: argumenty są sprawdzane, czy są poprawnym UTF-8
-  (`ERR_ENCODING`, gdy nie); konsola nie wymaga przygotowań.
+- `platform_file_*`: 64-bit file offsets (on Windows `long` has 32 bits).
+- `platform_args_utf8()`: a new array of arguments in UTF-8, freed with `g_strfreev()`. On Windows it takes the
+  command line in UTF-16 from the system and **ignores `argc`/`argv`**; the number of arguments may differ from
+  `argc` from `main()`, so `*out_argc` has to be used from there on. Codes: `PLATFORM_OK` 0, `ERR_INVAL` -1,
+  `ERR_NOMEM` -2, `ERR_ENCODING` -3.
+- `platform_console_init()`: if stdout or stderr is a console, it switches it to the UTF-8 code page and restores
+  the previous one on exit, also after Ctrl+C. When output goes to a file or a pipe, it does nothing.
+- The posix version: the arguments are checked for being valid UTF-8 (`ERR_ENCODING` if not); the console needs no
+  preparation.
 
-Każdy `main()` w projekcie zaczyna od tych dwóch wywołań.
+Every `main()` in the project starts with these two calls.
 
-### 5.6 Programy
+### 5.6 Programs
 
 **`apollond`**
 
 ```
 apollond --version
-apollond --play <plik> [--output default|null]
+apollond --play <file> [--output default|null]
 ```
 
-W trakcie `--play` czyta polecenia ze standardowego wejścia (każde zakończone
-Enterem): `p` — pauza/wznowienie, `s <sekundy>` — przewiń (ułamki dozwolone,
-wartość przycinana do długości utworu), `q` — koniec. Pozycja jest wypisywana
-co 100 ms w jednym, nadpisywanym wierszu.
+During `--play` it reads commands from standard input (each ended with Enter): `p` — pause/resume,
+`s <seconds>` — seek (fractions allowed, the value is clamped to the track length), `q` — quit. The position is
+printed every 100 ms on a single, overwritten line.
 
-Kody wyjścia: 0 — utwór dograł albo `q`; 1 — błąd pliku, wyjścia albo
-odtwarzania; 2 — złe argumenty. Po zakończeniu wypisuje liczbę przerw
-w dźwięku, jeśli jakieś były.
+Exit codes: 0 — the track finished or `q`; 1 — a file, output or playback error; 2 — invalid arguments. At the
+end it prints the number of dropouts, if there were any.
 
-To interfejs tymczasowy na czas M1 — w M2 zastąpi go demon z IPC.
+This is a temporary interface for the duration of M1; in M2 it will be replaced by a daemon with IPC.
 
-**`apollonctl`**: tylko `--version`.
+**`apollonctl`**: only `--version`.
 
 ---
 
-## 6. Testy
+## 6. Tests
 
-| Test Mesona | Program | Co sprawdza |
+| Meson test | Program | What it checks |
 | --- | --- | --- |
-| `version` | `test_version` | `APOLLON_VERSION` niepuste; yyjson parsuje JSON pod ASan |
-| `apollond-version` | `apollond` | `--version` zwraca 0 |
-| `apollonctl-version` | `apollonctl` | `--version` zwraca 0 |
-| `ringbuf` | `test_ringbuf` | zawijanie, pełny/pusty, czyszczenie, przesył między dwoma wątkami |
-| `output-null` | `test_output` | start/stop, tempo wołania `render`, błędne argumenty |
-| `decoder-flac` | `test_decoder flac` | liczba ramek, formaty, przewijanie, pliki uszkodzone |
-| `decoder-mp3` | `test_decoder mp3` | to samo dla MP3, w tym plik bez nagłówka Xing |
-| `player` | `test_player` | granie do końca, pauza, przewijanie na pauzie i w trakcie, błędy |
-| `apollond-sciezki-utf8` | `test_cli` | `apollond --play` na ścieżkach z polskimi znakami, cyrylicą i japońskim |
+| `version` | `test_version` | `APOLLON_VERSION` not empty; yyjson parses JSON under ASan |
+| `apollond-version` | `apollond` | `--version` returns 0 |
+| `apollonctl-version` | `apollonctl` | `--version` returns 0 |
+| `ringbuf` | `test_ringbuf` | wrap-around, full/empty, clearing, transfer between two threads |
+| `output-null` | `test_output` | start/stop, the pace of `render` calls, invalid arguments |
+| `decoder-flac` | `test_decoder flac` | number of frames, formats, seeking, damaged files |
+| `decoder-mp3` | `test_decoder mp3` | the same for MP3, including a file without a Xing header |
+| `player` | `test_player` | playing to the end, pause, seeking while paused and during playback, errors |
+| `apollond-sciezki-utf8` | `test_cli` | `apollond --play` on paths with Polish characters, Cyrillic and Japanese |
 
-- Pliki audio powstają przy budowaniu (`ffmpeg -f lavfi`, cele `custom_target`)
-  w `build/tests`: `sine_16_44.flac`, `sine_24_96.flac`, `sine_mono_48.flac`,
-  `sine_44.mp3`, `sine_mono_48.mp3`, `sine_44_noxing.mp3`. W repozytorium nie ma
-  żadnych plików dźwiękowych.
-- Bez ffmpeg testy potrzebujące plików kończą się jako SKIP (kod 77), nie FAIL.
-  Bez enkodera `libmp3lame` pomijany jest `decoder-mp3`, a `player` biegnie
-  tylko na FLAC.
-- Testy zależne od zegara (`output-null`, `player`, `apollond-sciezki-utf8`)
-  mają `is_parallel: false`. `player` trwa ok. 9 s, bo wyjście `null` trzyma
-  tempo prawdziwego odtwarzania.
-- Żaden test nie używa prawdziwej karty dźwiękowej.
+- The audio files are created during the build (`ffmpeg -f lavfi`, `custom_target` targets) in `build/tests`:
+  `sine_16_44.flac`, `sine_24_96.flac`, `sine_mono_48.flac`, `sine_44.mp3`, `sine_mono_48.mp3`,
+  `sine_44_noxing.mp3`. There are no sound files in the repository.
+- Without ffmpeg the tests that need files end as SKIP (code 77), not FAIL. Without the `libmp3lame` encoder
+  `decoder-mp3` is skipped, and `player` runs only on FLAC.
+- Tests that depend on the clock (`output-null`, `player`, `apollond-sciezki-utf8`) have `is_parallel: false`.
+  `player` takes about 9 s, because the `null` output keeps the pace of real playback.
+- No test uses a real sound card.
 
 ---
 
-## 7. Czego nie sprawdzono i znane ograniczenia
+## 7. What wasn't checked, and known limitations
 
-**Sprawdzone tylko ręcznie przez użytkownika:** słyszalne odtwarzanie FLAC i MP3,
-pauza i przewijanie na prawdziwej karcie (stan po M1.5, przed poprawkami
-z przeglądu).
+**Checked only by hand by the user:** audible playback of FLAC and MP3, pause and seeking on a real card (as of
+M1.5, before the fixes from the review).
 
-**Do sprawdzenia ręcznie po M1.6** (cmd albo PowerShell, nie Git Bash):
+**To be checked by hand after M1.6** (cmd or PowerShell, not Git Bash):
 
-- `.\build\daemon\apollond.exe --play "C:\Muzyka\Łąka\żółw.flac"` — plik gra,
-  polskie znaki w nazwie i komunikatach są poprawne.
-- Przerwać Ctrl+C i wpisać `chcp` — powinna wrócić strona sprzed uruchomienia
-  (zwykle 852), nie 65001.
-- Pauza i wznowienie na słuch — wyłączenie pośredniego bufora miniaudio było
-  testowane tylko na wyjściu `null`.
-- Z kryteriów M1 w `SPEC.md`: FLAC 24 bit / 96 kHz na słuch.
+- `.\build\daemon\apollond.exe --play "C:\Muzyka\Łąka\żółw.flac"` — the file plays, and the Polish characters in
+  the name and messages are correct.
+- Interrupt with Ctrl+C and type `chcp` — the page from before the start should come back (usually 852), not
+  65001.
+- Pause and resume by ear — turning off miniaudio's intermediate buffer was tested only on the `null` output.
+- From the M1 criteria in `SPEC.md`: FLAC 24 bit / 96 kHz by ear.
 
-**Nigdy nie uruchomione:**
+**Never run:**
 
-- Utrata urządzenia i ponowne otwarcie wyjścia (odłączenie karty, zmiana
-  formatu w ustawieniach systemu) — kod istnieje, nie ma jak go przetestować
-  automatycznie.
-- Błędy I/O w trakcie odczytu pliku (np. wyjęty dysk).
-- Plik FLAC z `max_blocksize = 0` w nagłówku.
-- Cała implementacja `platform/posix/` — nigdy nie była kompilowana.
-- Gałąź budowania „ffmpeg bez libmp3lame”.
-- Przywracanie strony kodowej konsoli po Ctrl+C.
+- Losing the device and reopening the output (unplugging the card, changing the format in the system settings):
+  the code exists, but there is no way to test it automatically.
+- I/O errors while reading a file (e.g. a removed disk).
+- A FLAC file with `max_blocksize = 0` in the header.
+- The whole `platform/posix/` implementation; it has never been compiled.
+- The "ffmpeg without libmp3lame" build branch.
+- Restoring the console code page after Ctrl+C.
 
-**Znane ograniczenia:**
+**Known limitations:**
 
-- Dwa programy apollon piszące naraz w tym samym oknie konsoli mogą sobie
-  nawzajem przywrócić stronę kodową za wcześnie (ustawienie należy do okna,
-  nie do procesu). Stanie się to realne przy potokach `apollonctl` w M2.
-  Pewne rozwiązanie: pisać na konsolę bezpośrednio w UTF-16 własną funkcją
-  zamiast `printf`.
-- Format pliku jest rozpoznawany wyłącznie po rozszerzeniu.
-- Windows nie ma LeakSanitizera, więc zasada „ASan bez wycieków” jest
-  sprawdzana tylko czytaniem kodu.
-- `apollond --play` kończy się błędem od razu po utracie wyjścia, mimo że
-  sam odtwarzacz próbowałby otworzyć je od nowa.
-- Nie ma jeszcze regulacji głośności ani ReplayGain (M4, M8).
+- Two apollon programs writing to the same console window at once may restore the code page for each other too
+  early (the setting belongs to the window, not the process). This will become real with `apollonctl` pipelines in
+  M2. A certain solution: write to the console directly in UTF-16 with our own function instead of `printf`.
+- The file format is recognized only by extension.
+- Windows has no LeakSanitizer, so the "ASan without leaks" rule is checked only by reading the code.
+- `apollond --play` ends with an error right after losing the output, although the player itself would try to
+  reopen it.
+- There is no volume control or ReplayGain yet (M4, M8).
 
 ---
 
-## 8. Stan gita
+## 8. State of git
 
-- Gałęzie tworzą łańcuch, każda wyrasta z poprzedniej: `m0-szkielet` →
-  `m1-dekoder-flac` → `m1-dekoder-mp3` → `m1-ring-buffer` → `m1-wyjscie-audio` →
-  `m1-odtwarzacz` → `m1-sciezki-utf8`. Ostatnia zawiera wszystko.
-- **Gałąź `main` nie istnieje** i nic nie zostało scalone ani wypchnięte.
-  `SPEC.md` zakłada scalanie każdego kroku z `main` — do decyzji użytkownika.
-  Najprościej: `git branch main m1-sciezki-utf8`.
-- Komunikaty commitów są po polsku, w formie `M1.5: opis`.
+- The branches form a chain, each growing out of the previous one: `m0-szkielet` → `m1-dekoder-flac` →
+  `m1-dekoder-mp3` → `m1-ring-buffer` → `m1-wyjscie-audio` → `m1-odtwarzacz` → `m1-sciezki-utf8`. The last one
+  contains everything.
+- **The `main` branch doesn't exist** and nothing has been merged or pushed. `SPEC.md` assumes merging every step
+  into `main`; that is for the user to decide. The simplest way: `git branch main m1-sciezki-utf8`.
+- Commit messages are in Polish, in the form `M1.5: opis` (description).
 
 ---
 
-## 9. Co dalej: M2
+## 9. What's next: M2
 
-Następny krok to **M2.1**: protokół w `common/protocol.h` i opis w
-`docs/PROTOCOL.md` (polecenia `play`, `pause`, `next`, `prev`, `seek`,
-`queue_add`, `queue_clear`, `status`; zdarzenia `state_changed`,
-`track_changed`, `position`). Format: JSON, jedna wiadomość na linię.
+The next step is **M2.1**: the protocol in `common/protocol.h` and its description in `docs/PROTOCOL.md` (the
+commands `play`, `pause`, `next`, `prev`, `seek`, `queue_add`, `queue_clear`, `status`; the events
+`state_changed`, `track_changed`, `position`). Format: JSON, one message per line.
 
-Co z obecnego kodu ma znaczenie dla M2:
+What matters for M2 in the current code:
 
-- **yyjson jest już podpięty** (`yyjson_dep` w `common/meson.build`), ale używa
-  go na razie tylko `test_version`.
-- **`player` gra jeden plik.** Kolejka (M2.3) i gapless (M2.5) wymagają albo
-  odtwarzacza z dwoma dekoderami na jednym ring bufferze, albo kontrolera nad
-  nim. Gapless ma sens tylko wtedy, gdy kolejny utwór trafia do tego samego
-  ring buffera bez zatrzymywania wyjścia; przy zmianie częstotliwości albo
-  liczby kanałów wyjście trzeba otworzyć od nowa.
-- **Zdarzenie `position`** może brać dane z `player_get_status()` — jest tanie
-  i bezpieczne wątkowo względem wątków odtwarzacza.
-- **Serwer IPC (M2.2) idzie do `platform/`**: named pipe `\\.\pipe\apollon` na
-  Windowsie. Wersja posix (gniazdo Unix) powinna powstać przynajmniej jako
-  kompilujący się szkielet.
-- **M2.6 (apollond bez okna konsoli)** zmienia sens `platform_console_init()`
-  w demonie: program bez konsoli nie ma czego przestawiać, a `--play`
-  z poleceniami z klawiatury przestaje mieć zastosowanie. Tryb `--play` można
-  wtedy usunąć albo zostawić wyłącznie do testów.
-- **`test_cli.c`** pokazuje, jak test uruchamia `apollond` jako osobny proces
-  (`g_spawn_sync`) — wzór dla testu integracyjnego z M2.7.
+- **yyjson is already hooked up** (`yyjson_dep` in `common/meson.build`), but for now only `test_version` uses it.
+- **`player` plays one file.** The queue (M2.3) and gapless (M2.5) require either a player with two decoders on one
+  ring buffer or a controller above it. Gapless only makes sense when the next track goes into the same ring buffer
+  without stopping the output; when the sample rate or channel count changes, the output has to be reopened.
+- **The `position` event** can take its data from `player_get_status()`, which is cheap and thread-safe with respect
+  to the player's threads.
+- **The IPC server (M2.2) goes into `platform/`**: the named pipe `\\.\pipe\apollon` on Windows. A posix version (a
+  Unix socket) should be created at least as a skeleton that compiles.
+- **M2.6 (apollond without a console window)** changes the meaning of `platform_console_init()` in the daemon: a
+  program without a console has nothing to switch, and `--play` with keyboard commands is no longer applicable. The
+  `--play` mode can then be removed or kept only for tests.
+- **`test_cli.c`** shows how a test runs `apollond` as a separate process (`g_spawn_sync`), a model for the
+  integration test from M2.7.

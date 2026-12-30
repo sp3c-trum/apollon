@@ -116,11 +116,11 @@ def main():
             cwd=root, check=True, stderr=subprocess.DEVNULL,
         )
         wanted = set(catalog(fresh))
-    for line in (root / "docs/THIRD_PARTY.md").read_text(encoding="utf-8").split("\n"):
+    for line in (root / "docs/THIRD_PARTY.pl.md").read_text(encoding="utf-8").split("\n"):
         cells = [x.strip() for x in line.split("|")]
         if len(cells) == 7 and re.search("autorzy|publiczna", cells[2], re.I):
             if cells[2] not in wanted:
-                errors.append(f"THIRD_PARTY.md: {cells[2]!r} nie ma w about.c (copyright_texts)")
+                errors.append(f"THIRD_PARTY.pl.md: {cells[2]!r} nie ma w about.c (copyright_texts)")
     languages = (root / "po/LINGUAS").read_text(encoding="utf-8").split()
     for name in ["apollon.pot"] + [l + ".po" for l in languages]:
         have = set(catalog(root / "po" / name))

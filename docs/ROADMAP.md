@@ -1,146 +1,148 @@
-# apollon — roadmapa
+# apollon — roadmap
 
-Checklista kroków ze `docs/SPEC.md`. Pracuj tylko nad bieżącym krokiem i odhacz go po skończeniu.
+**English** · [Polski](ROADMAP.pl.md)
 
-## M0 — Przygotowanie i szkielet
+Checklist of the steps from `docs/SPEC.md`. Work only on the current step and tick it off when it is done.
 
-- [x] 1. Struktura katalogów, `meson.build`, `.clang-format`, `.gitignore`.
-- [x] 2. `docs/ROADMAP.md` z checklistą kroków (Claude odhacza w nim postęp).
-- [x] 3. Minimalne `apollond` i `apollonctl`, które wypisują wersję, plus jeden test.
-- [x] 4. yyjson jako subprojekt Meson (wrap), żeby nie zależeć od pakietu systemowego.
+## M0 — Preparation and skeleton
 
-## M1 — Odtwarzanie z terminala
+- [x] 1. Directory structure, `meson.build`, `.clang-format`, `.gitignore`.
+- [x] 2. `docs/ROADMAP.md` with a checklist of steps (Claude ticks off progress in it).
+- [x] 3. Minimal `apollond` and `apollonctl` that print their version, plus one test.
+- [x] 4. yyjson as a Meson subproject (wrap), so as not to depend on a system package.
 
-- [x] 1. Interfejs dekodera (`decoder.h`: otwarcie, odczyt ramek, przewijanie, format) i dekoder FLAC na libFLAC. Test dekodujący wygenerowany plik.
-- [x] 2. Dekoder MP3 na libmpg123 za tym samym interfejsem.
-- [x] 3. Ring buffer lock-free (jeden producent, jeden konsument) z testami, także wielowątkowym.
-- [x] 4. Wyjście audio na miniaudio (WASAPI) za interfejsem `output.h` oraz wyjście „null” do testów.
-- [x] 5. Wątek dekodujący: dekoder → ring buffer → wyjście. Pauza, wznowienie, przewijanie.
-- [x] 6. Otwieranie plików przez GLib (ścieżki UTF-8), sprawdzone na pliku z polskimi znakami w nazwie.
+## M1 — Playback from the terminal
 
-## M2 — Demon, IPC i kolejka
+- [x] 1. Decoder interface (`decoder.h`: open, read frames, seek, format) and a FLAC decoder on libFLAC. A test that decodes a generated file.
+- [x] 2. MP3 decoder on libmpg123 behind the same interface.
+- [x] 3. Lock-free ring buffer (single producer, single consumer) with tests, including a multithreaded one.
+- [x] 4. Audio output on miniaudio (WASAPI) behind the `output.h` interface, and a "null" output for tests.
+- [x] 5. Decoding thread: decoder → ring buffer → output. Pause, resume, seek.
+- [x] 6. Opening files through GLib (UTF-8 paths), checked on a file with Polish characters in its name.
 
-- [x] 1. Protokół w `common/protocol.h` i opis w `docs/PROTOCOL.md`. Polecenia: hello, play, pause, resume, stop, next, prev, seek, set_volume, queue_add, queue_clear, status, quit. Zdarzenia: state_changed, track_changed, position, volume_changed.
-- [x] 2. Serwer IPC: transport w warstwie platformowej (`platform/ipc.h`; na Windowsie named pipe `\\.\pipe\apollon-<nazwa użytkownika>`, tylko dla bieżącego użytkownika), sesje w `daemon/ipc_server.c` (wątek czytający i piszący na każdego klienta), jedna instancja, reguły zakończenia demona w `daemon/lifecycle.c`.
-- [x] 3. Kolejka i stan odtwarzania w kontrolerze (`daemon/controller.c`: jeden wątek-właściciel stanu, polecenia przez kolejkę komunikatów; `daemon/queue.c`; głośność z rampą w `player`; licznik przesłuchanego czasu utworu dla M3.6).
-- [x] 4. `apollonctl` z poleceniami `play`, `add`, `pause`, `resume`, `stop`, `next`, `prev`, `seek` (także względny), `volume`, `status`, `quit` oraz `watch` (wypisuje zdarzenia na żywo); sam uruchamia apollond przy `play`, `add` i `watch`.
-- [x] 5. Gapless: następny utwór otwierany i buforowany przed końcem bieżącego (ta sama częstotliwość i liczba kanałów; inaczej przejście z ponownym otwarciem wyjścia).
-- [x] 6. apollond budowany jako program bez okna konsoli; apollonctl jako zwykły program konsolowy. Dziennik w `%LOCALAPPDATA%\apollon\logs` z rotacją, `--console` do debugowania.
-- [x] 7. Test integracyjny: uruchamia demona z wyjściem „null” i steruje nim przez apollonctl.
+## M2 — Daemon, IPC and queue
 
-## M3 — Biblioteka
+- [x] 1. Protocol in `common/protocol.h` and its description in `docs/PROTOCOL.md`. Commands: hello, play, pause, resume, stop, next, prev, seek, set_volume, queue_add, queue_clear, status, quit. Events: state_changed, track_changed, position, volume_changed.
+- [x] 2. IPC server: transport in the platform layer (`platform/ipc.h`; on Windows the named pipe `\\.\pipe\apollon-<user name>`, for the current user only), sessions in `daemon/ipc_server.c` (a reading and a writing thread per client), a single instance, daemon shutdown rules in `daemon/lifecycle.c`.
+- [x] 3. Queue and playback state in the controller (`daemon/controller.c`: one thread owns the state, commands arrive through a message queue; `daemon/queue.c`; volume with a ramp in `player`; a counter of the time actually listened to, for M3.6).
+- [x] 4. `apollonctl` with the commands `play`, `add`, `pause`, `resume`, `stop`, `next`, `prev`, `seek` (also relative), `volume`, `status`, `quit` and `watch` (prints events live); it starts apollond by itself for `play`, `add` and `watch`.
+- [x] 5. Gapless: the next track is opened and buffered before the current one ends (same sample rate and channel count; otherwise the transition reopens the output).
+- [x] 6. apollond built as a program without a console window; apollonctl as an ordinary console program. Log in `%LOCALAPPDATA%\apollon\logs` with rotation, `--console` for debugging.
+- [x] 7. Integration test: starts the daemon with the "null" output and controls it through apollonctl.
 
-- [x] 1. Schemat SQLite z migracjami (tabela `schema_version`).
-- [x] 2. Skaner w osobnym wątku: rekurencyjny przegląd katalogu muzyki, tagi i okładki przez libavformat.
-  - [x] Moduł tagów `daemon/tags.c` (ścieżka → metadane, bez bazy i wątków).
-  - [x] Skaner `daemon/scanner.c` (własny wątek i połączenie z bazą, paczki w transakcjach, przerywanie) i polecenia `library_*` w protokole (`daemon/library.c`, `apollonctl library`).
-- [x] 3. Ponowny skan obejmuje tylko zmienione pliki (mtime) i usuwa zniknięte.
-- [x] 4. Okładki: osadzone albo z pliku w katalogu albumu, deduplikacja po SHA-1, miniatury 256/512/1024 w `%LOCALAPPDATA%\apollon\covers\` (`daemon/covers.c`, FFmpeg), okładka albumu z pierwszego utworu (migracja 2).
-- [x] 5. Indeks FTS5 i polecenia `apollonctl scan` oraz `apollonctl search`.
-  - [x] `apollonctl scan` (z paskiem postępu) — razem z krokiem 3.
-- [x] 6. Historia odsłuchań: tabela `plays` zapisywana przez kontroler przy końcu, pominięciu albo zatrzymaniu utworu. Zbieranie rusza już teraz, żeby przy budowie widoku statystyk w M11 była historia z wielu miesięcy.
+## M3 — Library
 
-## M4 — GUI: okno, biblioteka, odtwarzanie
+- [x] 1. SQLite schema with migrations (`schema_version` table).
+- [x] 2. Scanner in a separate thread: recursive walk of the music directory, tags and covers through libavformat.
+  - [x] Tag module `daemon/tags.c` (path → metadata, no database or threads).
+  - [x] Scanner `daemon/scanner.c` (its own thread and database connection, batches in transactions, cancellation) and the `library_*` commands in the protocol (`daemon/library.c`, `apollonctl library`).
+- [x] 3. A rescan covers only changed files (mtime) and removes missing ones.
+- [x] 4. Covers: embedded or from a file in the album directory, deduplicated by SHA-1, 256/512/1024 thumbnails in `%LOCALAPPDATA%\apollon\covers\` (`daemon/covers.c`, FFmpeg), album cover from the first track (migration 2).
+- [x] 5. FTS5 index and the commands `apollonctl scan` and `apollonctl search`.
+  - [x] `apollonctl scan` (with a progress bar) — together with step 3.
+- [x] 6. Play history: the `plays` table, written by the controller when a track ends, is skipped or is stopped. Collecting starts now, so that there are many months of history by the time the stats view is built in M11.
 
-Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
+## M4 — GUI: window, library, playback
 
-- [x] 1. Szkielet AdwApplication, klient IPC w pętli GLib, automatyczne uruchomienie demona, gdy nie działa.
-- [x] 2. Arkusz `client-gtk/data/style.css` od pierwszego dnia: w C tylko klasy CSS, żeby motywy z M7 działały bez przeróbek. (Razem z układem okna, panelem bocznym, szkieletem paska, poświatą i gui.ini.)
-- [x] 3. Pasek boczny (Albumy, Wykonawcy, Utwory, Playlisty) i siatka albumów (GtkGridView) z miniaturami. (Pasek boczny był w kroku 2; tu: odczyt biblioteki, modele, siatka z okładkami, stan pusty, dodawanie folderu i skan, polecenia `queue_replace` i `library_scan_cancel`.)
-- [x] 4. Widok albumu i lista utworów (GtkColumnView) z sortowaniem po kolumnach. (Także: nawigacja AdwNavigationView w Albumach i Wykonawcach, siatka Wykonawców z sortowaniami, strona wykonawcy, filtr Utworów, stany wiersza „gra teraz”, Losowo i Dodaj do kolejki.)
-- [x] 5. Dolny pasek odtwarzania: okładka, tytuł, przyciski, suwak pozycji, głośność. (Także: stan wyłącznie z demona, pasek offline bez połączenia, skróty spacja / Ctrl+←→ / Ctrl+F, Wycisz z zapamiętaniem w gui.ini, przenikanie poświaty przy zmianie utworu, krzywa głośności (volume/100)³ w demonie. Losowo i Powtarzaj czekają nieaktywne na tryby w demonie; przycisk kolejki — M4.6.)
-- [x] 6. Widok „Teraz odtwarzane” z dużą okładką. (Także: polecenie `queue_list` stronicowane z limitem bajtów strony i zdarzenie `queue_changed` z `queue_version`; panel kolejki TERAZ / DALEJ z dwuklikiem → `play {index}`; sterowanie wspólne z paskiem (ApollonPlaybackControls); mocniejsza poświata i scrim; Esc / Zwiń / Ctrl+F. Przełącznik Tekst nieaktywny do M8.)
-- [x] 7. Płynność GUI (≥ 45 fps przy przewijaniu i animacjach, na prośbę użytkownika po M4.6): pomiar klatek (APOLLON_FRAME_STATS, gui-frames-perf), karty i tabela bez przeliczania układu przy przewijaniu, wygładzone kółko myszy, słupki „gra teraz” bez layoutu, automatyczny budżet okładek, czarna ramka okna (region), kropka między wykonawcą a rokiem w widoku albumu. Wyniki: docs/M4 cycle.md „Płynność GUI”.
-- [x] 8. Halo grającego albumu i szybki start GUI (na prośbę użytkownika po M4.7): plakietka „Teraz gra” zastąpiona „halo z płyty” (ApollonHalo), demon startuje razem z GUI (handle_local_options), gotowość demona przez nazwane zdarzenie zamiast odpytywania, karencja startu 15 s w cyklu życia, skaner i historia bez migracji (db_open_current), fonty bez rejestracji w czasie działania (Inter jako font systemowy, zapas Segoe UI Variable), klucze sortowania w wątku odczytu, jedno scalenie biblioteki na start, Wykonawcy i Utwory podpinane przy pierwszym pokazaniu. Start do pierwszej klatki z biblioteką: ~10 s → ~2,5 s. Wyniki: docs/M4 cycle.md „Start GUI”.
+Before you start: mockups of the main window in `docs/mockups/`.
 
-## M5 — Integracja z Windowsem i miniodtwarzacz
+- [x] 1. AdwApplication skeleton, IPC client in the GLib loop, automatic daemon startup when it isn't running.
+- [x] 2. The `client-gtk/data/style.css` stylesheet from day one: only CSS classes in C, so that the themes from M7 work without rework. (Together with the window layout, sidebar, bar skeleton, glow and gui.ini.)
+- [x] 3. Sidebar (Albums, Artists, Tracks, Playlists) and the album grid (GtkGridView) with thumbnails. (The sidebar was in step 2; here: reading the library, models, a grid with covers, the empty state, adding a folder and scanning, the `queue_replace` and `library_scan_cancel` commands.)
+- [x] 4. Album view and track list (GtkColumnView) with sorting by column. (Also: AdwNavigationView navigation in Albums and Artists, the Artists grid with its sort orders, the artist page, the Tracks filter, "playing now" row states, Shuffle and Add to queue.)
+- [x] 5. Bottom playback bar: cover, title, buttons, position slider, volume. (Also: state only from the daemon, an offline bar when there is no connection, the shortcuts Space / Ctrl+←→ / Ctrl+F, Mute remembered in gui.ini, glow crossfade on track change, the volume curve (volume/100)³ in the daemon. Shuffle and Repeat wait disabled for modes in the daemon; the queue button — M4.6.)
+- [x] 6. Now playing view with a large cover. (Also: the `queue_list` command, paginated with a byte limit per page, and the `queue_changed` event with `queue_version`; the NOW / UP NEXT queue panel with double-click → `play {index}`; controls shared with the bar (ApollonPlaybackControls); a stronger glow and scrim; Esc / Collapse / Ctrl+F. The Lyrics toggle is disabled until M8.)
+- [x] 7. GUI smoothness (≥ 45 fps while scrolling and animating, at the user's request after M4.6): frame measurement (APOLLON_FRAME_STATS, gui-frames-perf), cards and table without layout recalculation while scrolling, smoothed mouse wheel, "playing now" bars without layout, automatic cover budget, the window's black frame (region), the dot between artist and year in the album view. Results: docs/M4 cycle.md "GUI smoothness".
+- [x] 8. Halo of the playing album and fast GUI startup (at the user's request after M4.7): the "Now playing" badge replaced with a "halo from the record" (ApollonHalo), the daemon starts together with the GUI (handle_local_options), daemon readiness through a named event instead of polling, a 15 s startup grace period in the lifecycle, scanner and history without migrations (db_open_current), fonts without run-time registration (Inter as a system font, Segoe UI Variable as the fallback), sort keys in the reading thread, a single library merge at startup, Artists and Tracks attached when first shown. Start to the first frame with a library: ~10 s → ~2.5 s. Results: docs/M4 cycle.md "GUI startup".
 
-- [x] 1. Globalne klawisze multimedialne: odtwórz/pauza, następny, poprzedni. Zrobione razem z krokiem 2: klawisze kieruje do apollona sam Windows przez sesję SMTC, bez hooków i RegisterHotKey.
-- [x] 2. SMTC: apollon w windowsowej nakładce multimediów, z tytułem i okładką. Rozstrzygnięcie: surowe COM/WinRT w C (nagłówki mingw-w64 mają interfejsy C), w demonie (ukryte okno + GetForWindow), więc działa bez okna GUI. Przy okazji z M10: VERSIONINFO i ikona w apollond, apollon i apollonctl.
-- [x] 3. Miniodtwarzacz jako tryb klienta: `apollon --mini`, małe okno z okładką i przyciskami. Drugie okno w procesie apollon (ApollonMiniWindow), przełączanie Ctrl+M i przyciskiem paska; `--mini` bez odczytu biblioteki (start ~0,7 s szybszy niż główne okno).
-- [x] 4. Powiadomienie systemowe przy zmianie utworu (do wyłączenia w ustawieniach). Toast przez surowe WinRT w C w GUI (GNotification z GLib ma na Windowsie tylko zaślepkę); AppUserModelID rejestrowany w HKCU przy pierwszym powiadomieniu. Tylko bez fokusu na oknach apollona i nie po kliknięciu w apollonie; `[notifications] enabled` w gui.ini (przełącznik w ustawieniach: M7).
+## M5 — Windows integration and mini player
 
-## M6 — Playlisty, kolejka i wyszukiwanie
+- [x] 1. Global media keys: play/pause, next, previous. Done together with step 2: Windows itself routes the keys to apollon through the SMTC session, without hooks or RegisterHotKey.
+- [x] 2. SMTC: apollon in the Windows media overlay, with title and cover. Resolution: raw COM/WinRT in C (the mingw-w64 headers have C interfaces), in the daemon (hidden window + GetForWindow), so it works without the GUI window. Also done early from M10: VERSIONINFO and icon in apollond, apollon and apollonctl.
+- [x] 3. Mini player as a client mode: `apollon --mini`, a small window with the cover and buttons. A second window in the apollon process (ApollonMiniWindow), switched with Ctrl+M and a button on the bar; `--mini` without reading the library (starts ~0.7 s faster than the main window).
+- [x] 4. System notification on track change (can be turned off in settings). A toast through raw WinRT in C in the GUI (GNotification from GLib has only a stub on Windows); the AppUserModelID is registered in HKCU with the first notification. Only when no apollon window has focus, and not after a click inside apollon; `[notifications] enabled` in gui.ini (the switch in settings: M7).
 
-- [x] 1. Playlisty w demonie: tabele w bazie (migracja 6), polecenia IPC do ich edycji, zdarzenie `playlists_changed`, `apollonctl playlist`. Playlisty trzymają URI (pozycja bez pliku w bibliotece jest niedostępna i wraca sama po skanie); demon sprowadza URI `local:` do postaci kanonicznej skanera (`common/uri.c`), także w `queue_add`/`queue_replace`.
-- [x] 2. Kolejka w demonie: wstawianie w dowolne miejsce, „odtwórz następne”, usuwanie i przestawianie pozycji oraz zapamiętanie kolejki po restarcie. Polecenia `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move` (gapless zawsze zgodny z kolejką), `apollonctl queue`; kolejka w bazie (migracja 7), po starcie w pauzie na zapamiętanym miejscu.
-- [x] 3. Playlisty w GUI, widok jak w Spotify: nagłówek z mozaiką okładek, lista utworów, zmiana kolejności przeciąganiem. Panel z listą playlist i „+”, widok Playlisty (siatka kart), strona playlisty (zmiana nazwy w miejscu, Odtwórz/Losowo, usuwanie z potwierdzeniem), niedostępne pozycje wyszarzone, przeciąganie z linią wstawienia i autoprzewijaniem, Alt+↑/↓, Delete.
-- [x] 4. Menu kontekstowe utworu i albumu: dodaj do playlisty, odtwórz następne, dodaj do kolejki. Jedno menu (prawy klik, Shift+F10, klawisz Menu, „…” w wierszu) w albumie, Utworach, playliście, kolejce i na karcie albumu; zaznaczanie wielu (Ctrl/Shift+klik, Ctrl+A); przeciąganie utworów i albumów na playlistę w panelu (własny typ `ApollonTrackDrag`); podmenu 10 ostatnio zmienianych playlist + „Nowa playlista…” + „Wszystkie playlisty…” (dialog z szukaniem); dialog duplikatów; toasty z liczebnikami; długie listy uri dzielone na części < 768 KiB (`gui_send_uris`, także „Odtwórz album”).
-- [x] 5. Panel kolejki z możliwością przestawiania. Prawa kolumna okna (przycisk w pasku, Ctrl+Q; wyjście Ctrl+Shift+Q; stan w gui.ini; < 1180 px nakładka), ten sam `ApollonQueuePanel` co w „Teraz odtwarzane” na jednym `ApollonQueue`; sekcje „Następne w kolejce” / „Dalej” (pole `next` w `queue_list`); przeciąganie, Alt+↑/↓, Delete, „Usuń z kolejki”, „Wyczyść” z „Cofnij”; upuszczanie z biblioteki = `queue_insert`; strażnik `queue_version` w `queue_insert`/`queue_remove`/`queue_move` (`conflict`), `queue_remove` zakresem `from`/`count`.
-- [x] 6. Globalne wyszukiwanie ze skrótem klawiszowym i wynikami na żywo. Pole w panelu (Ctrl+F) otwiera widok „Wyniki” (Esc wraca, stosy nawigacji nietknięte): najlepszy wynik, 5 utworów z „Pokaż wszystkie”, rząd albumów, rząd wykonawców, playlisty, „Brak wyników dla „…””. `search_all()` w `common/search.c`: jedna migawka, tiery dokładne > początek słowa > środek słowa (od 3 znaków), remis → odsłuchania; wielowyrazowe na całym utworze („radiohead creep”). GTask z numerem zlecenia, opóźnienie 100 ms, Enter gra wynik pełnej frazy; ↓/↑ między polem a wynikami, menu kontekstowe i przeciąganie z wyników; odświeżenie po skanie i zmianie playlist bez utraty fokusu. < 50 ms na 20 000 utworów (search-perf).
-- [x] 7. Import i eksport playlist M3U. `common/m3u.c`: M3U8 (UTF-8, BOM), stare .m3u w CP1250, UTF-16 z BOM; `#EXTINF`, `#PLAYLIST`, ścieżki bezwzględne, względne, z \ i /, `file:///`; adresy http(s) pominięte i policzone. Import z panelu i przez upuszczenie pliku na okno (playlist_create + playlist_add, toast z podsumowaniem); pliki spoza biblioteki grają jako „poza biblioteką” (sprawdzenie dysku w `playlist_read`), brakujące są niedostępne. Eksport z „…” playlisty: ścieżki względne albo bezwzględne, `#EXTINF` z biblioteki, domyślna nazwa pliku bez znaków zabronionych w Windowsie.
-- [x] 8. Własna okładka playlisty (na prośbę użytkownika po M7): klik w okładkę albo „…” → „Zmień okładkę…” (JPEG, PNG), „Usuń własną okładkę” przywraca mozaikę. Polecenie `playlist_set_cover`, `playlists.cover_id` (migracja 9), miniatury jak okładki utworów; widać ją w panelu, na kartach, w wynikach wyszukiwania i na stronie playlisty.
+## M6 — Playlists, queue and search
 
-## M7 — Motywy i dopracowany wygląd
+- [x] 1. Playlists in the daemon: database tables (migration 6), IPC commands for editing them, the `playlists_changed` event, `apollonctl playlist`. Playlists hold URIs (an item without a file in the library is unavailable and comes back by itself after a scan); the daemon brings `local:` URIs to the scanner's canonical form (`common/uri.c`), also in `queue_add`/`queue_replace`.
+- [x] 2. Queue in the daemon: inserting anywhere, "play next", removing and reordering items, and remembering the queue after a restart. The commands `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move` (gapless always consistent with the queue), `apollonctl queue`; the queue in the database (migration 7), paused at the remembered position after startup.
+- [x] 3. Playlists in the GUI, a view like in Spotify: a header with a cover mosaic, a track list, reordering by dragging. A panel with the list of playlists and "+", the Playlists view (card grid), the playlist page (rename in place, Play/Shuffle, deletion with confirmation), unavailable items greyed out, dragging with an insertion line and auto-scroll, Alt+↑/↓, Delete.
+- [x] 4. Track and album context menu: add to playlist, play next, add to queue. One menu (right-click, Shift+F10, the Menu key, "…" in a row) in the album, Tracks, playlist and queue and on the album card; multiple selection (Ctrl/Shift+click, Ctrl+A); dragging tracks and albums onto a playlist in the panel (own type `ApollonTrackDrag`); a submenu with the 10 most recently changed playlists + "New playlist…" + "All playlists…" (a dialog with search); a duplicates dialog; toasts with plural forms; long uri lists split into parts < 768 KiB (`gui_send_uris`, also "Play album").
+- [x] 5. Queue panel with reordering. The right column of the window (a button on the bar, Ctrl+Q; quit is Ctrl+Shift+Q; state in gui.ini; an overlay below 1180 px), the same `ApollonQueuePanel` as in Now playing on a single `ApollonQueue`; the sections "Next in queue" / "Up next" (the `next` field in `queue_list`); dragging, Alt+↑/↓, Delete, "Remove from queue", "Clear" with "Undo"; dropping from the library = `queue_insert`; the `queue_version` guard in `queue_insert`/`queue_remove`/`queue_move` (`conflict`), `queue_remove` by a `from`/`count` range.
+- [x] 6. Global search with a keyboard shortcut and live results. The field in the panel (Ctrl+F) opens the "Results" view (Esc goes back, navigation stacks untouched): the top result, 5 tracks with "Show all", a row of albums, a row of artists, playlists, and a "no results" message for the phrase. `search_all()` in `common/search.c`: one snapshot, tiers exact > start of word > middle of word (from 3 characters), tie → plays; multi-word phrases match across the whole track ("radiohead creep"). GTask with a request number, 100 ms delay, Enter plays the result of the full phrase; ↓/↑ between the field and the results, context menu and dragging from the results; refresh after a scan and playlist changes without losing focus. < 50 ms for 20,000 tracks (search-perf).
+- [x] 7. M3U playlist import and export. `common/m3u.c`: M3U8 (UTF-8, BOM), old .m3u in CP1250, UTF-16 with a BOM; `#EXTINF`, `#PLAYLIST`, absolute and relative paths, with \ and /, `file:///`; http(s) addresses skipped and counted. Import from the panel and by dropping a file on the window (playlist_create + playlist_add, a toast with a summary); files from outside the library play as "outside the library" (disk check in `playlist_read`), missing ones are unavailable. Export from the playlist's "…": relative or absolute paths, `#EXTINF` from the library, a default file name without characters that Windows forbids.
+- [x] 8. Custom playlist cover (at the user's request after M7): a click on the cover or "…" → "Change cover…" (JPEG, PNG), "Remove custom cover" brings the mosaic back. The `playlist_set_cover` command, `playlists.cover_id` (migration 9), thumbnails like track covers; visible in the panel, on cards, in search results and on the playlist page.
 
-- [x] 1. System motywów: pliki CSS w `%APPDATA%\apollon\themes\`, wybór w ustawieniach, przeładowanie bez restartu. Motyw = plik CSS z nagłówkiem (name, author, base, dynamic_accent) nadpisujący tokeny; tokeny rozdzielone na role (play_bg, focus_ring, scrim_cover/scrim_view, krycia poświaty…), literały kolorów tylko w bloku tokenów (audyt w teście), zmienne libadwaita z tokenów. Wbudowany Ciemny (`data/themes/ciemny.css`), własne z katalogu z GFileMonitor (przeładowanie po 300 ms, błąd = toast z linią i poprzednia wersja), `[appearance] theme` w gui.ini, `apollon --theme` i `app.set-theme`; po zmianie akcent z okładki dopasowany do nowych teł bez ponownej analizy. Wybór w oknie ustawień — M7.6. docs/THEMES.md.
-- [x] 2. Kolor akcentu z okładki albumu (kolor dominujący, z kontrolą kontrastu tekstu). `client-gtk/cover_colors.c` (bez GTK): próbka miniatury 256 w OKLab bez prawie białych, prawie czarnych i szarych pikseli, k-means na 6 klastrów; akcent = udział × nasycenie, glow_2 = klaster o odcieniu innym o ≥ 60° (albo akcent przesunięty o 60°). Jasność akcentu dopasowana w OKLab przy stałym odcieniu do kontrastu ≥ 4,5:1 z tłami motywu (odczytanymi z arkusza, nie stałymi), on_accent czarny/biały; okładka szara → akcent motywu. `ApollonCoverTheme` (wątek tła, LRU 64 po hashu okładki) zmienia dostawcę CSS raz na zmianę kolorów; poświata przenika 600 ms z zamrożonymi starymi kolorami (`glow > .previous`), tylko gdy kolory się różnią. Pauza/stop zostawiają kolory, mini dostaje te same. `[appearance] dynamic_accent` w gui.ini.
-- [x] 3. Rozmyta okładka jako tło widoku „Teraz odtwarzane”. Miniatura zmniejszona do 48 px i rozmyta raz (box blur 3×, CPU, w tym samym zadaniu co paleta), jasność stonowana do tła motywu; `ApollonBackdrop` rozciąga ją z filtrem liniowym pod scrimem, przenikanie 600 ms, bez filtra blur GSK.
-- [x] 4. Animacje przejść między widokami i efekty najechania. Okładka z paska rośnie do dużej przy otwarciu „Teraz odtwarzane” (250 ms, `ApollonCoverFlight` + `ApollonPageFade`), najechania 150 ms (audyt w teście gtk-css), jeden styl stanów pustych (`ApollonEmptyState`), pierścień fokusu na każdym elemencie (test `focus`), przegląd zgodności z makietami w trzech motywach.
-- [x] 5. Kilka wbudowanych motywów, np. ciemny, jasny i czarny OLED. Jasny (`data/themes/jasny.css`, akcent domyślny ciemny bursztyn #954B00) i Czarny OLED (`oled.css`) w GResource, Automatyczny (`auto`) = Ciemny/Jasny wg trybu Windows na żywo (AdwStyleManager:dark przy color-scheme DEFAULT, bez kodu platform/). Test theme-contrast liczy progi WCAG z wartości w plikach motywów; arkusze zrzutów robi `tests/theme_shots.c`. Tabela wartości w DESIGN §2.
-- [x] 6. Okno ustawień libadwaita. `AdwPreferencesDialog` (Ctrl+, i przycisk na dole panelu bocznego): Wygląd (miniatury motywów z tokenów, kolory z okładki, animacje wg Windows), Biblioteka (foldery, skan), Odtwarzanie, Powiadomienia, Skróty (z tabeli `shortcuts.c`, która je rejestruje), O programie (licencje z docs/THIRD_PARTY.md). Ustawienia demona: `settings_get` / `settings_set`, `audio_devices`, `settings_changed` (migracja 8) — próg „Poprzedni”, pamięć kolejki, urządzenie wyjściowe przełączane w trakcie grania; zniknięcie urządzenia = domyślne systemu.
+## M7 — Themes and a polished look
 
-## M8 — Teksty i ReplayGain
+- [x] 1. Theme system: CSS files in `%APPDATA%\apollon\themes\`, chosen in settings, reloaded without a restart. A theme = a CSS file with a header (name, author, base, dynamic_accent) that overrides tokens; tokens split by role (play_bg, focus_ring, scrim_cover/scrim_view, glow opacities…), color literals only in the token block (audited in a test), libadwaita variables derived from tokens. The built-in Dark (`data/themes/ciemny.css`), custom themes from the directory with a GFileMonitor (reload after 300 ms, an error = a toast with the line and the previous version), `[appearance] theme` in gui.ini, `apollon --theme` and `app.set-theme`; after a change the accent from the cover is fitted to the new backgrounds without another analysis. Choosing in the settings window — M7.6. docs/THEMES.md.
+- [x] 2. Accent color from the album cover (dominant color, with a check of text contrast). `client-gtk/cover_colors.c` (no GTK): a sample of the 256 thumbnail in OKLab without near-white, near-black and grey pixels, k-means with 6 clusters; accent = share × saturation, glow_2 = a cluster whose hue differs by ≥ 60° (or the accent shifted by 60°). The accent's lightness is fitted in OKLab at a constant hue to a contrast of ≥ 4.5:1 against the theme's backgrounds (read from the stylesheet, not constants), on_accent black/white; a grey cover → the theme's accent. `ApollonCoverTheme` (background thread, LRU 64 keyed by cover hash) changes the CSS provider once per color change; the glow crossfades for 600 ms with the old colors frozen (`glow > .previous`), only when the colors differ. Pause/stop keep the colors, the mini player gets the same ones. `[appearance] dynamic_accent` in gui.ini.
+- [x] 3. Blurred cover as the background of Now playing. The thumbnail reduced to 48 px and blurred once (box blur 3×, CPU, in the same task as the palette), lightness toned down to the theme's background; `ApollonBackdrop` stretches it with a linear filter under a scrim, 600 ms crossfade, without the GSK blur filter.
+- [x] 4. Transition animations between views and hover effects. The cover from the bar grows into the large one when Now playing opens (250 ms, `ApollonCoverFlight` + `ApollonPageFade`), 150 ms hovers (audited in the gtk-css test), one style of empty states (`ApollonEmptyState`), a focus ring on every element (the `focus` test), a review against the mockups in three themes.
+- [x] 5. A few built-in themes, e.g. dark, light and OLED black. Light (`data/themes/jasny.css`, default accent dark amber #954B00) and OLED Black (`oled.css`) in the GResource, Automatic (`auto`) = Dark/Light following the Windows mode live (AdwStyleManager:dark with color-scheme DEFAULT, no platform/ code). The theme-contrast test computes the WCAG thresholds from the values in the theme files; contact sheets of screenshots come from `tests/theme_shots.c`. Table of values in DESIGN §2.
+- [x] 6. libadwaita settings window. `AdwPreferencesDialog` (Ctrl+, and a button at the bottom of the sidebar): Appearance (theme thumbnails drawn from tokens, colors from the cover, animations following Windows), Library (folders, scan), Playback, Notifications, Shortcuts (from the `shortcuts.c` table, which registers them), About (licenses from docs/THIRD_PARTY.md). Daemon settings: `settings_get` / `settings_set`, `audio_devices`, `settings_changed` (migration 8) — the "Previous" threshold, queue memory, the output device switched during playback; a device that disappears = the system default.
 
-- [x] 1. Parser plików .lrc i odczyt tagu LYRICS. Bez GUI. `common/lrc.c` (powtórzone znaczniki, offset, znaczniki słów zachowane w strukturze, kodowania wspólne z M3U: `common/text_encoding.c`); demon czyta tekst na żądanie, nie skaner (`daemon/lyrics.c`: `.lrc` obok utworu, potem `LYRICS` / `UNSYNCEDLYRICS` / USLT, LRU 32 utworów unieważniane zmianą plików); polecenie `lyrics_get`, `apollonctl lyrics`. ID3 SYLT pominięte.
-- [x] 2. Widok tekstu przewijany w rytm utworu; kliknięcie linii przewija utwór w to miejsce. Panel „Tekst” w „Teraz odtwarzane” (`lyrics_view.c`, wybór w gui.ini) i przycisk na pasku; zegar między zdarzeniami position i wybór linii bez GTK (`lyrics_logic.c`), pobieranie i pamięć (`lyrics_fetch.c`), korekta ±0,5 s per utwór (`lyrics_offsets.c`, `lyrics-offsets.tsv`). `lyrics_get` idzie drugim, „wolnym” połączeniem GUI (ipc_async z rolą transient, bez zdarzeń, otwierane leniwie przy pierwszym tekście, zamykane przy rozłączeniu głównego) — inaczej uśpiony albo sieciowy dysk wstrzymałby pauzę i `next`; z tego samego połączenia skorzysta M8.4.
-- [x] 3. ReplayGain z tagów, w trybie utworu i albumu. Tryby `off` / `track` / `album` / `auto` (domyślny: album, gdy sąsiad w kolejce jest z tego samego), przedwzmocnienie, osobne wzmocnienie plików bez tagów i ograniczenie poziomem szczytowym (`daemon/replaygain.c`); zmiana między utworami dokładnie na granicy, zmiana ustawień od razu (`player_set_gains`); `replaygain_db` / `replaygain_mode` w `track`, zdarzenie `replaygain_changed`; migracja 10 i jednorazowy ponowny odczyt samych tagów ReplayGain. ReplayGain w APEv2 i nagłówku LAME pominięty.
-- [x] 4. Opcjonalnie: pobieranie brakujących tekstów z LRCLIB z zapisem w cache. Domyślnie włączone (`lyrics_online`, od poprawek po M11.3; demon pobiera po 2 s grania, bez otwierania panelu; `lyrics_save_lrc` zapisuje też `.lrc`), a przycisk w panelu tekstu działa zawsze. `daemon/http.c` (libcurl, własny wątek; użyje go też M9) i `daemon/lrclib.c`: samo dokładne `/api/get`, najwyżej raz na odtworzenie i 2 s po zmianie utworu, 429/503 z `Retry-After`, „nie ma” pamiętane 14 dni, pamięć w `%LOCALAPPDATA%\apollon\lyrics`. Zdarzenie `lyrics_changed`, polecenie `lyrics_save` (nigdy nie nadpisuje), `apollonctl lyrics --online`.
-- [x] 5. Tryby Losowo i Powtarzaj (wyłączone / wszystko / jeden utwór) w demonie, `apollonctl` (`shuffle`, `repeat`), nakładce Windows i GUI (pasek, „Teraz odtwarzane”, miniodtwarzacz, Ctrl+S / Ctrl+R). Tasowanie zmienia kolejkę, a demon pamięta pierwotną kolejność: wyłączenie ją oddaje, „Następne w kolejce” gra przed resztą. Powtórzenia i nowy obieg bez przerwy, każde jako osobne odsłuchanie. Polecenia `set_shuffle` i `set_repeat`, zdarzenie `modes_changed`, `"shuffle"` w `queue_replace` (przycisk „Losowo” albumu i playlisty) i `"mix"` w `queue_insert`; migracja 11, tryby wracają po restarcie.
+## M8 — Lyrics and ReplayGain
 
-## M9 — Serwer sieciowy (Subsonic)
+- [x] 1. .lrc file parser and reading the LYRICS tag. No GUI. `common/lrc.c` (repeated timestamps, offset, word timestamps kept in the structure, encodings shared with M3U: `common/text_encoding.c`); the daemon reads the lyrics on demand, not the scanner (`daemon/lyrics.c`: an `.lrc` next to the track, then `LYRICS` / `UNSYNCEDLYRICS` / USLT, an LRU of 32 tracks invalidated when the files change); the `lyrics_get` command, `apollonctl lyrics`. ID3 SYLT skipped.
+- [x] 2. A lyrics view that scrolls in time with the track; clicking a line seeks the track to it. The "Lyrics" panel in Now playing (`lyrics_view.c`, the choice kept in gui.ini) and a button on the bar; the clock between position events and line selection without GTK (`lyrics_logic.c`), fetching and memory (`lyrics_fetch.c`), a ±0.5 s correction per track (`lyrics_offsets.c`, `lyrics-offsets.tsv`). `lyrics_get` goes through the GUI's second, "slow" connection (ipc_async with the transient role, no events, opened lazily for the first lyrics, closed when the main one disconnects) — otherwise a sleeping or network disk would hold up pause and `next`; M8.4 will use the same connection.
+- [x] 3. ReplayGain from tags, in track and album mode. The modes `off` / `track` / `album` / `auto` (the default: album when a neighbor in the queue is from the same one), preamp, a separate gain for untagged files and limiting by peak level (`daemon/replaygain.c`); the change between tracks exactly at the boundary, setting changes at once (`player_set_gains`); `replaygain_db` / `replaygain_mode` in `track`, the `replaygain_changed` event; migration 10 and a one-time re-read of the ReplayGain tags alone. ReplayGain in APEv2 and in the LAME header skipped.
+- [x] 4. Optional: downloading missing lyrics from LRCLIB with a cache. On by default (`lyrics_online`, since the fixes after M11.3; the daemon downloads after 2 s of playback, without opening the panel; `lyrics_save_lrc` also writes an `.lrc`), and the button in the lyrics panel always works. `daemon/http.c` (libcurl, its own thread; M9 will use it too) and `daemon/lrclib.c`: only the exact `/api/get`, at most once per playback and 2 s after a track change, 429/503 with `Retry-After`, "not there" remembered for 14 days, cache in `%LOCALAPPDATA%\apollon\lyrics`. The `lyrics_changed` event, the `lyrics_save` command (never overwrites), `apollonctl lyrics --online`.
+- [x] 5. Shuffle and Repeat modes (off / all / one track) in the daemon, `apollonctl` (`shuffle`, `repeat`), the Windows overlay and the GUI (bar, Now playing, mini player, Ctrl+S / Ctrl+R). Shuffling changes the queue, and the daemon remembers the original order: turning it off restores it, and "Next in queue" plays before the rest. Repeats and a new round without a gap, each as a separate play. The commands `set_shuffle` and `set_repeat`, the `modes_changed` event, `"shuffle"` in `queue_replace` (the "Shuffle" button of an album and playlist) and `"mix"` in `queue_insert`; migration 11, the modes come back after a restart.
 
-- [ ] 1. Interfejs źródła wydzielony tak, by `local` było tylko jedną z implementacji.
-- [ ] 2. Klient API OpenSubsonic: logowanie, przeglądanie, wyszukiwanie, strumień. libcurl (`daemon/http.c`, M8.4) i `platform/credentials.h` na hasła (M12.7) już są.
-- [ ] 3. Strumieniowanie FLAC z buforowaniem, dekodowane tak samo jak pliki lokalne.
-- [ ] 4. Utwory z serwera na tych samych playlistach co lokalne.
-- [ ] 5. Konfiguracja serwerów w ustawieniach.
+## M9 — Network server (Subsonic)
 
-## M10 — Instalator dla Windows
+- [ ] 1. The source interface separated so that `local` is just one of the implementations.
+- [ ] 2. OpenSubsonic API client: login, browsing, search, stream. libcurl (`daemon/http.c`, M8.4) and `platform/credentials.h` for passwords (M12.7) are already there.
+- [ ] 3. FLAC streaming with buffering, decoded the same way as local files.
+- [ ] 4. Tracks from the server on the same playlists as local ones.
+- [ ] 5. Server configuration in settings.
 
-- [x] 1. Skrypt, który zbiera apollon.exe, apollond.exe i apollonctl.exe razem ze wszystkimi potrzebnymi DLL z MSYS2 (GTK, GLib, FFmpeg) oraz zasobami GTK (ikony, schematy). Pierwszą wersję zrób już po M4. (M10.1: `tools/make_dist.py`, `tools/check_dist.ps1`, docs/RELEASE.md; wersja 0.9.0.)
-- [x] 2. Ikona aplikacji i informacje o wersji w plikach .exe. (Zrobione w M5.1.)
-- [ ] 3. Instalator (np. Inno Setup) ze skrótem w menu Start i deinstalatorem. Instalator instaluje Inter (third_party/inter) dla bieżącego użytkownika: plik w %LOCALAPPDATA%\Microsoft\Windows\Fonts i wpis w HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts; deinstalator usuwa oba. Aplikacja sama fontów nie instaluje (docs/M4 cycle.md „Start GUI”). Skrót w menu Start musi mieć AppUserModelID `io.github.sp3c_trum.Apollon` (Inno Setup: `AppUserModelID` w [Icons]), inaczej przypięta ikona i okno to dwie pozycje na pasku zadań; deinstalator usuwa też listę skoków (`platform_jump_list_delete`).
-- [x] 1a. Katalogi tłumaczeń GTK 4 i libadwaita dla polskiego: `share/locale/pl/LC_MESSAGES/gtk40.mo` i `libadwaita.mo` obok `apollon.mo` (dla `en` nic: angielski jest wbudowany). Bez nich okna wyboru plików i przyciski GTK są po angielsku także w polskim apollonie. Sprawdzone w M12.8: GTK szuka katalogu względem swojej DLL i w buildzie wczytuje go z MSYS2; libadwaita ma na sztywno `/clang64/share/locale`, więc apollon kieruje ją do katalogu GTK (`platform_bind_library_catalogs`, test settings-dialog).
-- [ ] 1b. Przed publicznym wydaniem: FFmpeg z MSYS2 (GPL-3.0) albo okrojony własny (LGPL), brakujące teksty licencji (docs/THIRD_PARTY.md).
-- [ ] 3a. Klucz aplikacji AcoustID (M12.7): paczka ma go w `share/apollon/keys.ini` (`make_dist.py --acoustid-keys`, M10.1), więc instalator tylko kopiuje plik. Deinstalator pyta o usunięcie wpisu `apollon/acoustid-user` z Menedżera poświadczeń.
-- [ ] 4. Opcjonalnie: wersja przenośna w ZIP i skojarzenie plików .flac i .mp3.
+## M10 — Windows installer
 
-## M11 — Statystyki i podsumowanie roku
+- [x] 1. A script that collects apollon.exe, apollond.exe and apollonctl.exe together with all the DLLs they need from MSYS2 (GTK, GLib, FFmpeg) and the GTK resources (icons, schemas). Make the first version right after M4. (M10.1: `tools/make_dist.py`, `tools/check_dist.ps1`, docs/RELEASE.md; version 0.9.0.)
+- [x] 2. Application icon and version information in the .exe files. (Done in M5.1.)
+- [ ] 3. An installer (e.g. Inno Setup) with a Start menu shortcut and an uninstaller. The installer installs Inter (third_party/inter) for the current user: a file in %LOCALAPPDATA%\Microsoft\Windows\Fonts and an entry in HKCU\Software\Microsoft\Windows NT\CurrentVersion\Fonts; the uninstaller removes both. The application itself doesn't install fonts (docs/M4 cycle.md "GUI startup"). The Start menu shortcut must have the AppUserModelID `io.github.sp3c_trum.Apollon` (Inno Setup: `AppUserModelID` in [Icons]), otherwise the pinned icon and the window are two items on the taskbar; the uninstaller also removes the jump list (`platform_jump_list_delete`).
+- [x] 1a. GTK 4 and libadwaita translation catalogs for Polish: `share/locale/pl/LC_MESSAGES/gtk40.mo` and `libadwaita.mo` next to `apollon.mo` (nothing for `en`: English is built in). Without them, file choosers and GTK buttons are in English even in a Polish apollon. Checked in M12.8: GTK looks for the catalog relative to its DLL and in the build loads it from MSYS2; libadwaita has `/clang64/share/locale` hard-coded, so apollon points it at GTK's directory (`platform_bind_library_catalogs`, the settings-dialog test).
+- [ ] 1b. Before a public release: FFmpeg from MSYS2 (GPL-3.0) or our own trimmed one (LGPL), the missing license texts (docs/THIRD_PARTY.md).
+- [ ] 3a. AcoustID application key (M12.7): the package has it in `share/apollon/keys.ini` (`make_dist.py --acoustid-keys`, M10.1), so the installer just copies the file. The uninstaller asks whether to remove the `apollon/acoustid-user` entry from Credential Manager.
+- [ ] 4. Optional: a portable ZIP version and file associations for .flac and .mp3.
 
-- [x] 1. Moduł zapytań statystycznych z testami na wygenerowanej historii: łączny czas słuchania, top utwory, albumy i wykonawcy, w dowolnym okresie (tydzień, miesiąc, rok, cały czas). (common/stats, `apollonctl stats`, tests/gen_plays; definicje: DATABASE.md „Statystyki”.)
-- [x] 2. Widok „Statystyki” w GUI: wybór okresu, liczniki, rankingi z okładkami, wykres czasu słuchania w kolejnych dniach. (client-gtk/stats_view, stats_model, stats_logic, bar_chart; DESIGN.md §7 „Statystyki”.)
-- [x] 3. Mapa nawyków: w które dni tygodnia i o których godzinach słuchasz najwięcej. (common/stats, client-gtk/heatmap; DESIGN.md §6 „Mapa nawyków”.)
-- [x] 4. Odkrycia: utwory i wykonawcy słuchani po raz pierwszy w danym okresie, najdłuższa seria dni ze słuchaniem. (Definicje: DATABASE.md „Statystyki”.)
+## M11 — Stats and year in review
 
-(Podsumowanie roku, eksport i import ze Spotify: sekcja „Później”, M11.4–M11.6.)
+- [x] 1. A module of statistical queries with tests on a generated history: total listening time, top tracks, albums and artists, in any period (week, month, year, all time). (common/stats, `apollonctl stats`, tests/gen_plays; definitions: DATABASE.md "Stats".)
+- [x] 2. "Stats" view in the GUI: period selection, counters, rankings with covers, a chart of listening time on consecutive days. (client-gtk/stats_view, stats_model, stats_logic, bar_chart; DESIGN.md §7 "Stats".)
+- [x] 3. Habit map: on which days of the week and at what hours you listen the most. (common/stats, client-gtk/heatmap; DESIGN.md §6 "Habit map".)
+- [x] 4. Discoveries: tracks and artists played for the first time in the period, the longest streak of days with music. (Definitions: DATABASE.md "Stats".)
 
-## M12 — Szlif i codzienna wygoda
+(Year in review, export and import from Spotify: the "Later" section, M11.4–M11.6.)
 
-- [x] 0. Poprawki po M8 (po używaniu): demon sam pobiera brakujący tekst, `lyrics_save_lrc`, „Odtwórz” przy włączonym Losowo od losowego utworu, stały rozmiar okładek w nagłówkach.
-- [x] 1. Polubione utwory: tabela `likes`, polecenia `like_add` / `like_remove`, serce przy utworach i w sterowaniu, Ctrl+L, playlista „Polubione”.
-- [x] 2. Obserwowanie folderów z muzyką: nowe, zmienione i usunięte pliki trafiają do biblioteki bez ręcznego skanu. Do tego rozpoznawanie przeniesionych plików: plik zniknął z jednej ścieżki i pojawił się w innej (w tym samym skanie albo oknie obserwowania) z tym samym rozmiarem i tagami/odciskiem → aktualizacja URI w `likes`, `playlist_items` i `queue_items` i `plays` zamiast niedostępnej pozycji.
-- [x] 3. Strona startowa: „Wróć do”, ostatnio dodane, tydzień, dawno niesłuchane i polubione; ustawienie „Widok startowy”.
-- [x] 4. Wyłącznik czasowy i „Zatrzymaj po bieżącym”: `sleep_set` / `sleep_cancel` w demonie, `apollonctl sleep`, księżyc w „Teraz odtwarzane” (do wyłączenia w ustawieniach), Ctrl+T, ustawienie „Po wyłączniku zamknij apollona”.
-- [x] 5. Pasek zadań Windows: przyciski pod miniaturą, postęp na ikonie (do wyłączenia w ustawieniach), lista skoków z ostatnio odtwarzanymi i zadaniami, `apollon --action=…`. (platform/taskbar, platform/jump_list; DESIGN.md §7.)
-- [x] 6. Skróty klawiszowe: głośność, wyciszenie, przewijanie, widoki, „Teraz odtwarzane”, przejście do grającego (Ctrl+J), wstecz (Alt+←), nowa playlista i zmiana nazwy, ściąga (`?`, F1). Wszystko z tabeli `shortcuts.c`, lista w README.
-- [x] 7. Rozpoznawanie i tagowanie plików bez tagów.
-  - [x] Część A: skaner oznacza pliki bez tagów, demon rozpoznaje je po zgodzie (Chromaprint, AcoustID, MusicBrainz, Cover Art Archive, zapas z nazwy pliku), a propozycje czekają w `tag_proposals`. Pasek, okno przeglądu z poprawkami i klucz AcoustID w ustawieniach. Pliki się nie zmieniają. `platform/credentials.h` (Menedżer poświadczeń) powstał tu zamiast w M9.
-  - [x] Część B: zapis przyjętych propozycji do plików (TagLib): kopia, sprawdzenie, podmiana, dziennik w `tag_writes`, „Cofnij ostatnie tagowanie”, zajęty plik czeka, „Zapisuj tagi do plików” (wyłączone albo plik tylko do odczytu → tagi w bibliotece).
-- [x] 8. Wersja angielska i język wg systemu: polskie teksty źródłowe + `po/en.po`, Ustawienia → Wygląd → „Język” (Automatyczny, Polski, English) z ponownym uruchomieniem bez przerwy w graniu (`client_handover`), formaty liczb i dat według języka, błędy demona tłumaczone po kodzie (`common/error_text.c`), `apollonctl` w obu językach. (DESIGN.md §11.)
-- [x] 9. Opus (`.opus`): odtwarzanie bez przerw, skanowanie, tagi, okładki i głośność z tagów R128. Rozpoznane tagi trafiają tylko do biblioteki; zapis do plików Ogg na później.
+## M12 — Polish and everyday comfort
 
-## Później
+- [x] 0. Fixes after M8 (from use): the daemon downloads missing lyrics by itself, `lyrics_save_lrc`, "Play" with Shuffle on starts from a random track, a fixed cover size in headers.
+- [x] 1. Liked songs: the `likes` table, the `like_add` / `like_remove` commands, a heart next to tracks and in the controls, Ctrl+L, the "Liked songs" playlist.
+- [x] 2. Watching music folders: new, changed and deleted files reach the library without a manual scan. Plus recognizing moved files: a file disappeared from one path and appeared at another (in the same scan or watch window) with the same size and tags/fingerprint → the URI is updated in `likes`, `playlist_items`, `queue_items` and `plays` instead of leaving an unavailable item.
+- [x] 3. Home page: "Jump back in", recently added, the week, not played in a while and liked; the "Start view" setting.
+- [x] 4. Sleep timer and "Stop after the current track": `sleep_set` / `sleep_cancel` in the daemon, `apollonctl sleep`, a moon in Now playing (can be turned off in settings), Ctrl+T, the "Quit apollon after the timer" setting.
+- [x] 5. Windows taskbar: buttons under the thumbnail, progress on the icon (can be turned off in settings), a jump list with recently played items and tasks, `apollon --action=…`. (platform/taskbar, platform/jump_list; DESIGN.md §7.)
+- [x] 6. Keyboard shortcuts: volume, mute, seeking, views, Now playing, go to the playing track (Ctrl+J), back (Alt+←), new playlist and rename, a cheat sheet (`?`, F1). Everything from the `shortcuts.c` table, the list in the README.
+- [x] 7. Identifying and tagging untagged files.
+  - [x] Part A: the scanner marks untagged files, the daemon identifies them after consent (Chromaprint, AcoustID, MusicBrainz, Cover Art Archive, with the file name as a fallback), and suggestions wait in `tag_proposals`. A bar, a review window with edits and the AcoustID key in settings. The files don't change. `platform/credentials.h` (Credential Manager) was created here instead of in M9.
+  - [x] Part B: writing accepted suggestions to files (TagLib): copy, verification, replacement, a journal in `tag_writes`, "Undo last tagging", a file in use waits, "Write tags to files" (off or a read-only file → tags in the library).
+- [x] 8. English version and language following the system: Polish source strings + `po/en.po`, Settings → Appearance → "Language" (Automatic, Polski, English) with a restart that doesn't interrupt playback (`client_handover`), number and date formats by language, daemon errors translated by code (`common/error_text.c`), `apollonctl` in both languages. (DESIGN.md §11.)
+- [x] 9. Opus (`.opus`): gapless playback, scanning, tags, covers and volume from R128 tags. Identified tags go only to the library; writing to Ogg files is for later.
 
-Bez ustalonej kolejności; każdy punkt dostanie własny krok, gdy przyjdzie jego pora.
+## Later
+
+In no particular order; each item will get its own step when its time comes.
 
 - [ ] Discord Rich Presence.
-- [ ] Scrobbling Last.fm.
-- [ ] M11.4. Podsumowanie roku: animowany ciąg kart w stylu Wrapped, z możliwością zapisania kart jako obrazów PNG.
-- [ ] M11.5. Eksport statystyk i historii do JSON i CSV z okna ustawień.
-- [ ] M11.6. Opcjonalnie: import historii ze Spotify (plik „Extended streaming history” z ustawień prywatności Spotify), dopasowanie do utworów z biblioteki po tytule i wykonawcy; wiersze bez dopasowania zostają z samymi tagami.
-- [ ] Automatyczna kopia bazy.
-- [ ] Zasobnik systemowy i zamykanie do zasobnika.
-- [ ] Okno „Właściwości utworu”.
-- [ ] Granie plików upuszczonych z Eksploratora.
-- [ ] Zrzuty pamięci przy awarii.
+- [ ] Last.fm scrobbling.
+- [ ] M11.4. Year in review: an animated sequence of Wrapped-style cards that can be saved as PNG images.
+- [ ] M11.5. Export of stats and history to JSON and CSV from the settings window.
+- [ ] M11.6. Optional: history import from Spotify (the "Extended streaming history" file from Spotify's privacy settings), matched to library tracks by title and artist; rows without a match keep just their tags.
+- [ ] Automatic database backup.
+- [ ] System tray and closing to the tray.
+- [ ] "Track properties" window.
+- [ ] Playing files dropped from Explorer.
+- [ ] Crash dumps.

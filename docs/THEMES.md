@@ -1,108 +1,108 @@
-# Motywy apollona
+# apollon themes
 
-Motyw to jeden plik CSS, który nadpisuje **tokeny** — nazwane kolory i krycia z bloku
-„tokeny” na górze `client-gtk/data/style.css`. Reszta wyglądu (układ, rozmiary,
-czcionki) zostaje z arkusza aplikacji.
+**English** · [Polski](THEMES.pl.md)
 
-## Najszybciej: szablon
+A theme is a single CSS file that overrides **tokens**: named colors and opacities from the
+"tokeny" (tokens) block at the top of `client-gtk/data/style.css`. The rest of the look (layout,
+sizes, fonts) stays as defined in the application stylesheet.
 
-Ustawienia (Ctrl+,) → Wygląd → „Otwórz folder motywów”. W folderze czeka `_template.css`:
-wszystkie tokeny z opisem po angielsku i instrukcją krok po kroku. Skopiuj go pod własną
-nazwą, zmień kolory i wybierz motyw z listy. Szablonu na liście nie ma. Apollon dokłada go, gdy
-zakłada folder i gdy go otwierasz, a pliku tam nie ma; istniejącego nigdy nie nadpisuje.
-Źródło: `client-gtk/data/themes/_template.css`.
+## The quickest way: the template
 
-## Gdzie leżą motywy
+Settings (Ctrl+,) → Appearance → "Open themes folder". A `_template.css` file is waiting there: all
+the tokens, described in English, with step-by-step instructions. Copy it under a name of your own,
+change the colors and pick the theme from the list. The template itself is not on the list. apollon
+adds it when it creates the folder and when you open the folder and the file is missing; it never
+overwrites an existing one. Source: `client-gtk/data/themes/_template.css`.
 
-- Wbudowane (w zasobach programu, `client-gtk/data/themes/`): **Ciemny** (`ciemny`,
-  domyślny), **Jasny** (`jasny`), **Czarny OLED** (`oled`) i **Automatyczny** (`auto`) —
-  bez pliku: Ciemny albo Jasny wg trybu aplikacji w Windows (Ustawienia → Personalizacja
-  → Kolory). Przełącza na żywo przy zmianie trybu systemu (libadwaita czyta go sama:
-  color-scheme DEFAULT i `AdwStyleManager:dark`). Id wbudowanych są zarezerwowane.
-  Kontrast wbudowanych sprawdza test theme-contrast (progi w docs/DESIGN.md §2).
-- Własne: `%APPDATA%\apollon\themes\*.css` (katalog tworzy apollon przy starcie).
-  Id motywu to nazwa pliku bez `.css` (`Mój motyw.css` → `Mój motyw`); wielkość liter
-  się nie liczy. Plik o id wbudowanego motywu (np. `Ciemny.css`) jest pomijany
-  z komunikatem w dzienniku.
-- Wybór: Ustawienia (Ctrl+,) → Wygląd. Miniatury są rysowane z tokenów w plikach, więc
-  oglądanie listy nie zmienia motywu; plik z błędem jest oznaczony numerem linii, a nowe
-  pliki pojawiają się od razu. „Otwórz folder motywów” pokazuje katalog. Wybór zapisuje
-  się jako `[appearance] theme = <id>` w `%APPDATA%\apollon\gui.ini`; to samo robi
-  `apollon --theme <id>` i akcja `app.set-theme`. Brak motywu albo błąd przy starcie → Ciemny. `--theme` działa przy
-  starcie pierwszej kopii — przy już uruchomionym apollonie druga kopia tylko pokazuje
-  okno (kanał jednej kopii nie niesie opcji).
+## Where themes live
 
-## Nagłówek
+- Built-in (in the program's resources, `client-gtk/data/themes/`): **Dark** (`ciemny`, the
+  default), **Light** (`jasny`), **OLED Black** (`oled`) and **Automatic** (`auto`), which has no
+  file: Dark or Light depending on the app mode in Windows (Settings → Personalization → Colors).
+  It switches live when the system mode changes (libadwaita reads it by itself: color-scheme DEFAULT
+  and `AdwStyleManager:dark`). The ids of built-in themes are reserved. The contrast of built-in
+  themes is checked by the theme-contrast test (thresholds in docs/DESIGN.md §2).
+- Custom: `%APPDATA%\apollon\themes\*.css` (apollon creates the directory at startup). A theme's id
+  is the file name without `.css` (`My theme.css` → `My theme`); letter case doesn't matter. A file
+  with the id of a built-in theme (e.g. `Ciemny.css`) is skipped with a message in the log.
+- Choosing: Settings (Ctrl+,) → Appearance. The thumbnails are drawn from the tokens in the files, so
+  browsing the list doesn't change the theme; a file with an error is marked with the line number, and
+  new files appear right away. "Open themes folder" shows the directory. The choice is saved as
+  `[appearance] theme = <id>` in `%APPDATA%\apollon\gui.ini`; `apollon --theme <id>` and the
+  `app.set-theme` action do the same. Missing theme or an error at startup → Dark. `--theme` works
+  when the first instance starts; if apollon is already running, the second instance only shows the
+  window (the single-instance channel doesn't carry options).
 
-Pierwszy komentarz pliku:
+## Header
+
+The first comment in the file:
 
 ```css
 /*
- * name: Mój motyw            nazwa w GUI (brak = id)
- * author: Ja                 (brak = pusty)
- * base: dark                 dark | light — schemat libadwaita (brak/zła wartość = dark)
- * dynamic_accent: yes        yes | no — akcent i poświata z okładki (brak = yes)
+ * name: My theme             name in the GUI (missing = id)
+ * author: Me                 (missing = empty)
+ * base: dark                 dark | light — libadwaita scheme (missing/invalid value = dark)
+ * dynamic_accent: yes        yes | no — accent and glow from the cover (missing = yes)
  */
 ```
 
-BOM UTF-8 i końce linii Windows są dozwolone; nieznane klucze i linie bez `:` są
-pomijane. `dynamic_accent: no` wyłącza kolory z okładki niezależnie od
-`[appearance] dynamic_accent` w gui.ini (działają, gdy pozwalają oba). Rozmyta okładka
-w tle „Teraz odtwarzane” zostaje.
+A UTF-8 BOM and Windows line endings are allowed; unknown keys and lines without `:` are skipped.
+`dynamic_accent: no` turns off colors from the cover regardless of `[appearance] dynamic_accent` in
+gui.ini (they work when both allow them). The blurred cover behind Now playing stays.
 
-## Tokeny
+## Tokens
 
-Po nagłówku `:root { … }` z tokenami do zmiany — wystarczą te, które się różnią od
-Ciemnego. Pełna lista z wartościami Ciemnego: `client-gtk/data/themes/ciemny.css`;
-role każdego tokenu: docs/DESIGN.md §2 (tabela). Najważniejsze grupy:
+After the header comes `:root { … }` with the tokens to change; you only need the ones that differ
+from Dark. Full list with Dark's values: `client-gtk/data/themes/ciemny.css`; the role of each token:
+docs/DESIGN.md §2 (table). The main groups:
 
-| Grupa | Tokeny |
+| Group | Tokens |
 | --- | --- |
-| tła | `--window-bg`, `--sidebar-bg`, `--surface`, `--surface-bar`, `--field-bg`, `--raised`, `--control`, `--queue-panel-bg` |
-| krawędzie i cienie | `--border`, `--border-subtle`, `--shadow`, `--shadow-strong`, `--shade`, `--shade-strong`, `--scrim-cover`, `--scrim-view` |
-| tekst | `--text`, `--text-strong`, `--text-2`, `--text-muted` |
-| sterowanie | `--play-bg`, `--play-bg-hover`, `--on-play`, `--slider-knob`, `--volume-fill`, `--fill-disabled`, `--on-cover`, `--focus-ring`, `--hover-mix`, `--toast-bg`, `--toast-fg` |
-| akcent | `--accent-default`, `--on-accent-default`, `--glow-2-default` |
-| krycia (liczby 0–1) | `--glow-opacity`, `--glow-2-opacity`, `--glow-opacity-strong`, `--glow-2-opacity-strong`, `--mini-glow-opacity`, `--halo-opacity`, `--halo-opacity-paused`, `--backdrop-opacity`, `--heat-1-opacity`, `--heat-2-opacity`, `--heat-3-opacity` |
+| backgrounds | `--window-bg`, `--sidebar-bg`, `--surface`, `--surface-bar`, `--field-bg`, `--raised`, `--control`, `--queue-panel-bg` |
+| borders and shadows | `--border`, `--border-subtle`, `--shadow`, `--shadow-strong`, `--shade`, `--shade-strong`, `--scrim-cover`, `--scrim-view` |
+| text | `--text`, `--text-strong`, `--text-2`, `--text-muted` |
+| controls | `--play-bg`, `--play-bg-hover`, `--on-play`, `--slider-knob`, `--volume-fill`, `--fill-disabled`, `--on-cover`, `--focus-ring`, `--hover-mix`, `--toast-bg`, `--toast-fg` |
+| accent | `--accent-default`, `--on-accent-default`, `--glow-2-default` |
+| opacities (numbers 0–1) | `--glow-opacity`, `--glow-2-opacity`, `--glow-opacity-strong`, `--glow-2-opacity-strong`, `--mini-glow-opacity`, `--halo-opacity`, `--halo-opacity-paused`, `--backdrop-opacity`, `--heat-1-opacity`, `--heat-2-opacity`, `--heat-3-opacity` |
 
-Akcent motywu ustawia się przez `--accent-default` (i `--on-accent-default`,
-`--glow-2-default`), nie `--accent`: `--accent` przy grającym utworze nadpisują kolory
-z okładki. `--accent-tint` liczy się z akcentu sam.
+Set the theme's accent with `--accent-default` (and `--on-accent-default`, `--glow-2-default`), not
+`--accent`: `--accent` around the playing track is overridden by colors from the cover.
+`--accent-tint` is computed from the accent automatically.
 
-Wartości: `#RRGGBB`, `rgb(r g b / a%)`, `color-mix(…)` albo `var(--inny-token)`.
-Krycia to liczby. Po tokenach można dopisać własne reguły CSS (z rozwagą — nazwy klas
-aplikacji mogą się zmieniać między wersjami).
+Values: `#RRGGBB`, `rgb(r g b / a%)`, `color-mix(…)` or `var(--another-token)`. Opacities are numbers.
+You can add your own CSS rules after the tokens (with care: the application's class names may change
+between versions).
 
-**libadwaita:** widżety libadwaita (menu, dialogi, przełączniki, toasty) biorą kolory
-ze swoich zmiennych (`--window-bg-color`, `--popover-bg-color`, `--accent-bg-color`…),
-które `style.css` kieruje na tokeny apollona. Motyw nie musi ich znać ani ustawiać.
-Akcent systemu Windows nie wchodzi — zawsze obowiązuje akcent motywu albo okładki.
+**libadwaita:** libadwaita widgets (menus, dialogs, switches, toasts) take their colors from their own
+variables (`--window-bg-color`, `--popover-bg-color`, `--accent-bg-color`…), which `style.css` maps to
+apollon's tokens. A theme doesn't need to know or set them. The Windows system accent is not used: the
+accent of the theme or the cover always applies.
 
-**Kontrast:** apollon liczy kontrast `--text` i `--text-2` na `--window-bg` (gdy wszystkie
-trzy są w pliku jako `#hex`) i przy < 4,5:1 zapisuje ostrzeżenie w dzienniku. Akcent
-z okładki dopasowuje się do teł motywu sam (≥ 4,5:1 z `--window-bg` i `--surface`).
+**Contrast:** apollon computes the contrast of `--text` and `--text-2` on `--window-bg` (when all three
+are in the file as `#hex`) and writes a warning to the log below 4.5:1. The accent from the cover adapts
+to the theme's backgrounds by itself (≥ 4.5:1 against `--window-bg` and `--surface`).
 
-## Kolejność
+## Order
 
-`style.css` (wartości Ciemnego) < motyw < kolory z okładki (tylko poddrzewa grającego
-utworu: poświata, pasek, „Teraz odtwarzane”, mini, grający wiersz i karta).
-Technicznie: dostawcy CSS o priorytetach APPLICATION, APPLICATION + 1 (ekran)
-i APPLICATION + 2 (poddrzewa) — `client-gtk/theme.h`.
+`style.css` (Dark's values) < theme < colors from the cover (only the subtrees of the playing track:
+the glow, the bar, Now playing, the mini player, the playing row and card). Technically: CSS providers
+with priorities APPLICATION, APPLICATION + 1 (display) and APPLICATION + 2 (subtrees) —
+`client-gtk/theme.h`.
 
-## Edycja na żywo
+## Live editing
 
-apollon obserwuje katalog motywów. Zapis aktywnego pliku przeładowuje motyw po 300 ms
-ciszy (także zapis przez plik tymczasowy i zmianę nazwy — jedno przeładowanie).
-Błąd w pliku — składni CSS albo zła wartość znanego tokenu (np. brak średnika) — daje
-toast „Błąd w motywie X, linia N”, a zostaje poprzednia poprawna wersja. Usunięcie
-aktywnego pliku nie zmienia wyglądu do restartu (wtedy Ciemny).
+apollon watches the themes directory. Saving the active file reloads the theme after 300 ms of quiet
+(also when the editor saves through a temporary file and a rename: one reload). An error in the file,
+whether in the CSS syntax or a bad value of a known token (e.g. a missing semicolon), shows a toast with
+the theme's name and the line number, and the previous valid version stays. Deleting the active file
+doesn't change the look until the next restart (then: Dark).
 
-Przełączenie motywu to jedna wymiana dostawcy i przeliczenie stylów całego okna:
-w build-rel kilkaset ms przy widocznej siatce albo tabeli (rzadka operacja).
+Switching a theme is a single provider swap and a style recalculation of the whole window: in build-rel
+a few hundred ms with a visible grid or table (a rare operation).
 
-## Przykład
+## Example
 
-`client-gtk/data/themes/przyklad.css` — skopiuj do katalogu motywów:
+`client-gtk/data/themes/przyklad.css` — copy it to the themes directory:
 
 ```
 copy client-gtk\data\themes\przyklad.css "%APPDATA%\apollon\themes\przyklad.css"

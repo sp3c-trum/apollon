@@ -1,753 +1,690 @@
-# apollon — wygląd interfejsu (kierunek A+C 1)
+# apollon — interface design (direction A+C 1)
 
-Ten dokument opisuje słowami to, co pokazują makiety w `docs/mockups/`. Gdy makieta
-i ten dokument się różnią, **rozstrzyga ten dokument**: makiety to obrazki poglądowe
-(okładki są zastępcze, ikony przykładowe).
+**English** · [Polski](DESIGN.pl.md)
 
-Kierunek: ciemny, „studyjny” układ z panelem bocznym (jak Spotify) i delikatną
-**poświatą w kolorach okładki** grającego utworu. Ciemny motyw jest domyślny i najważniejszy;
-oprócz niego są Jasny, Czarny OLED i Automatyczny (wg trybu Windows).
+This document describes in words what the mockups in `docs/mockups/` show. When a mockup and this
+document differ, **this document decides**: the mockups are illustrations (the covers are placeholders, the
+icons are examples).
 
-## 0. Zasady nadrzędne
+The direction: a dark, "studio" layout with a sidebar (like Spotify) and a gentle **glow in the colors of
+the cover** of the playing track. The dark theme is the default and the most important; besides it there are
+Light, OLED Black and Automatic (following the Windows mode).
 
-1. **W kodzie C nie ma kolorów, rozmiarów czcionek, odstępów ani promieni.** Widżety dostają
-   klasy CSS, a wartości żyją wyłącznie w `client-gtk/data/style.css`. Bez tego motywy z M7
-   nie zadziałają.
-2. Kolory są nazwane (sekcja 2) i używane tylko przez nazwy.
-3. Akcent (`accent`) i drugi kolor poświaty (`glow_2`) są **dynamiczne**: od M7 liczone
-   z okładki grającego utworu (domyślne motywu: `#F5A524`, `#6D3FD1`). Idą wyłącznie przez
-   nazwy, więc podmiana to kilka wartości w jednym miejscu.
-4. Cele kliknięcia mają co najmniej 44×44 px. Każdy przycisk z samą ikoną ma podpowiedź
-   (tooltip) i etykietę dostępności.
-5. Liczby, które się zmieniają (czasy, liczniki), mają cyfry tabelaryczne
-   (`font-feature-settings: "tnum"`), żeby nie skakały.
+The interface names below are the English ones; the mockups and the source strings are in Polish.
 
-## 1. Makiety
+## 0. Overriding rules
 
-| Plik w `docs/mockups/` | Artboard na kanwie | Kiedy używać |
+1. **There are no colors, font sizes, spacings or radii in C code.** Widgets get CSS classes, and the values
+   live only in `client-gtk/data/style.css`. Without this the themes from M7 won't work.
+2. Colors are named (section 2) and used only by name.
+3. The accent (`accent`) and the second glow color (`glow_2`) are **dynamic**: since M7 they are computed from
+   the cover of the playing track (theme defaults: `#F5A524`, `#6D3FD1`). They go only through names, so
+   replacing them means a few values in one place.
+4. Click targets are at least 44×44 px. Every icon-only button has a tooltip and an accessibility label.
+5. Numbers that change (times, counters) have tabular figures (`font-feature-settings: "tnum"`), so that they
+   don't jump.
+
+## 1. Mockups
+
+| File in `docs/mockups/` | Artboard on the canvas | When to use |
 | --- | --- | --- |
-| `albumy.png` | A+C 1 — WYBRANY kierunek | siatka albumów, panel boczny, pasek odtwarzania (M4.2, M4.3, M4.5) |
-| `album.png` | Widok albumu | M4.4 |
-| `utwory.png` | Utwory (tabela) | M4.4 |
-| `wykonawcy.png` | Wykonawcy | M4.4 |
-| `teraz.png` | Teraz odtwarzane | M4.6 |
-| `start.png` | Pusta biblioteka i skan | M4.3 (stan pusty) |
-| `mini.png` | Miniodtwarzacz | M5 |
-| `system.png` | System wyglądu | zawsze, razem z tym plikiem |
+| `albumy.png` | A+C 1 — the CHOSEN direction | album grid, sidebar, playback bar (M4.2, M4.3, M4.5) |
+| `album.png` | Album view | M4.4 |
+| `utwory.png` | Tracks (table) | M4.4 |
+| `wykonawcy.png` | Artists | M4.4 |
+| `teraz.png` | Now playing | M4.6 |
+| `start.png` | Empty library and scan | M4.3 (empty state) |
+| `mini.png` | Mini player | M5 |
+| `system.png` | Design system | always, together with this file |
 
-## 2. Kolory
+## 2. Colors
 
-Zmienne CSS w bloku „tokeny” na górze `style.css` — jedyne miejsce na literały kolorów
-(test gtk-css to sprawdza). W CSS nazwa ma `-` zamiast `_` (`--window-bg`). Motyw
-(M7.1, docs/THEMES.md) nadpisuje te same nazwy; akcent i `glow_2` z okładki nadpisuje
-w czasie działania mały `GtkCssProvider` przypięty do poddrzew grającego utworu. Każdy
-token ma jedną rolę — ta sama wartość w dwóch rolach to dwa tokeny (jasny motyw musi
-móc je rozdzielić). Wartości dla trzech wbudowanych motywów (M7.5).
+CSS variables in the "tokeny" (tokens) block at the top of `style.css`, the only place for color literals (the
+gtk-css test checks this). In CSS the name has `-` instead of `_` (`--window-bg`). A theme (M7.1,
+docs/THEMES.md) overrides the same names; the accent and `glow_2` from the cover are overridden at run time by a
+small `GtkCssProvider` attached to the subtrees of the playing track. Every token has one role: the same value
+in two roles means two tokens (the light theme must be able to separate them). Values for the three built-in
+themes (M7.5).
 
-| Nazwa | Ciemny | Jasny | Czarny OLED | Rola |
+| Name | Dark | Light | OLED Black | Role |
 | --- | --- | --- | --- | --- |
-| `window_bg` | `#0E0F11` | `#F6F6F8` | `#000000` | tło okna i widoków; przerwa w pierścieniu fokusu |
-| `sidebar_bg` | `#0B0C0E` 80% | `#EDEDF0` 85% | `#000000` | panel boczny (poświata lekko prześwituje) |
-| `surface` | `#141518` | `#FFFFFF` | `#0B0B0C` | karty, panele, dialogi |
-| `surface_bar` | `#141518` 90% | `#FFFFFF` 90% | `#000000` 92% | pasek odtwarzania |
-| `field_bg` | `#17191C` | `#EEEFF2` | `#101113` | pola tekstowe, grupy pigułek, najechanie na wiersz, tło miniatur |
-| `raised` | `#1E2024` | `#E6E7EB` | `#16171A` | aktywny element panelu, przyciski drugorzędne, zaznaczony wiersz, menu |
-| `control` | `#2A2C31` | `#D5D7DC` | `#222428` | tor suwaka, aktywna pigułka, ramka plakietek |
-| `queue_panel_bg` | `#141518` 60% | `#FFFFFF` 60% | `#000000` 60% | panel kolejki w „Teraz odtwarzane” |
-| `border` | `#1D1F23` | `#DCDDE1` | `#16171A` | linie podziału, krawędzie paneli |
-| `border_subtle` | biały 7% | czarny 8% | biały 7% | ramka okna, wewnętrzne obwódki kart |
-| `shadow` | czarny 45% | czarny 12% | czarny 60% | cienie okładek i gałek |
-| `shadow_strong` | czarny 55% | czarny 18% | czarny 70% | cień dużej okładki „Teraz odtwarzane” |
-| `shade`, `shade_strong` | `#000006` 25% / 36% | `#000006` 7% / 12% | czarny 40% / 55% | cienie widżetów libadwaita (popover, karty) |
-| `scrim_cover` | `#0E0F11` 35% | `#0E0F11` 35% | czarny 40% | przyciemnienie okładki przy najechaniu (zawsze ciemne) |
-| `scrim_view` | `#0E0F11` 35% | `#F6F6F8` 55% | czarny 45% | tło „Teraz odtwarzane” nad poświatą i rozmytą okładką |
-| `text` | `#ECECEF` | `#1A1B1F` | `#ECECEF` | tekst główny |
-| `text_strong` | `#FFFFFF` | `#000000` | `#FFFFFF` | tekst wyróżniony (tytuły, aktywne elementy) |
-| `text_2` | `#B4B6BD` | `#45484F` | `#B4B6BD` | tekst drugorzędny, nieaktywne elementy panelu |
-| `text_muted` | `#8B8E96` | `#686B74` | `#8B8E96` | podpisy, czasy, nagłówki sekcji, numery ścieżek |
-| `play_bg` / `play_bg_hover` | `#FFFFFF` / `#ECECEF` | `#1A1B1F` / `#33353B` | `#FFFFFF` / `#ECECEF` | tło okrągłego przycisku Odtwórz / przy najechaniu |
-| `on_play` | `#0E0F11` | `#FFFFFF` | `#000000` | ikona na przycisku Odtwórz |
-| `slider_knob` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | gałka suwaków |
-| `volume_fill` | `#ECECEF` | `#1A1B1F` | `#ECECEF` | wypełnienie suwaka głośności i jego obwódka |
-| `fill_disabled` | `#8B8E96` | `#9A9DA5` | `#8B8E96` | wypełnienie nieaktywnego suwaka postępu |
-| `on_cover` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | ikona na przyciemnionej okładce (play na miniaturze) |
-| `focus_ring` | `#FFFFFF` | `#1A1B1F` | `#FFFFFF` | pierścień fokusu klawiatury |
-| `hover_mix` | `#FFFFFF` | `#000000` | `#FFFFFF` | kolor domieszany do akcentu przy najechaniu (10–12%) |
-| `toast_bg` / `toast_fg` | `#505053` / `#FFFFFF` | `#2A2C31` / `#FFFFFF` | `#2A2C31` / `#FFFFFF` | powiadomienie w oknie (toast) |
-| `accent` (`accent_default`) | `#F5A524` | `#954B00` | `#F5A524` | główny przycisk, wypełnienie postępu, grający utwór, ikona aktywnego widoku, fokus pól; w czasie działania z okładki |
-| `on_accent` (`on_accent_default`) | `#0E0F11` | `#FFFFFF` | `#000000` | tekst i ikony na tle akcentu |
-| `glow_2` (`glow_2_default`) | `#6D3FD1` | `#6D3FD1` | `#6D3FD1` | drugi kolor poświaty; w czasie działania z okładki |
-| `accent_tint` | akcent 10% (liczony) | jw. | jw. | tło grającego wiersza i elementu kolejki |
-| `glow_opacity`, `glow_2_opacity` | 0,22 / 0,2 | 0,12 / 0,1 | 0,14 / 0,12 | krycie plam poświaty |
-| `glow_opacity_strong`, `glow_2_opacity_strong` | 0,34 / 0,3 | 0,18 / 0,16 | 0,2 / 0,18 | poświata w „Teraz odtwarzane” |
-| `mini_glow_opacity` | 0,3 | 0,15 | 0,18 | poświata miniodtwarzacza |
-| `halo_opacity`, `halo_opacity_paused` | 1 / 0,5 | 0,7 / 0,35 | 0,8 / 0,4 | halo grającej karty / na pauzie |
-| `backdrop_opacity` | 0,6 | 0,45 | 0,4 | rozmyta okładka w „Teraz odtwarzane” |
-| `heat_1_opacity`, `heat_2_opacity`, `heat_3_opacity` | 0,22 / 0,45 / 0,7 | 0,2 / 0,42 / 0,68 | 0,24 / 0,46 / 0,7 | krycie akcentu w mapie nawyków, poziomy 1–3 |
+| `window_bg` | `#0E0F11` | `#F6F6F8` | `#000000` | background of the window and views; the gap in the focus ring |
+| `sidebar_bg` | `#0B0C0E` 80% | `#EDEDF0` 85% | `#000000` | sidebar (the glow shows through slightly) |
+| `surface` | `#141518` | `#FFFFFF` | `#0B0B0C` | cards, panels, dialogs |
+| `surface_bar` | `#141518` 90% | `#FFFFFF` 90% | `#000000` 92% | playback bar |
+| `field_bg` | `#17191C` | `#EEEFF2` | `#101113` | text fields, pill groups, row hover, thumbnail background |
+| `raised` | `#1E2024` | `#E6E7EB` | `#16171A` | active sidebar item, secondary buttons, selected row, menus |
+| `control` | `#2A2C31` | `#D5D7DC` | `#222428` | slider track, active pill, badge border |
+| `queue_panel_bg` | `#141518` 60% | `#FFFFFF` 60% | `#000000` 60% | queue panel in Now playing |
+| `border` | `#1D1F23` | `#DCDDE1` | `#16171A` | divider lines, panel edges |
+| `border_subtle` | white 7% | black 8% | white 7% | window frame, inner outlines of cards |
+| `shadow` | black 45% | black 12% | black 60% | shadows of covers and knobs |
+| `shadow_strong` | black 55% | black 18% | black 70% | shadow of the large cover in Now playing |
+| `shade`, `shade_strong` | `#000006` 25% / 36% | `#000006` 7% / 12% | black 40% / 55% | shadows of libadwaita widgets (popovers, cards) |
+| `scrim_cover` | `#0E0F11` 35% | `#0E0F11` 35% | black 40% | darkening of a cover on hover (always dark) |
+| `scrim_view` | `#0E0F11` 35% | `#F6F6F8` 55% | black 45% | background of Now playing over the glow and the blurred cover |
+| `text` | `#ECECEF` | `#1A1B1F` | `#ECECEF` | main text |
+| `text_strong` | `#FFFFFF` | `#000000` | `#FFFFFF` | emphasized text (titles, active items) |
+| `text_2` | `#B4B6BD` | `#45484F` | `#B4B6BD` | secondary text, inactive sidebar items |
+| `text_muted` | `#8B8E96` | `#686B74` | `#8B8E96` | captions, times, section headings, track numbers |
+| `play_bg` / `play_bg_hover` | `#FFFFFF` / `#ECECEF` | `#1A1B1F` / `#33353B` | `#FFFFFF` / `#ECECEF` | background of the round Play button / on hover |
+| `on_play` | `#0E0F11` | `#FFFFFF` | `#000000` | icon on the Play button |
+| `slider_knob` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | slider knob |
+| `volume_fill` | `#ECECEF` | `#1A1B1F` | `#ECECEF` | fill of the volume slider and its outline |
+| `fill_disabled` | `#8B8E96` | `#9A9DA5` | `#8B8E96` | fill of a disabled progress slider |
+| `on_cover` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | icon on a darkened cover (play on a thumbnail) |
+| `focus_ring` | `#FFFFFF` | `#1A1B1F` | `#FFFFFF` | keyboard focus ring |
+| `hover_mix` | `#FFFFFF` | `#000000` | `#FFFFFF` | color mixed into the accent on hover (10–12%) |
+| `toast_bg` / `toast_fg` | `#505053` / `#FFFFFF` | `#2A2C31` / `#FFFFFF` | `#2A2C31` / `#FFFFFF` | in-window notification (toast) |
+| `accent` (`accent_default`) | `#F5A524` | `#954B00` | `#F5A524` | main button, progress fill, playing track, icon of the active view, field focus; from the cover at run time |
+| `on_accent` (`on_accent_default`) | `#0E0F11` | `#FFFFFF` | `#000000` | text and icons on the accent |
+| `glow_2` (`glow_2_default`) | `#6D3FD1` | `#6D3FD1` | `#6D3FD1` | second glow color; from the cover at run time |
+| `accent_tint` | accent 10% (computed) | as left | as left | background of the playing row and queue item |
+| `glow_opacity`, `glow_2_opacity` | 0.22 / 0.2 | 0.12 / 0.1 | 0.14 / 0.12 | opacity of the glow spots |
+| `glow_opacity_strong`, `glow_2_opacity_strong` | 0.34 / 0.3 | 0.18 / 0.16 | 0.2 / 0.18 | glow in Now playing |
+| `mini_glow_opacity` | 0.3 | 0.15 | 0.18 | glow of the mini player |
+| `halo_opacity`, `halo_opacity_paused` | 1 / 0.5 | 0.7 / 0.35 | 0.8 / 0.4 | halo of the playing card / when paused |
+| `backdrop_opacity` | 0.6 | 0.45 | 0.4 | blurred cover in Now playing |
+| `heat_1_opacity`, `heat_2_opacity`, `heat_3_opacity` | 0.22 / 0.45 / 0.7 | 0.2 / 0.42 / 0.68 | 0.24 / 0.46 / 0.7 | opacity of the accent in the habit map, levels 1–3 |
 
-Procent = krycie koloru. Pliki: `client-gtk/data/themes/{ciemny,jasny,oled}.css`
-(Ciemny = wartości z `style.css`). Motyw Automatyczny nie ma własnych wartości: bierze
-Ciemny albo Jasny wg trybu aplikacji w Windows.
+A percentage = the opacity of the color. Files: `client-gtk/data/themes/{ciemny,jasny,oled}.css` (Dark = the
+values from `style.css`). The Automatic theme has no values of its own: it takes Dark or Light depending on the
+app mode in Windows.
 
-Widżety libadwaita (menu, dialogi, przełączniki, karty) biorą kolory ze swoich zmiennych
-(`--window-bg-color`, `--popover-bg-color`, `--accent-bg-color`…), które `style.css`
-kieruje na powyższe tokeny — motyw ich nie zna. Kolory stanów (`destructive`, `success`,
-`warning`, `error`) zostają z Adwaity.
+libadwaita widgets (menus, dialogs, switches, cards) take colors from their own variables
+(`--window-bg-color`, `--popover-bg-color`, `--accent-bg-color`…), which `style.css` maps to the tokens above; a
+theme doesn't know them. State colors (`destructive`, `success`, `warning`, `error`) stay as in Adwaita.
 
-Kontrast pilnuje test theme-contrast (wartości czytane z plików motywów): `text`
-i `text_2` ≥ 4,5:1, `text_muted` ≥ 3:1 na `window_bg`, `surface`, `raised`, `field_bg`,
-`sidebar_bg` i `surface_bar` złożonych na `window_bg`; `accent_default` ≥ 4,5:1 na tłach,
-`raised` i `accent_tint`; `on_accent` i `on_play` ≥ 4,5:1; `focus_ring` ≥ 3:1. Akcent z okładki (M7)
-musi mieć kontrast co najmniej 4,5:1 z `window_bg` i `surface` (tekst w akcencie) oraz
-z `on_accent` (tekst na przycisku w akcencie).
+Contrast is guarded by the theme-contrast test (values read from the theme files): `text` and `text_2` ≥ 4.5:1,
+`text_muted` ≥ 3:1 on `window_bg`, `surface`, `raised`, `field_bg`, `sidebar_bg` and `surface_bar` composited on
+`window_bg`; `accent_default` ≥ 4.5:1 on the backgrounds, `raised` and `accent_tint`; `on_accent` and `on_play`
+≥ 4.5:1; `focus_ring` ≥ 3:1. The accent from the cover (M7) must have a contrast of at least 4.5:1 with
+`window_bg` and `surface` (text in the accent color) and with `on_accent` (text on an accent button).
 
-Akcent z okładki (M7, `client-gtk/cover_colors.c`): miniatura 256 px, próbka pikseli
-w OKLab bez prawie białych, prawie czarnych i prawie szarych; k-means na 6 kolorów.
-`accent` = kolor z dużym udziałem i wysokim nasyceniem, `glow_2` = drugi kolor o odcieniu
-różnym o co najmniej 60° (okładka jednobarwna: odcień akcentu przesunięty o 60°).
-Jasność akcentu zmienia się w OKLab (odcień zostaje) tylko tyle, ile trzeba do 4,5:1
-z tłami motywu i z `accent_tint` na każdym z nich (tytuł grającego wiersza stoi na tincie;
-liczony i przy mieszaniu w sRGB, i liniowym) — w ciemnym rozjaśnia, w jasnym przyciemnia. `on_accent` = czarny albo
-biały, co daje wyższy kontrast. Okładka szara albo czarno-biała i brak okładki →
-domyślne motywu. Pauza i stop zostawiają kolory ostatniego utworu. Wyłączenie:
-`[appearance] dynamic_accent=false` w gui.ini (Ustawienia → Wygląd → „Kolory z okładki”).
+The accent from the cover (M7, `client-gtk/cover_colors.c`): the 256 px thumbnail, a sample of pixels in OKLab
+without near-white, near-black and near-grey ones; k-means into 6 colors. `accent` = a color with a large share
+and high saturation, `glow_2` = a second color whose hue differs by at least 60° (a single-color cover: the
+accent's hue shifted by 60°). The accent's lightness changes in OKLab (the hue stays) only as much as needed for
+4.5:1 with the theme's backgrounds and with `accent_tint` on each of them (the title of the playing row stands on
+the tint, computed for mixing both in sRGB and in linear light): in the dark theme it gets lighter, in the light
+one darker. `on_accent` = black or white, whichever gives the higher contrast. A grey or black-and-white cover and
+a missing cover → the theme defaults. Pause and stop keep the colors of the last track. To turn it off:
+`[appearance] dynamic_accent=false` in gui.ini (Settings → Appearance → "Colors from the cover").
 
-Akcent z okładki obejmuje tylko to, co dotyczy grającego utworu: poświatę, pasek
-odtwarzania, „Teraz odtwarzane”, miniodtwarzacz, grający wiersz i halo grającej karty.
-Panel boczny (aktywny widok), pierścienie fokusu, pola i reszta okna zostają w akcencie
-motywu — zmiana płyty nie przemalowuje całego okna (i nie przelicza jego stylów).
+The accent from the cover covers only what concerns the playing track: the glow, the playback bar, Now playing,
+the mini player, the playing row and the halo of the playing card. The sidebar (active view), focus rings, fields
+and the rest of the window stay in the theme's accent: changing the record doesn't repaint the whole window (or
+recalculate its styles).
 
-## 3. Typografia
+## 3. Typography
 
-Krój: **Inter** (licencja OFL), oczekiwany jako font systemowy: instaluje go instalator
-dla bieżącego użytkownika (M10, pliki w `third_party/inter`). Aplikacja fontów nie
-rejestruje — dodanie fontu do Pango w czasie działania kosztuje na Windowsie ~2 s na plik,
-a rejestracji `FR_PRIVATE` Pango nie widzi. Zapas: Segoe UI Variable (w DirectWrite
-„Segoe UI Variable Text”), potem `Segoe UI` i domyślny krój systemu. Cyfry Inter i Segoe UI
-Variable są proporcjonalne, więc liczby, które się zmieniają (czasy, numery, kolumny
-liczbowe), mają `font-feature-settings: "tnum"`.
+Typeface: **Inter** (OFL license), expected as a system font: the installer installs it for the current user (M10,
+files in `third_party/inter`). The application doesn't register fonts: adding a font to Pango at run time costs
+~2 s per file on Windows, and Pango doesn't see `FR_PRIVATE` registration. Fallback: Segoe UI Variable (in
+DirectWrite "Segoe UI Variable Text"), then `Segoe UI` and the system default. The figures of Inter and Segoe UI
+Variable are proportional, so numbers that change (times, track numbers, numeric columns) have
+`font-feature-settings: "tnum"`.
 
-| Klasa CSS | Rozmiar / grubość / odstęp liter | Gdzie |
+| CSS class | Size / weight / letter spacing | Where |
 | --- | --- | --- |
-| `.display` | 52 / 700 / −0.035em, interlinia 1.0 | tytuł w „Teraz odtwarzane” |
-| `.title-album` | 40 / 700 / −0.03em | tytuł w widoku albumu |
-| `.title-view` | 32 / 700 / −0.02em | „Albumy”, „Utwory”, „Wykonawcy” |
-| `.heading` | 22–24 / 700 / −0.02em | nagłówki sekcji, „Twoja biblioteka jest pusta” (28) |
-| `.body` | 15 / 400, interlinia 1.5 | teksty opisowe |
-| `.item-title` | 14 / 600 | tytuły na kartach, tytuł na pasku |
-| `.secondary` | 13 / 400, kolor `text_2` lub `text_muted` | wykonawca, statystyki |
-| `.caption` | 12 / 400, `text_muted`, cyfry tabelaryczne | czasy, daty |
-| `.label-caps` | 11 / 600 / +0.08em, WERSALIKI, `text_muted` | „TWOJE PLAYLISTY”, „PŁYTA 1”, „DALEJ” |
+| `.display` | 52 / 700 / −0.035em, line height 1.0 | title in Now playing |
+| `.title-album` | 40 / 700 / −0.03em | title in the album view |
+| `.title-view` | 32 / 700 / −0.02em | "Albums", "Tracks", "Artists" |
+| `.heading` | 22–24 / 700 / −0.02em | section headings, "Your library is empty" (28) |
+| `.body` | 15 / 400, line height 1.5 | descriptive text |
+| `.item-title` | 14 / 600 | titles on cards, title on the bar |
+| `.secondary` | 13 / 400, color `text_2` or `text_muted` | artist, statistics |
+| `.caption` | 12 / 400, `text_muted`, tabular figures | times, dates |
+| `.label-caps` | 11 / 600 / +0.08em, UPPER CASE, `text_muted` | "YOUR PLAYLISTS", "DISC 1", "UP NEXT" |
 
-## 4. Odstępy, promienie, wymiary
+## 4. Spacing, radii, dimensions
 
-- Siatka 4 px. Używane wartości: 4, 8, 12, 16, 20, 24, 32, 40.
-- Treść widoku: odstęp 32 px góra/dół, 40 px lewo/prawo. Odstęp między blokami: 24 px.
-- Siatka albumów i wykonawców: kolumny min. 150 px, odstęp 28 px pionowo × 24 px poziomo.
-- Panel boczny: 240 px (220–240). Pasek odtwarzania: min. 84 px wysokości.
-- Okładka w nagłówku albumu i playlisty ma stały rozmiar, niezależny od miejsca i długości
-  listy: 200 px, w oknie do 900 px 160 px, do 640 px 128 px (klasy okna `.width-medium`
-  i `.width-narrow`). Stałe są też: „Teraz odtwarzane” 400 px (z tekstem 320, wąsko 280),
-  „Najlepszy wynik” 96 px, pasek 56 px, mini 108 px. Skalują się tylko karty w siatkach,
-  razem z kolumną.
-- Promienie: 6 (miniatury w tabeli), 8 (wiersze, miniatura na pasku), 10 (karty, okładki
-  w siatce, elementy panelu, pola), 12 (grupy pigułek, okładka w widoku albumu), 14 (panele),
-  18 (duża okładka „Teraz odtwarzane”), 999 (pigułki i przyciski okrągłe).
+- A 4 px grid. Values used: 4, 8, 12, 16, 20, 24, 32, 40.
+- View content: 32 px top/bottom, 40 px left/right. Space between blocks: 24 px.
+- Album and artist grids: columns min. 150 px, gaps 28 px vertical × 24 px horizontal.
+- Sidebar: 240 px (220–240). Playback bar: min. 84 px high.
+- The cover in the album and playlist header has a fixed size, independent of the space and the length of the
+  list: 200 px, 160 px in a window up to 900 px, 128 px up to 640 px (the window classes `.width-medium` and
+  `.width-narrow`). Also fixed: Now playing 400 px (320 with lyrics, 280 when narrow), "Top result" 96 px, bar
+  56 px, mini 108 px. Only cards in grids scale, together with the column.
+- Radii: 6 (thumbnails in the table), 8 (rows, thumbnail on the bar), 10 (cards, covers in the grid, sidebar
+  items, fields), 12 (pill groups, cover in the album view), 14 (panels), 18 (large cover in Now playing), 999
+  (pills and round buttons).
 
-## 5. Układ głównego okna
+## 5. Main window layout
 
 ```
 ┌───────────┬──────────────────────────────────────────────┐
-│ panel     │ widok (GtkStack / AdwNavigationView)         │
-│ boczny    │   poświata w prawym górnym rogu (pod treścią) │
-│ 240 px    │                                              │
+│ sidebar   │ view (GtkStack / AdwNavigationView)          │
+│           │   glow in the top right corner (under the    │
+│ 240 px    │   content)                                   │
 ├───────────┴──────────────────────────────────────────────┤
-│ pasek odtwarzania (cała szerokość okna)                  │
+│ playback bar (full width of the window)                  │
 └──────────────────────────────────────────────────────────┘
 ```
 
-- Panel boczny, od góry: znak „apollon” (22/700), pole wyszukiwania, sześć widoków
-  (Start, Albumy, Wykonawcy, Utwory, Playlisty, Statystyki), sekcja „TWOJE PLAYLISTY”,
-  na dole stan biblioteki („C:/Muzyka · 3 104 utwory · zeskanowano dziś”), a obok niego
-  po prawej przycisk ikony „Ustawienia” (Ctrl+,) — zawsze w tym samym miejscu, także
-  gdy nic nie gra i bez połączenia z demonem. Mały skan w tle (kopiowanie albumu) widać
-  tylko tu: ostatni wiersz zmienia się na „Aktualizuję bibliotekę…” na co najmniej 1,2 s,
-  bez karty skanu i bez zmiany wysokości stopki.
-- Pasek odtwarzania w trzech strefach: lewa (okładka 56 px z poświatą w akcencie, tytuł,
-  „wykonawca · album”, klik → widok albumu), środek (losowo, poprzedni, play/pauza,
-  następny, powtarzaj; pod spodem czas, suwak, czas całkowity), prawa (głośność,
-  przyciski „Miniodtwarzacz”, „Tekst utworu” i kolejka). Formatu pliku pasek nie pokazuje.
-- Panel kolejki (M6.5) po prawej, 340 px, przełączany przyciskiem kolejki w pasku
-  i Ctrl+Q (wyjście z aplikacji: Ctrl+Shift+Q); stan w gui.ini. Opis w §7.
-- Punkty przełamania (`AdwBreakpoint`): poniżej 1180 px panel kolejki jest nakładką
-  nad treścią (240 + 340 + treść ≥ 600 px); poniżej 900 px panel boczny chowa się
-  (przycisk w nagłówku go wysuwa); poniżej 640 px pasek ukrywa losowo/powtarzaj,
-  „Tekst utworu” i suwak głośności.
+- Sidebar, from the top: the "apollon" mark (22/700), the search field, six views (Home, Albums, Artists, Tracks,
+  Playlists, Stats), the "YOUR PLAYLISTS" section, at the bottom the library status
+  ("C:/Muzyka · 3,104 tracks · scanned today") and to its right the "Settings" icon button (Ctrl+,), always in the
+  same place, also when nothing is playing and without a connection to the daemon. A small background scan
+  (copying an album) shows only here: the last line changes to "Updating library…" for at least 1.2 s, without a
+  scan card and without changing the height of the footer.
+- Playback bar in three zones: left (a 56 px cover with a glow in the accent color, title, "artist · album",
+  click → album view), center (shuffle, previous, play/pause, next, repeat; below them the time, the slider and
+  the total time), right (volume, the buttons "Mini player", "Track lyrics" and the queue). The bar doesn't show
+  the file format.
+- Queue panel (M6.5) on the right, 340 px, toggled with the queue button on the bar and Ctrl+Q (quitting the
+  application: Ctrl+Shift+Q); state in gui.ini. Described in §7.
+- Breakpoints (`AdwBreakpoint`): below 1180 px the queue panel is an overlay over the content (240 + 340 +
+  content ≥ 600 px); below 900 px the sidebar hides (a button in the header slides it out); below 640 px the bar
+  hides shuffle/repeat, "Track lyrics" and the volume slider.
 
-### Wyłącznik czasowy (bez makiety, M12.4)
+### Sleep timer (no mockup, M12.4)
 
 ```
- „Teraz odtwarzane”:  … ♡ [☾ 28 min] 🔊 ───●──
+ Now playing:  … ♡ [☾ 28 min] 🔊 ───●──
 
- ┌ Wyłącznik czasowy ───────────────────┐
- │ Muzyka zatrzyma się za 28 minut      │  ← tylko ustawiony
+ ┌ Sleep timer ─────────────────────────┐
+ │ The music will stop in 28 minutes    │  ← only when set
  │ (15) (30) (45) (60) (90) min         │
- │ Własny czas   [ 25  −  + ]  (Ustaw)  │  5–180 min
- │ Po tym utworze                     ✓ │
- │ Po tym albumie                       │
- │ Na końcu kolejki                     │
- │ (        Anuluj wyłącznik         )  │  ← tylko ustawiony
+ │ Custom time   [ 25  −  + ]  (Set)    │  5–180 min
+ │ After this track                   ✓ │
+ │ After this album                     │
+ │ At the end of the queue              │
+ │ (          Cancel timer           )  │  ← only when set
  └──────────────────────────────────────┘
 ```
 
-Przycisk (`ApollonSleepButton`) jest tylko w „Teraz odtwarzane”, za sercem, w rozmiarze
-ikony głośności; Ustawienia → Odtwarzanie → „Przycisk w „Teraz odtwarzane”” go chowa
-(domyślnie widoczny; gui.ini `[sleep] button`). Bez wyłącznika to zwykła ikona księżyca. Ustawiony: ikona
-w akcencie, a przy minutach obok liczba — pełne minuty w górę („28 min”), w ostatniej
-minucie sekundy („45 s”). Przy utworze, albumie i kolejce liczby nie ma; cel mówi
-podpowiedź. Zaznaczenie w okienku pochodzi z demona, wybór zamyka okienko. Gdy nic nie
-gra, opcje są nieaktywne z napisem „Najpierw włącz muzykę”. Ctrl+T otwiera okienko w obu
-oknach: przy przycisku, a gdy go nie ma, nad paskiem odtwarzania albo na środku mini. Menu grającego utworu ma „Zatrzymaj po bieżącym” albo „Nie zatrzymuj po bieżącym”.
+The button (`ApollonSleepButton`) is only in Now playing, after the heart, in the size of the volume icon;
+Settings → Playback → "Button in Now playing" hides it (visible by default; gui.ini `[sleep] button`). Without a
+timer it is an ordinary moon icon. When set: the icon is in the accent color, and with minutes there is a number
+next to it, full minutes rounded up ("28 min"), in the last minute seconds ("45 s"). For a track, album and queue
+there is no number; the tooltip tells the target. The check mark in the popover comes from the daemon, and choosing
+closes the popover. When nothing is playing, the options are disabled with the text "Start some music first".
+Ctrl+T opens the popover in both windows: at the button, or when there is none, above the playback bar or in the
+middle of the mini player. The menu of the playing track has "Stop after the current track" or "Don't stop after
+the current track".
 
-Ustawienia → Odtwarzanie → „Po wyłączniku zamknij apollona” (domyślnie nie; gui.ini
-`[sleep] quit`). Bez tego, gdy żadne okno nie ma fokusu, powiadomienie „Wyłącznik zatrzymał
-muzykę” (te same warunki i kanał co przy zmianie utworu, bez okładki).
+Settings → Playback → "Quit apollon after the timer" (off by default; gui.ini `[sleep] quit`). Without it, when no
+window has focus, a notification "The sleep timer stopped the music" (the same conditions and channel as for a
+track change, without a cover).
 
-## 6. Komponenty → widżety GTK
+## 6. Components → GTK widgets
 
-| Komponent | Widżet | Klasa | Stany |
+| Component | Widget | Class | States |
 | --- | --- | --- | --- |
-| Element panelu | `GtkListBoxRow` / przycisk w `GtkListBox` | `.sidebar-item` | zwykły: `text_2`; najechanie: tło `field_bg`, tekst `text`; aktywny: tło `raised`, tekst `text_strong` 600, ikona w akcencie |
-| Przycisk główny | `GtkButton` | `.pill .primary` | tło akcent, tekst `on_accent` 600; najechanie: jaśniejszy o ~10%; wciśnięcie: skala 0,97 przez 80 ms; nieaktywny: 40% krycia |
-| Przycisk drugorzędny | `GtkButton` | `.pill .secondary` | tło `raised` |
-| Przycisk ikony | `GtkButton` z ikoną | `.icon-button` | 44 px, okrągły; tło `raised` albo przezroczyste |
-| Play/pauza | `GtkButton` | `.play-button` | biały krąg 44 px (68 px w „Teraz odtwarzane”), ikona `window_bg` |
-| Przełącznik (losowo, powtarzaj) | `GtkToggleButton` | `.toggle-icon` | wył.: `text_muted`; wł.: akcent; „jeden utwór” ma ikonę z jedynką. Stan pokazuje wyłącznie to, co potwierdził demon; tooltip i nazwa dla czytnika niosą stan („Powtarzaj: wszystko”), tooltip także skrót (Ctrl+S, Ctrl+R) |
-| Serce (Polubione) | `ApollonHeartButton` (`GtkButton`) | `.heart`, w wierszu `.row-heart`, polubiony `.liked` | puste: obrys w `text_muted`, najechanie `text`; polubiony: pełne w akcencie. Opis niżej |
-| Pigułki sortowania | `GtkToggleButton` w grupie (`.linked`) | `.segmented` | grupa na `field_bg`, aktywna: `control` + 600 |
-| Karta albumu | element `GtkGridView` | `.album-card` | najechanie: przyciemnienie `scrim_cover` + okrągły przycisk Odtwórz 44 px w akcencie w prawym dolnym rogu (150 ms); gra teraz: „halo z płyty” — za okładką powoli (8 s) krążą dwa miękkie światła w `accent` i `glow_2` po przeciwnych stronach, jakby spod okładki przeświecała krawędź obracającej się płyty; na pauzie stoją i przygasają (bez plakietki z napisem); brak okładki: tło `field_bg` + ikona nuty |
-| Wiersz utworu | wiersz `GtkColumnView` / `GtkListView` | `.track-row` | najechanie: tło `field_bg`, numer → ikona play; gra teraz: tło `accent_tint`, tytuł i wykonawca w akcencie 600, w miejscu numeru animowane trzy słupki (zatrzymane na pauzie); zaznaczony: tło `raised` + wewnętrzna ramka 1 px `control` |
-| Suwak pozycji/głośności | `GtkScale` | `.progress`, `.volume` | spoczynek: tor 4 px bez gałki; najechanie/przeciąganie: tor 6 px + biała gałka 14 px z cieniem |
-| Plakietka formatu | `GtkLabel` | `.format-badge` | ramka 1 px `control`, promień 6, 11/600, np. „FLAC 24/96”, „MP3 320” |
-| Pole wyszukiwania | `GtkSearchEntry` | `.search` | tło `field_bg`; fokus: pierścień 2 px w akcencie |
-| Nagłówek sekcji | `GtkLabel` | `.label-caps` | patrz typografia |
-| Pasek postępu skanu | `GtkProgressBar` | `.scan-progress` | tor 6 px `control`, wypełnienie akcent |
-| Mozaika playlisty | `ApollonPlaylistCover` (węzeł `playlistcover`) | `.playlist-hero-cover`, `.playlist-card-cover`, `.sidebar-playlist-cover` | okładki pierwszych różnych albumów z okładką w kolejności playlisty: ≥ 4 → 2×2 z pierwszych czterech, 1–3 → okładka pierwszego, 0 → tło `field_bg` + ikona listy w `text_muted`; własna okładka playlisty zastępuje mozaikę wszędzie; rysowana z miniatur 256/512, bez plików na dysku |
-| Wiersz playlisty | wiersz `GtkListView` | `.playlist-row` | jak wiersz utworu; niedostępny (pliku nie ma w bibliotece): tekst `text_muted`, miniatura 50 %, bez play, podpowiedź „Brak pliku”; linia wstawienia przy przeciąganiu: 2 px w akcencie u góry (`.drop-before`) albo u dołu (`.drop-after`) wiersza |
+| Sidebar item | `GtkListBoxRow` / a button in a `GtkListBox` | `.sidebar-item` | normal: `text_2`; hover: background `field_bg`, text `text`; active: background `raised`, text `text_strong` 600, icon in the accent color |
+| Main button | `GtkButton` | `.pill .primary` | accent background, text `on_accent` 600; hover: ~10% lighter; pressed: scale 0.97 for 80 ms; disabled: 40% opacity |
+| Secondary button | `GtkButton` | `.pill .secondary` | background `raised` |
+| Icon button | `GtkButton` with an icon | `.icon-button` | 44 px, round; background `raised` or transparent |
+| Play/pause | `GtkButton` | `.play-button` | white circle 44 px (68 px in Now playing), icon `window_bg` |
+| Toggle (shuffle, repeat) | `GtkToggleButton` | `.toggle-icon` | off: `text_muted`; on: accent; "one track" has an icon with a 1. The state shows only what the daemon has confirmed; the tooltip and the name for screen readers carry the state ("Repeat: all"), the tooltip also the shortcut (Ctrl+S, Ctrl+R) |
+| Heart (Liked songs) | `ApollonHeartButton` (`GtkButton`) | `.heart`, in a row `.row-heart`, liked `.liked` | empty: outline in `text_muted`, hover `text`; liked: filled in the accent color. Described below |
+| Sort pills | `GtkToggleButton` in a group (`.linked`) | `.segmented` | the group on `field_bg`, active: `control` + 600 |
+| Album card | `GtkGridView` item | `.album-card` | hover: darkening `scrim_cover` + a round 44 px Play button in the accent color in the bottom right corner (150 ms); playing now: a "halo from the record", two soft lights in `accent` and `glow_2` slowly (8 s) circling behind the cover on opposite sides, as if the edge of a spinning record shone through from under the cover; when paused they stand still and dim (no badge with text); no cover: background `field_bg` + a note icon |
+| Track row | `GtkColumnView` / `GtkListView` row | `.track-row` | hover: background `field_bg`, number → play icon; playing now: background `accent_tint`, title and artist in the accent color 600, three animated bars in place of the number (stopped when paused); selected: background `raised` + an inner 1 px `control` frame |
+| Position/volume slider | `GtkScale` | `.progress`, `.volume` | at rest: a 4 px track without a knob; hover/dragging: a 6 px track + a white 14 px knob with a shadow |
+| Format badge | `GtkLabel` | `.format-badge` | 1 px `control` border, radius 6, 11/600, e.g. "FLAC 24/96", "MP3 320" |
+| Search field | `GtkSearchEntry` | `.search` | background `field_bg`; focus: a 2 px ring in the accent color |
+| Section heading | `GtkLabel` | `.label-caps` | see typography |
+| Scan progress bar | `GtkProgressBar` | `.scan-progress` | 6 px `control` track, accent fill |
+| Playlist mosaic | `ApollonPlaylistCover` (node `playlistcover`) | `.playlist-hero-cover`, `.playlist-card-cover`, `.sidebar-playlist-cover` | covers of the first distinct albums that have one, in playlist order: ≥ 4 → 2×2 from the first four, 1–3 → the cover of the first, 0 → background `field_bg` + a list icon in `text_muted`; a playlist's custom cover replaces the mosaic everywhere; drawn from the 256/512 thumbnails, without files on disk |
+| Playlist row | `GtkListView` row | `.playlist-row` | like a track row; unavailable (the file isn't in the library): text `text_muted`, thumbnail 50%, no play, tooltip "File missing"; the insertion line while dragging: 2 px in the accent color at the top (`.drop-before`) or bottom (`.drop-after`) of the row |
 
-| Kafelek „Wróć do” | `ApollonHomeTile` (`GtkButton`) w `ApollonCardRow` | `.home-tile` | 64 px wysokości, tło `surface`, promień 12; po lewej okładka (album, mozaika albo gradient Polubionych) na całą wysokość, nazwa 14/600 w jednej linii; najechanie: tło `raised` i przycisk Odtwórz 36 px w `accent` (`.home-tile-play`, także przy fokusie); pusta playlista bez Odtwórz |
+| "Jump back in" tile | `ApollonHomeTile` (`GtkButton`) in `ApollonCardRow` | `.home-tile` | 64 px high, background `surface`, radius 12; on the left the cover (album, mosaic or the Liked songs gradient) over the full height, the name 14/600 on one line; hover: background `raised` and a 36 px Play button in `accent` (`.home-tile-play`, also on focus); an empty playlist has no Play |
 
-Fokus klawiatury na przyciskach: pierścień 2 px `focus_ring` z odstępem 2 px (podwójny
-cień jak w arkuszu systemu). Fokus nie może zniknąć przez własny CSS. Ten sam pierścień
-mają karty, wiersze list, pola nazw, gałki suwaków i kafle motywów; wyjątkiem są pola
-tekstowe (pierścień w akcencie). Okładka w pasku ma pierścień jako `outline`, bo jej
-poświata zasłaniałaby cień.
+Keyboard focus on buttons: a 2 px `focus_ring` ring with a 2 px gap (a double shadow as in the design system
+sheet). Focus must not disappear because of custom CSS. Cards, list rows, name fields, slider knobs and theme tiles
+have the same ring; the exception is text fields (a ring in the accent color). The cover on the bar has its ring as
+an `outline`, because its glow would cover a shadow.
 
-Tab zatrzymuje się na każdej liście i siatce raz (na elemencie), a w jej środku chodzą
-strzałki; samo wejście Tabem do panelu bocznego nie zmienia widoku. Test `focus`
-przechodzi Tabem główne ekrany w trzech motywach i szuka pierścienia w pikselach.
+Tab stops once at every list and grid (at an item), and the arrow keys move inside it; merely tabbing into the
+sidebar doesn't change the view. The `focus` test tabs through the main screens in three themes and looks for the
+ring in the pixels.
 
-### Serce (M12.1)
-Jeden przycisk wszędzie. W wierszach (album, Utwory, playlista, kolejka, wyniki) stoi przed
-„…” i pokazuje się jak „…”: przy najechaniu na wiersz i na zaznaczonym wierszu, a polubiony
-zawsze. Miejsce zajmuje stale, więc nic się nie przesuwa; nie bierze fokusu (klawiatura ma
-menu i Ctrl+L). W pasku stoi za tytułem, w miniodtwarzaczu przy tytule, a w „Teraz
-odtwarzane” przed głośnością i w tym samym rozmiarze co jej ikona; tam bierze fokus; bez utworu albo bez połączenia nieaktywny.
-Zmienia się od razu po kliknięciu, a błąd demona go cofa (toast z treścią błędu). Kliknięcie
-i Ctrl+L nie pokazują toastu, menu i upuszczenie pokazują. Dla czytnika ekranu to
-przełącznik: stan „wciśnięty” i nazwa „Dodaj do Polubionych” / „Usuń z Polubionych”,
-taka sama w podpowiedzi.
+### Heart (M12.1)
+One button everywhere. In rows (album, Tracks, playlist, queue, results) it stands before "…" and appears like "…":
+on row hover and on a selected row, and always when liked. It takes up its space permanently, so nothing moves; it
+doesn't take focus (the keyboard has the menu and Ctrl+L). On the bar it stands after the title, in the mini player
+next to the title, and in Now playing before the volume and in the same size as its icon; there it takes focus;
+without a track or a connection it is disabled. It changes right after a click, and a daemon error reverts it (a
+toast with the text of the error). A click and Ctrl+L show no toast; the menu and dropping do. For a screen reader it
+is a toggle: the "pressed" state and the name "Add to Liked songs" / "Remove from Liked songs", the same in the
+tooltip.
 
-### Wykres słupkowy (M11.2)
-`ApollonBarChart` (węzeł `barchart`): jedna seria w akcencie motywu, bez legendy i animacji.
-Słupek najwyżej 24 px, góra zaokrąglona 4 px, odstęp ≥ 2 px (przy 365 słupkach ustępuje do
-⅓ kolumny). Najwyżej cztery linie podziałki 1 px `border` z okrągłym krokiem, podpisy 12 px
-`text-muted` cyframi stałej szerokości; podpisy, które by się nakładały, znikają. Najechanie
-podświetla całą kolumnę (`raised`) i pokazuje dymek „wt. 23 grudnia · 2 godz. 14 min”.
-Klawiatura: Tab na wykres, ←/→, Home/End; opis słupka zastępuje opis pod tytułem i jest
-opisem dostępności. Wygląd w węzłach-wzorcach `.chart-bar`, `.chart-column`, `.chart-line`,
+### Bar chart (M11.2)
+`ApollonBarChart` (node `barchart`): one series in the theme's accent, without a legend or animation. A bar is at most
+24 px wide, with a 4 px rounded top and a gap ≥ 2 px (with 365 bars it gives way to ⅓ of a column). At most four 1 px
+`border` grid lines with a round step, 12 px `text-muted` labels in fixed-width figures; labels that would overlap
+disappear. Hovering highlights the whole column (`raised`) and shows a tooltip "Tue, December 23 · 2 hr 14 min".
+Keyboard: Tab to the chart, ←/→, Home/End; the description of a bar replaces the text under the title and is the
+accessibility description. The look is in the pattern nodes `.chart-bar`, `.chart-column`, `.chart-line`,
 `.chart-axis`, `.chart-tick`.
 
-### Mapa nawyków (M11.3)
-`ApollonHeatmap` (węzeł `heatmap`): siatka 7 × 24, pola wysokości 20 px, promień 4,
-odstęp 2 px, bez animacji. Jeden odcień — akcent motywu: poziom 0 (cisza) to `raised`, 1–3
-akcent z kryciem `heat_1…3_opacity`, 4 pełny akcent; poziom to ćwiartka najmocniejszego pola
-okresu. Podpisy 12 px `text-muted`: dni z lewej, godziny co trzy pod siatką; pod nią
-legenda „mniej ▢▢▢▢▢ więcej”. Najechanie albo klawiatura (strzałki, Home/End) obwodzi pole
-ramką 2 px `text-strong`; dymek „środa, 21:00–22:00 · 6 godz. w tym roku”. Opis wybranego
-pola, a bez niego wniosek z całości, jest podpisem i opisem dostępności. Wygląd w węzłach
-`.heat-cell.heat-0…4`, `.heat-mark`, `.chart-axis`, `.chart-tick`; rysowanie wspólne
-z wykresem (`chart_style`).
+### Habit map (M11.3)
+`ApollonHeatmap` (node `heatmap`): a 7 × 24 grid, cells 20 px high, radius 4, gap 2 px, no animation. A single hue,
+the theme's accent: level 0 (silence) is `raised`, 1–3 the accent with the opacity `heat_1…3_opacity`, 4 the full
+accent; the level is a quarter of the strongest cell of the period. Labels 12 px `text-muted`: days on the left, every
+third hour below the grid; under it the legend "less ▢▢▢▢▢ more". Hovering or the keyboard (arrows, Home/End) outlines
+a cell with a 2 px `text-strong` frame; tooltip "Wednesday, 21:00–22:00 · 6 hr this year". The description of the
+selected cell, or without one the conclusion from the whole, is the caption and the accessibility description. The look
+is in the nodes `.heat-cell.heat-0…4`, `.heat-mark`, `.chart-axis`, `.chart-tick`; the drawing is shared with the chart
+(`chart_style`).
 
-### Menu kontekstowe (M6.4)
-Jedno menu utworu we wszystkich listach (widok albumu, Utwory, strona playlisty, kolejka
-w „Teraz odtwarzane”) i jedno menu albumu (karta siatki, „…” w nagłówku albumu).
-Otwiera je prawy klik, Shift+F10, klawisz Menu (na wierszu z fokusem) i przycisk „…”
-(`.row-more`, ikona 16 px, `view-more-symbolic`) w ostatniej kolumnie wiersza —
-niewidoczny, pokazuje się przy najechaniu na wiersz, na zaznaczonym wierszu i przy
-najechaniu na sam przycisk; nie bierze fokusu (klawiatura ma Shift+F10).
-Pozycje, w sekcjach oddzielonych kreską:
-1. Odtwórz następne · Dodaj do kolejki · Dodaj do playlisty ▸ · Dodaj do Polubionych
-   (albo „Usuń z Polubionych”, gdy polubiony jest cały cel: zaznaczenie albo album)
-2. Przejdź do albumu (gdy jeden album; nie na stronie tego albumu) · Przejdź do
-   wykonawcy (gdy jeden wykonawca) · Pokaż w folderze (jeden utwór albo album)
-3. Usuń z tej playlisty (tylko na playliście)
+### Context menu (M6.4)
+One track menu in all lists (album view, Tracks, playlist page, the queue in Now playing) and one album menu (grid card,
+"…" in the album header). It is opened by a right-click, Shift+F10, the Menu key (on the focused row) and the "…" button
+(`.row-more`, 16 px icon, `view-more-symbolic`) in the last column of the row, which is invisible and appears on row
+hover, on a selected row and when hovering over the button itself; it doesn't take focus (the keyboard has Shift+F10).
+Items, in sections separated by a line:
+1. Play next · Add to queue · Add to playlist ▸ · Add to Liked songs (or "Remove from Liked songs" when the whole target
+   is liked: the selection or the album)
+2. Go to album (when there is one album; not on that album's page) · Go to artist (when there is one artist) · Show in
+   folder (one track or an album)
+3. Remove from this playlist (only on a playlist)
 
-Podmenu „Dodaj do playlisty”: najwyżej 10 ostatnio zmienianych playlist, potem
-„Nowa playlista…” i — gdy playlist jest więcej — „Wszystkie playlisty…” (dialog z polem
-szukania i listą, `.playlist-picker`). Menu działa na zaznaczeniu, jeśli kliknięty wiersz
-jest zaznaczony, inaczej na samym wierszu (prawy klik zaznacza go). Ctrl+klik, Shift+klik
-i Ctrl+A zaznaczają wiele; dwuklik i Enter grają jak dotąd. Duplikaty przy dodawaniu do
-playlisty: dialog „Dodać mimo to?” (Dodaj / Pomiń duplikaty; zamknięcie = pomiń). Po
-każdym poleceniu toast z liczebnikiem („Dodano 3 utwory do „Wieczór””).
+The "Add to playlist" submenu: at most the 10 most recently changed playlists, then "New playlist…" and, when there are
+more playlists, "All playlists…" (a dialog with a search field and a list, `.playlist-picker`). The menu acts on the
+selection if the clicked row is selected, otherwise on that row alone (a right-click selects it). Ctrl+click,
+Shift+click and Ctrl+A select many; double-click and Enter play as before. Duplicates when adding to a playlist: the
+dialog "Add anyway?" (Add / Skip duplicates; closing = skip). After every command a toast with a count ("Added 3 tracks
+to “Evening”").
 
-## 7. Ekrany
+## 7. Screens
 
-### Start (bez makiety, M12.3)
+### Home (no mockup, M12.3)
 
 ```
- Dobry wieczór
+ Good evening
  ┌────┬──────────────┐ ┌────┬──────────────┐ ┌────┬──────────────┐ ┌────┬──────────────┐
- │ ♥  │ Polubione    │ │okł.│ Album A    ▶ │ │moz.│ Na lato      │ │okł.│ Album B      │
+ │ ♥  │ Liked songs  │ │cov.│ Album A    ▶ │ │mos.│ For summer   │ │cov.│ Album B      │
  └────┴──────────────┘ └────┴──────────────┘ └────┴──────────────┘ └────┴──────────────┘
  ┌────┬──────────────┐ ┌────┬──────────────┐ ┌────┬──────────────┐ ┌────┬──────────────┐
- │okł.│ Album C      │ │okł.│ Album D      │ │moz.│ Do pracy     │ │okł.│ Album E      │
+ │cov.│ Album C      │ │cov.│ Album D      │ │mos.│ For work     │ │cov.│ Album E      │
  └────┴──────────────┘ └────┴──────────────┘ └────┴──────────────┘ └────┴──────────────┘
 
- Ostatnio dodane                               rząd kart albumów (jak w siatce)
+ Recently added                                a row of album cards (as in the grid)
 
- Twój tydzień                                                    Zobacz statystyki
- [ CZAS SŁUCHANIA ]  [ (okrągła) WYKONAWCA TYGODNIA ]  [ (okładka) ALBUM TYGODNIA ]
+ Your week                                                             See stats
+ [ LISTENING TIME ]  [ (round) ARTIST OF THE WEEK ]  [ (cover) ALBUM OF THE WEEK ]
 
- Dawno niesłuchane                             rząd kart, podpis „ostatnio w marcu 2026”
+ Not played in a while                         a row of cards, caption with the month last played
 
- Polubione ostatnio                                              Pokaż wszystkie
- miniatura  tytuł / wykonawca                   czas  ♥  …       5 wierszy
+ Recently liked                                                         Show all
+ thumbnail  title / artist                      time  ♥  …       5 rows
 ```
 
-Pierwszy widok w panelu (`go-home-symbolic`) i domyślny po uruchomieniu; „Widok startowy:
-Ostatnio otwarty” w Ustawieniach → Wygląd wraca do widoku z poprzedniego razu
-(`[view] start=last` w gui.ini). Złożony z istniejących części: karty i rzędy jak
-w Wynikach, kafelki i podpisy jak w Statystykach, wiersze jak w Wynikach. Akcent motywu,
-nie okładki. Pusta sekcja znika razem z nagłówkiem. Definicje sekcji: DATABASE.md
-„Strona startowa”.
+The first view in the sidebar (`go-home-symbolic`) and the default after startup; "Start view: Last opened" in Settings →
+Appearance goes back to the view from last time (`[view] start=last` in gui.ini). It is assembled from existing parts:
+cards and rows as in Results, tiles and captions as in Stats, track rows as in Results. The theme's accent, not the
+cover's. An empty section disappears together with its heading. Definitions of the sections: DATABASE.md "Home page".
 
-- **Powitanie** (`.title-view`): „Dzień dobry” 5:00–17:59, „Dobry wieczór” 18:00–4:59.
-- **„Wróć do”** (bez nagłówka, zaraz pod powitaniem): Polubione zawsze pierwsze, potem
-  albumy i playlisty razem, od ostatnio używanych. Najwyżej 8 kafelków w 4 kolumnach;
-  przy 3 i 2 kolumnach 6. Klik otwiera, Odtwórz na najechaniu gra.
-- **Ostatnio dodane**, **Dawno niesłuchane**: tyle kart, ile mieści się w jednym rzędzie.
-- **Twój tydzień**: od poniedziałku, jak tydzień w Statystykach, do których prowadzi link.
-  W wąskiej treści kafelki stoją jeden pod drugim.
-- **Polubione ostatnio**: pięć wierszy z sercem i „…”.
-- Album i wykonawca otwierają się na stosie Startu („wstecz” wraca), playlista i Polubione
-  w widoku Playlisty. Menu i przeciąganie albumów jak w siatce; playlisty, jak wszędzie,
-  bez menu.
-- **Bez przeskakiwania:** strona odświeża się po skanie, zmianie polubionych i playlist
-  oraz po końcu utworu (najwyżej raz na 30 s). Dopóki wskaźnik albo fokus klawiatury jest
-  w sekcji, jej kolejność czeka; liczby tygodnia zmieniają się od razu.
-- Przy pierwszym pokazaniu dwie dolne sekcje dochodzą klatkę po górnych.
-- Pusta biblioteka: ekran „Pusta biblioteka i skan” zamiast strony. Zanim biblioteka się
-  wczyta, treść jest pusta (bez ekranu ładowania).
+- **Greeting** (`.title-view`): in English "Good morning", "Good afternoon" or "Good evening"; in Polish two: "Dzień
+  dobry" 5:00–17:59, "Dobry wieczór" 18:00–4:59.
+- **"Jump back in"** (no heading, right below the greeting): Liked songs always first, then albums and playlists
+  together, starting with the most recently used. At most 8 tiles in 4 columns; with 3 and 2 columns 6. A click opens,
+  Play on hover plays.
+- **Recently added**, **Not played in a while**: as many cards as fit in one row.
+- **Your week**: from Monday, like the week in Stats, where the link leads. In narrow content the tiles stand one below
+  another.
+- **Recently liked**: five rows with a heart and "…".
+- An album and an artist open on the Home stack ("back" returns), a playlist and Liked songs in the Playlists view. The
+  menu and dragging of albums as in the grid; playlists, as everywhere, without a menu.
+- **No jumping:** the page refreshes after a scan, a change of liked songs or playlists and after the end of a track (at
+  most once every 30 s). As long as the pointer or keyboard focus is in a section, its order waits; the numbers of the
+  week change at once.
+- When first shown, the two bottom sections arrive one frame after the top ones.
+- Empty library: the "Empty library and scan" screen instead of the page. Before the library is read, the content is
+  empty (no loading screen).
 
-### Albumy (`albumy.png`)
-Nagłówek: „Albumy” (`.title-view`) i pod nim „248 albumów · 3 104 utwory · 214 godzin
-muzyki” (`.secondary`, `text_muted`). Po prawej grupa sortowania: Wykonawca, Tytuł, Rok,
-Ostatnio dodane. Siatka kart: okładka 1:1, pod nią tytuł (`.item-title`, jedna linia
-z wielokropkiem) i „wykonawca · rok”. Grający album ma „halo z płyty” wokół okładki (§5).
+### Albums (`albumy.png`)
+Header: "Albums" (`.title-view`) and below it "248 albums · 3,104 tracks · 214 hours of music" (`.secondary`,
+`text_muted`). On the right the sort group: Artist, Title, Year, Recently added. A grid of cards: a 1:1 cover, below it
+the title (`.item-title`, one line with an ellipsis) and "artist · year". The playing album has the "halo from the
+record" around its cover (§6).
 
-### Widok albumu (`album.png`)
-Przycisk „‹ Albumy” (powrót). Nagłówek: okładka 200 px (wąsko mniejsza, §4; promień 12, cień + słaba poświata
-w akcencie), obok etykieta „ALBUM” w akcencie, tytuł (`.title-album`), wiersz „Wykonawca
-(link) · rok · N utworów na K płytach · czas”, przyciski: Odtwórz (główny), Losowo
-(drugorzędny), „…” (ikona) i plakietka formatu. Lista: nagłówek „# / Tytuł / Czas”,
-przy albumach wielopłytowych nagłówki „PŁYTA 1”, „PŁYTA 2”. Wykonawca utworu pokazywany
-po tytule tylko, gdy różni się od wykonawcy albumu (np. „feat. Wilga” w `text_muted`).
+### Album view (`album.png`)
+The button "‹ Albums" (back). Header: a 200 px cover (smaller when narrow, §4; radius 12, shadow + a faint glow in the
+accent color), next to it the label "ALBUM" in the accent color, the title (`.title-album`), the line "Artist (link) ·
+year · N tracks on K discs · time", the buttons Play (main), Shuffle (secondary), "…" (icon) and the format badge. The
+list: the header "# / Title / Time", with the headings "DISC 1", "DISC 2" for multi-disc albums. The track artist is
+shown after the title only when it differs from the album artist (e.g. "feat. Wilga" in `text_muted`).
 
-### Utwory (`utwory.png`)
-Tabela: miniatura 36 px, Tytuł, Wykonawca, Album, Rok, Czas, Dodano. Aktywna kolumna
-sortowania ma nagłówek w `text` 600 i strzałkę. Wiersze 48 px. Pole filtrowania po prawej
-nad tabelą. Stany wierszy jak w sekcji 6.
+### Tracks (`utwory.png`)
+Table: 36 px thumbnail, Title, Artist, Album, Year, Time, Added. The active sort column has its header in `text` 600
+and an arrow. Rows 48 px. The filter field on the right above the table. Row states as in section 6.
 
-### Playlisty (bez makiety, M6.3)
-Panel: sekcja „TWOJE PLAYLISTY” z przyciskiem „+” (ikona 28 px, okrągła, `text_muted`,
-najechanie `field_bg`) — tworzy „Nowa playlista N” i otwiera ją z nazwą w edycji — i obok
-takim samym „Importuj playlistę…” (ikona otwierania pliku, M6.7). Wiersz
-playlisty 40 px: mozaika 28 px (promień 6), nazwa; wiersz otwartej playlisty jak aktywny
-element panelu (`raised`, `text_strong` 600). Widok „Playlisty” (korzeń): „Playlisty”
-(`.title-view`), „N playlist”, „Nowa playlista” (drugorzędny) i siatka kart jak albumy
-(mozaika 1:1, promień 10, nazwa, „N utworów”); bez playlist — stan pusty jak `start.png`.
+### Playlists (no mockup, M6.3)
+Sidebar: the "YOUR PLAYLISTS" section with a "+" button (28 px icon, round, `text_muted`, hover `field_bg`), which
+creates "New playlist N" and opens it with the name being edited, and next to it an identical "Import playlist…" (the
+file open icon, M6.7). A 40 px playlist row: a 28 px mosaic (radius 6), the name; the row of the open playlist like an
+active sidebar item (`raised`, `text_strong` 600). The "Playlists" view (root): "Playlists" (`.title-view`),
+"N playlists", "New playlist" (secondary) and a grid of cards like albums (1:1 mosaic, radius 10, name, "N tracks");
+without playlists, an empty state like `start.png`.
 
-Strona playlisty jak widok albumu: „‹ Playlisty”, mozaika 200 px (wąsko mniejsza, §4; promień 12, cień
-i poświata jak okładka albumu), „PLAYLISTA” w akcencie, nazwa (`.title-album`, klik =
-zmiana nazwy w miejscu, Enter zatwierdza, Esc wraca), opis (`.body`, `text_2`, tylko gdy
-jest), „N utworów (K niedostępnych) · czas”, Odtwórz / Losowo / „…” (Zmień nazwę,
-Zmień okładkę…, Usuń własną okładkę — aktywne, gdy playlista ją ma, Usuń
-playlistę — z potwierdzeniem, Eksportuj…). Lista: „# / miniatura / Tytuł / Wykonawca
-/ Album / Dodano / Czas”, wiersze 44 px. Kolejność zmienia przeciąganie (wszystkie
-zaznaczone, jeśli łapany wiersz jest zaznaczony) i Alt+↑/↓; Delete usuwa zaznaczone.
+The playlist page is like the album view: "‹ Playlists", a 200 px mosaic (smaller when narrow, §4; radius 12, shadow and
+glow like an album cover), "PLAYLIST" in the accent color, the name (`.title-album`, click = rename in place, Enter
+confirms, Esc reverts), the description (`.body`, `text_2`, only when there is one), "N tracks (K unavailable) · time",
+Play / Shuffle / "…" (Rename, Change cover…, Remove custom cover, enabled when the playlist has one, Delete playlist with
+a confirmation, Export…). The list: "# / thumbnail / Title / Artist / Album / Added / Time", rows 44 px. The order is
+changed by dragging (all selected rows, if the grabbed row is selected) and Alt+↑/↓; Delete removes the selected ones.
 
-Okładka na stronie jest przyciskiem: klik otwiera wybór obrazu JPEG albo PNG. Najechanie
-i fokus klawiatury przyciemniają ją (`scrim_cover`) i pokazują u dołu pigułkę „Zmień
-okładkę” z ołówkiem (`play_bg` / `on_play`), krycie 150 ms. Obraz niekwadratowy jest
-przycinany do środka.
+The cover on the page is a button: a click opens a chooser for a JPEG or PNG image. Hover and keyboard focus darken it
+(`scrim_cover`) and show at the bottom a "Change cover" pill with a pencil (`play_bg` / `on_play`), opacity 150 ms. A
+non-square image is cropped to the center.
 
-Import i eksport M3U (M6.7):
-- Import: przycisk w panelu (okno wyboru, kilka plików naraz) albo plik .m3u/.m3u8
-  upuszczony na okno (ten sam cel co folder do biblioteki). Powstaje playlista z nazwą
-  z `#PLAYLIST` albo pliku i otwiera się; toast „Zaimportowano 48 z 50 utworów (2 nie
-  znaleziono)”, adresy internetowe dopisane jako pominięte.
-- Pozycja, której pliku nie ma w bibliotece, ale jest na dysku: tytuł z nazwy pliku,
-  w kolumnie Album „Poza biblioteką”, dymek ze ścieżką, gra normalnie (klasa
-  `.outside` na wierszu). Bez pliku — niedostępna jak dotąd.
-- Eksport („…” → Eksportuj…): okno z przełącznikiem „Ścieżki względne” (ostatni wybór
-  zostaje do końca sesji), potem okno zapisu z nazwą playlisty (znaki zabronione
-  w Windowsie → `_`, `.m3u8`); toast „Zapisano N utworów do „…””.
+M3U import and export (M6.7):
+- Import: the button in the sidebar (a file chooser, several files at once) or an .m3u/.m3u8 file dropped on the window
+  (the same target as a folder for the library). A playlist is created with the name from `#PLAYLIST` or the file and
+  opens; the toast "Imported 48 of 50 tracks (2 not found)", with web addresses added as skipped.
+- An item whose file isn't in the library but is on disk: the title from the file name, "Outside the library" in the
+  Album column, a tooltip with the path, plays normally (class `.outside` on the row). Without the file: unavailable as
+  before.
+- Export ("…" → Export…): a dialog with a "Relative paths" switch (the last choice stays until the end of the session),
+  then a save dialog with the playlist's name (characters forbidden in Windows → `_`, `.m3u8`); the toast "Saved N tracks
+  to “…”".
 
-Przeciąganie na panel (M6.4): utwory (wiersze albumu, Utworów, playlisty — całe
-zaznaczenie, gdy łapany wiersz jest zaznaczony) i karta albumu dają się upuścić na
-wiersz playlisty w panelu. Wiersz pod kursorem: tło `accent_tint` i wewnętrzna ramka
-1 px w akcencie (`.drop-target`); przeciągany wiersz ma 50 % krycia (`.dragging`).
-Upuszczenie robi to samo co „Dodaj do playlisty” (duplikaty, toast). Przeciąganie
-zostaje wewnątrz apollona (własny typ danych — pola tekstowe go nie przyjmują).
+Dragging onto the sidebar (M6.4): tracks (rows of an album, Tracks, a playlist: the whole selection when the grabbed row
+is selected) and an album card can be dropped on a playlist row in the sidebar. The row under the cursor: background
+`accent_tint` and an inner 1 px frame in the accent color (`.drop-target`); the dragged row has 50% opacity
+(`.dragging`). Dropping does the same as "Add to playlist" (duplicates, toast). Dragging stays inside apollon (its own
+data type: text fields don't accept it).
 
-### Polubione (bez makiety, M12.1)
-Stała playlista: pierwsza pozycja w „TWOJE PLAYLISTY” i pierwsza karta w siatce, także gdy
-nie ma żadnej innej playlisty (podpowiedź o tworzeniu playlist stoi wtedy pod kartą).
-Okładka we wszystkich rozmiarach to gradient 135° `accent` → `glow_2` z pełnym sercem
-w `on_accent` (≥ 3:1 w każdym motywie), rysowany z CSS, bez plików.
-Strona jak strona playlisty, z różnicami:
-- bez zmiany nazwy, okładki, usuwania i przestawiania; w „…” tylko „Eksportuj…”;
-- kolumna „Polubiono” zamiast „Dodano”; nagłówki kolumn sortują, drugi klik odwraca,
-  aktywny ma strzałkę. Każde otwarcie zaczyna od ostatnio polubionych. Odtwórz i dwuklik
-  grają w widocznej kolejności;
-- Delete cofa polubienie; utwory i album upuszczone na stronę albo na wiersz panelu
-  zostają polubione (`.drop-target`);
-- pusto: „Nie masz jeszcze polubionych utworów” i podpowiedź o sercu i Ctrl+L.
+### Liked songs (no mockup, M12.1)
+A permanent playlist: the first item in "YOUR PLAYLISTS" and the first card in the grid, also when there is no other
+playlist (the hint about creating playlists then stands under the card). The cover in every size is a 135° gradient
+`accent` → `glow_2` with a filled heart in `on_accent` (≥ 3:1 in every theme), drawn from CSS, without files.
+The page is like a playlist page, with these differences:
+- no renaming, cover change, deletion or reordering; "…" has only "Export…";
+- a "Liked" column instead of "Added"; the column headers sort, a second click reverses, the active one has an arrow.
+  Every opening starts from the most recently liked. Play and double-click play in the visible order;
+- Delete undoes a like; tracks and an album dropped on the page or on the sidebar row become liked (`.drop-target`);
+- empty: "You haven't liked any songs yet" and a hint about the heart and Ctrl+L.
 
-### Wykonawcy (`wykonawcy.png`)
-Siatka okrągłych awatarów (okładka pierwszego albumu wykonawcy przycięta do koła), nazwa,
-„N albumów · M utworów” (odmiana liczebników!). Grający wykonawca: pierścień 3 px w akcencie.
-Sortowanie: A–Z, Najczęściej słuchani (z tabeli `plays`), Liczba albumów.
+### Artists (`wykonawcy.png`)
+A grid of round avatars (the cover of the artist's first album cropped to a circle), the name, "N albums · M tracks"
+(mind the plural forms!). The playing artist: a 3 px ring in the accent color. Sorting: A–Z, Most played (from the
+`plays` table), Number of albums.
 
-### Teraz odtwarzane (`teraz.png`)
-Pełny widok bez panelu bocznego i bez paska odtwarzania (sterowanie jest w środku).
-Tło: mocniejsza poświata (krycie 30–35%) + `scrim_view`, nad nimi rozmyta okładka
-(M7, §8) z własnym `scrim_view`. U góry: „˅ Zwiń”, napis „Teraz odtwarzane ·
-z albumu X”, przełącznik panelu Kolejka/Tekst. Środek: okładka 400 px (miniatura 1024 px,
-promień 18, duży cień), obok tytuł `.display`, „Wykonawca ·
-Album · rok” (linki), plakietki (FLAC, 24 bit / 96 kHz, Stereo, ReplayGain), duży suwak
-z gałką, czasy (pozostały czas ze znakiem minus), przyciski (play 68 px), serce i głośność.
-Po prawej panel kolejki 300 px na półprzezroczystym tle: „TERAZ” (wiersz w `accent_tint`)
-i „DALEJ · N UTWORÓW”.
-Plakietka ReplayGain pokazuje wzmocnienie zastosowane przez demona, po ograniczeniu
-szczytem, i jego źródło: „ReplayGain −6,5 dB · album”, „· utwór” albo „· bez tagów”.
-Nie ma jej, gdy wyrównywanie jest wyłączone i gdy utwór bez tagów gra bez zmiany (0 dB).
+### Now playing (`teraz.png`)
+A full view without the sidebar and the playback bar (the controls are inside). Background: a stronger glow (opacity
+30–35%) + `scrim_view`, over them the blurred cover (M7, §8) with its own `scrim_view`. At the top: "˅ Collapse", the
+text "Now playing · from the album X", the Queue/Lyrics panel switch. The middle: a 400 px cover (the 1024 px thumbnail,
+radius 18, a large shadow), next to it the title `.display`, "Artist · Album · year" (links), badges (FLAC, 24 bit /
+96 kHz, Stereo, ReplayGain), a large slider with a knob, times (the remaining time with a minus sign), buttons (play
+68 px), the heart and volume. On the right a 300 px queue panel on a semi-transparent background: "NOW" (a row in
+`accent_tint`) and "UP NEXT · N TRACKS".
+The ReplayGain badge shows the gain applied by the daemon, after limiting by the peak, and its source: "ReplayGain
+−6.5 dB · album", "· track" or "· no tags". It isn't there when leveling is off and when an untagged track plays
+unchanged (0 dB).
 
-### Pliki bez tagów (bez makiety, M12.7)
+### Untagged files (no mockup, M12.7)
 
-- **Pasek** (`.untagged-bar`, pod paskiem tytułu, nad widokami; nie toast): „Znaleziono
-  12 plików bez tagów” z przyciskami „Rozpoznaj” (`.pill.primary`) i „Nie teraz”; w trakcie
-  „Rozpoznawanie plików: 5 z 12”, postęp i „Anuluj”; potem „Propozycje tagów czekają na
-  sprawdzenie: 8 plików” i „Przejrzyj” albo powód przerwania. „Nie teraz” chowa pasek do
-  wzrostu liczby. Ustawienie „Pytaj o rozpoznawanie plików bez tagów” wyłącza go całkiem.
-- **Zgoda**: pierwsze „Rozpoznaj” mówi, co i dokąd trafia. Bez klucza AcoustID okno daje
-  „Otwórz ustawienia” albo „Tylko z nazw plików” (bez sieci).
-- **Przegląd** (`ApollonProposalsDialog`): grupy po albumie (okładka 44 px, tytuł, wykonawca ·
-  rok · liczba plików), potem „Bez albumu” i „Nie rozpoznano” („Spróbuj ponownie”). Wiersz:
-  zaznaczenie, nazwa pliku, propozycja, pewność, źródło, edycja. Pewność to kropki i słowo
-  („●●○ średnia”), nigdy sam kolor. Zaznaczona jest na starcie tylko wysoka. Zaznaczenie
-  nagłówka dotyczy całej grupy, jego edycja wspólnych pól albumu.
-- **Zapis**: stopka mówi z góry, co zrobi „Zastosuj zaznaczone”: „Tagi zostaną zapisane w 8
-  plikach.” albo, przy wyłączonym zapisie, „Tagi 8 plików trafią tylko do biblioteki, pliki
-  się nie zmienią.” Potem na miejscu postępu rozpoznawania „Zapisywanie tagów: 3 z 8”
-  z „Anuluj”, a na końcu jeden toast: ile zapisano, ile jest tylko w bibliotece, ile czeka
-  i ile pominięto wraz z powodem. Zapisane wiersze znikają z listy.
-- Zostają wiersze z powodem w miejscu źródła: „Czeka, bo plik jest używany” (zaznaczony;
-  odznaczenie wycofuje zlecenie) i „Pominięto: plik ma już tagi” (odznaczony).
-- Ustawienia → Biblioteka: „Zapisuj tagi do plików” i, gdy jest co cofnąć, „Cofnij ostatnie
-  tagowanie” z liczbą plików i datą oraz pytaniem przed cofnięciem.
+- **Bar** (`.untagged-bar`, below the title bar, above the views; not a toast): "Found 12 files without tags" with the
+  buttons "Identify" (`.pill.primary`) and "Not now"; while running "Identifying files: 5 of 12", progress and "Cancel";
+  then "Suggested tags are ready for review: 8 files" and "Review", or the reason for the interruption. "Not now" hides
+  the bar until the number grows. The setting "Ask about identifying files without tags" turns it off entirely.
+- **Consent**: the first "Identify" says what goes where. Without an AcoustID key the dialog offers "Open settings" or
+  "From file names only" (without the network).
+- **Review** (`ApollonProposalsDialog`): groups by album (44 px cover, title, artist · year · number of files), then "No
+  album" and "Not identified" ("Try again"). A row: check box, file name, suggestion, confidence, source, edit.
+  Confidence is dots and a word ("●●○ medium"), never color alone. Only high confidence is checked at the start. The
+  check box of a heading applies to the whole group, its editing to the album's shared fields.
+- **Writing**: the footer says in advance what "Apply selected" will do: "Tags will be written to 8 files." or, with
+  writing turned off, that the tags of the 8 files will go only to the library and the files won't change. Then, in place
+  of the identification progress, "Writing tags: 3 of 8" with "Cancel", and at the end one toast: how many were written,
+  how many are only in the library, how many wait and how many were skipped and why. Written rows disappear from the list.
+- The rows that stay have the reason in place of the source: "Waiting because the file is in use" (checked; unchecking
+  withdraws the order) and "Skipped: the file already has tags" (unchecked).
+- Settings → Library: "Write tags to files" and, when there is something to undo, "Undo last tagging" with the number of
+  files and the date, and a question before undoing.
 
-### Panel tekstu (bez makiety, M8.2)
-W „Teraz odtwarzane” w miejscu panelu kolejki, na tym samym tle; przełącznik
-„Kolejka / Tekst” pokazuje najwyżej jeden z nich, ponowne kliknięcie chowa. Wybór
-zostaje (`[now] panel` w gui.ini: `queue`, `lyrics`, `none`). Przycisk „Tekst utworu” na
-pasku odtwarzania, między miniodtwarzaczem a kolejką, otwiera „Teraz odtwarzane” od razu
-z tekstem; bez utworu jest nieaktywny.
-- Szerokość 420 px (kolejka 342 px z odstępami); 80 px oddaje okładka, 400 → 320 px, więc
-  próg wąskiego układu (1220 px) zostaje. Węziej panel zastępuje środek, jak kolejka.
-- Nagłówek: „TEKST” (`.label-caps`) i korekta przesunięcia dla bieżącego utworu:
-  „−0,5 s” (tekst wcześniej), wartość (`.caption`, tylko niezerowa), „+0,5 s” (później);
-  skróty `[` i `]`. Granica ±60 s. Pamiętana per uri w `lyrics-offsets.tsv` obok gui.ini;
-  pliku .lrc nikt nie zmienia. Przy tekście bez czasów korekty nie ma.
-- Tekst synchronizowany: linie `.heading` w 22 px / 700, odstęp 8 px, zawijane. Minione
-  `text_muted`, bieżąca w akcencie (z okładki), przyszłe `text_2`; przerwa „· · ·”. Stany
-  różnią się tylko kolorem, więc zmiana linii nie rusza układu. Najechanie: tło `raised`.
-  Klik i Enter przewijają utwór do początku linii.
-- Bieżąca linia stoi środkiem na 1/3 wysokości panelu. Przewinięcie ręką (kółko, pasek,
-  strzałki) wstrzymuje przewijanie i pokazuje u dołu „Wróć do bieżącej linii”; widok
-  wraca przyciskiem, kliknięciem linii albo po 5 s grania bez ruchu — na pauzie nie wraca
-  sam, żeby dało się czytać.
-- Tekst bez czasów: `.body` w `text`, bez podświetlenia i klikania, zwykłe przewijanie.
-- Stany: „Brak tekstu dla tego utworu” z nazwą pliku .lrc, który wystarczy położyć obok;
-  „Wczytuję tekst…” dopiero po 300 ms (zwykle trwa to kilka ms); „Nie da się wczytać
-  tekstu” z powodem; „Brak połączenia z apollond”.
-- LRCLIB (M8.4) w stanie „Brak tekstu”, pod opisem: przycisk `.pill` „Szukaj tekstu
-  w LRCLIB” i `.caption .muted` z tym, co trafi do serwera. W trakcie: „Szukam w LRCLIB…”,
-  spinner, przycisk nieaktywny. Potem tekst albo „LRCLIB nie ma tego tekstu” („Szukaj
-  jeszcze raz”) albo „Nie udało się pobrać tekstu z LRCLIB” („Spróbuj ponownie”). Plik bez
-  tagów: przycisk nieaktywny z wyjaśnieniem.
-- Pobrany tekst ma pod listą podpis „Tekst: LRCLIB” (`.caption .muted`), a w nagłówku menu
-  `view-more-symbolic` z „Zapisz jako .lrc obok utworu”. Dla .lrc i tagu nie ma obu.
-- Nowa bieżąca linia jest ogłaszana czytnikowi ekranu raz, przy zmianie, tylko w czasie
-  grania i przy widocznym panelu.
+### Lyrics panel (no mockup, M8.2)
+In Now playing in place of the queue panel, on the same background; the "Queue / Lyrics" switch shows at most one of
+them, clicking again hides it. The choice stays (`[now] panel` in gui.ini: `queue`, `lyrics`, `none`). The "Track lyrics"
+button on the playback bar, between the mini player and the queue, opens Now playing straight with the lyrics; without a
+track it is disabled.
+- Width 420 px (the queue 342 px with spacing); the cover gives up 80 px, 400 → 320 px, so the threshold of the narrow
+  layout (1220 px) stays. When narrower, the panel replaces the middle, like the queue.
+- Header: "LYRICS" (`.label-caps`) and the offset correction for the current track: "−0.5 s" (lyrics earlier), the value
+  (`.caption`, only when non-zero), "+0.5 s" (later); the shortcuts `[` and `]`. Limit ±60 s. Remembered per uri in
+  `lyrics-offsets.tsv` next to gui.ini; nobody changes the .lrc file. For lyrics without times there is no correction.
+- Synced lyrics: `.heading` lines at 22 px / 700, 8 px spacing, wrapped. Past ones `text_muted`, the current one in the
+  accent color (from the cover), future ones `text_2`; a break is "· · ·". The states differ only in color, so changing
+  lines doesn't affect the layout. Hover: background `raised`. A click and Enter seek the track to the beginning of the
+  line.
+- The current line stands with its center at 1/3 of the panel's height. Scrolling by hand (wheel, scrollbar, arrows)
+  suspends automatic scrolling and shows "Back to the current line" at the bottom; the view returns with that button, a
+  click on a line or after 5 s of playback without movement. When paused it doesn't return by itself, so that you can
+  read.
+- Lyrics without times: `.body` in `text`, without highlighting and clicking, ordinary scrolling.
+- States: "No lyrics for this track" with the name of the .lrc file that only needs to be placed next to it; "Loading
+  lyrics…" only after 300 ms (usually it takes a few ms); "Can't load the lyrics" with the reason; "No connection to
+  apollond".
+- LRCLIB (M8.4) in the "no lyrics" state, below the description: a `.pill` button "Look up lyrics on LRCLIB" and a
+  `.caption .muted` with what goes to the server. While running: "Searching LRCLIB…", a spinner, the button disabled.
+  Then the lyrics, or "LRCLIB doesn't have these lyrics" ("Search again"), or a message that the download failed ("Try
+  again"). A file without tags: the button disabled with an explanation.
+- Downloaded lyrics have the caption "Lyrics: LRCLIB" under the list (`.caption .muted`), and in the header the
+  `view-more-symbolic` menu with "Save as .lrc next to the track". For an .lrc and a tag neither is there.
+- A new current line is announced to the screen reader once, when it changes, only during playback and with the panel
+  visible.
 
-### Panel kolejki (bez makiety, M6.5)
-Prawa kolumna okna (`AdwOverlaySplitView`, `sidebar-position: end`), tło `raised`
-z krawędzią 1 px `control` po lewej, nagłówek „Kolejka” z „×”. Ten sam widżet
-(`ApollonQueuePanel`) co kolejka w „Teraz odtwarzane”, na jednym modelu:
-- „TERAZ”: bieżący utwór (okładka 48 px, wiersz w `accent_tint`);
-- „DALEJ · N UTWORÓW” z płaskim przyciskiem „Wyczyść” (aktywny przy aktualnej,
-  niepustej reszcie) — usuwa wszystko za bieżącym, toast „Usunięto N utworów
-  z kolejki” z „Cofnij”;
-- lista z sekcjami „Następne w kolejce” (dodane przez „Odtwórz następne”, tuż za
-  bieżącym) i „Dalej” — nagłówki tylko, gdy pierwsza sekcja nie jest pusta;
-- zaznaczanie wielu, dwuklik/Enter = graj od tej pozycji, menu z „Usuń z kolejki”,
-  Delete, Alt+↑/↓ (ciągły blok), przeciąganie z linią wstawienia (2 px akcentu)
-  i autoprzewijaniem; utwory i albumy z biblioteki upuszczone na panel wchodzą
-  w miejsce linii (pod listą: na koniec). Usunięcie więcej niż jednego utworu
-  też daje „Cofnij”.
-- Zmiana utworu nie przewija listy (ubywa tylko wiersz z góry); zmiana kolejki
-  w trakcie przeciągania anuluje upuszczenie z toastem.
-- Poniżej 1180 px panel wysuwa się nad treść (nakładka), zamiast ją ściskać.
+### Queue panel (no mockup, M6.5)
+The right column of the window (`AdwOverlaySplitView`, `sidebar-position: end`), background `raised` with a 1 px `control`
+edge on the left, the heading "Queue" with "×". The same widget (`ApollonQueuePanel`) as the queue in Now playing, on one
+model:
+- "NOW": the current track (48 px cover, a row in `accent_tint`);
+- "UP NEXT · N TRACKS" with a flat "Clear" button (enabled when the remainder is up to date and not empty), which removes
+  everything after the current track, with the toast "Removed N tracks from the queue" and "Undo";
+- a list with the sections "Next in queue" (added with "Play next", right after the current one) and "Up next"; the
+  headings show only when the first section isn't empty;
+- multiple selection, double-click/Enter = play from this position, a menu with "Remove from queue", Delete, Alt+↑/↓ (a
+  contiguous block), dragging with an insertion line (2 px of accent) and auto-scroll; tracks and albums from the library
+  dropped on the panel go in at the line (below the list: at the end). Removing more than one track also gives "Undo".
+- A track change doesn't scroll the list (only the top row goes away); a queue change during dragging cancels the drop
+  with a toast.
+- Below 1180 px the panel slides over the content (an overlay) instead of squeezing it.
 
-### Wyniki wyszukiwania (bez makiety, M6.6)
-Strona „Wyniki” w miejscu treści, otwierana pisaniem w polu „Szukaj w bibliotece”
-(Ctrl+F); lista widoków w panelu jest wtedy bez zaznaczenia. Esc (w polu albo
-w wynikach) czyści pole i wraca do poprzedniego widoku; strony albumu, wykonawcy
-i playlisty na stosach zostają. Klik widoku w panelu zamyka wyniki, tekst zostaje.
-- Góra: „Najlepszy wynik” (karta `surface`, promień 12, okładka kwadrat 96 px — wykonawca
-  okrągła; karta w naturalnym rozmiarze, nie rozciąga się do wysokości ani szerokości utworów, playlista mozaika — tytuł 28 px, rodzaj „Album · X”/„Utwór · X”, przy
-  utworze i albumie okrągły przycisk Odtwórz w akcencie) obok „Utworów” (5 wierszy
-  jak w albumie, „Pokaż wszystkie” → pełna lista z powrotem „Wszystkie wyniki”).
-  Poniżej 760 px szerokości treści najlepszy wynik nad utworami.
-- Albumy, Wykonawcy, Playlisty: po jednym rzędzie kart z siatek — tyle, ile się
-  mieści; sekcje bez wyników znikają.
-- Pusto: „Brak wyników dla „…”” z podpowiedzią (ikona szukania).
-- Klawiatura: ↓ z pola na najlepszy wynik, ↑ z niego do pola; Enter w polu gra
-  albo otwiera najlepszy wynik pełnej frazy (także gdy wynik jeszcze nie doszedł);
-  fokus na karcie pokazuje przycisk Odtwórz. Menu kontekstowe i przeciąganie jak
-  w siatkach i listach.
+### Search results (no mockup, M6.6)
+The "Results" page in place of the content, opened by typing in the "Search the library" field (Ctrl+F); the list of views
+in the sidebar then has no selection. Esc (in the field or in the results) clears the field and returns to the previous
+view; album, artist and playlist pages on the stacks stay. Clicking a view in the sidebar closes the results, the text
+stays.
+- Top: "Top result" (a `surface` card, radius 12, a square 96 px cover, round for an artist; the card in its natural size,
+  it doesn't stretch to the height or width of the tracks; a mosaic for a playlist; title 28 px, the kind
+  "Album · X"/"Track · X", with a round Play button in the accent color for a track and an album) next to "Tracks" (5 rows
+  as in an album, "Show all" → the full list with "All results" to go back). Below 760 px of content width the top result
+  is above the tracks.
+- Albums, Artists, Playlists: one row of cards from the grids each, as many as fit; sections without results disappear.
+- Empty: "No results for “…”" with a hint (the search icon).
+- Keyboard: ↓ from the field to the top result, ↑ from it to the field; Enter in the field plays or opens the top result of
+  the full phrase (also when the result hasn't arrived yet); focus on a card shows the Play button. The context menu and
+  dragging as in grids and lists.
 
-### Statystyki (bez makiety, M11.2–M11.3)
+### Stats (no mockup, M11.2–M11.3)
 ```
- Statystyki                         ( Tydzień | Miesiąc | Rok | Cały czas )
- Porównanie z poprzednimi 28 dniami            ‹   grudzień 2026   ›
- ───────────────────────────── przewijane ─────────────────────────────────
- [ CZAS SŁUCHANIA ]  [ ODSŁUCHANIA ]  [ DNI ZE SŁUCHANIEM ]
- [ UTWORY         ]  [ WYKONAWCY   ]  [ ALBUMY            ]
- Dzień po dniu       wykres słupkowy, pod tytułem średnia i najlepszy dzień
- Kiedy słuchasz      wniosek, mapa nawyków, legenda
- Dni z rzędu         [ NAJDŁUŻEJ W OKRESIE ] [ NAJDŁUŻEJ W HISTORII ] [ TRWA TERAZ ]
- Najczęściej słuchane utwory      10 wierszy
- Najczęściej słuchane albumy      rząd kart
- Najczęściej słuchani wykonawcy   rząd okrągłych kart
- Odkrycia            liczby, 10 utworów, rząd okrągłych kart
+ Stats                                     ( Week | Month | Year | All time )
+ Compared with the previous 28 days            ‹   December 2026   ›
+ ───────────────────────────── scrolled ───────────────────────────────────
+ [ LISTENING TIME ]  [ PLAYS       ]  [ DAYS WITH MUSIC ]
+ [ TRACKS         ]  [ ARTISTS     ]  [ ALBUMS          ]
+ Day by day          bar chart, below the title the average and the best day
+ When you listen     conclusion, habit map, legend
+ Days in a row       [ LONGEST IN THIS PERIOD ] [ LONGEST EVER ] [ ONGOING ]
+ Most played tracks               10 rows
+ Most played albums               a row of cards
+ Most played artists              a row of round cards
+ Discoveries         numbers, 10 tracks, a row of round cards
 ```
-- Nagłówek stoi, przewija się reszta. Okres: `.segmented`; strzałki ‹ › zmieniają go na
-  poprzedni i następny, wstecz do pierwszego wpisu historii, naprzód do dzisiaj; przy „Cały
-  czas” obie gasną. Etykieta: „tydzień 21–27 grudnia” (rok tylko, gdy inny niż bieżący),
-  „grudzień 2026”, „2026”, „od 3 stycznia 2024”. Zmiana rodzaju okresu zostaje przy
-  oglądanym czasie. Rodzaj okresu jest w gui.ini, przesunięcie strzałkami nie.
-- Liczniki: karty `surface`, promień 16, etykieta 11 px wersalikami, liczba 24 px / 700,
-  pod nią zmiana słowami i znakiem, bez koloru: „+12 % · było 190 godz.”, „−5 % · było
-  3 267”, „bez zmian”, „poprzednio 0”. Trwający okres porównuje się z tyloma samymi dniami
-  poprzedniego (podtytuł mówi z iloma). „Cały czas” nie ma porównania.
-- Wykres (`ApollonBarChart`, §6): słupek na dzień; „Cały czas” — na tydzień, a po dwóch
-  latach historii na miesiąc. Średnia liczy dni od początku historii do dzisiaj.
-- „Kiedy słuchasz” (§6): „Najczęściej słuchasz w środy wieczorem · szczyt: środa,
-  21:00–22:00 (6 godz.)”. Dzień pada tylko, gdy wyraźnie wystaje (≥ 1,2 średniej tej pory);
-  dla tygodnia i minionych okresów „Najwięcej słuchania: …”.
-- „Dni z rzędu”: trzy karty jak liczniki, z datami; „Cały czas” bez pierwszej.
-- „Odkrycia”: „12 nowych utworów · 3 nowych wykonawców”; w wierszu zamiast czasu dzień
-  pierwszego odsłuchania, na karcie „4 marca · 5 odsłuchań”. W okresie, w którym zaczyna się
-  historia, podpis mówi, że nowe jest wszystko. Przy „Całym czasie” sekcji nie ma.
-- Utwory: miejsce, miniatura, tytuł i wykonawca, odsłuchania, czas, „…”. Karty jak
-  w siatkach, tyle, ile się mieści, z podpisem „1 · 24 odsłuchania”. Klik albumu i wykonawcy
-  otwiera stronę na stosie Statystyk; utwór gra po dwukliku, Enterze albo z miniatury.
-- Poza biblioteką (plik usunięty): wyszarzone, tooltip „Poza biblioteką”, bez akcji i menu.
-- W trakcie oglądania liczby odświeżają się najwyżej co 30 s, a kolejność rankingów stoi;
-  nowa przychodzi przy wejściu do widoku, zmianie okresu i po skanie.
-- Pusto: „Za mało słuchania w tym okresie”. Poniżej 760 px szerokości treści okres jest pod
-  tytułem, a liczniki w dwóch kolumnach, serie jedna pod drugą;
-  poniżej 520 px wiersz utworu ma jedną kolumnę: odsłuchania, a w odkryciach dzień.
+- The header stands still, the rest scrolls. Period: `.segmented`; the arrows ‹ › change it to the previous and next one,
+  back to the first entry in the history, forward to today; with "All time" both are disabled. The label: "week of
+  December 21–27" (the year only when it isn't the current one), "December 2026", "2026", "since January 3, 2024".
+  Changing the kind of period stays at the time being viewed. The kind of period is in gui.ini, the shift by arrows
+  isn't.
+- Counters: `surface` cards, radius 16, an 11 px upper-case label, a number 24 px / 700, below it the change in words and
+  with a sign, without color: "+12% · was 190 hr", "−5% · was 3,267", "no change", "previously 0". A period in progress is
+  compared with the same number of days of the previous one (the subtitle says how many). "All time" has no comparison.
+- Chart (`ApollonBarChart`, §6): a bar per day; "All time" per week, and after two years of history per month. The average
+  counts the days from the beginning of the history until today.
+- "When you listen" (§6): the time of day and weekday you listen most, and the peak ("peak: Wednesday, 21:00–22:00 (6
+  hr)"). The weekday is mentioned only when it clearly stands out (≥ 1.2 of the average for that time of day); for a week
+  and past periods "Most listening: …".
+- "Days in a row": three cards like the counters, with dates; "All time" without the first.
+- "Discoveries": "12 new tracks · 3 new artists"; in a row the day of the first play instead of the time, on a card "March
+  4 · 5 plays". In the period in which the history begins, the caption says that everything is new. With "All time" the
+  section isn't there.
+- Tracks: rank, thumbnail, title and artist, plays, time, "…". Cards as in the grids, as many as fit, with the caption
+  "1 · 24 plays". A click on an album and an artist opens a page on the Stats stack; a track plays on a double-click, Enter
+  or from the thumbnail.
+- Outside the library (deleted file): greyed out, the tooltip "Outside the library", without actions or a menu.
+- While you are looking, the numbers refresh at most every 30 s and the order of the rankings stands still; a new one comes
+  when you enter the view, change the period and after a scan.
+- Empty: "Not enough listening in this period". Below 760 px of content width the period is under the title, the counters
+  are in two columns and the streaks one below another; below 520 px a track row has one column: plays, and in discoveries
+  the day.
 
-### Pusta biblioteka i skan (`start.png`)
-Na środku: koło 88 px z ikoną folderu w akcencie, „Twoja biblioteka jest pusta”, opis,
-przycisk „Dodaj folder z muzyką”, podpowiedź o przeciąganiu folderu. Po dodaniu folderu
-pojawia się karta skanu: „Skanuję C:/Muzyka…”, przycisk „Przerwij”, pasek postępu,
-„4 512 z 10 023 plików · 120 nowych · albumy pojawiają się na bieżąco”. Pasek odtwarzania
-w stanie pustym: wyśrodkowany tekst „Nic nie gra — wybierz album, żeby zacząć”. Poświaty brak.
+### Empty library and scan (`start.png`)
+In the middle: an 88 px circle with a folder icon in the accent color, "Your library is empty", a description, the "Add
+music folder" button, a hint about dragging a folder. After a folder is added, the scan card appears: "Scanning
+C:/Muzyka…", the "Stop" button, a progress bar, "4,512 of 10,023 files · 120 new · albums appear as they are found". The
+playback bar in the empty state: centered text "Nothing is playing. Pick an album to start". No glow.
 
-### Stany puste i błędy (M7.4)
-Jeden widżet (`ApollonEmptyState`) w stylu pustej biblioteki: ikona w kole, tytuł, jedno
-zdanie co zrobić, ewentualnie przycisk. W panelu kolejki wersja `.compact`, bez koła.
-Mają go: Albumy, Wykonawcy, Utwory (także filtr bez trafień), Playlisty, pusta playlista,
-wyniki wyszukiwania, kolejka („Kolejka jest pusta”; gdy coś gra, a dalej nic nie ma:
-„Nic więcej w kolejce”), Statystyki (okres bez słuchania) i brak połączenia z demonem. Widok nie pokazuje
-stanu pustego, zanim biblioteka zostanie odczytana.
+### Empty states and errors (M7.4)
+One widget (`ApollonEmptyState`) in the style of the empty library: an icon in a circle, a title, one sentence on what to
+do, possibly a button. In the queue panel the `.compact` version, without the circle. It is used by: Albums, Artists,
+Tracks (also a filter without matches), Playlists, an empty playlist, search results, the queue (empty queue; when
+something is playing and nothing comes after it: "Nothing else in the queue"), Stats (a period without listening) and a
+missing connection to the daemon. A view doesn't show an empty state before the library has been read.
 
-### Miniodtwarzacz (`mini.png`, M5)
-Okno 380×140 px na `surface`: okładka 108 px z cieniem, tytuł, wykonawca, przyciski
-poprzedni / play / następny, cienki pasek postępu 3 px z czasem. W prawym górnym rogu
-„Otwórz pełne okno”. Mała poświata w akcencie za okładką.
+### Mini player (`mini.png`, M5)
+A 380×140 px window on `surface`: a 108 px cover with a shadow, title, artist, the buttons previous / play / next, a thin
+3 px progress bar with the time. In the top right corner "Open full window". A small glow in the accent color behind the
+cover.
 
-Bez paska tytułu systemu: okno przeciąga się za całą powierzchnię. W prawym górnym
-rogu trzy przyciski 28 px — „Zawsze na wierzchu” (przełącznik, włączony w akcencie),
-„Otwórz pełne okno”, „Zamknij” — widoczne tylko na najechaniu okna albo z fokusem
-klawiatury (krycie 150 ms, bez zmiany układu); na najechaniu dostają tło `surface`,
-które zasłania koniec tytułu. Pasek postępu ma tor 3 px, ale obszar kliknięcia ≥ 16 px;
-gałka jak na pasku odtwarzania — tylko na najechaniu. Pierwsze otwarcie: prawy dolny
-róg obszaru roboczego ekranu (nad paskiem zadań). Na pasku odtwarzania przycisk
-„Miniodtwarzacz” (Ctrl+M) przed „Kolejką”.
+No system title bar: the window is dragged by its whole surface. In the top right corner three 28 px buttons, "Always on
+top" (a toggle, in the accent color when on), "Open full window", "Close", visible only when the window is hovered or with
+keyboard focus (opacity 150 ms, no layout change); on hover they get a `surface` background that covers the end of the
+title. The progress bar has a 3 px track, but a click area ≥ 16 px; the knob as on the playback bar, only on hover. First
+opening: the bottom right corner of the screen's work area (above the taskbar). On the playback bar the "Mini player"
+button (Ctrl+M) comes before "Queue".
 
-Od M8.5 rząd przycisków ma pięć pozycji (czego makieta nie pokazuje): losowo, poprzedni,
-play, następny, powtarzaj — przełączniki 36 px po bokach, rozmiar okna bez zmian.
+Since M8.5 the row of buttons has five items (which the mockup doesn't show): shuffle, previous, play, next, repeat; 36 px
+toggles at the sides, the window size unchanged.
 
-Od M12.4 prawy klik albo Shift+F10 otwiera menu: „Wyłącznik czasowy…” i „Zatrzymaj po
-bieżącym”. Stan wyłącznika widać w okienku.
+Since M12.4 a right-click or Shift+F10 opens a menu: "Sleep timer…" and "Stop after the current track". The state of the
+timer is shown in the popover.
 
-### Powiadomienie o zmianie utworu (M5)
-Toast systemu: tytuł, w drugiej linii „wykonawca · album” (jak podtytuł paska), okładka
-256 px jako logo. Bez dźwięku (gra muzyka). Tylko gdy żadne okno apollona nie ma fokusu
-i zmiana nie przyszła z kliknięcia w apollonie: automatyczne przejście, klawisze
-multimedialne, apollonctl. Zmiana na pauzie pokazuje się przy wznowieniu. Nowe
-powiadomienie zastępuje poprzednie (jeden wpis w centrum powiadomień), wygasa po
-długości utworu + 1 min. Kliknięcie przywraca ostatnio używane okno (mini albo główne).
-Wyłączenie: `[notifications] enabled=false` w gui.ini (Ustawienia → Powiadomienia).
+### Track change notification (M5)
+A system toast: the title, on the second line "artist · album" (like the bar's subtitle), a 256 px cover as the logo. No
+sound (music is playing). Only when no apollon window has focus and the change didn't come from a click in apollon: an
+automatic transition, media keys, apollonctl. A change while paused shows on resuming. A new notification replaces the
+previous one (one entry in the notification center) and expires after the track length + 1 min. A click brings back the
+most recently used window (mini or main). To turn it off: `[notifications] enabled=false` in gui.ini (Settings →
+Notifications).
 
-### Pasek zadań Windows (bez makiety, M12.5)
-Wygląd rysuje system, my dajemy treść. Oba okna (główne i mini) mają to samo.
+### Windows taskbar (no mockup, M12.5)
+The system draws the look, we provide the content. Both windows (main and mini) have the same.
 
-- **Pod miniaturą okna** trzy przyciski: Poprzedni, Odtwórz albo Wstrzymaj, Następny.
-  Nieaktywne bez połączenia z apollond i gdy nic nie jest wczytane.
-- **Postęp na ikonie:** zielony, gdy muzyka gra, żółty podczas pauzy. Bez postępu, gdy nic
-  nie gra albo długość utworu jest nieznana. Do wyłączenia w Ustawienia → Wygląd.
-- **Lista skoków** (prawy klik na ikonie): „Ostatnio odtwarzane”, do 8 albumów i playlist
-  w kolejności „Wróć do” (§7 „Start”), bez Polubionych; klik otwiera stronę i gra od
-  początku. Niżej zadania: Odtwórz/Wstrzymaj, Następny, Poprzedni, Miniodtwarzacz. Trzy
-  pierwsze nie wyciągają okna na wierzch; gdy apollon nie działa, uruchamiają go.
-  Pozycja usunięta z listy wraca dopiero po ponownym użyciu albumu albo playlisty.
+- **Under the window thumbnail** three buttons: Previous, Play or Pause, Next. Disabled without a connection to apollond
+  and when nothing is loaded.
+- **Progress on the icon:** green while the music plays, yellow during a pause. No progress when nothing is playing or the
+  track length is unknown. Can be turned off in Settings → Appearance.
+- **Jump list** (right-click on the icon): "Recently played", up to 8 albums and playlists in the "Jump back in" order (§7
+  "Home"), without Liked songs; a click opens the page and plays from the beginning. Below it the tasks: Play/Pause, Next,
+  Previous, Mini player. The first three don't bring the window to the front; when apollon isn't running, they start it.
+  An item removed from the list comes back only after the album or playlist is used again.
 
-### Ustawienia (bez makiety, M7.6)
-`AdwPreferencesDialog` nad głównym oknem (Ctrl+, albo przycisk na dole panelu bocznego),
-sześć stron w przełączniku. Każda zmiana działa od razu, bez „Zapisz”. Kolory biorą się
-ze zmiennych libadwaita ustawionych na nasze tokeny; tekst wierszy 14 px, opisy 13 px,
-nagłówki grup 16/700.
+### Settings (no mockup, M7.6)
+An `AdwPreferencesDialog` over the main window (Ctrl+, or the button at the bottom of the sidebar), six pages in a switcher.
+Every change works at once, without "Save". Colors come from the libadwaita variables set to our tokens; row text 14 px,
+descriptions 13 px, group headings 16/700.
 
-- **Wygląd:** siatka miniatur (`.theme-tile`, węzeł `themepreview`) rysowanych z tokenów
-  pliku motywu — sama miniatura niczego nie ładuje. Automatyczny jest dzielony na pół:
-  Ciemny i Jasny. Motyw zmienia się po kliknięciu, nigdy na najechaniu; wybrany ma ramkę
-  2 px w akcencie. Motyw z błędem ma pod nazwą „Błąd w linii N” i nie daje się wybrać
-  (toast, zostaje poprzedni). Pod siatką „Otwórz folder motywów”. Dalej „Kolory z okładki”
-  i animacje: jak w systemie („Efekty animacji” Windowsa), ograniczone, pełne. Na końcu
-  „Widok startowy”: Start albo ostatnio otwarty, i „Pokazuj postęp na pasku zadań”
-  (domyślnie włączone; tylko Windows).
-- **Biblioteka:** foldery (ścieżka, liczba utworów, ostatni skan), Dodaj, Usuń
-  z potwierdzeniem, „Skanuj teraz” i ta sama karta skanu co w pustej bibliotece.
-  Niżej „Odświeżanie biblioteki”: od razu po zmianie plików (domyślnie), co pewien czas
-  (wtedy pod spodem odstęp 15–1440 minut) albo tylko ręcznie.
-- **Odtwarzanie:** urządzenie wyjściowe, próg „Poprzedni”, grupa „Wyrównywanie
-  głośności” (tryb ReplayGain, przedwzmocnienie i pliki bez tagów w dB; oba wiersze dB
-  nieaktywne przy „Wyłączone”), pamięć kolejki, grupa „Teksty”:
-  „Automatycznie pobieraj brakujące teksty” (domyślnie włączone; opis mówi, co trafia do
-  lrclib.net) i „Zapisuj pobrane teksty jako .lrc obok utworu” (domyślnie wyłączone,
-  nieaktywne bez pierwszego). Wartości trzyma demon, więc bez połączenia wiersze są nieaktywne, a odrzucona zmiana wraca z toastem.
-- **Powiadomienia:** przełącznik i „Pokaż przykładowe”.
-- **Skróty:** z tabeli, która je rejestruje; klawisze w `.keycap`. Ta sama lista to ściąga
-  pod `?` i F1 (`GtkShortcutsWindow`, także z miniodtwarzacza).
-- **O programie:** wersja i `AdwAboutDialog` z licencjami z docs/THIRD_PARTY.md.
+- **Appearance:** a grid of thumbnails (`.theme-tile`, node `themepreview`) drawn from the tokens of the theme file; the
+  thumbnail itself loads nothing. Automatic is split in half: Dark and Light. The theme changes on a click, never on hover;
+  the selected one has a 2 px frame in the accent color. A theme with an error has "Error on line N" under its name and
+  can't be chosen (a toast, the previous one stays). Below the grid "Open themes folder". Next "Colors from the cover" and
+  animations: same as system (Windows "Animation effects"), reduced, full. At the end "Start view": Home or last opened, and
+  "Show progress on the taskbar" (on by default; Windows only).
+- **Library:** folders (path, number of tracks, last scan), Add, Remove with a confirmation, "Scan now" and the same scan
+  card as in the empty library. Below it "Library updates": right after files change (the default), at an interval (then the
+  interval of 15–1440 minutes appears below) or only by hand.
+- **Playback:** output device, the "Previous" threshold, the "Volume normalization" group (ReplayGain mode, preamp and
+  untagged files in dB; both dB rows disabled when it is off), queue memory, the "Lyrics" group: "Download missing lyrics
+  automatically" (on by default; the description says what goes to lrclib.net) and "Save downloaded lyrics as .lrc next to
+  the track" (off by default, disabled without the first). The daemon holds the values, so without a connection the rows are
+  disabled, and a rejected change reverts with a toast.
+- **Notifications:** a switch and "Show a sample".
+- **Shortcuts:** from the table that registers them; keys in `.keycap`. The same list is the cheat sheet under `?` and F1
+  (`GtkShortcutsWindow`, also from the mini player).
+- **About:** the version and an `AdwAboutDialog` with the licenses from docs/THIRD_PARTY.md.
 
-Gdy nad oknem stoi dialog, skróty okna (spacja, Ctrl+←→, Ctrl+F, Esc) są wyłączone:
-spacja przełącza zaznaczoną opcję, a Esc zamyka dialog.
+When a dialog stands over the window, the window's shortcuts (space, Ctrl+←→, Ctrl+F, Esc) are off: space toggles the
+selected option, and Esc closes the dialog.
 
-W polu tekstowym i w otwartym okienku znaki (`M`, `?`, `[`, spacja) i strzałki, także z Ctrl
-i Shift, należą do nich; reszta skrótów działa. Alt+← cofa o jeden krok z każdego miejsca:
-zamyka „Teraz odtwarzane”, potem wyniki wyszukiwania, potem stronę; w polu tekstowym nic nie robi.
-Ctrl+J otwiera playlistę, z której zaczęło się granie w tym oknie, albo album utworu (bez albumu:
-Utwory), zaznacza wiersz i przewija do niego. F2 dotyczy playlisty z fokusem (wiersz panelu,
-karta), a bez niej otwartej strony; Polubione mają nazwę stałą.
+In a text field and in an open popover, characters (`M`, `?`, `[`, space) and arrows, also with Ctrl and Shift, belong to
+them; the other shortcuts work. Alt+← goes back one step from anywhere: it closes Now playing, then the search results, then
+a page; in a text field it does nothing. Ctrl+J opens the playlist from which playback in this window started, or the
+track's album (without an album: Tracks), selects the row and scrolls to it. F2 applies to the focused playlist (a sidebar
+row, a card), and without one to the open page; Liked songs has a fixed name.
 
-## 8. Poświata z okładki
+## 8. Glow from the cover
 
-- Własny widżet tła (`ApollonGlow`, `glow.c`) pod treścią okna: dwie miękkie plamy
-  (`radial-gradient` w CSS) w kolorach `accent` i `glow_2` z okładki, w prawym górnym
-  rogu, krycie 20–24% (w „Teraz odtwarzane” 30–35%). Bez filtra blur — gradient jest
-  tani w każdej klatce.
-- Zmiana kolorów (inna okładka): przenikanie starej i nowej poświaty przez 600 ms
-  (`AdwTimedAnimation`); warstwa gasnąca zatrzymuje stare kolory. Utwór z tej samej
-  płyty (te same kolory) nie animuje nic.
-- Brak grającego utworu: brak poświaty. Gdy system ma wyłączone animacje
-  (`gtk-enable-animations`), zmiana bez przenikania.
-- Rozmyta okładka jest tylko tłem widoku „Teraz odtwarzane” (§7, M7): miniatura
-  zmniejszona do 48 px i rozmyta **raz na okładkę** w wątku tła (box blur, CPU),
-  jasność dopasowana do tła motywu, rysowana rozciągnięta z filtrem liniowym pod
-  `scrim_view`; zmiana okładki — przenikanie 600 ms. Żadnego rozmywania w czasie rysowania.
+- A custom background widget (`ApollonGlow`, `glow.c`) under the window content: two soft spots (`radial-gradient` in CSS)
+  in the colors `accent` and `glow_2` from the cover, in the top right corner, opacity 20–24% (30–35% in Now playing). No
+  blur filter: a gradient is cheap in every frame.
+- A color change (another cover): the old and new glow crossfade over 600 ms (`AdwTimedAnimation`); the fading layer keeps
+  the old colors. A track from the same record (the same colors) animates nothing.
+- No playing track: no glow. When the system has animations turned off (`gtk-enable-animations`), the change happens without
+  a crossfade.
+- The blurred cover is only the background of the Now playing view (§7, M7): the thumbnail reduced to 48 px and blurred
+  **once per cover** in a background thread (box blur, CPU), lightness fitted to the theme's background, drawn stretched with
+  a linear filter under `scrim_view`; a cover change is a 600 ms crossfade. No blurring while drawing.
 
-## 9. Ikony
+## 9. Icons
 
-Liniowe, grubość ok. 1,8 px, zaokrąglone końce, rozmiar 20 px (16–18 w gęstych miejscach,
-22–26 w sterowaniu). Najpierw użyj ikon symbolicznych motywu Adwaita (zmieniają kolor razem
-z tekstem): `media-playback-start/pause-symbolic`, `media-skip-backward/forward-symbolic`,
-`media-playlist-shuffle-symbolic`, `media-playlist-repeat-symbolic`,
-`media-playlist-repeat-song-symbolic`,
-`audio-volume-high-symbolic`, `system-search-symbolic`, `view-grid-symbolic`,
-`folder-music-symbolic`, `view-more-symbolic`, `go-previous-symbolic`. Ikony, których tam
-nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu (np. para
-`apollon-heart-outline/filled-symbolic`). Żadnych emoji.
+Line icons, about 1.8 px thick, rounded ends, size 20 px (16–18 in dense places, 22–26 in the controls). First use the
+symbolic icons of the Adwaita theme (they change color together with the text):
+`media-playback-start/pause-symbolic`, `media-skip-backward/forward-symbolic`, `media-playlist-shuffle-symbolic`,
+`media-playlist-repeat-symbolic`, `media-playlist-repeat-song-symbolic`,
+`audio-volume-high-symbolic`, `system-search-symbolic`, `view-grid-symbolic`, `folder-music-symbolic`,
+`view-more-symbolic`, `go-previous-symbolic`. Icons that aren't there come as our own symbolic SVGs in the GResource, in the
+same style (e.g. the pair `apollon-heart-outline/filled-symbolic`). No emoji.
 
-Wyjątek: ikony przycisków pod miniaturą na pasku zadań (M12.5) rysuje system na swoim tle,
-nie na naszym motywie. Te same symboliczne SVG są tam białe albo czarne, według trybu
-paska zadań Windows, i zmieniają się razem z nim.
+An exception: the icons of the buttons under the thumbnail on the taskbar (M12.5) are drawn by the system on its own
+background, not on our theme. The same symbolic SVGs are white or black there, depending on the mode of the Windows taskbar,
+and change along with it.
 
-## 10. Ruch
+## 10. Motion
 
-- Najechanie, zmiana koloru: 150 ms ease-out (pilnuje tego test `gtk-css`). Wyjątek:
-  podkreślenie linków pojawia się od razu, bo GTK nie przenika koloru podkreślenia
-  (przezroczyste rysuje jako czarne).
-- Otwarcie „Teraz odtwarzane”: strony przenikają się 250 ms, a okładka z paska rośnie
-  do dużej (`ApollonCoverFlight`: skala i krycie na węźle snapshot, bez układu); zwinięcie
-  odwrotnie. Przejście z widoku do albumu, wykonawcy albo wyszukiwania: bez lotu okładki.
-- Przejścia między widokami: domyślne `AdwNavigationView`.
-- Przełączanie widoków w panelu bocznym (Albumy, Wykonawcy, Utwory): bez
-  animacji, od razu (jak w Spotify). Przenikanie rysowało oba pełne widoki
-  i klatki przekraczały 22 ms (pomiar gui-frames-perf, M4 „Płynność”).
-- Tekst utworu: przewinięcie do bieżącej linii 300 ms ease-out, zmiana koloru linii
-  150 ms. Nowy tekst staje na miejscu od razu, bez przewijania od góry.
-- Przenikanie poświaty: 600 ms. Tak samo (przejście CSS 600 ms) zmienia się akcent przy
-  zmianie płyty na wypełnieniu suwaka postępu, poświacie dużego przycisku Odtwórz
-  i napisie „TERAZ ODTWARZANE”; najechanie zostaje 150 ms.
-- Słupki „gra teraz”: spokojna animacja ok. 1 s na cykl, zatrzymana na pauzie.
-- Halo grającego albumu w siatce: jeden obieg w 8 s, zatrzymane na pauzie.
-- Wszystko wyłączone, gdy `gtk-enable-animations` = false. Ustawia je apollon: wg „Efektów
-  animacji” Windowsa albo wg wyboru w ustawieniach (`[appearance] animations` =
-  `reduced` / `full`, brak = jak w systemie).
+- Hover, color change: 150 ms ease-out (the `gtk-css` test guards this). An exception: the underline of links appears at
+  once, because GTK doesn't fade the underline color (it draws a transparent one as black).
+- Opening Now playing: the pages crossfade for 250 ms, and the cover from the bar grows into the large one
+  (`ApollonCoverFlight`: scale and opacity on a snapshot node, without layout); collapsing is the reverse. Going from a view
+  to an album, artist or search: no cover flight.
+- Transitions between views: the `AdwNavigationView` defaults.
+- Switching views in the sidebar (Albums, Artists, Tracks): no animation, at once (like in Spotify). A crossfade drew both
+  full views and frames exceeded 22 ms (measured with gui-frames-perf, M4 "GUI smoothness").
+- Lyrics: scrolling to the current line 300 ms ease-out, a line color change 150 ms. New lyrics are in place at once, without
+  scrolling from the top.
+- Glow crossfade: 600 ms. When the record changes, the accent changes the same way (a 600 ms CSS transition) on the fill of
+  the progress slider, the glow of the large Play button and the "NOW PLAYING" text; hover stays at 150 ms.
+- "Playing now" bars: a calm animation of about 1 s per cycle, stopped when paused.
+- Halo of the playing album in the grid: one revolution in 8 s, stopped when paused.
+- Everything is off when `gtk-enable-animations` = false. apollon sets it: following Windows "Animation effects" or the
+  choice in settings (`[appearance] animations` = `reduced` / `full`, missing = same as system).
 
-## 11. Teksty
+## 11. Text
 
-Interfejs po polsku albo angielsku. Ustawienia → Wygląd → „Język”: Automatyczny (polski
-system → polski, każdy inny → angielski), Polski, English; nazwy języków się nie tłumaczą.
-Zmiana pyta „Uruchomić ponownie teraz?” („Później” / „Uruchom ponownie”), ale tylko, gdy
-wynikowy język jest inny niż działający; muzyka gra przez restart dalej. Tydzień zaczyna się
-w poniedziałek, a zegar jest 24-godzinny w obu językach. Angielskie formaty: `12,345`, `0.5 s`,
-„1 hr 12 min”, „Jan 12”, „December 21–27”, „+12%”; powitanie ma trzy pory (po polsku dwie).
-Tagi, nazwy plików, teksty piosenek i nazwy własnych motywów zostają bez zmian.
-Błędy demona GUI opisuje własnym tekstem według polecenia i kodu, nigdy polem `message`.
+The interface is in Polish or English. Settings → Appearance → "Language": Automatic (a Polish system → Polish, any other →
+English), Polski, English; the names of the languages aren't translated. A change asks "Restart now?" ("Later" / "Restart"),
+but only when the resulting language differs from the running one; the music keeps playing through the restart. The week starts
+on Monday and the clock is 24-hour in both languages. English formats: `12,345`, `0.5 s`, "1 hr 12 min", "Jan 12", "December
+21–27", "+12%"; the greeting has three times of day (two in Polish). Tags, file names, lyrics and names of custom themes stay
+unchanged. The GUI describes daemon errors in its own words based on the command and the code, never with the `message` field.
 
-Napisy źródłowe są po polsku, przez `_()`. Odmiana liczebników przez `ngettext`
-(1 utwór, 2–4 utwory, 5+ utworów; 1 album, 2–4 albumy, 5+ albumów). Czasy: `m:ss`,
-powyżej godziny `h:mm:ss`; łączny czas albumu „47 min” albo „1 godz. 12 min”.
-Stałe teksty z makiet (zachowaj dokładnie): „Twoja biblioteka jest pusta”,
-„Dodaj folder z muzyką”, „Możesz też przeciągnąć folder do tego okna.”, „Skanuję …”,
-„Przerwij”, „Nic nie gra — wybierz album, żeby zacząć”, „Teraz gra”, „Teraz odtwarzane”,
-„Zwiń”, „Kolejka”, „Tekst”, „Dalej”, „Twoje playlisty”.
+The source strings are in Polish, through `_()`. Plural forms through `ngettext` (in Polish 1 utwór, 2–4 utwory, 5+ utworów; 1
+album, 2–4 albumy, 5+ albumów). Times: `m:ss`, above an hour `h:mm:ss`; the total time of an album "47 min" or "1 hr 12 min".
+Fixed Polish texts from the mockups (keep them exactly): „Twoja biblioteka jest pusta”, „Dodaj folder z muzyką”, „Możesz też
+przeciągnąć folder do tego okna.”, „Skanuję …”, „Przerwij”, „Nic nie gra — wybierz album, żeby zacząć”, „Teraz gra”, „Teraz
+odtwarzane”, „Zwiń”, „Kolejka”, „Tekst”, „Dalej”, „Twoje playlisty”.

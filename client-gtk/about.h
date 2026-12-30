@@ -1,6 +1,6 @@
 /*
  * about — okno „O programie” (AdwAboutDialog): wersja, autor, kod źródłowy,
- * licencja MIT i licencje zależności z docs/THIRD_PARTY.md (legal.h).
+ * licencja MIT i licencje zależności z docs/THIRD_PARTY.pl.md (legal.h).
  */
 #ifndef APOLLON_GUI_ABOUT_H
 #define APOLLON_GUI_ABOUT_H

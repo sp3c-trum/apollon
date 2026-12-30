@@ -1,180 +1,176 @@
-# apollon — protokół IPC
+# apollon — IPC protocol
 
-Wersja protokołu: **1**. Implementacja kodeka: `common/protocol.h`, `common/protocol.c`.
-Testy: `tests/test_protocol.c` (przykłady z tego dokumentu są tam wklejone dosłownie —
-zmieniając dokument, zmień też test).
+**English** · [Polski](PROTOCOL.pl.md)
 
-Protokół łączy demona `apollond` z klientami (`apollon`, miniodtwarzacz, `apollonctl`).
-Jest taki sam na każdym systemie; różni się tylko transport, który należy do
-warstwy `platform/` (`platform/ipc.h`):
+Protocol version: **1**. Codec implementation: `common/protocol.h`, `common/protocol.c`.
+Tests: `tests/test_protocol.c` (the examples from this document are pasted there verbatim, so when you
+change the document, change the test too).
 
-- Windows: named pipe `\\.\pipe\apollon-<nazwa użytkownika>`, dostępny wyłącznie
-  dla użytkownika, który uruchomił demona; połączenia z sieci są odrzucane.
-- Linux: gniazdo Unix (jeszcze nie zaimplementowane).
+The protocol connects the daemon `apollond` with its clients (`apollon`, the mini player, `apollonctl`).
+It is the same on every system; only the transport differs, and that belongs to the `platform/` layer
+(`platform/ipc.h`):
 
-Pod jedną nazwą działa jeden demon. Drugi `apollond` wypisuje
-`apollond: już działa (…)` i kończy się kodem 3.
+- Windows: the named pipe `\\.\pipe\apollon-<user name>`, available only to the user who started the
+  daemon; connections from the network are rejected.
+- Linux: a Unix socket (not implemented yet).
 
-## 1. Ramkowanie
+One daemon runs under a given name. A second `apollond` prints `apollond: już działa (…)`
+("already running") and exits with code 3.
 
-- Jedna wiadomość to jeden obiekt JSON w jednej linii, w UTF-8, zakończony `\n`.
-  `\r` tuż przed `\n` jest tolerowane. Puste linie są pomijane.
-- W środku wiadomości nie ma znaku nowej linii (w napisach JSON jest on zapisywany jako `\n`
-  w postaci ucieczki).
-- **Limit linii: 1 MiB (1 048 576 bajtów) razem z `\n`.** Dłuższa linia jest w całości
-  odrzucana aż do najbliższego `\n`; nadawca dostaje odpowiedź z błędem `too_long`
-  i `"id":null`, a połączenie działa dalej.
-- **Klient dzieli duże `queue_add` na kilka wiadomości**, tak żeby żadna nie przekroczyła
-  limitu. Kolejność wiadomości na jednym połączeniu jest zachowana, więc kolejność
-  utworów też.
-- JSON jest ścisły: bez komentarzy, przecinków końcowych, `NaN` ani `Infinity`.
-  Niepoprawny UTF-8 to błąd `parse_error`.
-- Uszkodzona wiadomość nigdy nie zrywa połączenia i nigdy nie zatrzymuje demona — zawsze
-  kończy się odpowiedzią z błędem.
+## 1. Framing
 
-## 2. Trzy rodzaje wiadomości
+- One message is one JSON object on one line, in UTF-8, terminated by `\n`. A `\r` right before `\n` is
+  tolerated. Empty lines are skipped.
+- There is no newline character inside a message (in JSON strings it is written in its escaped form,
+  `\n`).
+- **Line limit: 1 MiB (1,048,576 bytes) including `\n`.** A longer line is discarded in full up to the
+  nearest `\n`; the sender gets a response with the error `too_long` and `"id":null`, and the connection
+  keeps working.
+- **The client splits a large `queue_add` into several messages** so that none exceeds the limit. The order
+  of messages on one connection is preserved, so the order of the tracks is too.
+- JSON is strict: no comments, trailing commas, `NaN` or `Infinity`. Invalid UTF-8 is a `parse_error`.
+- A damaged message never breaks the connection and never stops the daemon; it always ends with an error
+  response.
 
-| Rodzaj | Kierunek | Kształt | Rozpoznawany po polu |
+## 2. Three kinds of messages
+
+| Kind | Direction | Shape | Recognized by the field |
 | --- | --- | --- | --- |
-| polecenie | klient → demon | `{"id":N,"cmd":"...","args":{...}}` | `cmd` |
-| odpowiedź | demon → klient | `{"id":N,"ok":true,"result":{...}}` albo `{"id":N,"ok":false,"error":{...}}` | `ok` |
-| zdarzenie | demon → klient | `{"event":"...",...}` — bez `id` | `event` |
+| command | client → daemon | `{"id":N,"cmd":"...","args":{...}}` | `cmd` |
+| response | daemon → client | `{"id":N,"ok":true,"result":{...}}` or `{"id":N,"ok":false,"error":{...}}` | `ok` |
+| event | daemon → client | `{"event":"...",...}` — without `id` | `event` |
 
-- `id` to liczba całkowita od 0 do 2^53−1, wybierana przez klienta. Odpowiedź niesie to
-  samo `id`. Demon nie sprawdza, czy `id` się powtarzają.
-- `args` wolno pominąć, gdy polecenie nie ma argumentów. Jeśli jest, musi być obiektem.
-- `result` jest pomijane, gdy polecenie nic nie zwraca.
-- Gdy `id` polecenia nie dało się odczytać (uszkodzony JSON, za długa linia), odpowiedź ma
-  `"id":null`.
-- **Nieznane pola są ignorowane** — tak protokół rośnie bez zmiany wersji. Gdy klucz się
-  powtarza, liczy się jego pierwsze wystąpienie.
-- Na każde polecenie przypada dokładnie jedna odpowiedź. Odpowiedzi na jednym połączeniu
-  wracają w kolejności poleceń; zdarzenia mogą pojawić się między nimi.
+- `id` is an integer from 0 to 2^53−1, chosen by the client. The response carries the same `id`. The daemon
+  doesn't check whether `id`s repeat.
+- `args` may be omitted when a command has no arguments. If present, it must be an object.
+- `result` is omitted when a command returns nothing.
+- When a command's `id` couldn't be read (damaged JSON, line too long), the response has `"id":null`.
+- **Unknown fields are ignored**: that is how the protocol grows without a version change. When a key is
+  repeated, its first occurrence counts.
+- Every command gets exactly one response. Responses on one connection come back in the order of the
+  commands; events may appear between them.
 
-Wszystkie liczby w protokole są całkowite. Czas jest w milisekundach, głośność w skali 0–100.
+All numbers in the protocol are integers. Time is in milliseconds, volume on a scale of 0–100.
 
-## 3. Utwory: URI
+## 3. Tracks: URIs
 
-Utwór jest wskazywany przez URI z prefiksem źródła (model z `docs/SPEC.md`,
-„Model danych i źródła muzyki”):
+A track is identified by a URI with a source prefix (the model from `docs/SPEC.md`, "Data model and music
+sources"):
 
 ```
 local:C:/Muzyka/Łąka/żółw.flac
-subsonic:serwer/id            (w przyszłości)
+subsonic:serwer/id            (in the future)
 ```
 
-- Postać: `schemat:reszta`. Schemat pasuje do `[a-z][a-z0-9+.-]*`, reszta jest niepusta.
-- Nie ma kodowania procentowego: reszta to surowy UTF-8.
-- W źródle `local` reszta to bezwzględna ścieżka pliku z separatorem `/`. Ścieżki
-  względne rozwija klient, zanim zbuduje URI — demon ma inny katalog roboczy.
-- Kodek sprawdza tylko kształt. Czy schemat jest obsługiwany i czy plik istnieje,
-  rozstrzyga demon (błędy `bad_args`, `not_found`). Uwaga: `c:/plik.flac` wygląda dla
-  kodeka jak URI o schemacie `c`; odrzuci je dopiero demon.
+- Form: `scheme:rest`. The scheme matches `[a-z][a-z0-9+.-]*`, the rest is not empty.
+- There is no percent-encoding: the rest is raw UTF-8.
+- In the `local` source the rest is an absolute file path with the `/` separator. Relative paths are
+  expanded by the client before it builds the URI, because the daemon has a different working directory.
+- The codec checks only the shape. Whether the scheme is supported and the file exists is decided by the
+  daemon (errors `bad_args`, `not_found`). Note: to the codec `c:/plik.flac` looks like a URI with the
+  scheme `c`; only the daemon will reject it.
 
-`protocol_uri_from_path()` zamienia ścieżkę na URI `local:`, `protocol_uri_to_path()`
-wyciąga ścieżkę z powrotem.
+`protocol_uri_from_path()` turns a path into a `local:` URI, `protocol_uri_to_path()` extracts the path
+again.
 
-**Postać kanoniczna.** Demon sprowadza każdy URI `local:` z `queue_add`, `queue_replace`,
-`queue_insert`, `queue_play_next` i `playlist_add` do tej samej postaci, w jakiej skaner zapisuje utwory biblioteki
-(`uri_normalize()` z `common/uri.h`, tak samo jak ścieżki folderów w `DATABASE.md`):
+**Canonical form.** The daemon brings every `local:` URI from `queue_add`, `queue_replace`, `queue_insert`,
+`queue_play_next` and `playlist_add` to the same form in which the scanner stores library tracks
+(`uri_normalize()` from `common/uri.h`, the same as folder paths in `DATABASE.md`):
 
-- ścieżka bezwzględna (względna → `bad_args`), separator `/`, bez `.`, `..`
-  i podwójnych `/`, bez końcowego `/` poza korzeniem, wielka litera dysku;
-- na systemie bez rozróżniania wielkości liter (Windows): jeśli w bibliotece jest utwór,
-  którego URI różni się tylko wielkością liter, demon bierze jego pisownię. Bez takiego
-  utworu zostaje pisownia podana przez klienta.
+- an absolute path (relative → `bad_args`), the `/` separator, no `.`, `..` or double `/`, no trailing `/`
+  except for the root, an upper-case drive letter;
+- on a system that doesn't distinguish letter case (Windows): if the library has a track whose URI differs
+  only in letter case, the daemon uses that spelling. Without such a track the spelling given by the client
+  stays.
 
-`local:c:\Muzyka\.\a.flac` i `local:C:/muzyka/a.flac` trafiają więc do kolejki, historii
-i playlisty jako `local:C:/Muzyka/a.flac`, gdy tak zapisał go skaner. Inne schematy idą
-bez zmian. Odpowiedzi i zdarzenia (`queue_list`, `track_changed`) niosą postać
-kanoniczną, nie tę z polecenia.
+So `local:c:\Muzyka\.\a.flac` and `local:C:/muzyka/a.flac` go into the queue, history and playlist as
+`local:C:/Muzyka/a.flac` if that is how the scanner stored it. Other schemes pass unchanged. Responses and
+events (`queue_list`, `track_changed`) carry the canonical form, not the one from the command.
 
-Obiekt `track` opisuje utwór w odpowiedziach i zdarzeniach:
+The `track` object describes a track in responses and events:
 
-| Pole | Typ | Znaczenie |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `uri` | napis | URI utworu |
-| `duration_ms` | liczba | czas trwania; −1 = nieznany |
-| `sample_rate` | liczba | Hz |
-| `channels` | liczba | liczba kanałów |
-| `bits_per_sample` | liczba | 0 dla kodeków stratnych |
-| `codec` | napis | `"flac"`, `"mp3"` |
-| `replaygain_db` | liczba albo `null` | zastosowane wzmocnienie w dB, już po ograniczeniu poziomem szczytowym; `null` = wyrównywanie wyłączone albo utwór jeszcze nieotwarty |
-| `replaygain_mode` | napis albo `null` | z którego tagu: `"track"` albo `"album"`; `null` przy liczbie w `replaygain_db` = plik bez tagów |
+| `uri` | string | track URI |
+| `duration_ms` | number | duration; −1 = unknown |
+| `sample_rate` | number | Hz |
+| `channels` | number | number of channels |
+| `bits_per_sample` | number | 0 for lossy codecs |
+| `codec` | string | `"flac"`, `"mp3"` |
+| `replaygain_db` | number or `null` | the applied gain in dB, already limited by the peak level; `null` = leveling is off or the track isn't open yet |
+| `replaygain_mode` | string or `null` | which tag it comes from: `"track"` or `"album"`; `null` with a number in `replaygain_db` = a file without tags |
 
-Klient przyjmuje brak dwóch ostatnich pól (starszy demon) jak `null`.
+A client treats the absence of the last two fields (an older daemon) as `null`.
 
-Tytuł, wykonawcę i album klient bierze z biblioteki po `uri` (`DATABASE.md`), a dla
-utworów kolejki — z `queue_list`.
+The client takes the title, artist and album from the library by `uri` (`DATABASE.md`), and for queue
+tracks from `queue_list`.
 
-## 4. Powitanie, role i zdarzenia
+## 4. Greeting, roles and events
 
-Pierwszą wiadomością klienta jest `hello`. Każde inne polecenie przed nim kończy się
-błędem `hello_required`, a drugie `hello` na tym samym połączeniu — błędem `bad_state`.
+A client's first message is `hello`. Any other command before it ends with the error `hello_required`, and
+a second `hello` on the same connection with the error `bad_state`.
 
 ```
 {"id":1,"cmd":"hello","args":{"protocol":1,"role":"persistent","client":"apollon"}}
 {"id":1,"ok":true,"result":{"protocol":1,"server":"0.1.0","events":true}}
 ```
 
-| Argument | Typ | Znaczenie |
+| Argument | Type | Meaning |
 | --- | --- | --- |
-| `protocol` | liczba | wersja protokołu, którą mówi klient |
-| `role` | napis | `"persistent"` albo `"transient"` |
-| `events` | bool, opcjonalny | czy klient chce dostawać zdarzenia |
-| `client` | napis, opcjonalny | nazwa klienta, tylko do logów |
+| `protocol` | number | the protocol version the client speaks |
+| `role` | string | `"persistent"` or `"transient"` |
+| `events` | bool, optional | whether the client wants to receive events |
+| `client` | string, optional | client name, only for the logs |
 
-**Rola decyduje wyłącznie o cyklu życia demona.** Klient `persistent` (GUI,
-miniodtwarzacz) podtrzymuje demona, klient `transient` (`apollonctl`) nie. Demon kończy
-pracę, gdy:
+**The role decides only about the daemon's lifecycle.** A `persistent` client (the GUI, the mini player)
+keeps the daemon alive, a `transient` client (`apollonctl`) doesn't. The daemon exits when:
 
-1. dostał polecenie `quit` — zawsze, niezależnie od podłączonych klientów;
-2. rozłączył się ostatni klient `persistent`;
-3. nigdy nie było klienta `persistent`, a odtwarzanie się zatrzymało (koniec kolejki
-   albo `stop`; pauza nie jest zatrzymaniem, chyba że zrobił ją wyłącznik czasowy);
-4. przez 10 minut nie było żadnego połączenia ani odtwarzania
-   (`apollond --idle-timeout <sekundy>` zmienia ten czas).
+1. it received the `quit` command: always, regardless of connected clients;
+2. the last `persistent` client disconnected;
+3. there has never been a `persistent` client and playback stopped (end of the queue or `stop`; a pause is
+   not a stop, unless the sleep timer caused it);
+4. for 10 minutes there was no connection or playback (`apollond --idle-timeout <seconds>` changes this
+   time).
 
-**Karencja startu.** Do pierwszego klienta `persistent`, najdłużej 15 s od startu
-(`apollond --start-grace <sekundy>`, 0 = bez karencji), reguła 4 nie kończy demona.
-GUI uruchamia demona na samym początku, a łączy się dopiero po starcie GTK, więc
-nawet z krótkim `--idle-timeout` demon na nie czeka. Reguła 3 karencji nie potrzebuje:
-działa dopiero po zatrzymaniu odtwarzania, które zawsze zaczyna jakiś klient.
+**Startup grace period.** Until the first `persistent` client, for at most 15 s from the start
+(`apollond --start-grace <seconds>`, 0 = no grace period), rule 4 doesn't end the daemon. The GUI starts the
+daemon at the very beginning and connects only once GTK has started, so the daemon waits for it even with a
+short `--idle-timeout`. Rule 3 needs no grace period: it applies only after playback stops, and playback is
+always started by some client.
 
-**Gotowość po starcie (Windows).** Po utworzeniu potoku demon ustawia nazwane zdarzenie
-`Local\apollon-ready-<nazwa>`. Klient, który uruchamia demona, otwiera je przed startem
-procesu i czeka na nie razem z uchwytem procesu: łączy się od razu po sygnale, a demon
-zakończony przed nasłuchem (kod wyjścia ≠ 3) to natychmiastowy błąd.
+**Readiness after startup (Windows).** Once it has created the pipe, the daemon sets the named event
+`Local\apollon-ready-<name>`. A client that starts the daemon opens the event before starting the process
+and waits for it together with the process handle: it connects right after the signal, and a daemon that
+ended before listening (exit code ≠ 3) is an immediate error.
 
-**Skan biblioteki** (`library_scan`) traktowany jest jak odtwarzanie: póki trwa, zegar
-reguły 4 stoi. Odtwarzanie zatrzymane w trakcie skanu (reguła 3) nie kończy demona od
-razu: demon kończy pracę, gdy skan się skończy, chyba że odtwarzanie ruszy znowu
-wcześniej. Dzięki temu `apollonctl scan` przerwany przez Ctrl+C zostawia skan, który
-dobiega do końca. Tak samo liczy się skan w tle (rozdział o ustawieniach, „Skany w tle”),
-ale samo obserwowanie folderów i czekanie na termin nie trzyma demona przy życiu.
+**A library scan** (`library_scan`) is treated like playback: while it runs, the clock of rule 4 stands
+still. Playback that stopped during a scan (rule 3) doesn't end the daemon at once: the daemon exits when
+the scan ends, unless playback starts again before that. Thanks to this, `apollonctl scan` interrupted with
+Ctrl+C leaves a scan that runs to the end. A background scan counts the same way (see the section on
+settings, "Background scans"), but merely watching folders and waiting for a scheduled time doesn't keep the
+daemon alive.
 
-Klient liczy się do reguł 2 i 3 dopiero od udanego `hello`. Rozłączenie bez pożegnania
-(zabity proces, zerwane połączenie) działa tak samo jak zwykłe. Przed zakończeniem demon
-dosyła odpowiedzi, które już powstały, i zamyka połączenia.
+A client counts towards rules 2 and 3 only after a successful `hello`. Disconnecting without a goodbye (a
+killed process, a broken connection) works the same as an ordinary disconnect. Before exiting, the daemon
+sends the responses that already exist and closes the connections.
 
-**Subskrypcja zdarzeń to osobne pole `events`.** Gdy jest pominięte, przyjmuje wartość
-`true` dla roli `persistent` i `false` dla `transient`. `apollonctl watch` łączy się więc
-tak:
+**Event subscription is a separate field, `events`.** When omitted, it defaults to `true` for the
+`persistent` role and `false` for `transient`. So `apollonctl watch` connects like this:
 
 ```
 {"id":1,"cmd":"hello","args":{"protocol":1,"role":"transient","events":true}}
 ```
 
-Odpowiedź podaje wersję protokołu demona, wersję programu (`server`) i faktycznie
-przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiada błędem
+The response gives the daemon's protocol version, the program version (`server`) and the `events` setting
+actually adopted. When the daemon doesn't support the client's version, it responds with the error
 `unsupported_version`.
 
-## 5. Polecenia
+## 5. Commands
 
 | `cmd` | `args` | `result` |
 | --- | --- | --- |
-| `hello` | patrz wyżej | `protocol`, `server`, `events` |
-| `play` | opcjonalnie `index` (pozycja w kolejce, od 0) | — |
+| `hello` | see above | `protocol`, `server`, `events` |
+| `play` | optionally `index` (queue position, from 0) | — |
 | `pause` | — | — |
 | `resume` | — | — |
 | `stop` | — | — |
@@ -184,160 +180,158 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `set_volume` | `volume` (0–100) | — |
 | `set_shuffle` | `enabled` (bool) | — |
 | `set_repeat` | `mode` (`"off"`, `"all"`, `"one"`) | — |
-| `sleep_set` | `mode` (`"minutes"`, `"end_of_track"`, `"end_of_album"`, `"end_of_queue"`), przy `minutes` także `minutes` (5–180) | — |
+| `sleep_set` | `mode` (`"minutes"`, `"end_of_track"`, `"end_of_album"`, `"end_of_queue"`), with `minutes` also `minutes` (5–180) | — |
 | `sleep_cancel` | — | — |
-| `queue_add` | `uris` (niepusta tablica URI) | `added` |
+| `queue_add` | `uris` (non-empty array of URIs) | `added` |
 | `queue_clear` | — | — |
-| `queue_replace` | `uris` (niepusta tablica URI), `play_index` (od 0), opcjonalnie `shuffle` (bool) i `random_start` (bool) | `added` |
-| `queue_list` | opcjonalnie `offset` (≥ 0, domyślnie 0) i `limit` (1–500, domyślnie 100) | strona kolejki, patrz niżej |
-| `queue_insert` | `uris` (niepusta tablica URI), `position` (≥ 0), opcjonalnie `next` albo `mix` (bool) i `queue_version` | `added` |
-| `queue_play_next` | `uris` (niepusta tablica URI) | `added` |
-| `queue_remove` | `indices` (niepusta tablica pozycji kolejki, od 0) albo zakres `from` (≥ 0) i `count` (≥ 1); opcjonalnie `queue_version` | — |
-| `queue_move` | `from` (≥ 0), `count` (≥ 1), `to` (≥ 0), opcjonalnie `queue_version` | — |
-| `status` | — | stan, patrz niżej |
-| `settings_get` | — | `settings` (obiekt) |
-| `settings_set` | `key` (napis), `value` (typ zależy od klucza) | — |
-| `audio_devices` | — | `devices` (tablica) |
+| `queue_replace` | `uris` (non-empty array of URIs), `play_index` (from 0), optionally `shuffle` (bool) and `random_start` (bool) | `added` |
+| `queue_list` | optionally `offset` (≥ 0, default 0) and `limit` (1–500, default 100) | a page of the queue, see below |
+| `queue_insert` | `uris` (non-empty array of URIs), `position` (≥ 0), optionally `next` or `mix` (bool) and `queue_version` | `added` |
+| `queue_play_next` | `uris` (non-empty array of URIs) | `added` |
+| `queue_remove` | `indices` (non-empty array of queue positions, from 0) or the range `from` (≥ 0) and `count` (≥ 1); optionally `queue_version` | — |
+| `queue_move` | `from` (≥ 0), `count` (≥ 1), `to` (≥ 0), optionally `queue_version` | — |
+| `status` | — | state, see below |
+| `settings_get` | — | `settings` (object) |
+| `settings_set` | `key` (string), `value` (type depends on the key) | — |
+| `audio_devices` | — | `devices` (array) |
 | `quit` | — | — |
 | `client_handover` | — | — |
-| `lyrics_get` | `uri` (utwór), opcjonalnie `online` (bool) | tekst utworu, patrz „Teksty utworów” |
-| `lyrics_save` | `uri` (utwór) | zapisuje tekst z LRCLIB jako `.lrc` obok utworu, patrz „Teksty utworów” |
-| `library_add_folder` | `path` (katalog, ścieżka bezwzględna) | `folder` |
+| `lyrics_get` | `uri` (track), optionally `online` (bool) | the track's lyrics, see "Lyrics" |
+| `lyrics_save` | `uri` (track) | saves the lyrics from LRCLIB as `.lrc` next to the track, see "Lyrics" |
+| `library_add_folder` | `path` (directory, absolute path) | `folder` |
 | `library_remove_folder` | `path` | — |
 | `library_folders` | — | `folders` |
 | `library_scan` | — | `scan_id` |
 | `library_scan_cancel` | — | — |
-| `playlist_create` | `name`, opcjonalnie `description` (napis albo `null`) | `playlist_id` |
-| `playlist_rename` | `id` (playlista), `name` | — |
-| `playlist_set_description` | `id`, `description` (napis albo `null`; pole wymagane) | — |
-| `playlist_set_cover` | `id`, `path` (niepusty napis albo `null`; pole wymagane) | — |
+| `playlist_create` | `name`, optionally `description` (string or `null`) | `playlist_id` |
+| `playlist_rename` | `id` (playlist), `name` | — |
+| `playlist_set_description` | `id`, `description` (string or `null`; the field is required) | — |
+| `playlist_set_cover` | `id`, `path` (non-empty string or `null`; the field is required) | — |
 | `playlist_delete` | `id` | — |
-| `playlist_add` | `id`, `uris` (niepusta tablica URI), opcjonalnie `position` (≥ 0) | `added` |
-| `playlist_remove` | `id`, `item_ids` (niepusta tablica id pozycji) | — |
-| `playlist_move` | `id`, `item_ids` (niepusta tablica id pozycji), `position` (≥ 0) | — |
-| `like_add` | `uris` (niepusta tablica URI) | `added` |
-| `like_remove` | `uris` (niepusta tablica URI) | — |
+| `playlist_add` | `id`, `uris` (non-empty array of URIs), optionally `position` (≥ 0) | `added` |
+| `playlist_remove` | `id`, `item_ids` (non-empty array of item ids) | — |
+| `playlist_move` | `id`, `item_ids` (non-empty array of item ids), `position` (≥ 0) | — |
+| `like_add` | `uris` (non-empty array of URIs) | `added` |
+| `like_remove` | `uris` (non-empty array of URIs) | — |
 
-Polecenia odtwarzania wykonują się po kolei, w kolejności, w jakiej dotarły do demona — także gdy
-przychodzą od kilku klientów naraz. Polecenie, które niczego nie zmienia (np. `pause`
-na pauzie), kończy się zwykłym `ok` i nie wysyła zdarzeń.
+Playback commands run one after another, in the order in which they reached the daemon, also when they come
+from several clients at once. A command that changes nothing (e.g. `pause` while paused) ends with a plain
+`ok` and sends no events.
 
-| `cmd` | Zachowanie | Błędy |
+| `cmd` | Behavior | Errors |
 | --- | --- | --- |
-| `play` | Bez `index`: z pauzy wznawia; zatrzymany gra bieżący utwór kolejki od początku, a gdy żadnego nie ma — pierwszy; gdy już gra, nic. Z `index`: gra wskazaną pozycję od początku, w każdym stanie. | pusta kolejka → `bad_state`; `index` poza kolejką → `not_found` |
-| `pause` | Wstrzymuje. | nic nie jest odtwarzane → `bad_state` |
-| `resume` | Wznawia z pauzy. | nic nie jest odtwarzane → `bad_state` |
-| `stop` | Zatrzymuje. Bieżąca pozycja kolejki zostaje, więc następne `play` gra ten sam utwór od początku. | — |
-| `next` | Następny utwór. Stan zostaje: grający gra dalej, wstrzymany czeka na początku nowego utworu, zatrzymany tylko zmienia bieżącą pozycję. Na ostatnim utworze: koniec kolejki, a przy powtarzaniu wszystkiego — pierwszy (patrz „Powtarzaj”). | pusta kolejka → `bad_state` |
-| `prev` | Próg to ustawienie `prev_restart_ms` (domyślnie 3000). Gdy pozycja w bieżącym utworze przekracza próg: ten sam utwór od początku (bez `track_changed`, od razu `position`). Przed progiem, przy progu 0 albo gdy nic nie jest odtwarzane: poprzedni utwór; na pierwszym — ten sam od początku, a przy powtarzaniu wszystkiego — ostatni. Stan zostaje jak przy `next`. | pusta kolejka → `bad_state` |
-| `seek` | Ustawia pozycję w bieżącym utworze; pozycja ponad jego długość oznacza koniec utworu. Od razu wysyła `position`. | nic nie jest odtwarzane albo utworu nie da się przewijać → `bad_state` |
-| `set_volume` | Ustawia głośność; obowiązuje także dla następnych utworów. Po starcie demona: 100. `volume` jest percepcyjne: wzmocnienie próbek = (volume/100)³ (50 ≈ −18 dB, 0 = cisza), więc klient wysyła wartość suwaka bez przeliczania. | wartość spoza 0–100 albo ułamkowa → `bad_args` (nic nie jest przycinane) |
-| `set_shuffle` | Włącza albo wyłącza tryb losowy; zasady w „Losowo”. Bieżący utwór gra dalej bez przerwy. Ta sama wartość: zwykłe `ok` bez zdarzeń. | brak `enabled` albo nie bool → `bad_args` |
-| `set_repeat` | Ustawia powtarzanie; zasady w „Powtarzaj”. Ta sama wartość: zwykłe `ok` bez zdarzeń. | nieznany `mode` → `bad_args` |
-| `sleep_set` | Ustawia wyłącznik czasowy; zasady w „Wyłącznik czasowy”. Zastępuje poprzedni (minuty liczą się od nowa). | nieznany `mode`, `minutes` spoza 5–180 albo podane przy innym trybie → `bad_args`; nic nie gra (także pauza) → `bad_state` |
-| `sleep_cancel` | Anuluje wyłącznik; trwające wyciszanie od razu się cofa. Bez wyłącznika: zwykłe `ok` bez zdarzenia. | — |
-| `queue_add` | Dopisuje utwory na koniec kolejki, nie zaczyna odtwarzania; `added` mówi, ile ich doszło. | schemat inny niż `local:` albo ścieżka względna → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie nie jest dodawany żaden utwór. |
-| `queue_clear` | Zatrzymuje odtwarzanie i opróżnia kolejkę. | — |
-| `queue_replace` | Zastępuje całą kolejkę podanymi utworami i od razu gra pozycję `play_index` — jedno polecenie zamiast `queue_clear`, `queue_add` i `play`. Bieżące odtworzenie kończy się jak przy `queue_clear`. Dwa `queue_replace` jedno po drugim nie przeplatają utworów: drugie zastępuje wynik pierwszego w całości. `added` to długość nowej kolejki. Zdarzenia jak przy `play` z `index`; `track_changed` przychodzi zawsze, także gdy `play_index` równa się poprzedniej pozycji. W trybie losowym wybrany utwór staje na początku, a reszta losowo za nim. `"shuffle":true` włącza tryb losowy razem z nową kolejką (przycisk „Losowo” albumu); bez tego pola i z `false` tryb się nie zmienia. `"random_start":true` to „Odtwórz” na albumie albo playliście, bez wskazanego utworu: w trybie losowym demon sam losuje pierwszy utwór (`play_index` jest wtedy pomijany, ale musi być poprawny), a bez trybu losowego gra `play_index` jak zwykle. | `play_index` poza listą → `bad_args`; schemat inny niż `local:` → `bad_args`; plik nie istnieje → `not_found`. Przy błędzie kolejka i odtwarzanie zostają nietknięte. |
-| `queue_insert` | Wstawia utwory przed pozycję `position` (0 = na początek, długość kolejki = na koniec), nie zaczyna odtwarzania. Bieżący utwór zostaje bieżącym — gdy wstawiono przed nim, rośnie tylko jego `queue_index` (`track_changed` z tym samym utworem). `added` jak w `queue_add`. | `position` za końcem → `bad_args`; adresy i pliki jak w `queue_add`. Przy błędzie nic się nie zmienia. |
-| `queue_play_next` | „Odtwórz następne”: wstawia utwory tuż za bieżącym i za utworami dodanymi wcześniej tym poleceniem, które jeszcze nie grały — kilka kliknięć zagra w kolejności kliknięć. Takie utwory są oznaczone, dopóki bieżący utwór ich nie minie (przejście na nie albo za nie, także `play` z `index` i `next`); `queue_replace` i `queue_clear` kasują oznaczenia razem z kolejką. Bez bieżącego utworu — na początek kolejki. | adresy i pliki jak w `queue_add` |
-| `queue_remove` | Usuwa wskazane pozycje (dowolna kolejność). Pozostałe zachowują kolejność. Usunięcie bieżącego to przejście do pierwszego zachowanego utworu za nim: grający gra dalej (od początku tamtego), wstrzymany czeka w pauzie, zatrzymany tylko zmienia bieżącą pozycję; za nim nic — koniec kolejki. `track_changed` przychodzi także wtedy, gdy nowy bieżący ma ten sam `queue_index`. | pozycja poza kolejką, powtórzona pozycja → `bad_args`; kolejka nietknięta |
-| `queue_move` | Przenosi `count` kolejnych pozycji od `from` tak, że pierwsza z nich stoi potem na `to` (0 … długość − `count`). Bieżący utwór gra dalej bez przerwy — zmienia się tylko jego `queue_index` (`track_changed`). `to` równe `from`: zwykłe `ok` bez zdarzeń. | blok albo cel poza kolejką → `bad_args`; kolejka nietknięta |
-| `queue_list` | Zwraca najwyżej `limit` elementów kolejki od pozycji `offset`. Strona może być krótsza niż `limit` także w środku kolejki: demon kończy ją, zanim odpowiedź zbliży się do limitu linii (np. przy bardzo długich tytułach), ale zawsze daje co najmniej jeden element, gdy `offset` jest w kolejce. Następną stronę klient zaczyna od `offset` + liczba otrzymanych `items`. `offset` poza kolejką daje pustą tablicę. | `limit` spoza 1–500, `offset` < 0 → `bad_args` |
-| `status` | Zwraca bieżący stan. | — |
-| `quit` | Kończy pracę demona, niezależnie od podłączonych klientów. Odpowiedź przychodzi przed zamknięciem połączenia. | — |
-| `client_handover` | Zapowiedź, że ten klient `persistent` zaraz się rozłączy, a w jego miejsce przyjdzie następny (apollon uruchamia się ponownie po zmianie języka). Przez 15 s od polecenia rozłączenie ostatniego klienta `persistent` nie kończy demona i muzyka gra dalej. Następny klient `persistent` odwołuje czekanie; gdy nikt nie przyjdzie, demon kończy się jak zwykle. | klient `transient` → `bad_state` |
-| `library_add_folder` | Dodaje folder z muzyką do biblioteki (bez skanowania). Ścieżka jest normalizowana: ukośniki `/`, bez `.` i `..`, bez końcowego `/`, wielka litera dysku; wynik podaje ją w tej postaci. | ścieżka względna → `bad_args`; katalogu nie ma → `not_found`; folder równy już dodanemu, leżący w nim albo go zawierający (na Windowsie bez rozróżniania wielkości liter) → `conflict` z dodanym folderem w `message` |
-| `library_remove_folder` | Usuwa folder z biblioteki razem z jego utworami. Trwający skan jest przerywany (dostaje `library_scan_finished` z `cancelled`). | folderu nie ma w bibliotece → `not_found` |
-| `library_folders` | Lista folderów biblioteki, po ścieżce. | — |
-| `library_scan` | Zleca skan wszystkich folderów i odpowiada od razu numerem skanu; postęp i koniec przychodzą jako zdarzenia. Skan jest przyrostowy: plik o tej samej ścieżce, czasie modyfikacji i rozmiarze nie jest otwierany; nowe i zmienione są czytane, zniknięte usuwane z biblioteki — ale tylko z folderu przejrzanego w całości (odłączony dysk, katalog bez dostępu ani przerwany skan niczego nie usuwają). Trwający skan jest przerywany i nowy zaczyna od początku; skan zlecony, a jeszcze niezaczęty, nie jest dublowany (ten sam `scan_id`). | — |
-| `library_scan_cancel` | Przerywa trwający (i zlecony) skan; odpowiedź przychodzi, gdy `library_scan_finished` z `cancelled: true` jest już wysłane. Przerwany skan nie robi niczego z fazy końcowej: nie usuwa znikniętych plików, nie sprząta miniatur i nie zmienia `scanned_at`; to, co zdążył zapisać, zostaje. Foldery zostają w bibliotece, a następny `library_scan` jest przyrostowy. Bez trwającego skanu: zwykłe `ok`, bez zdarzeń. | — |
+| `play` | Without `index`: resumes from a pause; when stopped, plays the current track of the queue from the beginning, or the first one if there is none; when already playing, nothing. With `index`: plays the given position from the beginning, in any state. | empty queue → `bad_state`; `index` outside the queue → `not_found` |
+| `pause` | Pauses. | nothing is being played → `bad_state` |
+| `resume` | Resumes from a pause. | nothing is being played → `bad_state` |
+| `stop` | Stops. The current queue position stays, so the next `play` plays the same track from the beginning. | — |
+| `next` | Next track. The state stays: a playing daemon keeps playing, a paused one waits at the beginning of the new track, a stopped one only changes the current position. On the last track: end of the queue, or with repeat all the first one (see "Repeat"). | empty queue → `bad_state` |
+| `prev` | The threshold is the setting `prev_restart_ms` (default 3000). When the position in the current track exceeds the threshold: the same track from the beginning (without `track_changed`, with an immediate `position`). Before the threshold, with a threshold of 0 or when nothing is being played: the previous track; on the first one the same track from the beginning, or with repeat all the last one. The state stays as with `next`. | empty queue → `bad_state` |
+| `seek` | Sets the position in the current track; a position beyond its length means the end of the track. Sends `position` at once. | nothing is being played or the track isn't seekable → `bad_state` |
+| `set_volume` | Sets the volume; it also applies to the following tracks. After the daemon starts: 100. `volume` is perceptual: sample gain = (volume/100)³ (50 ≈ −18 dB, 0 = silence), so the client sends the slider value without converting it. | a value outside 0–100 or a fractional one → `bad_args` (nothing is clamped) |
+| `set_shuffle` | Turns shuffle mode on or off; the rules are in "Shuffle". The current track keeps playing without a break. The same value: a plain `ok` without events. | `enabled` missing or not a bool → `bad_args` |
+| `set_repeat` | Sets repeating; the rules are in "Repeat". The same value: a plain `ok` without events. | unknown `mode` → `bad_args` |
+| `sleep_set` | Sets the sleep timer; the rules are in "Sleep timer". Replaces the previous one (the minutes start over). | unknown `mode`, `minutes` outside 5–180 or given with another mode → `bad_args`; nothing is playing (also when paused) → `bad_state` |
+| `sleep_cancel` | Cancels the timer; a fade-out in progress is reversed at once. Without a timer: a plain `ok` without an event. | — |
+| `queue_add` | Appends tracks to the end of the queue, doesn't start playback; `added` says how many were added. | a scheme other than `local:` or a relative path → `bad_args`; the file doesn't exist → `not_found`. On an error no track is added. |
+| `queue_clear` | Stops playback and empties the queue. | — |
+| `queue_replace` | Replaces the whole queue with the given tracks and at once plays position `play_index`: one command instead of `queue_clear`, `queue_add` and `play`. The current playback ends as with `queue_clear`. Two `queue_replace` commands in a row don't interleave tracks: the second replaces the result of the first entirely. `added` is the length of the new queue. Events as with `play` with `index`; `track_changed` always comes, also when `play_index` equals the previous position. In shuffle mode the chosen track goes to the front and the rest follow it in random order. `"shuffle":true` turns shuffle mode on together with the new queue (an album's "Shuffle" button); without this field, and with `false`, the mode doesn't change. `"random_start":true` is "Play" on an album or playlist, without a specific track: in shuffle mode the daemon draws the first track itself (`play_index` is then ignored but must be valid), and without shuffle mode it plays `play_index` as usual. | `play_index` outside the list → `bad_args`; a scheme other than `local:` → `bad_args`; the file doesn't exist → `not_found`. On an error the queue and playback stay untouched. |
+| `queue_insert` | Inserts tracks before position `position` (0 = at the beginning, queue length = at the end), doesn't start playback. The current track stays current; if tracks were inserted before it, only its `queue_index` grows (`track_changed` with the same track). `added` as in `queue_add`. | `position` past the end → `bad_args`; addresses and files as in `queue_add`. On an error nothing changes. |
+| `queue_play_next` | "Play next": inserts tracks right after the current one and after tracks added earlier with this command that haven't played yet, so several clicks play in the order of the clicks. Such tracks are marked until the current track passes them (moving to them or past them, also `play` with `index` and `next`); `queue_replace` and `queue_clear` remove the marks together with the queue. Without a current track: at the beginning of the queue. | addresses and files as in `queue_add` |
+| `queue_remove` | Removes the given positions (in any order). The remaining ones keep their order. Removing the current one means moving to the first remaining track after it: a playing daemon keeps playing (from the beginning of that track), a paused one waits paused, a stopped one only changes the current position; nothing after it means the end of the queue. `track_changed` also comes when the new current track has the same `queue_index`. | a position outside the queue, a repeated position → `bad_args`; the queue is untouched |
+| `queue_move` | Moves `count` consecutive positions starting at `from` so that the first of them ends up at `to` (0 … length − `count`). The current track keeps playing without a break; only its `queue_index` changes (`track_changed`). `to` equal to `from`: a plain `ok` without events. | block or target outside the queue → `bad_args`; the queue is untouched |
+| `queue_list` | Returns at most `limit` queue items starting at position `offset`. A page may be shorter than `limit` even in the middle of the queue: the daemon ends it before the response gets close to the line limit (e.g. with very long titles), but it always gives at least one item when `offset` is in the queue. The client starts the next page at `offset` + the number of `items` received. An `offset` outside the queue gives an empty array. | `limit` outside 1–500, `offset` < 0 → `bad_args` |
+| `status` | Returns the current state. | — |
+| `quit` | Ends the daemon, regardless of connected clients. The response comes before the connection is closed. | — |
+| `client_handover` | An announcement that this `persistent` client is about to disconnect and another will take its place (apollon restarts after a language change). For 15 s from the command, the disconnection of the last `persistent` client doesn't end the daemon and the music keeps playing. The next `persistent` client cancels the wait; when nobody comes, the daemon ends as usual. | a `transient` client → `bad_state` |
+| `library_add_folder` | Adds a music folder to the library (without scanning). The path is normalized: `/` slashes, no `.` or `..`, no trailing `/`, an upper-case drive letter; the result gives it in that form. | relative path → `bad_args`; no such directory → `not_found`; a folder that equals one already added, lies inside it or contains it (on Windows regardless of letter case) → `conflict` with the added folder in `message` |
+| `library_remove_folder` | Removes a folder from the library together with its tracks. A scan in progress is interrupted (it gets `library_scan_finished` with `cancelled`). | the folder isn't in the library → `not_found` |
+| `library_folders` | The list of library folders, by path. | — |
+| `library_scan` | Orders a scan of all folders and responds at once with the scan number; progress and the end come as events. The scan is incremental: a file with the same path, modification time and size isn't opened; new and changed ones are read, and missing ones are removed from the library, but only from a folder that was walked in full (a disconnected drive, a directory without access or an interrupted scan removes nothing). A scan in progress is interrupted and the new one starts from the beginning; a scan that was ordered but hasn't started isn't duplicated (the same `scan_id`). | — |
+| `library_scan_cancel` | Interrupts the scan in progress (and the ordered one); the response comes when `library_scan_finished` with `cancelled: true` has already been sent. An interrupted scan does nothing from the final phase: it doesn't remove missing files, clean up thumbnails or change `scanned_at`; whatever it managed to write stays. The folders stay in the library, and the next `library_scan` is incremental. Without a scan in progress: a plain `ok`, without events. | — |
 
-Polecenia `library_*` i `playlist_*` nie czekają w kolejce odtwarzania, a skan biegnie
-we własnym wątku: nie wstrzymuje odtwarzania ani innych poleceń. Gdy demon nie mógł
-otworzyć bazy biblioteki, dostają `bad_state`.
+The `library_*` and `playlist_*` commands don't wait in the playback queue, and a scan runs in its own
+thread: it holds up neither playback nor other commands. When the daemon couldn't open the library database,
+they get `bad_state`.
 
-**Koniec utworu i kolejki.** Gdy utwór dogra do końca, demon gra następny
-(`track_changed`). Bez powtarzania za ostatnim utworem — także po `next` na ostatnim — odtwarzanie się
-zatrzymuje i żaden utwór nie jest bieżący: przychodzi `track_changed` z `null` i −1,
-potem `state_changed` ze `stopped`. Następne `play` zaczyna od pierwszego utworu.
+**End of a track and of the queue.** When a track plays to the end, the daemon plays the next one
+(`track_changed`). Without repeating, after the last track (also after `next` on the last one) playback
+stops and no track is current: `track_changed` comes with `null` and −1, then `state_changed` with
+`stopped`. The next `play` starts from the first track.
 
-**Bez przerw (gapless).** Następny utwór w tej samej częstotliwości i liczbie kanałów
-jest buforowany przed końcem bieżącego i gra bez ciszy na styku — także po `next`.
-Przejście daje tylko `track_changed` (i `position` od zera), bez `state_changed`;
-`track_changed` przychodzi, gdy z wyjścia rusza pierwsza próbka nowego utworu.
-Przy innym formacie przejście jest takie samo dla klienta, ale słychać krótką przerwę.
+**Gapless.** The next track with the same sample rate and channel count is buffered before the current one
+ends and plays without silence at the join, also after `next`. The transition gives only `track_changed`
+(and `position` from zero), without `state_changed`; `track_changed` comes when the first sample of the new
+track leaves the output. With a different format the transition looks the same to the client, but a short gap
+is audible.
 
-Następny utwór przygotowany do grania bez przerwy jest zawsze tym, który po zmianie
-kolejki (`queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`) albo trybu
-(`set_shuffle`, `set_repeat`) stoi za bieżącym — demon odwołuje i przygotowuje go od
-nowa. Powtórzenia (ten sam utwór, początek kolejki po ostatnim) też grają bez przerwy.
+The next track prepared for gapless playback is always the one that stands after the current one following a
+change of the queue (`queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`) or of the mode
+(`set_shuffle`, `set_repeat`): the daemon cancels it and prepares it again. Repeats (the same track, the
+beginning of the queue after the last one) play without a gap too.
 
-**Losowo.** Tasowanie zmienia samą kolejkę (`queue_list`, `queue_changed` z nową
-wersją), a demon pamięta przy każdej pozycji jej miejsce w **pierwotnej kolejności**.
+**Shuffle.** Shuffling changes the queue itself (`queue_list`, `queue_changed` with a new version), and the
+daemon remembers for every item its place in the **original order**.
 
-- Włączenie: bieżący i to, co przed nim, zostaje na miejscu; za bieżącym najpierw
-  oznaczone `next` w swojej kolejności, potem reszta losowo.
-- Wyłączenie: cała kolejka wraca do pierwotnej kolejności, bieżący gra dalej na swoim
-  miejscu, a niezagrane oznaczone `next` stoją tuż za nim.
-- Zmiany kolejki w trybie losowym nie tasują jej od nowa:
+- Turning it on: the current track and what is before it stay in place; after the current one first come the
+  items marked `next` in their own order, then the rest at random.
+- Turning it off: the whole queue returns to the original order, the current track keeps playing in its own
+  place, and the unplayed items marked `next` stand right after it.
+- Queue changes in shuffle mode don't shuffle it again:
 
-| Polecenie | Kolejka teraz | Pierwotna kolejność |
+| Command | Queue now | Original order |
 | --- | --- | --- |
-| `queue_add` | na koniec | na koniec |
-| `queue_insert`, `queue_play_next` | w podanym miejscu | tuż za utworem, za którym je wstawiono |
-| `queue_remove` | znika | znika |
-| `queue_move` | przeniesione | bez zmian (po wyłączeniu przeniesienie przepada) |
-| `queue_replace` | utwór `play_index` (z `random_start`: losowy) pierwszy, reszta losowo za nim | nowa lista w podanej kolejności |
-| `queue_clear` | pusta, tryb zostaje | — |
+| `queue_add` | at the end | at the end |
+| `queue_insert`, `queue_play_next` | at the given place | right after the track they were inserted after |
+| `queue_remove` | disappears | disappears |
+| `queue_move` | moved | unchanged (the move is lost when shuffle is turned off) |
+| `queue_replace` | the `play_index` track (with `random_start`: a random one) first, the rest after it at random | the new list in the given order |
+| `queue_clear` | empty, the mode stays | — |
 
-**`mix` w `queue_insert`.** `"mix":true` to dalsza część listy, która nie zmieściła się
-w jednym `queue_replace`: `position` liczy się w pierwotnej kolejności, a w trybie losowym
-nowe utwory trafiają w losowe miejsca za bieżącym i oznaczonymi `next`. `random_start` losuje więc tylko z pierwszej części. Przy wyłączonym
-trybie losowym to zwykłe wstawienie. Razem z `next` → `bad_args`.
+**`mix` in `queue_insert`.** `"mix":true` is the continuation of a list that didn't fit in one
+`queue_replace`: `position` refers to the original order, and in shuffle mode the new tracks land in random
+places after the current one and the items marked `next`. `random_start` therefore draws only from the first
+part. With shuffle mode off it is an ordinary insertion. Together with `next` → `bad_args`.
 
-**Powtarzaj.**
+**Repeat.**
 
-- `one`: utwór dogrywa do końca i gra od początku. `next` i `prev` przechodzą dalej jak
-  zwykle (tryb zostaje), `next` na ostatnim kończy kolejkę. Utwór, którego nie dało się
-  dograć, nie jest powtarzany: gra następny.
-- `all`: po ostatnim gra pierwszy, także po `next`; `prev` na pierwszym przechodzi na
-  ostatni (gdy zwykły próg nie każe zacząć utworu od początku). Kolejka, w której żaden
-  utwór się nie otwiera, kończy się po jednym pełnym obiegu.
-- Losowo razem z `all`: po ostatnim utworze demon tasuje kolejkę od nowa, a na jej
-  początek daje utwór inny niż właśnie zagrany (gdy taki jest). `queue_changed` przychodzi
-  dopiero w chwili przejścia, przed `track_changed`.
-- Każde powtórzenie to osobne `track_changed` (przy `one` z tym samym `queue_index`)
-  i osobne odsłuchanie w historii.
+- `one`: the track plays to the end and starts over. `next` and `prev` move on as usual (the mode stays),
+  `next` on the last one ends the queue. A track that couldn't be played to the end isn't repeated: the next
+  one plays.
+- `all`: after the last track the first one plays, also after `next`; `prev` on the first one moves to the
+  last (unless the usual threshold says to start the track over). A queue in which no track opens ends after
+  one full round.
+- Shuffle together with `all`: after the last track the daemon shuffles the queue again and puts at its
+  beginning a track other than the one just played (if there is one). `queue_changed` comes only at the
+  moment of the transition, before `track_changed`.
+- Every repeat is a separate `track_changed` (with `one`, with the same `queue_index`) and a separate play in
+  the history.
 
-**Wyłącznik czasowy** (`sleep_set`) wstrzymuje odtwarzanie sam:
+**Sleep timer** (`sleep_set`) pauses playback by itself:
 
-- `minutes`: po podanym czasie. Przez ostatnie 10 s dźwięk łagodnie cichnie, potem
-  jest pauza. `volume` się przy tym nie zmienia, a wznowienie gra już z pełną głośnością.
-- `end_of_track`: na granicy utworu, w pauzie na początku następnego; żadna jego próbka
-  nie wychodzi na głośnik. Przy `repeat` `one` „następny” to ten sam utwór.
-- `end_of_album`: jak wyżej, gdy następny utwór kolejki ma inny album, a najpóźniej na
-  końcu kolejki. Utwór spoza biblioteki nie ma znanego albumu: zatrzymuje po nim.
-- `end_of_queue`: na końcu kolejki (`stopped`, bez bieżącego utworu).
-- `end_of_album` i `end_of_queue` pomijają `repeat` `one`, a `end_of_queue` także `all`;
-  sam tryb powtarzania się nie zmienia. Ręczne `next` powtarza kolejkę jak zwykle.
-- Gdy za bieżącym nic już nie ma, każdy tryb kończy się zwykłym końcem kolejki.
-- Anuluje go wszystko, po czym muzyka nie gra: `pause`, `stop`, `queue_clear`, koniec
-  kolejki. `next`, `prev`, `seek`, `play`, zmiany kolejki i `queue_replace` go zostawiają.
-- Nie przeżywa restartu demona. Pauza po zadziałaniu nie trzyma demona przy życiu
-  (sekcja 4): bez klienta `persistent` demon się kończy, a kolejka jest zapamiętana.
+- `minutes`: after the given time. During the last 10 s the sound gently fades, then there is a pause.
+  `volume` doesn't change, and resuming plays at full volume again.
+- `end_of_track`: at the track boundary, paused at the beginning of the next track; not a single sample of
+  it reaches the speakers. With `repeat` `one` the "next" one is the same track.
+- `end_of_album`: as above, when the next track in the queue has a different album, and at the latest at the
+  end of the queue. A track from outside the library has no known album: playback stops after it.
+- `end_of_queue`: at the end of the queue (`stopped`, no current track).
+- `end_of_album` and `end_of_queue` ignore `repeat` `one`, and `end_of_queue` also `all`; the repeat mode
+  itself doesn't change. A manual `next` repeats the queue as usual.
+- When there is nothing after the current track, every mode ends with the ordinary end of the queue.
+- It is cancelled by anything after which the music isn't playing: `pause`, `stop`, `queue_clear`, the end of
+  the queue. `next`, `prev`, `seek`, `play`, queue changes and `queue_replace` leave it in place.
+- It doesn't survive a daemon restart. The pause after it fires doesn't keep the daemon alive (section 4):
+  without a `persistent` client the daemon ends, and the queue is remembered.
 
-**Tryby** żyją niezależnie od kolejki: `queue_clear`, `stop` i koniec kolejki ich nie
-zmieniają, a po ponownym uruchomieniu demona wracają — także przy wyłączonym
-`restore_queue`.
+**The modes** live independently of the queue: `queue_clear`, `stop` and the end of the queue don't change
+them, and they come back after the daemon restarts, also with `restore_queue` turned off.
 
-**Utwory, których nie da się odtworzyć** (plik uszkodzony, w nieobsługiwanym formacie
-albo usunięty po dodaniu), są pomijane: demon próbuje następnego. Gdy do końca kolejki
-nie otworzy się żaden, kolejka się kończy jak wyżej, a polecenie, które to wywołało
-(`play`, `next`, `prev`), dostaje `not_found`. Niedziałające wyjście audio to błąd
-`internal`, nie pomijanie.
+**Tracks that can't be played** (a file that is damaged, in an unsupported format or deleted after it was
+added) are skipped: the daemon tries the next one. When none opens until the end of the queue, the queue ends
+as above, and the command that caused it (`play`, `next`, `prev`) gets `not_found`. A non-working audio
+output is an `internal` error, not a skip.
 
-Przykłady:
+Examples:
 
 ```
 {"id":2,"cmd":"queue_add","args":{"uris":["local:C:/Muzyka/Łąka/żółw.flac","local:C:/Muzyka/b.mp3"]}}
@@ -378,97 +372,90 @@ Przykłady:
 {"id":50,"cmd":"queue_insert","args":{"uris":["local:C:/Muzyka/b.mp3"],"position":2,"mix":true}}
 ```
 
-**Strażnik wersji.** `queue_insert`, `queue_remove` i `queue_move` przyjmują opcjonalne
-`queue_version` — wersję kolejki (`queue_list`, `queue_changed`), na której klient
-policzył pozycje. Gdy kolejka ma już inną wersję (zmieniła się, a zdarzenie mogło
-jeszcze nie dotrzeć), polecenie kończy się błędem `conflict` i nic nie zmienia. Sam
-ruch bieżącej pozycji (`track_changed`) wersji nie zmienia, więc indeksy bezwzględne
-zostają ważne. Bez `queue_version` polecenia działają jak zawsze.
+**Version guard.** `queue_insert`, `queue_remove` and `queue_move` accept an optional `queue_version`: the
+version of the queue (`queue_list`, `queue_changed`) on which the client computed the positions. When the
+queue already has another version (it changed, and the event may not have arrived yet), the command ends with
+the error `conflict` and changes nothing. A move of the current position alone (`track_changed`) doesn't
+change the version, so absolute indexes stay valid. Without `queue_version` the commands work as always.
 
-**`next` w `queue_insert`.** `"next":true` oznacza wstawione jak `queue_play_next`
-(znacznik z `queue_list`), ale na podanej pozycji — klient przywraca tak usunięte
-pozycje razem z ich znacznikami (GUI: „Cofnij”).
+**`next` in `queue_insert`.** `"next":true` marks the inserted items like `queue_play_next` (the mark from
+`queue_list`), but at the given position. That is how a client restores removed items together with their
+marks (in the GUI: "Undo").
 
-**Zakres w `queue_remove`.** `{"from":F,"count":N}` usuwa pozycje F … F+N−1 — to samo
-co `indices` z tymi liczbami (także zasady usuwania bieżącego), bez długiej listy.
-Podanie `indices` razem z `from`/`count` → `bad_args`; zakres poza kolejką → `bad_args`.
+**The range in `queue_remove`.** `{"from":F,"count":N}` removes positions F … F+N−1, the same as `indices`
+with those numbers (including the rules for removing the current one), without a long list. Giving `indices`
+together with `from`/`count` → `bad_args`; a range outside the queue → `bad_args`.
 
-**Pamięć kolejki.** Demon zapamiętuje kolejkę w bazie biblioteki (`DATABASE.md`,
-`queue_items` i `queue_state`): zawartość ok. 2 s po ostatniej zmianie (seria zmian to
-jeden zapis), bieżącą pozycję i miejsce w utworze przy zmianie utworu, pauzie,
-zatrzymaniu, co 10 s w trakcie grania i przy zakończeniu pracy. Po starcie odtwarza
-ją w stanie **pauzy** na zapamiętanym miejscu — nigdy nie zaczyna grać sam; klient
-widzi ją w `status` i `queue_list` jak każdą inną. Taka pauza nie trzyma demona przy
-życiu (reguły 3 i 4 jak przy zatrzymanym), dopóki ktoś nie wznowi odtwarzania. Gdy
-zapamiętanego utworu nie da się otworzyć (plik zniknął), demon startuje zatrzymany
-z tą pozycją jako bieżącą, a kolejka zostaje cała: `play` pominie brakujący plik jak
-zawsze. Bez bazy biblioteki kolejka nie jest zapamiętywana.
+**Queue memory.** The daemon remembers the queue in the library database (`DATABASE.md`, `queue_items` and
+`queue_state`): the contents about 2 s after the last change (a series of changes is one write), the current
+position and the place in the track on a track change, pause and stop, every 10 s during playback and on exit.
+After startup it restores the queue **paused** at the remembered place and never starts playing by itself; a
+client sees it in `status` and `queue_list` like any other. Such a pause doesn't keep the daemon alive (rules
+3 and 4 as when stopped) until someone resumes playback. When the remembered track can't be opened (the file
+is gone), the daemon starts stopped with that position as the current one, and the whole queue stays: `play`
+will skip the missing file as always. Without the library database the queue isn't remembered.
 
-### Wynik `queue_list`
+### Result of `queue_list`
 
-| Pole | Typ | Znaczenie |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `queue_version` | liczba | wersja zawartości kolejki, ta sama co w `queue_changed` |
-| `queue_length` | liczba | liczba utworów w całej kolejce |
-| `queue_index` | liczba | pozycja bieżącego utworu; −1 = brak |
-| `offset` | liczba | pozycja pierwszego elementu `items` |
-| `items` | tablica | elementy od `offset`, po kolei |
+| `queue_version` | number | version of the queue contents, the same as in `queue_changed` |
+| `queue_length` | number | number of tracks in the whole queue |
+| `queue_index` | number | position of the current track; −1 = none |
+| `offset` | number | position of the first item in `items` |
+| `items` | array | items from `offset`, in order |
 
-Element: `uri`, `title`, `artist`, `album` (napisy albo `null`), `duration_ms` (−1 =
-nieznany) i `next` — `true`, gdy pozycję dodało `queue_play_next` i bieżący utwór jeszcze
-jej nie minął (znacznik przechodzi z pozycją przy `queue_move`; klient bez tego pola
-przyjmuje `false`). Tagi i czas pochodzą z biblioteki; plik spoza niej (albo demon bez
-bazy) ma `null` i −1.
+An item: `uri`, `title`, `artist`, `album` (strings or `null`), `duration_ms` (−1 = unknown) and `next`,
+which is `true` when the item was added by `queue_play_next` and the current track hasn't passed it yet (the
+mark moves with the item in `queue_move`; a client that doesn't get this field assumes `false`). The tags and
+duration come from the library; a file from outside it (or a daemon without a database) has `null` and −1.
 
 ```
 {"id":16,"ok":true,"result":{"queue_version":3,"queue_length":2,"queue_index":0,"offset":0,"items":[{"uri":"local:C:/Muzyka/Łąka/żółw.flac","title":"Żółw","artist":"Pasmo","album":"Łąka","duration_ms":215000,"next":false},{"uri":"local:C:/Muzyka/b.mp3","title":null,"artist":null,"album":null,"duration_ms":-1,"next":true}]}}
 ```
 
-**Wersja kolejki.** `queue_version` rośnie przy każdej zmianie zawartości kolejki
-(`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`,
-`queue_move`, `queue_clear` niepustej kolejki, odtworzenie zapamiętanej po starcie),
-nie przy samym ruchu bieżącej pozycji. Klient składający listę z kilku stron zaczyna od nowa, gdy któraś
-strona albo zdarzenie `queue_changed` ma inną wersję. Licznik żyje w procesie demona
-i po jego ponownym uruchomieniu startuje od zera — dlatego po każdym (ponownym)
-połączeniu klient traktuje zapamiętaną kolejkę jako nieaktualną, bez względu na
-`queue_version`.
+**Queue version.** `queue_version` grows with every change of the queue contents (`queue_add`,
+`queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` of a non-empty
+queue, restoring the remembered one after startup), not with a move of the current position alone. A client
+that assembles the list from several pages starts over when any page or a `queue_changed` event has a different
+version. The counter lives in the daemon process and starts from zero after a restart, so after every
+(re)connection a client treats its remembered queue as out of date, regardless of `queue_version`.
 
-### Wynik `status`
+### Result of `status`
 
-| Pole | Typ | Znaczenie |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `state` | napis | `"stopped"`, `"playing"`, `"paused"` |
-| `position_ms` | liczba | pozycja w bieżącym utworze |
-| `volume` | liczba | 0–100 |
-| `shuffle` | bool | tryb losowy |
-| `repeat` | napis | `"off"`, `"all"`, `"one"` |
-| `sleep` | obiekt albo `null` | wyłącznik czasowy: `mode` jak w `sleep_set`; przy `minutes` także `minutes` (na ile ustawiono) i `remaining_ms` (ile zostało) |
-| `queue_index` | liczba | pozycja bieżącego utworu w kolejce; −1 = brak |
-| `queue_length` | liczba | liczba utworów w kolejce |
-| `track` | obiekt albo `null` | bieżący utwór |
+| `state` | string | `"stopped"`, `"playing"`, `"paused"` |
+| `position_ms` | number | position in the current track |
+| `volume` | number | 0–100 |
+| `shuffle` | bool | shuffle mode |
+| `repeat` | string | `"off"`, `"all"`, `"one"` |
+| `sleep` | object or `null` | sleep timer: `mode` as in `sleep_set`; with `minutes` also `minutes` (how long it was set for) and `remaining_ms` (how much is left) |
+| `queue_index` | number | position of the current track in the queue; −1 = none |
+| `queue_length` | number | number of tracks in the queue |
+| `track` | object or `null` | current track |
 
 ```
 {"id":13,"ok":true,"result":{"state":"playing","position_ms":61500,"volume":80,"shuffle":true,"repeat":"all","sleep":null,"queue_index":0,"queue_length":2,"track":{"uri":"local:C:/Muzyka/Łąka/żółw.flac","duration_ms":215000,"sample_rate":44100,"channels":2,"bits_per_sample":16,"codec":"flac","replaygain_db":-6.5,"replaygain_mode":"album"}}}
 {"id":13,"ok":true,"result":{"state":"stopped","position_ms":0,"volume":100,"shuffle":false,"repeat":"off","sleep":null,"queue_index":-1,"queue_length":0,"track":null}}
 ```
 
-Klient przyjmuje brak `shuffle`, `repeat` i `sleep` (starszy demon) jak wyłączone.
+A client treats missing `shuffle`, `repeat` and `sleep` (an older daemon) as off.
 
-Zatrzymany demon podaje `position_ms` równe 0. Utwór, który jest bieżący, ale nie był
-jeszcze otwarty (np. po `next` bez odtwarzania), ma w `track` tylko `uri`: `duration_ms`
-to −1, pola liczbowe 0, a `codec` jest pusty. Po `play` przychodzi `track_changed`
-z pełnymi danymi.
+A stopped daemon gives `position_ms` equal to 0. A track that is current but hasn't been opened yet (e.g.
+after `next` without playback) has only `uri` in `track`: `duration_ms` is −1, the numeric fields are 0 and
+`codec` is empty. After `play` comes `track_changed` with full data.
 
-### Biblioteka
+### Library
 
-Folder (w wyniku `library_add_folder` i w tablicy `folders`):
+A folder (in the result of `library_add_folder` and in the `folders` array):
 
-| Pole | Typ | Znaczenie |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `id` | liczba | id folderu w bazie |
-| `path` | napis | ścieżka w postaci znormalizowanej |
-| `scanned_at` | liczba albo `null` | koniec ostatniego pełnego skanu (sekundy od 1970-01-01 UTC); `null` = jeszcze nie skanowany |
-| `tracks` | liczba | utwory w folderze |
+| `id` | number | folder id in the database |
+| `path` | string | path in normalized form |
+| `scanned_at` | number or `null` | end of the last full scan (seconds since 1970-01-01 UTC); `null` = not scanned yet |
+| `tracks` | number | tracks in the folder |
 
 ```
 {"id":20,"cmd":"library_add_folder","args":{"path":"C:/Muzyka/Łąka"}}
@@ -483,54 +470,53 @@ Folder (w wyniku `library_add_folder` i w tablicy `folders`):
 {"id":87,"cmd":"client_handover"}
 ```
 
-### Ustawienia i urządzenia wyjściowe
+### Settings and output devices
 
-Ustawienia odtwarzania należą do demona: trzyma je i sam zapisuje w bazie. Klient zmienia
-je wyłącznie poleceniem `settings_set`, po jednym kluczu.
+The playback settings belong to the daemon: it holds them and writes them to the database itself. A client
+changes them only with the `settings_set` command, one key at a time.
 
-| `key` | `value` | Domyślnie | Znaczenie |
+| `key` | `value` | Default | Meaning |
 | --- | --- | --- | --- |
-| `prev_restart_ms` | 0, 3000 albo 5000 | 3000 | po ilu ms utworu `prev` zaczyna go od początku; 0 = nigdy, `prev` zawsze przechodzi do poprzedniego |
-| `restore_queue` | bool | `true` | czy start demona odtwarza zapamiętaną kolejkę. `false`: po starcie kolejka jest pusta, ale zapisywanie trwa, więc włączenie działa od następnego startu |
-| `output_device` | `id` z `audio_devices` albo `null` | `null` | urządzenie wyjściowe; `null` = domyślne systemu, także gdy użytkownik zmieni je w trakcie grania |
-| `replaygain` | `"off"`, `"track"`, `"album"`, `"auto"` | `"auto"` | wyrównywanie głośności z tagów ReplayGain. `auto`: zysk albumu, gdy poprzedni albo następny utwór kolejki jest z tego samego albumu, inaczej zysk utworu |
-| `replaygain_preamp_db` | −6…+6 | 0 | dodawane do zysku z tagów |
-| `replaygain_untagged_db` | −15…+6 | 0 | wzmocnienie plików bez tagów (bez `replaygain_preamp_db`) |
-| `lyrics_online` | bool | `true` | pobieraj z LRCLIB tekst grającego utworu, gdy w plikach go nie ma; demon robi to sam po 2 s grania |
-| `lyrics_save_lrc` | bool | `false` | każdy tekst pobrany z LRCLIB zapisuj od razu jako `.lrc` obok utworu; działa tylko przy `lyrics_online` |
-| `library_watch` | `"watch"`, `"interval"`, `"manual"` | `"watch"` | jak demon dowiaduje się o zmianach w folderach biblioteki („Skany w tle” niżej) |
-| `library_scan_interval_min` | 15…1440 | 60 | odstęp skanów okresowych w minutach |
-| `tagger_write_files` | bool | `true` | tagi przyjęte przez `tagger_decide` zapisuj do plików; `false` = tylko do biblioteki, pliki zostają nietknięte |
+| `prev_restart_ms` | 0, 3000 or 5000 | 3000 | after how many ms of a track `prev` starts it over; 0 = never, `prev` always goes to the previous one |
+| `restore_queue` | bool | `true` | whether the daemon restores the remembered queue at startup. `false`: the queue is empty after startup, but saving goes on, so turning it on works from the next start |
+| `output_device` | an `id` from `audio_devices` or `null` | `null` | output device; `null` = system default, also when the user changes it during playback |
+| `replaygain` | `"off"`, `"track"`, `"album"`, `"auto"` | `"auto"` | volume leveling from ReplayGain tags. `auto`: the album gain when the previous or next track in the queue is from the same album, otherwise the track gain |
+| `replaygain_preamp_db` | −6…+6 | 0 | added to the gain from tags |
+| `replaygain_untagged_db` | −15…+6 | 0 | gain of files without tags (without `replaygain_preamp_db`) |
+| `lyrics_online` | bool | `true` | download the lyrics of the playing track from LRCLIB when the files have none; the daemon does it itself after 2 s of playback |
+| `lyrics_save_lrc` | bool | `false` | save all lyrics downloaded from LRCLIB at once as `.lrc` next to the track; works only with `lyrics_online` |
+| `library_watch` | `"watch"`, `"interval"`, `"manual"` | `"watch"` | how the daemon learns about changes in the library folders ("Background scans" below) |
+| `library_scan_interval_min` | 15…1440 | 60 | interval of periodic scans in minutes |
+| `tagger_write_files` | bool | `true` | write tags accepted with `tagger_decide` to the files; `false` = only to the library, the files stay untouched |
 
-Gdy plik nie ma tagu wybranego rodzaju, demon bierze drugi. Wzmocnienie nigdy nie
-podnosi poziomu szczytowego ponad pełną skalę, a gdy szczyt jest nieznany, nie
-przekracza 0 dB — dodatnie `replaygain_untagged_db` niczego więc nie podgłasza. Zmiana
-działa od razu na grający utwór. Edycja kolejki nie zmienia trybu grającego utworu,
-tylko następnych.
+When a file lacks a tag of the chosen kind, the daemon uses the other one. The gain never raises the peak
+level above full scale, and when the peak is unknown it doesn't exceed 0 dB, so a positive
+`replaygain_untagged_db` makes nothing louder. A change applies to the playing track at once. Editing the
+queue doesn't change the mode of the playing track, only of the following ones.
 
-| `cmd` | Zachowanie | Błędy |
+| `cmd` | Behavior | Errors |
 | --- | --- | --- |
-| `settings_get` | Bieżące wartości wszystkich kluczy. | — |
-| `settings_set` | Zmienia jedno ustawienie i wysyła `settings_changed` **przed** odpowiedzią. Ta sama wartość: zwykłe `ok` bez zdarzenia. `output_device` przełącza dźwięk od razu: pozycja, stan i kolejka zostają, słychać najwyżej krótką ciszę. | nieznany klucz, zły typ, niedozwolona wartość, urządzenie, którego nie ma → `bad_args`; urządzenia nie da się otworzyć → `internal` (gra dalej poprzednie) |
-| `audio_devices` | Urządzenia, które są teraz w systemie: `id` (stałe dla karty), `name`, `default` (domyślne systemu w tej chwili). „Domyślne systemu” nie jest elementem listy — klient dokłada je jako pierwszą pozycję (`null`). | nie da się odczytać listy → `internal` |
+| `settings_get` | The current values of all keys. | — |
+| `settings_set` | Changes one setting and sends `settings_changed` **before** the response. The same value: a plain `ok` without an event. `output_device` switches the sound at once: the position, state and queue stay, and at most a short silence is audible. | unknown key, wrong type, value not allowed, a device that doesn't exist → `bad_args`; the device can't be opened → `internal` (the previous one keeps playing) |
+| `audio_devices` | The devices present in the system now: `id` (constant for a card), `name`, `default` (the system default at this moment). "System default" isn't an item of the list; the client adds it as the first entry (`null`). | the list can't be read → `internal` |
 
-**Skany w tle.** Demon sprawdza foldery także bez `library_scan`:
+**Background scans.** The daemon checks the folders also without `library_scan`:
 
-- `watch`: system zgłasza zmiany, a demon po 5 s ciszy (najpóźniej 60 s od pierwszej)
-  sprawdza same zmienione katalogi. Co 6 h (albo co `library_scan_interval_min`, gdy to
-  dłużej) idzie na zapas skan wszystkich folderów, bo dyski sieciowe i USB gubią
-  powiadomienia. Taki skan idzie też ok. 10 s po starcie demona i po włączeniu trybu:
-  wcześniejszych zmian nikt nie widział.
-- `interval`: tylko skan wszystkich folderów co `library_scan_interval_min` od poprzedniego.
-- `manual`: tylko `library_scan`.
+- `watch`: the system reports changes, and after 5 s of quiet (at the latest 60 s after the first one) the
+  daemon checks only the changed directories. Every 6 h (or every `library_scan_interval_min` if that is
+  longer) a scan of all folders runs just in case, because network and USB drives lose notifications. Such a
+  scan also runs about 10 s after the daemon starts and after the mode is turned on: nobody saw the earlier
+  changes.
+- `interval`: only a scan of all folders, `library_scan_interval_min` after the previous one.
+- `manual`: only `library_scan`.
 
-Skan w tle nie przerywa trwającego, a `library_scan` przerywa jego. Plik, który ktoś
-właśnie zapisuje, czeka na następną próbę (po 5, 10, 20… s, najrzadziej co 5 min).
+A background scan doesn't interrupt one in progress, while `library_scan` interrupts it. A file that someone
+is just writing waits for the next attempt (after 5, 10, 20… s, every 5 min at the least).
 
-Gdy wybrane urządzenie zniknie, demon gra dalej na domyślnym systemu, ustawia
-`output_device` na `null` i wysyła `settings_changed` z `device_lost` równym `true`.
-Powrót urządzenia niczego nie przełącza. Zniknięcie w trakcie pauzy albo zatrzymania demon
-zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
+When the chosen device disappears, the daemon keeps playing on the system default, sets `output_device` to
+`null` and sends `settings_changed` with `device_lost` equal to `true`. The return of the device switches
+nothing. The daemon notices a disappearance during a pause or stop when resuming, when opening the next track
+or on `audio_devices`.
 
 ```
 {"id":50,"cmd":"settings_get"}
@@ -551,60 +537,60 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 {"id":55,"ok":true,"result":{"devices":[{"id":"{0.0.0.00000000}.{a1}","name":"Słuchawki (USB)","default":false}]}}
 ```
 
-### Teksty utworów
+### Lyrics
 
-`lyrics_get` oddaje tekst utworu o podanym `uri` (dowolnego pliku, także spoza biblioteki
-i kolejki). Demon czyta go z dysku na żądanie, w kolejności: plik `.lrc` obok utworu (ta
-sama nazwa, rozszerzenie dowolną wielkością liter), potem tagi `LYRICS`, `UNSYNCEDLYRICS`
-i ramki USLT z ID3v2 — z kilku pierwszy ze znacznikami czasu LRC, a bez takiego pierwszy
-niepusty. Plik `.lrc` pusty, bez żadnego tekstu albo nieczytelny liczy się jak brak.
+`lyrics_get` returns the lyrics of the track with the given `uri` (any file, also from outside the library
+and the queue). The daemon reads them from disk on demand, in this order: an `.lrc` file next to the track (the
+same name, extension in any letter case), then the tags `LYRICS`, `UNSYNCEDLYRICS` and USLT frames from ID3v2;
+of several, the first with LRC timestamps, or without one the first that isn't empty. An `.lrc` file that is
+empty, contains no text or can't be read counts as missing.
 
-| Pole | Typ | Znaczenie |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `source` | napis | `"lrc"` (plik), `"tag"`, `"lrclib"` (pobrany z LRCLIB), `"none"` (tekstu nie ma — to nie błąd) |
-| `synced` | bool | czy linie mają czasy |
-| `offset_ms` | liczba | `[offset:]` z tekstu, **już doliczony** do `time_ms`; dodatni = tekst wcześniej |
-| `pending` | bool | trwa szukanie w LRCLIB; jego koniec zapowie `lyrics_changed` (§6) |
-| `searchable` | bool | tekstu nie ma w plikach, ale tagi wystarczą, żeby szukać go w LRCLIB |
-| `lines` | tablica | linie: `time_ms` (rosnąco; −1, gdy `synced` jest `false`) i `text` |
+| `source` | string | `"lrc"` (file), `"tag"`, `"lrclib"` (downloaded from LRCLIB), `"none"` (there are no lyrics; this isn't an error) |
+| `synced` | bool | whether the lines have times |
+| `offset_ms` | number | `[offset:]` from the text, **already applied** to `time_ms`; positive = lyrics earlier |
+| `pending` | bool | a search in LRCLIB is in progress; `lyrics_changed` (§6) will announce its end |
+| `searchable` | bool | the files have no lyrics, but the tags are sufficient to look for them in LRCLIB |
+| `lines` | array | lines: `time_ms` (ascending; −1 when `synced` is `false`) and `text` |
 
-Pusty `text` to przerwa instrumentalna (z czasem) albo odstęp między zwrotkami (bez czasu).
-Tekst, który nie mieści się w limicie linii (ok. 768 KiB JSON-a), jest obcinany od końca,
-z ostrzeżeniem w dzienniku demona. Demon pamięta ostatnie teksty, ale sprawdza przy każdym
-pytaniu, czy plik `.lrc` i plik audio się nie zmieniły; o zmianie pliku zdarzenia nie ma.
+An empty `text` is an instrumental break (with a time) or a gap between verses (without one). Lyrics that
+don't fit in the line limit (about 768 KiB of JSON) are cut from the end, with a warning in the daemon's log.
+The daemon remembers recent lyrics but checks on every request whether the `.lrc` file and the audio file have
+changed; there is no event for a file change.
 
-Błędy: schemat inny niż `local:` albo ścieżka względna → `bad_args`; nie ma pliku audio →
+Errors: a scheme other than `local:` or a relative path → `bad_args`; the audio file doesn't exist →
 `not_found`.
 
-**LRCLIB.** Gdy w plikach nie ma tekstu, demon sięga do pamięci pobranych tekstów na dysku,
-a potem może zapytać `https://lrclib.net` o dokładne dopasowanie. Do serwera idą wykonawca
-(z kilku pierwszy), tytuł, album i czas trwania. `lyrics_get` nigdy nie czeka na sieć:
-odpowiada `source` równym `"none"` i `pending` równym `true`, a po zdarzeniu `lyrics_changed`
-ze `status` równym `"found"` klient pyta jeszcze raz.
+**LRCLIB.** When the files have no lyrics, the daemon turns to its on-disk memory of downloaded lyrics, and
+then it may ask `https://lrclib.net` for an exact match. The server receives the artist (the first of several),
+title, album and duration. `lyrics_get` never waits for the network: it responds with `source` equal to
+`"none"` and `pending` equal to `true`, and after a `lyrics_changed` event with `status` equal to `"found"` the
+client asks once more.
 
-- Przy włączonym `lyrics_online` demon sam szuka tekstu, gdy utwór przegra 2 s (pauza się
-  nie liczy), bez pytania od klienta. `lyrics_get` bez `online` zleca to samo szukanie. Pyta
-  tylko o bieżący utwór, najwyżej raz na odtworzenie i nie wcześniej niż 2 s po zmianie
-  utworu. Brak tekstu w LRCLIB pamięta 14 dni.
-- Przy `lyrics_save_lrc` znaleziony tekst trafia do pliku `<utwór>.lrc` przed zdarzeniem
-  `lyrics_changed`. Istniejący plik zostaje, a błąd zapisu widać tylko w dzienniku demona.
-- `online` równe `true` to wyraźne życzenie użytkownika: działa przy wyłączonym ustawieniu,
-  dla dowolnego pliku, od razu i mimo zapamiętanego braku. Tekst, który już jest (w plikach
-  albo pobrany), wraca bez zapytania. Za dużo takich szukań naraz → `bad_state`.
-- Odejście od utworu i wyłączenie ustawienia anulują szukanie bez zdarzenia. Po odpowiedzi
-  429 albo 503 demon nie pyta, dopóki nie minie czas z `Retry-After`.
+- With `lyrics_online` on, the daemon looks for lyrics itself once a track has played for 2 s (a pause doesn't
+  count), without a request from a client. `lyrics_get` without `online` orders the same search. It asks only
+  about the current track, at most once per playback and no earlier than 2 s after a track change. It remembers
+  the absence of lyrics in LRCLIB for 14 days.
+- With `lyrics_save_lrc`, lyrics that were found go to the file `<track>.lrc` before the `lyrics_changed`
+  event. An existing file stays, and a write error shows only in the daemon's log.
+- `online` equal to `true` is an explicit wish of the user: it works with the setting turned off, for any file,
+  at once and despite a remembered absence. Lyrics that are already there (in the files or downloaded) come back
+  without a query. Too many such searches at once → `bad_state`.
+- Moving away from the track and turning the setting off cancel the search without an event. After a 429 or 503
+  response the daemon doesn't ask until the time from `Retry-After` has passed.
 
-`lyrics_save` zapisuje pobrany tekst jako `<utwór>.lrc` w folderze z muzyką i nigdy niczego
-nie nadpisuje: jest już taki plik → `bad_state`, nie ma tekstu z LRCLIB albo pliku audio →
-`not_found`, błąd zapisu → `internal`. To jedyne polecenie, które tam pisze (poza nim:
-ustawienie `lyrics_save_lrc`).
+`lyrics_save` writes the downloaded lyrics as `<track>.lrc` in the music folder and never overwrites anything:
+such a file already exists → `bad_state`, there are no lyrics from LRCLIB or no audio file → `not_found`, a
+write error → `internal`. It is the only command that writes there (apart from it: the `lyrics_save_lrc`
+setting).
 
-**Osobne połączenie na wolne polecenia.** `lyrics_get` czeka na dysk (uśpiony HDD, dysk
-sieciowy: nawet kilka sekund). Nie wstrzymuje odtwarzania ani innych klientów, ale odpowiedzi
-na jednym połączeniu wracają w kolejności poleceń, więc następne polecenia **tego samego**
-połączenia czekają razem z nim. Klient interaktywny powinien wysyłać `lyrics_get` — i ogólnie
-polecenia, które mogą czekać na dysk albo sieć — osobnym połączeniem z `hello`
-`"role":"transient","events":false`, żeby pauza i `next` nie stały za nimi w kolejce.
+**A separate connection for slow commands.** `lyrics_get` waits for the disk (a sleeping HDD, a network drive:
+even several seconds). It doesn't hold up playback or other clients, but responses on one connection come back
+in the order of the commands, so the following commands on **the same** connection wait along with it. An
+interactive client should send `lyrics_get`, and in general any commands that may wait for the disk or the
+network, over a separate connection with `hello` `"role":"transient","events":false`, so that pause and `next`
+don't queue behind them.
 
 ```
 {"id":60,"cmd":"lyrics_get","args":{"uri":"local:C:/Muzyka/Łąka/żółw.flac"}}
@@ -617,28 +603,27 @@ polecenia, które mogą czekać na dysk albo sieć — osobnym połączeniem z `
 {"id":65,"cmd":"lyrics_save","args":{"uri":"local:C:/Muzyka/Łąka/żółw.flac"}}
 ```
 
-### Playlisty
+### Playlists
 
-Playlisty żyją w bazie biblioteki (`DATABASE.md`, `playlists` i `playlist_items`). Pisze
-je wyłącznie demon tymi poleceniami; klienci **czytają bazę sami** (`common/playlist_read.h`)
-— po zdarzeniu `playlists_changed`, po `library_scan_finished` (zmienia się dostępność
-pozycji) i po każdym (ponownym) połączeniu. Pozycję wskazuje jej `id`
-(`playlist_items.id`), nie numer: ten sam utwór może być na playliście wiele razy,
-a `id` nie zmienia się przy przenoszeniu.
+Playlists live in the library database (`DATABASE.md`, `playlists` and `playlist_items`). Only the daemon
+writes them, with these commands; clients **read the database themselves** (`common/playlist_read.h`) after a
+`playlists_changed` event, after `library_scan_finished` (the availability of items changes) and after every
+(re)connection. An item is identified by its `id` (`playlist_items.id`), not by a number: the same track may be
+on a playlist many times, and the `id` doesn't change when the item is moved.
 
-| `cmd` | Zachowanie | Błędy |
+| `cmd` | Behavior | Errors |
 | --- | --- | --- |
-| `playlist_create` | Tworzy pustą playlistę. Białe znaki z brzegów nazwy są obcinane; nazwy mogą się powtarzać. Opis `""` albo `null` = brak. | nazwa pusta albo z samych białych znaków → `bad_args` |
-| `playlist_rename` | Zmienia nazwę (reguły jak przy `playlist_create`). | jak wyżej; nie ma playlisty → `not_found` |
-| `playlist_set_description` | Ustawia opis; `null` albo `""` usuwa go. | nie ma playlisty → `not_found` |
-| `playlist_set_cover` | Ustawia własną okładkę z pliku obrazu (JPEG albo PNG, najwyżej 32 MB i 64 Mpx; ścieżka bezwzględna w UTF-8) — zastępuje mozaikę z albumów; `null` usuwa ją i wraca mozaika. Demon robi miniatury przed odpowiedzią (jak dla okładek utworów, `DATABASE.md`), więc późniejsza zmiana albo usunięcie pliku niczego nie psuje. | ścieżka względna, plik nie jest JPEG ani PNG, uszkodzony albo za duży → `bad_args`; nie da się odczytać pliku, nie ma playlisty → `not_found` |
-| `playlist_delete` | Usuwa playlistę razem z jej pozycjami. | nie ma playlisty → `not_found` |
-| `playlist_add` | Wstawia utwory przed pozycją `position` (0 = na początek, liczba pozycji = na koniec), bez `position` na koniec. URI w postaci kanonicznej (§3); plik nie musi istnieć ani być w bibliotece — taka pozycja jest od razu niedostępna. `added` to liczba nowych pozycji. Duże listy klient dzieli jak `queue_add`. | `position` za końcem, URI `local:` ze ścieżką względną → `bad_args`; nie ma playlisty → `not_found` |
-| `playlist_remove` | Usuwa wskazane pozycje; pozostałe zachowują kolejność i dostają numery bez dziur. | powtórzone id → `bad_args`; nie ma playlisty albo któraś pozycja do niej nie należy → `not_found` |
-| `playlist_move` | Przenosi blok pozycji tak, że pierwsza z nich stoi potem na `position` (0 … liczba pozycji − liczba przenoszonych). Przenoszone zachowują **kolejność z playlisty**, nie z tablicy `item_ids`; pozostałe też. Bez zmiany kolejności: zwykłe `ok` bez zdarzenia. | `position` poza zakresem, powtórzone id → `bad_args`; jak przy `playlist_remove` → `not_found` |
+| `playlist_create` | Creates an empty playlist. Whitespace at the ends of the name is trimmed; names may repeat. The description `""` or `null` = none. | a name that is empty or only whitespace → `bad_args` |
+| `playlist_rename` | Changes the name (the rules as in `playlist_create`). | as above; no such playlist → `not_found` |
+| `playlist_set_description` | Sets the description; `null` or `""` removes it. | no such playlist → `not_found` |
+| `playlist_set_cover` | Sets a custom cover from an image file (JPEG or PNG, at most 32 MB and 64 Mpx; an absolute path in UTF-8), which replaces the mosaic of albums; `null` removes it and the mosaic comes back. The daemon makes the thumbnails before the response (as for track covers, `DATABASE.md`), so changing or deleting the file later breaks nothing. | relative path, the file isn't JPEG or PNG, is damaged or too large → `bad_args`; the file can't be read, no such playlist → `not_found` |
+| `playlist_delete` | Deletes a playlist together with its items. | no such playlist → `not_found` |
+| `playlist_add` | Inserts tracks before position `position` (0 = at the beginning, number of items = at the end), without `position` at the end. URIs in canonical form (§3); the file doesn't have to exist or be in the library, but such an item is unavailable from the start. `added` is the number of new items. The client splits large lists as with `queue_add`. | `position` past the end, a `local:` URI with a relative path → `bad_args`; no such playlist → `not_found` |
+| `playlist_remove` | Removes the given items; the remaining ones keep their order and get numbers without gaps. | repeated id → `bad_args`; no such playlist or an item doesn't belong to it → `not_found` |
+| `playlist_move` | Moves a block of items so that the first of them ends up at `position` (0 … number of items − number of moved ones). The moved ones keep their **order from the playlist**, not from the `item_ids` array; so do the others. Without a change of order: a plain `ok` without an event. | `position` out of range, repeated id → `bad_args`; as with `playlist_remove` → `not_found` |
 
-Każde polecenie to jedna transakcja: przy błędzie nic się nie zmienia i nie ma zdarzenia.
-Udana zmiana wysyła `playlists_changed` (§6) **przed** odpowiedzią na polecenie.
+Every command is one transaction: on an error nothing changes and there is no event. A successful change sends
+`playlists_changed` (§6) **before** the response to the command.
 
 ```
 {"id":30,"cmd":"playlist_create","args":{"name":"Na lato"}}
@@ -658,20 +643,19 @@ Udana zmiana wysyła `playlists_changed` (§6) **przed** odpowiedzią na polecen
 {"id":41,"cmd":"playlist_set_cover","args":{"id":7,"path":null}}
 ```
 
-### Polubione
+### Liked songs
 
-Polubione utwory żyją w tabeli `likes` (`DATABASE.md`), po jednym wierszu na URI. Pisze ją
-wyłącznie demon; klienci czytają ją sami — po `likes_changed` i po każdym (ponownym)
-połączeniu. Polubienie dotyczy URI, nie wiersza biblioteki, więc usunięcie pliku
-z biblioteki go nie rusza.
+Liked songs live in the `likes` table (`DATABASE.md`), one row per URI. Only the daemon writes it; clients read
+it themselves, after `likes_changed` and after every (re)connection. A like applies to the URI, not to a library
+row, so removing a file from the library doesn't affect it.
 
-| `cmd` | Zachowanie | Błędy |
+| `cmd` | Behavior | Errors |
 | --- | --- | --- |
-| `like_add` | Dodaje utwory do polubionych, w postaci kanonicznej (§3). Już polubiony zostaje ze swoją datą. `added` to liczba nowych. Plik nie musi istnieć ani być w bibliotece. Duże listy klient dzieli jak `queue_add`. | URI `local:` ze ścieżką względną → `bad_args` |
-| `like_remove` | Cofa polubienie. Utwór, który nie był polubiony, to nie błąd. | jak wyżej |
+| `like_add` | Adds tracks to the liked songs, in canonical form (§3). One already liked keeps its date. `added` is the number of new ones. The file doesn't have to exist or be in the library. The client splits large lists as with `queue_add`. | a `local:` URI with a relative path → `bad_args` |
+| `like_remove` | Undoes a like. A track that wasn't liked isn't an error. | as above |
 
-Każde polecenie to jedna transakcja. Zmiana wysyła `likes_changed` (§6) **przed**
-odpowiedzią; gdy nic się nie zmieniło, zdarzenia nie ma.
+Every command is one transaction. A change sends `likes_changed` (§6) **before** the response; when nothing
+changed, there is no event.
 
 ```
 {"id":42,"cmd":"like_add","args":{"uris":["local:C:/Muzyka/Łąka/żółw.flac","local:C:/Muzyka/b.mp3"]}}
@@ -679,68 +663,67 @@ odpowiedzią; gdy nic się nie zmieniło, zdarzenia nie ma.
 {"id":43,"cmd":"like_remove","args":{"uris":["local:C:/Muzyka/b.mp3"]}}
 ```
 
-### Pliki bez tagów
+### Untagged files
 
-Plik bez tagów to plik w bibliotece bez wykonawcy (także wykonawcy albumu) i bez tytułu;
-puste i same spacje to brak. Plik, który ma którekolwiek z nich, nigdy nie jest
-rozpoznawany. Wynik to **propozycja** w tabeli `tag_proposals` (`DATABASE.md`), którą
-klienci czytają sami — po `proposals_changed`, po `library_scan_finished` i po każdym
-(ponownym) połączeniu. Do plików z muzyką piszą wyłącznie `tagger_decide` z `accept`
-i `tagger_undo` („Zapis tagów do plików”).
+An untagged file is a file in the library without an artist (or album artist) and without a title; empty and
+whitespace-only values count as missing. A file that has either of them is never identified. The result is a
+**suggestion** in the `tag_proposals` table (`DATABASE.md`), which clients read themselves, after
+`proposals_changed`, after `library_scan_finished` and after every (re)connection. Only `tagger_decide` with
+`accept` and `tagger_undo` write to music files ("Writing tags to files").
 
-Bez `tagger_identify` nic nie wychodzi do sieci. Do AcoustID trafia odcisk dźwięku i długość
-utworu, do MusicBrainz i Cover Art Archive identyfikatory z odpowiedzi AcoustID.
+Without `tagger_identify` nothing goes out to the network. AcoustID receives the audio fingerprint and the track
+length, MusicBrainz and Cover Art Archive the identifiers from the AcoustID response.
 
-| `cmd` | Zachowanie | Błędy |
+| `cmd` | Behavior | Errors |
 | --- | --- | --- |
-| `tagger_identify` | Rozpoznaje w tle. Bez `uris`: wszystkie pliki bez tagów, które nie mają jeszcze propozycji ani wpisu „nie rozpoznano”; z `uris` (reguły jak w `queue_add`): wskazane, także ponownie; wskazane, które mają tagi albo nie są w bibliotece, odpadają. `offline` = `true`: tylko z nazw plików, bez sieci. Odpowiada od razu liczbą plików `files`; 0 = nie ma nic do zrobienia i nie będzie zdarzeń. | trwa inne rozpoznawanie, biblioteka niedostępna → `bad_state` |
-| `tagger_cancel` | Przerywa rozpoznawanie, także trwające zapytanie. Gotowe propozycje zostają. Gdy zamiast niego trwa zapis tagów: kończy bieżący plik, a reszta zleceń wypada i ich propozycje wracają bez decyzji. Gdy nic nie trwa: zwykłe `ok`. | — |
-| `tagger_status` | `running`, `done` i `total` jak w `tagger_progress` oraz czy są klucze AcoustID: aplikacji (`app_key`) i użytkownika (`user_key`). Samych kluczy demon nie oddaje. `waiting`: przyjęte, które czekają na zapis; `undo_files` i `undo_at` (s od epoki): co cofnie `tagger_undo`, 0 = nic. | — |
-| `tagger_decide` | Zapamiętuje decyzje o propozycjach: `accept`, `reject`, `none` (cofnięcie). `tags` (nieobowiązkowe) zastępuje wszystkie pola propozycji naraz i musi mieć każde z nich; `null` = puste. `accept` wymaga wykonawcy i tytułu oraz pliku, który od rozpoznania się nie zmienił i nadal nie ma tagów; inne pozycje liczy `skipped`. `accept` zleca zapis („Zapis tagów do plików”); `reject` i `none` wycofują zlecenie, które jeszcze czeka. Najwyżej 200 pozycji; większe zlecenie wysyłaj w częściach o tym samym `batch` (dowolna liczba dodatnia, np. czas w µs), żeby cofało się razem. Czyta pliki, więc wysyłaj je osobnym połączeniem („Osobne połączenie na wolne polecenia”). | zły kształt pozycji → `bad_args` |
-| `tagger_undo` | Cofa ostatnie zlecenie zapisu: usuwa z plików to, co apollon dopisał, albo same wartości z biblioteki. Pliki tego zlecenia, które jeszcze czekają, wypadają. Odpowiada liczbą plików `files`; 0 = nie ma czego cofnąć. Wynik niesie `tagger_write_finished` z `undo` = `true`. Następne `tagger_undo` cofa wcześniejsze zlecenie. | biblioteka niedostępna → `bad_state` |
-| `tagger_set_user_key` | Zapisuje klucz użytkownika AcoustID w magazynie poświadczeń systemu (Windows: Menedżer poświadczeń, wpis `apollon/acoustid-user`); pusty go usuwa. Klucza nie ma w bazie, w plikach ani w dzienniku. | spacje w środku albo niedozwolone znaki → `bad_args`; system bez magazynu → `bad_state` |
+| `tagger_identify` | Identifies in the background. Without `uris`: all untagged files that don't have a suggestion or a "not identified" entry yet; with `uris` (the rules as in `queue_add`): the given ones, also repeatedly; given ones that have tags or aren't in the library drop out. `offline` = `true`: only from file names, without the network. Responds at once with the number of files `files`; 0 = there is nothing to do and there will be no events. | another identification is running, the library is unavailable → `bad_state` |
+| `tagger_cancel` | Interrupts the identification, including a query in progress. Finished suggestions stay. If tags are being written instead: it finishes the current file, and the other orders drop out and their suggestions go back to undecided. When nothing is running: a plain `ok`. | — |
+| `tagger_status` | `running`, `done` and `total` as in `tagger_progress`, and whether the AcoustID keys are present: the application's (`app_key`) and the user's (`user_key`). The daemon doesn't give out the keys themselves. `waiting`: accepted ones that wait to be written; `undo_files` and `undo_at` (s since the epoch): what `tagger_undo` will undo, 0 = nothing. | — |
+| `tagger_decide` | Remembers decisions about suggestions: `accept`, `reject`, `none` (undo). `tags` (optional) replaces all the fields of the suggestion at once and must have every one of them; `null` = empty. `accept` requires an artist and a title and a file that hasn't changed since it was identified and still has no tags; other items are counted in `skipped`. `accept` orders a write ("Writing tags to files"); `reject` and `none` withdraw an order that is still waiting. At most 200 items; send a larger order in parts with the same `batch` (any positive number, e.g. the time in µs), so that it is undone together. It reads files, so send it over a separate connection ("A separate connection for slow commands"). | an item with a wrong shape → `bad_args` |
+| `tagger_undo` | Undoes the last write order: removes from the files what apollon added, or just the values from the library. Files of that order that are still waiting drop out. Responds with the number of files `files`; 0 = there is nothing to undo. The outcome is carried by `tagger_write_finished` with `undo` = `true`. The next `tagger_undo` undoes the order before that. | the library is unavailable → `bad_state` |
+| `tagger_set_user_key` | Stores the user's AcoustID key in the system's credential store (Windows: Credential Manager, entry `apollon/acoustid-user`); an empty one removes it. The key isn't in the database, in files or in the log. | spaces inside or characters not allowed → `bad_args`; a system without a store → `bad_state` |
 
-Rozpoznawanie podtrzymuje demona jak skan. Serwer, który prosi o przerwę (429, 503), demon
-pyta ponownie po `Retry-After` (bez niego po 5 i 10 s), najwyżej trzy razy.
+Identification keeps the daemon alive like a scan. A server that asks for a break (429, 503) is asked again
+after `Retry-After` (without it after 5 and 10 s), three times at most.
 
-`reason` w `tagger_finished`:
+`reason` in `tagger_finished`:
 
-| `reason` | Znaczenie |
+| `reason` | Meaning |
 | --- | --- |
-| `done` | przejrzano wszystkie pliki |
+| `done` | all the files were gone through |
 | `cancelled` | `tagger_cancel` |
-| `network` | dwie porażki sieci z rzędu |
-| `busy` | serwer wciąż prosi o przerwę |
-| `app_key`, `user_key` | brak klucza AcoustID albo serwer go odrzucił |
-| `internal` | nie da się zapisać do bazy |
+| `network` | two network failures in a row |
+| `busy` | the server keeps asking for a break |
+| `app_key`, `user_key` | the AcoustID key is missing or the server rejected it |
+| `internal` | the database can't be written |
 
-Pliki, do których nie doszło, i te, przy których zawiodła sieć, liczy `skipped`: nie dostają
-wpisu „nie rozpoznano”, więc następne `tagger_identify` weźmie je znowu.
+Files that weren't reached, and those for which the network failed, are counted in `skipped`: they don't get a
+"not identified" entry, so the next `tagger_identify` takes them again.
 
-#### Zapis tagów do plików
+#### Writing tags to files
 
-Zapis dotyczy wyłącznie plików, które nadal nie mają wykonawcy ani tytułu i od rozpoznania się
-nie zmieniły. Demon dopisuje tylko brakujące pola i sprawdza gotową kopię przed podmianą;
-oryginał zostaje nietknięty po każdym błędzie. Pliki idą po jednym, w tle.
+Writing applies only to files that still have no artist or title and haven't changed since they were
+identified. The daemon adds only the missing fields and checks the finished copy before the replacement; the
+original stays untouched after any error. Files go one at a time, in the background.
 
-Do biblioteki, bez zmiany pliku, tagi trafiają przy wyłączonym `tagger_write_files` oraz gdy
-plik jest tylko do odczytu albo nie ma prawa zapisu. Plik zajęty (na przykład grany) czeka i
-zapisuje się po zwolnieniu, także po ponownym uruchomieniu demona.
+Tags go to the library, without changing the file, when `tagger_write_files` is off and when the file is
+read-only or there is no write permission. A file in use (for example, one being played) waits and is written
+once it is released, also after the daemon restarts.
 
-`reason` w `tagger_write_finished` to najczęstszy powód wśród `skipped`:
+`reason` in `tagger_write_finished` is the most frequent reason among the `skipped` ones:
 
-| `reason` | Znaczenie |
+| `reason` | Meaning |
 |---|---|
-| `none` | nic nie pominięto |
-| `changed` | plik zmienił się od rozpoznania (przy cofaniu: od zapisu) |
-| `tagged` | plik ma już wykonawcę albo tytuł |
-| `cloud` | plik tylko w chmurze: zapis wymusiłby pobranie |
-| `linked` | plik ma twarde dowiązania, które podmiana by rozłączyła |
-| `space` | za mało miejsca na kopię |
-| `format` | budowa pliku nie pozwala na bezpieczny zapis |
-| `verify` | gotowa kopia nie przeszła sprawdzenia |
-| `io` | błąd dysku albo bazy |
-| `busy`, `read_only` | tylko przy cofaniu |
+| `none` | nothing was skipped |
+| `changed` | the file changed since it was identified (when undoing: since it was written) |
+| `tagged` | the file already has an artist or a title |
+| `cloud` | the file is only in the cloud: writing would force a download |
+| `linked` | the file has hard links, which the replacement would break |
+| `space` | not enough room for a copy |
+| `format` | the structure of the file doesn't allow a safe write |
+| `verify` | the finished copy didn't pass the check |
+| `io` | a disk or database error |
+| `busy`, `read_only` | only when undoing |
 
 ```
 {"id":80,"cmd":"tagger_identify"}
@@ -756,40 +739,39 @@ zapisuje się po zwolnieniu, także po ponownym uruchomieniu demona.
 {"id":86,"ok":true,"result":{"files":8}}
 ```
 
-Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
-`status`, `added` — wynik `queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`,
-`playlist_add` i `like_add`, `items` — wynik `queue_list`, `folder` — `library_add_folder`,
-`folders` — `library_folders`, `scan_id` — `library_scan`, `playlist_id` —
-`playlist_create`, `settings` — `settings_get`, `devices` — `audio_devices`, `lines` —
-`lyrics_get`, `files` — `tagger_identify` i `tagger_undo`, `tagger` — `tagger_status`, `decided` —
-`tagger_decide`.
+The receiver recognizes the kind of result by its fields: `server` — the result of `hello`, `state` — the result
+of `status`, `added` — the result of `queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`,
+`playlist_add` and `like_add`, `items` — the result of `queue_list`, `folder` — `library_add_folder`,
+`folders` — `library_folders`, `scan_id` — `library_scan`, `playlist_id` — `playlist_create`, `settings` —
+`settings_get`, `devices` — `audio_devices`, `lines` — `lyrics_get`, `files` — `tagger_identify` and
+`tagger_undo`, `tagger` — `tagger_status`, `decided` — `tagger_decide`.
 
-## 6. Zdarzenia
+## 6. Events
 
-Dostają je klienci z `events` równym `true`.
+They go to clients with `events` equal to `true`.
 
-| `event` | Pola | Kiedy |
+| `event` | Fields | When |
 | --- | --- | --- |
-| `state_changed` | `state` | zmiana stanu odtwarzania |
-| `track_changed` | `queue_index`, `track` (obiekt albo `null`) | zmiana bieżącego utworu albo jego danych; `null` i −1, gdy kolejka się skończyła albo została wyczyszczona |
-| `position` | `position_ms`, `duration_ms` | co 250 ms w stanie `playing` oraz od razu po skoku pozycji (`seek`, utwór od początku), także na pauzie |
-| `volume_changed` | `volume` | zmiana głośności |
-| `modes_changed` | `shuffle` (bool), `repeat` (jak w `status`) | zmiana trybu losowego albo powtarzania (`set_shuffle`, `set_repeat`, `queue_replace` z `shuffle`); przed `queue_changed` i przed odpowiedzią |
-| `sleep_changed` | `sleep` (jak w `status`), `fired` (bool) | ustawienie, anulowanie i zadziałanie wyłącznika czasowego; `fired` = `true` tylko, gdy wyłącznik właśnie zatrzymał muzykę (za `state_changed`). Czas odlicza klient sam od `remaining_ms` |
-| `replaygain_changed` | `replaygain_db`, `replaygain_mode` (jak w `track`) | zmiana wzmocnienia bieżącego utworu bez zmiany utworu: po `settings_set` (za `settings_changed`, przed odpowiedzią) albo gdy demon przeczytał tagi pliku spoza biblioteki, chwilę po `track_changed` |
-| `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed`, `background` | co ok. 250 ms w trakcie skanu |
-| `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
-| `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej, `set_shuffle`, nowy obieg w trybie losowym); ruch bieżącej pozycji niesie `track_changed` |
-| `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename`, `playlist_set_description` i `playlist_set_cover` (lista playlist, ich nazwy, opisy i okładki); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
-| `likes_changed` | `version` | udane `like_add` albo `like_remove`, które coś zmieniło; skan, który rozpoznał przeniesione pliki |
-| `settings_changed` | `settings` (jak w `settings_get`), `device_lost` (bool) | udane `settings_set`, które coś zmieniło; `device_lost` = `true`, gdy wybrane urządzenie zniknęło i demon sam wrócił na domyślne |
-| `lyrics_changed` | `uri`, `status`: `"found"`, `"none"` (LRCLIB nie ma tekstu) albo `"failed"` (brak sieci, błąd serwera, limit zapytań) | koniec szukania w LRCLIB, na które `lyrics_get` odpowiedziało `pending`; bywa, że wyprzedza tę odpowiedź, gdy idzie innym połączeniem |
-| `untagged_found` | `count` | po skanie (także w tle), gdy przybyło plików bez tagów, których nikt jeszcze nie rozpoznawał; `count` to ich liczba. Restart demona nie powtarza zdarzenia |
-| `tagger_progress` | `done`, `total` | po każdym pliku w trakcie rozpoznawania |
-| `tagger_finished` | `identified` (także z nazwy pliku), `unrecognized`, `skipped`, `cloud` (w tym pominięte, bo są tylko w chmurze), `reason` | koniec rozpoznawania — dokładnie raz na każde `tagger_identify` z `files` > 0 |
-| `tagger_write_progress` | `done`, `total` | po każdym pliku w trakcie zapisu albo cofania |
-| `tagger_write_finished` | `undo`, `written` (zapisane w plikach; przy cofaniu: cofnięte), `library_only`, `waiting`, `skipped`, `reason` | koniec zapisu albo cofania; także po późniejszym zapisie pliku, który czekał |
-| `proposals_changed` | `version` | nowe propozycje (co najwyżej 50 plików naraz) i udane `tagger_decide`, przed odpowiedzią; po zapisie i cofnięciu |
+| `state_changed` | `state` | the playback state changed |
+| `track_changed` | `queue_index`, `track` (object or `null`) | the current track or its data changed; `null` and −1 when the queue ended or was cleared |
+| `position` | `position_ms`, `duration_ms` | every 250 ms in the `playing` state and right after a position jump (`seek`, a track from the beginning), also when paused |
+| `volume_changed` | `volume` | the volume changed |
+| `modes_changed` | `shuffle` (bool), `repeat` (as in `status`) | shuffle or repeat mode changed (`set_shuffle`, `set_repeat`, `queue_replace` with `shuffle`); before `queue_changed` and before the response |
+| `sleep_changed` | `sleep` (as in `status`), `fired` (bool) | the sleep timer was set, cancelled or fired; `fired` = `true` only when the timer has just stopped the music (after `state_changed`). The client counts the time down itself from `remaining_ms` |
+| `replaygain_changed` | `replaygain_db`, `replaygain_mode` (as in `track`) | the gain of the current track changed without a track change: after `settings_set` (after `settings_changed`, before the response) or when the daemon has read the tags of a file from outside the library, a moment after `track_changed` |
+| `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed`, `background` | about every 250 ms during a scan |
+| `library_scan_finished` | as above and `failed`, `cancelled` | the end of a scan: exactly once for every `scan_id`, also an interrupted one |
+| `queue_changed` | `queue_version`, `queue_length` | the queue contents changed (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` of a non-empty one, `set_shuffle`, a new round in shuffle mode); a move of the current position is carried by `track_changed` |
+| `playlists_changed` | `playlist_id` (number or `null`), `version` | a successful `playlist_*` command: `null` after `playlist_create`, `playlist_delete`, `playlist_rename`, `playlist_set_description` and `playlist_set_cover` (the list of playlists, their names, descriptions and covers); the playlist id after `playlist_add`, `playlist_remove` and `playlist_move` (its items) |
+| `likes_changed` | `version` | a successful `like_add` or `like_remove` that changed something; a scan that recognized moved files |
+| `settings_changed` | `settings` (as in `settings_get`), `device_lost` (bool) | a successful `settings_set` that changed something; `device_lost` = `true` when the chosen device disappeared and the daemon went back to the default one by itself |
+| `lyrics_changed` | `uri`, `status`: `"found"`, `"none"` (LRCLIB has no lyrics) or `"failed"` (no network, server error, query limit) | the end of a search in LRCLIB to which `lyrics_get` responded with `pending`; it may arrive before that response when it goes over another connection |
+| `untagged_found` | `count` | after a scan (also a background one), when there are more untagged files that nobody has tried to identify yet; `count` is their number. A daemon restart doesn't repeat the event |
+| `tagger_progress` | `done`, `total` | after every file during identification |
+| `tagger_finished` | `identified` (also from the file name), `unrecognized`, `skipped`, `cloud` (those of them skipped because they are only in the cloud), `reason` | the end of identification: exactly once for every `tagger_identify` with `files` > 0 |
+| `tagger_write_progress` | `done`, `total` | after every file during writing or undoing |
+| `tagger_write_finished` | `undo`, `written` (written to files; when undoing: undone), `library_only`, `waiting`, `skipped`, `reason` | the end of writing or undoing; also after a later write of a file that was waiting |
+| `proposals_changed` | `version` | new suggestions (at most 50 files at a time) and a successful `tagger_decide`, before the response; after writing and undoing |
 
 ```
 {"event":"state_changed","state":"paused"}
@@ -819,77 +801,74 @@ Dostają je klienci z `events` równym `true`.
 {"event":"proposals_changed","version":3}
 ```
 
-**`playlists_changed`** nie niesie danych: klient czyta playlisty z bazy. `version` rośnie
-o 1 przy każdym zdarzeniu (kolejność jak zmian w bazie), więc klient może pominąć odczyt,
-gdy już przeczytał stan po nowszej wersji. Licznik żyje w procesie demona i po jego
-ponownym uruchomieniu startuje od zera — dlatego **po każdym (ponownym) połączeniu
-klient czyta playlisty od nowa, niezależnie od `version`** (jak przy `queue_version`).
-Skan biblioteki nie wysyła `playlists_changed`, choć zmienia dostępność pozycji: to
-sygnalizuje `library_scan_finished`. Wyjątek: skan, który rozpoznał przeniesione pliki
-(niżej), wysyła `playlists_changed` z `null` i `likes_changed`. `version` w `likes_changed` to osobny licznik o tych
-samych zasadach.
+**`playlists_changed`** carries no data: the client reads the playlists from the database. `version` grows by 1
+with every event (in the same order as the changes in the database), so a client may skip a read when it has
+already read the state after a newer version. The counter lives in the daemon process and starts from zero after
+a restart, so **after every (re)connection the client reads the playlists again, regardless of `version`** (as
+with `queue_version`). A library scan doesn't send `playlists_changed`, although it changes the availability of
+items: that is signalled by `library_scan_finished`. An exception: a scan that recognized moved files (below)
+sends `playlists_changed` with `null` and `likes_changed`. `version` in `likes_changed` is a separate counter with
+the same rules.
 
-Liczniki skanu: `total` — pliki audio znalezione w folderach (0, dopóki demon przegląda
-katalogi), `scanned` — pliki porównane z biblioteką, `changed` — nowe i zmienione,
-zapisane (także przeniesione), `removed` — zniknięte z dysku i usunięte z biblioteki, `failed` — pliki,
-których nie dało się odczytać (nowy nie trafia do biblioteki, zmieniony zostaje
-w poprzedniej postaci; następny skan spróbuje znowu). `cancelled` — skan przerwał nowy
-skan, `library_remove_folder` albo koniec pracy demona; to, co zdążył zapisać, zostaje.
+Scan counters: `total` — audio files found in the folders (0 while the daemon is still walking the directories),
+`scanned` — files compared with the library, `changed` — new and changed ones that were written (also moved ones),
+`removed` — gone from disk and removed from the library, `failed` — files that couldn't be read (a new one doesn't
+get into the library, a changed one stays in its previous form; the next scan will try again). `cancelled` — the
+scan was interrupted by a new scan, `library_remove_folder` or the daemon exiting; whatever it managed to write
+stays.
 
-`background` = `true`: skan w tle, w którym jest najwyżej 200 plików do odczytania albo
-usunięcia — klient nie musi pokazywać postępu. Większy skan w tle ma `false`. Brak pola
-to `false`. Skan w tle zaczyna wysyłać zdarzenia dopiero, gdy znajdzie zmiany; skan samych
-zmienionych katalogów, w których dla biblioteki nic się nie zmieniło, nie wysyła żadnych.
+`background` = `true`: a background scan with at most 200 files to read or remove, so the client doesn't have to
+show progress. A larger background scan has `false`. A missing field means `false`. A background scan starts
+sending events only when it finds changes; a scan of just the changed directories in which nothing changed for the
+library sends none.
 
-**Przeniesione pliki.** Gdy w tym samym skanie jeden plik zniknął, a drugi — o tym samym
-rozmiarze, długości i tagach — się pojawił (albo trafił do biblioteki w ciągu ostatnich
-24 h), demon uznaje to za przeniesienie. Nowe `uri` dostają: biblioteka, polubienia,
-playlisty, historia i kolejka (`queue_changed`, a dla bieżącego utworu `track_changed`).
+**Moved files.** When, in the same scan, one file disappeared and another with the same size, length and tags
+appeared (or got into the library within the last 24 h), the daemon treats this as a move. The new `uri` goes to
+the library, likes, playlists, history and queue (`queue_changed`, and for the current track `track_changed`).
 
-Zdarzenia skanu dostają wszyscy subskrybenci, nie tylko klient, który go zlecił; klient
-rozpoznaje swój skan po `scan_id`. Mogą one wyprzedzić odpowiedź na `library_scan` —
-klient, który czeka na swój skan, zachowuje zdarzenia z nieznanym jeszcze `scan_id`.
+Scan events go to all subscribers, not just the client that ordered the scan; a client recognizes its own scan by
+`scan_id`. They may arrive before the response to `library_scan`: a client that waits for its scan keeps the
+events with a `scan_id` it doesn't know yet.
 
-Klient ignoruje zdarzenia, których nie zna.
+A client ignores events it doesn't know.
 
-Odpowiedzi i zdarzenia przychodzą na jednym połączeniu w kolejności, w jakiej powstały.
-Odpowiedź na `hello` zawsze wyprzedza pierwsze zdarzenie. Zdarzenia wywołane poleceniem
-wyprzedzają odpowiedź na nie, w kolejności `queue_changed`, `track_changed`,
-`state_changed` (każde tylko wtedy, gdy dana rzecz się zmieniła).
+Responses and events arrive on one connection in the order in which they were created. The response to `hello`
+always comes before the first event. Events caused by a command come before the response to it, in the order
+`queue_changed`, `track_changed`, `state_changed` (each only when the given thing changed).
 
-**Klient musi czytać.** Demon nie czeka na wolnego odbiorcę:
+**The client must read.** The daemon doesn't wait for a slow receiver:
 
-- gdy u klienta czeka ponad 256 niewysłanych wiadomości, nowe zdarzenia `position` są
-  dla niego pomijane (następna pozycja i tak je zastąpi); pozostałe zdarzenia
-  i odpowiedzi nie giną;
-- klient, który nie odbiera danych przez 2 sekundy, jest rozłączany.
+- when more than 256 unsent messages are waiting for a client, new `position` events are skipped for it (the next
+  position will replace them anyway); other events and responses aren't lost;
+- a client that doesn't receive data for 2 seconds is disconnected.
 
-## 7. Błędy
+## 7. Errors
 
 ```
 {"id":5,"ok":false,"error":{"code":"bad_args","message":"position_ms musi być liczbą >= 0"}}
 {"id":null,"ok":false,"error":{"code":"parse_error","message":"niepoprawny JSON"}}
 ```
 
-`code` jest dla programu, `message` dla człowieka (może być pusty albo pominięty).
+`code` is for the program, `message` for a human (it may be empty or omitted). The daemon's messages are in
+Polish; clients show their own text based on the code.
 
-| `code` | Znaczenie |
+| `code` | Meaning |
 | --- | --- |
-| `parse_error` | linia nie jest poprawnym JSON-em w UTF-8 |
-| `too_long` | linia przekracza limit |
-| `bad_message` | JSON poprawny, ale to nie jest wiadomość protokołu (zły korzeń, brak albo zły typ `id`, `cmd`) |
-| `unknown_command` | nieznana wartość `cmd` |
-| `bad_args` | brakujący argument, zły typ albo wartość spoza zakresu |
-| `unsupported_version` | demon nie obsługuje wersji protokołu z `hello` |
-| `hello_required` | polecenie przed `hello` |
-| `bad_state` | polecenia nie da się wykonać w obecnym stanie (np. `seek` bez utworu) |
-| `not_found` | nie ma takiego utworu, pozycji w kolejce, katalogu, folderu biblioteki, playlisty albo pozycji na playliście |
-| `internal` | błąd po stronie demona |
-| `conflict` | folder pokrywa się z folderem biblioteki dodanym wcześniej albo kolejka zmieniła się od wersji podanej w `queue_version` (`queue_insert`, `queue_remove`, `queue_move`) |
+| `parse_error` | the line isn't valid JSON in UTF-8 |
+| `too_long` | the line exceeds the limit |
+| `bad_message` | valid JSON, but not a protocol message (wrong root, `id` or `cmd` missing or of the wrong type) |
+| `unknown_command` | unknown value of `cmd` |
+| `bad_args` | a missing argument, wrong type or a value out of range |
+| `unsupported_version` | the daemon doesn't support the protocol version from `hello` |
+| `hello_required` | a command before `hello` |
+| `bad_state` | the command can't be carried out in the current state (e.g. `seek` without a track) |
+| `not_found` | no such track, queue position, directory, library folder, playlist or playlist item |
+| `internal` | an error on the daemon's side |
+| `conflict` | the folder overlaps a library folder added earlier, or the queue has changed since the version given in `queue_version` (`queue_insert`, `queue_remove`, `queue_move`) |
 
-Klient, który dostanie nieznany `code`, traktuje go jak `internal`.
+A client that gets an unknown `code` treats it as `internal`.
 
-## 8. Zmiany protokołu
+## 8. Changes to the protocol
 
-- Nowe polecenia, zdarzenia, pola i kody błędów nie zmieniają numeru wersji.
-- Numer wersji rośnie, gdy zmienia się znaczenie albo typ czegoś, co już istnieje.
+- New commands, events, fields and error codes don't change the version number.
+- The version number grows when the meaning or type of something that already exists changes.

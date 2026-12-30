@@ -243,7 +243,8 @@ def collect_licenses(prefix, packages, used, out):
             warn("brak pełnego tekstu licencji " + name)
         else:
             copy(src, os.path.join(out, "texts", name + ".txt"))
-    copy(os.path.join(ROOT, "docs", "THIRD_PARTY.md"), os.path.join(out, "THIRD_PARTY.md"))
+    for name in ("THIRD_PARTY.md", "THIRD_PARTY.pl.md"):
+        copy(os.path.join(ROOT, "docs", name), os.path.join(out, name))
     copy(os.path.join(ROOT, "LICENSE"), os.path.join(out, "apollon", "LICENSE"))
     copy(os.path.join(ROOT, "third_party", "inter", "OFL.txt"),
          os.path.join(out, "inter", "OFL.txt"))

@@ -1,41 +1,40 @@
-# apollon — raport z cyklu M2 i aktualna specyfikacja techniczna
+# apollon — report on the M2 cycle and current technical specification
 
-Stan na 2026-12-09, commit `abb536f` (gałąź `main`).
+**English** · [Polski](M2%20cycle.pl.md)
 
-Ten dokument opisuje, **co faktycznie jest w repozytorium** po zamknięciu M2:
-jak przebiegła praca, jakie API mają moduły, co jest przetestowane, a co nie.
-Uzupełnia `docs/M0 cycle.md` (M0–M1): rzeczy, które od tamtej pory się nie
-zmieniły (dekodery, ring buffer, wyjście audio, `platform/file.h`), opisuje tamten
-raport; tu są tylko zmiany i nowe moduły. Protokół IPC opisuje `docs/PROTOCOL.md`,
-plan — `docs/ROADMAP.md`, zasady pracy — `CLAUDE.md`.
+As of 2026-12-09, commit `abb536f` (branch `main`).
+
+This document describes **what is actually in the repository** after M2 was closed: how the work went, what
+APIs the modules have, what is tested and what isn't. It complements `docs/M0 cycle.md` (M0–M1): things that
+haven't changed since then (decoders, ring buffer, audio output, `platform/file.h`) are described in that report;
+here are only the changes and new modules. The IPC protocol is described in `docs/PROTOCOL.md`, the plan in
+`docs/ROADMAP.md`, the working rules in `CLAUDE.md`.
 
 ---
 
-## 1. Stan w skrócie
+## 1. State at a glance
 
 | | |
 | --- | --- |
-| Zrobione | M0 (4/4), M1 (6/6), M2 (7/7 kroków) |
-| Następny krok | M3.1 — schemat SQLite z migracjami (tabela `schema_version`) |
-| Build | zero ostrzeżeń przy `-Wall -Wextra -Wpedantic -Werror` |
-| Testy | 24/24 OK pod ASan + UBSan |
-| Kod | 83 pliki w repozytorium, ok. 17 800 linii C (z testami) |
-| Gałęzie | `main` lokalnie zawiera wszystko; `origin/main` stoi na `1aefac1` (nic nie wypchnięte) |
+| Done | M0 (4/4), M1 (6/6), M2 (7/7 steps) |
+| Next step | M3.1 — SQLite schema with migrations (`schema_version` table) |
+| Build | zero warnings with `-Wall -Wextra -Wpedantic -Werror` |
+| Tests | 24/24 OK under ASan + UBSan |
+| Code | 83 files in the repository, about 17,800 lines of C (with tests) |
+| Branches | `main` contains everything locally; `origin/main` stands at `1aefac1` (nothing pushed) |
 
-Co program dziś umie:
+What the program can do today:
 
-- **`apollond`** to demon bez okna konsoli. Słucha na named pipe
-  `\\.\pipe\apollon-<użytkownik>`, trzyma kolejkę, gra FLAC i MP3 bez przerw
-  między utworami w tym samym formacie, reguluje głośność, rozgłasza zdarzenia
-  i sam kończy pracę według czterech reguł. Dziennik pisze do
+- **`apollond`** is a daemon without a console window. It listens on the named pipe
+  `\\.\pipe\apollon-<user>`, holds the queue, plays FLAC and MP3 without gaps between tracks of the same format,
+  controls the volume, broadcasts events and ends by itself according to four rules. It writes its log to
   `%LOCALAPPDATA%\apollon\logs`.
-- **`apollonctl`** steruje nim z wiersza poleceń (`play`, `add`, `pause`,
-  `resume`, `stop`, `next`, `prev`, `seek`, `volume`, `status`, `watch`, `quit`)
-  i uruchamia demona, gdy ten nie działa.
-- Nie ma jeszcze biblioteki (M3) ani GUI (M4). Kolejka to lista plików
-  (URI `local:`), bez metadanych poza formatem dźwięku.
+- **`apollonctl`** controls it from the command line (`play`, `add`, `pause`, `resume`, `stop`, `next`, `prev`,
+  `seek`, `volume`, `status`, `watch`, `quit`) and starts the daemon when it isn't running.
+- There is no library (M3) or GUI (M4) yet. The queue is a list of files (`local:` URIs), without metadata apart
+  from the audio format.
 
-Ostatni pełny przebieg:
+The last full run:
 
 ```
 $ meson test -C build --print-errorlogs
@@ -70,128 +69,114 @@ Fail:              0
 
 ---
 
-## 2. Przebieg cyklu
+## 2. How the cycle went
 
-Każdy krok szedł tym samym torem: gałąź → plan → implementacja → `meson test` →
-`/code-review` → poprawki od razu → sprawdzenie ręczne przez użytkownika →
-commit → `git merge --ff-only` do `main` → nowa gałąź.
+Every step took the same route: branch → plan → implementation → `meson test` → `/code-review` → fixes at once →
+manual check by the user → commit → `git merge --ff-only` into `main` → new branch.
 
-| Commit | Gałąź | Krok | Co doszło |
+| Commit | Branch | Step | What was added |
 | --- | --- | --- | --- |
-| `b7ba4a6` | `m2-protokol-ipc` | M2.1 | `common/protocol.h/.c` (kodek JSON na yyjson, framer linii, URI `local:`), `docs/PROTOCOL.md`, `test_protocol.c` z przykładami z dokumentacji |
-| `abab89b` | `m2-serwer-ipc` | — | scalenie z `origin/main` (`1aefac1`, „Initial commit” z GitHuba) |
-| `c2503d4` | `m2-serwer-ipc` | M2.2 | `platform/ipc.h` (named pipe), `daemon/ipc_server.c` (sesje, dwa wątki na klienta), `daemon/lifecycle.c`, tryb demona w `apollond` |
-| `47f0efe` | `m2-kontroler` | M2.3 | `daemon/controller.c` (wątek kontrolera), `daemon/queue.c`, głośność z rampą (`daemon/gain.c`) |
-| `f3949ba` | `m2-apollonctl` | M2.4 | `apollonctl` z poleceniami, autostart demona (`platform/process.h`), `watch` |
-| `24a42de` | `m2-gapless` | M2.5 | następny utwór w tym samym buforze i wyjściu, `player_set_next/clear_next/skip_to_next`, test próbka w próbkę |
-| `2afb81a` | `m2-bez-konsoli` | M2.6 | `win_subsystem: 'windows'`, `daemon/logfile.c` z rotacją, `--console`, `--log-dir` |
-| `abb536f` | `m2-test-integracyjny` | M2.7 | `tests/test_integration.c`: demon sterowany przez apollonctl, kolejność zdarzeń |
+| `b7ba4a6` | `m2-protokol-ipc` | M2.1 | `common/protocol.h/.c` (a JSON codec on yyjson, a line framer, `local:` URIs), `docs/PROTOCOL.md`, `test_protocol.c` with the examples from the documentation |
+| `abab89b` | `m2-serwer-ipc` | — | merge with `origin/main` (`1aefac1`, the "Initial commit" from GitHub) |
+| `c2503d4` | `m2-serwer-ipc` | M2.2 | `platform/ipc.h` (named pipe), `daemon/ipc_server.c` (sessions, two threads per client), `daemon/lifecycle.c`, daemon mode in `apollond` |
+| `47f0efe` | `m2-kontroler` | M2.3 | `daemon/controller.c` (controller thread), `daemon/queue.c`, volume with a ramp (`daemon/gain.c`) |
+| `f3949ba` | `m2-apollonctl` | M2.4 | `apollonctl` with commands, daemon autostart (`platform/process.h`), `watch` |
+| `24a42de` | `m2-gapless` | M2.5 | the next track in the same buffer and output, `player_set_next/clear_next/skip_to_next`, a sample-by-sample test |
+| `2afb81a` | `m2-bez-konsoli` | M2.6 | `win_subsystem: 'windows'`, `daemon/logfile.c` with rotation, `--console`, `--log-dir` |
+| `abb536f` | `m2-test-integracyjny` | M2.7 | `tests/test_integration.c`: the daemon controlled by apollonctl, the order of events |
 
-### Decyzje projektowe, które zostają na dłużej
+### Design decisions that stay for longer
 
-- **Protokół: JSON, jedna wiadomość na linię**, limit linii 1 MiB, identyfikatory
-  do 2^53 − 1 (bezpieczne w JavaScripcie). Trzy rodzaje wiadomości: polecenie,
-  odpowiedź, zdarzenie. Utwory przez URI z jawnym schematem (`local:` +
-  ścieżka w UTF-8 z ukośnikami), żeby w przyszłości dało się dodać inne źródła.
-- **Role klientów decydują tylko o cyklu życia demona.** `persistent` (GUI)
-  podtrzymuje demona, `transient` (`apollonctl`) nie. Subskrypcja zdarzeń to
-  osobne pole `events`.
-- **Cykl życia to czysta maszyna stanów** (`lifecycle.c`): bez wątków i zegara,
-  czas podaje wołający. Cztery reguły zakończenia: `quit`; odłączył się ostatni
-  `persistent`; nigdy nie było `persistent`, a odtwarzanie stanęło; 10 minut
-  bezczynności.
-- **Stan odtwarzania ma jednego właściciela**: wątek kontrolera. Nie ma na nim
-  blokady — polecenia z wątków sesji trafiają do niego przez kolejkę komunikatów
-  (`controller_command()` czeka na wynik). Dzięki temu polecenia od kilku
-  klientów wykonują się w kolejności wejścia, a zdarzenia wywołane poleceniem
-  zawsze wyprzedzają odpowiedź na nie.
-- **Wysyłka nie blokuje**: każda sesja ma kolejkę i własny wątek piszący.
-  Powyżej 256 wiadomości w kolejce giną tylko zdarzenia `position`; klient, który
-  nie odbiera przez 2 s, jest rozłączany.
-- **Gapless w odtwarzaczu, nie w kontrolerze**: jeden `player` trzyma dwa
-  dekodery i jedno wyjście. Granica utworów to licznik ramek w ring bufferze;
-  przejście rozstrzyga CAS na `boundary_pending` między wątkiem audio
-  a dekodującym, a publikuje seqlock (`seq`, `track_serial = seq >> 1`).
-  Kontroler tylko zauważa zmianę `track_serial` i wysyła `track_changed`.
-  Przy innej częstotliwości albo liczbie kanałów przejście idzie starą ścieżką:
-  zamknięcie playera i otwarcie nowego (krótka przerwa).
-- **Głośność w wątku audio** jako mnożenie z rampą (`gain_apply_ramp`), bez
-  przeliczania w dekoderze — zmiana słychać od razu, bez opóźnienia bufora.
-- **Demon bez konsoli**: wszystko, co ma przeczytać człowiek, idzie przez
-  `logfile_write()`. Konsola tylko z `--console` albo przy przekierowanym
-  stdout/stderr (testy, potok).
+- **Protocol: JSON, one message per line**, a line limit of 1 MiB, identifiers up to 2^53 − 1 (safe in
+  JavaScript). Three kinds of messages: command, response, event. Tracks through URIs with an explicit scheme
+  (`local:` + a UTF-8 path with slashes), so that other sources can be added in the future.
+- **Client roles decide only about the daemon's lifecycle.** `persistent` (the GUI) keeps the daemon alive,
+  `transient` (`apollonctl`) doesn't. Event subscription is a separate field, `events`.
+- **The lifecycle is a pure state machine** (`lifecycle.c`): no threads and no clock, the caller supplies the time.
+  Four rules for ending: `quit`; the last `persistent` disconnected; there never was a `persistent` and playback
+  stopped; 10 minutes of inactivity.
+- **The playback state has one owner**: the controller thread. There is no lock on it; commands from session
+  threads reach it through a message queue (`controller_command()` waits for the result). Thanks to that, commands
+  from several clients run in the order of arrival, and events caused by a command always come before the response
+  to it.
+- **Sending doesn't block**: every session has a queue and its own writing thread. Above 256 messages in the queue
+  only `position` events are lost; a client that doesn't receive for 2 s is disconnected.
+- **Gapless in the player, not in the controller**: one `player` holds two decoders and one output. The boundary
+  between tracks is a frame counter in the ring buffer; the transition is settled by a CAS on `boundary_pending`
+  between the audio and decoding threads and published by a seqlock (`seq`, `track_serial = seq >> 1`). The
+  controller only notices the change of `track_serial` and sends `track_changed`. With a different sample rate or
+  channel count the transition takes the old path: closing the player and opening a new one (a short gap).
+- **Volume in the audio thread** as a multiplication with a ramp (`gain_apply_ramp`), without conversion in the
+  decoder, so a change is audible at once, without the buffer's delay.
+- **A daemon without a console**: everything a human should read goes through `logfile_write()`. A console only with
+  `--console` or with redirected stdout/stderr (tests, a pipe).
 
-### Przeglądy kodu
+### Code reviews
 
-Każdy krok M2 przeszedł `/code-review`; znaleziska były poprawiane przed
-commitem, w tym samym kroku. Liczby znalezisk dla M2.1–M2.6 nie zostały
-zapisane (rozmowy, w których powstały, zostały streszczone). M2.7 (poziom high):
-2 znaleziska, oba poprawione — wyścigi czasowe w samym teście integracyjnym
-(za krótki drugi utwór kolejki na wolnej maszynie; okno pozycji po `resume`
-zależne od czasu wcześniejszych poleceń).
+Every step of M2 went through `/code-review`; findings were fixed before the commit, in the same step. The numbers
+of findings for M2.1–M2.6 weren't recorded (the conversations in which they arose were summarized). M2.7 (level
+high): 2 findings, both fixed: race conditions in the integration test itself (the second track of the queue too
+short on a slow machine; the position window after `resume` depending on the time of earlier commands).
 
-Błędy znalezione w trakcie pracy, a nie w przeglądzie, które warto pamiętać:
+Bugs found during the work rather than in a review that are worth remembering:
 
-- M2.5: wątek dekodujący wyrzucał zdekodowany kawałek przy każdym oczekującym
-  żądaniu, także takim, które kończyło się bez czyszczenia bufora — test
-  gapless wykazał zgubione 4096 ramek po `skip_to_next`.
+- M2.5: the decoding thread threw away a decoded chunk on every pending request, also one that ended without
+  clearing the buffer; the gapless test showed 4096 frames lost after `skip_to_next`.
 
 ---
 
-## 3. Środowisko i budowanie
+## 3. Environment and building
 
-Bez zmian względem `docs/M0 cycle.md` (clang 21.1.5, Meson 1.12.1, GLib 2.86.1,
-libFLAC 1.5.0, libmpg123 1.33.3, miniaudio 0.11.22 i yyjson 0.12.0 jako wrapy).
-Doszło:
+Unchanged from `docs/M0 cycle.md` (clang 21.1.5, Meson 1.12.1, GLib 2.86.1, libFLAC 1.5.0, libmpg123 1.33.3,
+miniaudio 0.11.22 and yyjson 0.12.0 as wraps). Added:
 
-| Element | Gdzie |
+| Element | Where |
 | --- | --- |
-| GIO (`gio-2.0` ≥ 2.70) | tylko testy: `GSubprocess` do uruchamiania demona z limitem czasu |
-| `win_subsystem: 'windows'` | program `apollond`; `apollonctl` zostaje konsolowy |
-| `add_test_setup('default')` | `tests/meson.build`: `APOLLON_LOG_DIR=build/tests/logs` dla wszystkich testów |
+| GIO (`gio-2.0` ≥ 2.70) | tests only: `GSubprocess` for running the daemon with a time limit |
+| `win_subsystem: 'windows'` | the `apollond` program; `apollonctl` stays a console program |
+| `add_test_setup('default')` | `tests/meson.build`: `APOLLON_LOG_DIR=build/tests/logs` for all the tests |
 
-Nowych zależności w M2 nie było. Zainstalowane, ale jeszcze nieużywane: GTK4,
-libadwaita, SQLite.
+There were no new dependencies in M2. Installed but not used yet: GTK4, libadwaita, SQLite.
 
 ---
 
-## 4. Struktura repozytorium
+## 4. Repository structure
 
 ```
 common/
-  protocol.h/.c          kodek protokołu, framer linii, URI local:
+  protocol.h/.c          protocol codec, line framer, local: URIs
 platform/
-  error.h                wspólne kody PLATFORM_*
-  file.h                 64-bitowe przesunięcia w plikach (M1)
-  startup.h              argumenty UTF-8, konsola, Ctrl+C
-  ipc.h                  transport: serwer i połączenie
-  process.h              ścieżka własnego programu, uruchamianie odłączone
+  error.h                shared PLATFORM_* codes
+  file.h                 64-bit file offsets (M1)
+  startup.h              UTF-8 arguments, console, Ctrl+C
+  ipc.h                  transport: server and connection
+  process.h              path of our own program, detached launching
   win32/                 file.c, ipc.c (named pipe), process.c, startup.c
-  posix/                 file.c, startup.c; ipc.c i process.c to szkielety
-daemon/                  biblioteka apollond-core + program apollond
-  decoder*.c, ringbuf.c, output.c   jak w M1
-  player.h/.c            odtwarzacz z następnym utworem (gapless)
-  gain.h/.c              głośność z rampą (wątek audio)
-  queue.h/.c             kolejka URI i bieżąca pozycja
-  controller.h/.c        wątek kontrolera: kolejka, player, stan, głośność, zdarzenia
-  lifecycle.h/.c         reguły zakończenia demona
-  ipc_server.h/.c        sesje klientów, hello, quit, broadcast
-  logfile.h/.c           dziennik w pliku z rotacją
-  main.c                 tryb demona, --play (z M1), --version
-client-cli/              apollonctl-core + program apollonctl
-  ctl_client.h/.c        połączenie, autostart demona, żądanie/odpowiedź
-  ctl_format.h/.c        czyste funkcje: czas, głośność, status, zdarzenia
-  main.c                 polecenia
-client-gtk/              pusty — GUI od M4
-tests/                   20 programów testowych, 24 testy Mesona
+  posix/                 file.c, startup.c; ipc.c and process.c are skeletons
+daemon/                  the apollond-core library + the apollond program
+  decoder*.c, ringbuf.c, output.c   as in M1
+  player.h/.c            player with a next track (gapless)
+  gain.h/.c              volume with a ramp (audio thread)
+  queue.h/.c             queue of URIs and the current position
+  controller.h/.c        controller thread: queue, player, state, volume, events
+  lifecycle.h/.c         rules for ending the daemon
+  ipc_server.h/.c        client sessions, hello, quit, broadcast
+  logfile.h/.c           log file with rotation
+  main.c                 daemon mode, --play (from M1), --version
+client-cli/              apollonctl-core + the apollonctl program
+  ctl_client.h/.c        connection, daemon autostart, request/response
+  ctl_format.h/.c        pure functions: time, volume, status, events
+  main.c                 commands
+client-gtk/              empty — GUI from M4
+tests/                   20 test programs, 24 Meson tests
 ```
 
 ---
 
-## 5. Specyfikacja modułów
+## 5. Module specification
 
-Konwencje bez zmian: funkcje zwracają `int`, `0` = OK, `< 0` = kod błędu
-z własnego `enum` modułu; funkcje zwalniające przyjmują `NULL`.
+Conventions unchanged: functions return `int`, `0` = OK, `< 0` = an error code from the module's own `enum`;
+freeing functions accept `NULL`.
 
 ### 5.1 `common/protocol.h`
 
@@ -213,18 +198,17 @@ int  protocol_framer_push(protocol_framer *f, const char *data, size_t len, size
                           const char **line, size_t *line_len);   /* PROTOCOL_FRAMER_MORE = 1 */
 ```
 
-- `protocol_message` to unia: `protocol_command`, `protocol_response`,
-  `protocol_event`. Napisy w sparsowanej wiadomości należą do niej.
-- `protocol_parse_info` mówi, czy z błędnej linii dało się odczytać `id`
-  (odpowiedź na błąd ma wtedy właściwe `id`, inaczej `null`).
-- Stałe: `PROTOCOL_VERSION` 1, `PROTOCOL_MAX_LINE` 1 MiB, `PROTOCOL_MAX_ID`
-  2^53 − 1, `PROTOCOL_VOLUME_MAX` 100.
-- Przykłady z `docs/PROTOCOL.md` są wklejone do `tests/test_protocol.c`.
+- `protocol_message` is a union: `protocol_command`, `protocol_response`, `protocol_event`. The strings in a parsed
+  message belong to it.
+- `protocol_parse_info` says whether an `id` could be read from an invalid line (the error response then has the
+  proper `id`, otherwise `null`).
+- Constants: `PROTOCOL_VERSION` 1, `PROTOCOL_MAX_LINE` 1 MiB, `PROTOCOL_MAX_ID` 2^53 − 1, `PROTOCOL_VOLUME_MAX` 100.
+- The examples from `docs/PROTOCOL.md` are pasted into `tests/test_protocol.c`.
 
 ### 5.2 `platform/ipc.h`, `platform/process.h`, `platform/startup.h`
 
 ```c
-int  platform_ipc_default_name(char **out);          /* apollon-<użytkownik> */
+int  platform_ipc_default_name(char **out);          /* apollon-<user> */
 int  platform_ipc_describe(const char *name, char **out);   /* \\.\pipe\... */
 int  platform_ipc_server_new(const char *name, platform_ipc_server **out);
 int  platform_ipc_server_accept(platform_ipc_server *s, int timeout_ms, platform_ipc_conn **out);
@@ -244,40 +228,36 @@ int  platform_console_attach(bool allow_new);
 void platform_on_interrupt(void (*fn)(void *user), void *user);
 ```
 
-- Named pipe tylko dla bieżącego użytkownika. Zajęta nazwa → `PLATFORM_ERR_BUSY`
-  (demon wychodzi z kodem 3: „już działa”).
-- `conn_read` blokuje bez limitu czasu; przerywa go `conn_shutdown` z innego
-  wątku. `conn_write` ma limit czasu.
-- `platform_spawn_detached`: proces bez wspólnej konsoli, bez dziedziczonych
-  uchwytów, katalog roboczy = katalog programu.
-- `platform_console_attach`: gdy stdout albo stderr już dokądś prowadzi (potok,
-  plik), nic nie robi; inaczej podłącza się do konsoli rodzica, a z
-  `allow_new` w razie potrzeby otwiera nową.
-- Kody wspólne w `platform/error.h`: `OK` 0, `INVAL` -1, `NOMEM` -2,
-  `ENCODING` -3, `IO` -4, `BUSY` -5, `NOT_FOUND` -6, `CLOSED` -7, `TIMEOUT` -8,
-  `UNSUPPORTED` -9.
+- The named pipe is only for the current user. A name in use → `PLATFORM_ERR_BUSY` (the daemon exits with code 3:
+  "already running").
+- `conn_read` blocks without a time limit; it is interrupted by `conn_shutdown` from another thread. `conn_write` has
+  a time limit.
+- `platform_spawn_detached`: a process without a shared console, without inherited handles, working directory = the
+  program's directory.
+- `platform_console_attach`: when stdout or stderr already leads somewhere (a pipe, a file), it does nothing; otherwise
+  it attaches to the parent's console, and with `allow_new` opens a new one if needed.
+- Shared codes in `platform/error.h`: `OK` 0, `INVAL` -1, `NOMEM` -2, `ENCODING` -3, `IO` -4, `BUSY` -5, `NOT_FOUND`
+  -6, `CLOSED` -7, `TIMEOUT` -8, `UNSUPPORTED` -9.
 
-### 5.3 `daemon/ipc_server.h` i `daemon/lifecycle.h`
+### 5.3 `daemon/ipc_server.h` and `daemon/lifecycle.h`
 
 ```c
 int  ipc_server_new(const ipc_server_config *config, ipc_server **out);
-int  ipc_server_run(ipc_server *s);        /* akceptuje w wątku wołającego, do końca pracy */
+int  ipc_server_run(ipc_server *s);        /* accepts in the caller's thread, until the end */
 void ipc_server_stop(ipc_server *s);
-int  ipc_server_broadcast(ipc_server *s, const protocol_message *event);  /* nie blokuje */
+int  ipc_server_broadcast(ipc_server *s, const protocol_message *event);  /* doesn't block */
 void ipc_server_playback_changed(ipc_server *s, bool active);
 lifecycle_exit ipc_server_exit_reason(ipc_server *s);
 void ipc_server_free(ipc_server *s);
 ```
 
-- Każda sesja: wątek czytający (parsuje, woła handler) i piszący (opróżnia
-  kolejkę). Handler jest wołany **równolegle z wątków wszystkich klientów**.
-- Serwer sam obsługuje `hello` (najpierw hello, drugie hello → `bad_state`)
-  i `quit`; resztę przekazuje handlerowi, czyli `controller_command()`.
-- Stałe: limit 64 klientów, 10 min bezczynności, 2 s na zapis, miękki limit
-  kolejki 256 wiadomości.
-- `lifecycle` ma funkcje `lifecycle_conn_opened/closed`,
-  `lifecycle_client_joined/left`, `lifecycle_quit`, `lifecycle_playback_changed`,
-  `lifecycle_should_exit`, `lifecycle_idle_deadline`; czas podaje wołający.
+- Every session: a reading thread (parses, calls the handler) and a writing one (empties the queue). The handler is
+  called **in parallel from the threads of all clients**.
+- The server handles `hello` itself (hello first, a second hello → `bad_state`) and `quit`; it passes the rest to the
+  handler, i.e. `controller_command()`.
+- Constants: a limit of 64 clients, 10 min of inactivity, 2 s per write, a soft queue limit of 256 messages.
+- `lifecycle` has the functions `lifecycle_conn_opened/closed`, `lifecycle_client_joined/left`, `lifecycle_quit`,
+  `lifecycle_playback_changed`, `lifecycle_should_exit`, `lifecycle_idle_deadline`; the caller supplies the time.
 
 ### 5.4 `daemon/controller.h`, `daemon/queue.h`, `daemon/gain.h`
 
@@ -290,43 +270,38 @@ void controller_stop(controller *c);
 void controller_free(controller *c);
 ```
 
-- `controller_config`: `output_backend` oraz callbacki `emit` (zdarzenie)
-  i `playback` (zatrzymany ↔ gra/pauza), wołane z wątku kontrolera przed
-  odpowiedzią. Nie mogą blokować ani wołać `controller_*()`.
-- Wątek kontrolera co 250 ms (`CONTROLLER_POSITION_INTERVAL_MS`) czyta status
-  playera: wysyła `position`, wykrywa przejście gapless (`sync_transition`,
-  wołane też przed każdym poleceniem), koniec utworu i błędy.
-- `prev` po 3000 ms (`CONTROLLER_PREV_RESTART_MS`) zaczyna utwór od początku.
-- Pliki, których nie da się otworzyć, są pomijane (wpis „pominięty” w dzienniku).
-- `controller_get_listened_ms` liczy faktycznie przesłuchany czas bieżącego
-  utworu (bez przewiniętych fragmentów) — podstawa tabeli `plays` z M3.6.
-- `queue`: `queue_add`, `queue_clear`, `queue_length`, `queue_index`
-  (−1 = brak bieżącego), `queue_current`, `queue_at`, `queue_jump`, `queue_next`,
-  `queue_prev`, `queue_reset`. Czyste funkcje, bez wątków.
-- `gain_apply_ramp(buf, frames, channels, from, to)` — wątek audio, bez alokacji.
+- `controller_config`: `output_backend` and the callbacks `emit` (an event) and `playback` (stopped ↔ playing/paused),
+  called from the controller thread before the response. They must not block or call `controller_*()`.
+- Every 250 ms (`CONTROLLER_POSITION_INTERVAL_MS`) the controller thread reads the player's status: it sends
+  `position`, detects a gapless transition (`sync_transition`, also called before every command), the end of a track
+  and errors.
+- `prev` after 3000 ms (`CONTROLLER_PREV_RESTART_MS`) starts the track over.
+- Files that can't be opened are skipped (a „pominięty” ("skipped") entry in the log).
+- `controller_get_listened_ms` counts the time of the current track actually listened to (without skipped fragments),
+  the basis for the `plays` table from M3.6.
+- `queue`: `queue_add`, `queue_clear`, `queue_length`, `queue_index` (−1 = no current one), `queue_current`,
+  `queue_at`, `queue_jump`, `queue_next`, `queue_prev`, `queue_reset`. Pure functions, without threads.
+- `gain_apply_ramp(buf, frames, channels, from, to)` — audio thread, no allocation.
 
-### 5.5 `daemon/player.h` (zmiany względem M1)
+### 5.5 `daemon/player.h` (changes since M1)
 
 ```c
 int  player_set_volume(player *p, float gain);
 int  player_set_next(player *p, const char *path);   /* PLAYER_ERR_NEXT = -8 */
 int  player_clear_next(player *p);
 int  player_skip_to_next(player *p);
-void player_set_tap(player *p, player_tap_fn fn, void *user);   /* dla testów */
+void player_set_tap(player *p, player_tap_fn fn, void *user);   /* for tests */
 const char *player_error_text(int code);
 ```
 
-- `player_status` ma nowe pola `track_serial` (ile przejść bez przerwy)
-  i `previous_end_frames` (gdzie skończył się poprzedni utwór). Pola formatu,
-  długości i pozycji opisują zawsze utwór, który **słychać**.
-- `player_set_next` otwiera plik w wątku wołającego (MP3 bez nagłówka LAME
-  bywa skanowany w całości — w wątku dekodującym groziłby underrun).
-  `PLAYER_ERR_NEXT`: inny format, następny już ustawiony albo bieżący jest już
-  cały zdekodowany.
-- `clear_next` i `skip_to_next` wykonuje wątek dekodujący jako żądanie (jak
-  seek); `PLAYER_ERR_NEXT`, gdy przejście już nastąpiło samo.
-- MP3: `MPG123_GAPLESS` włączone jawnie; brak obsługi w bibliotece →
-  `DECODER_ERR_UNSUPPORTED`.
+- `player_status` has the new fields `track_serial` (how many gapless transitions) and `previous_end_frames` (where the
+  previous track ended). The format, length and position fields always describe the track that is **audible**.
+- `player_set_next` opens the file in the caller's thread (an MP3 without a LAME header is sometimes scanned in full; in
+  the decoding thread that would risk an underrun). `PLAYER_ERR_NEXT`: another format, the next one already set or the
+  current one already fully decoded.
+- `clear_next` and `skip_to_next` are carried out by the decoding thread as a request (like a seek);
+  `PLAYER_ERR_NEXT` when the transition has already happened by itself.
+- MP3: `MPG123_GAPLESS` turned on explicitly; no support in the library → `DECODER_ERR_UNSUPPORTED`.
 
 ### 5.6 `daemon/logfile.h`
 
@@ -335,164 +310,144 @@ int   logfile_open(const logfile_config *config);  /* dir, name, max_bytes, keep
 void  logfile_close(void);
 char *logfile_path(void);
 void  logfile_write(logfile_level level, const char *fmt, ...);
-char *logfile_default_dir(void);   /* APOLLON_LOG_DIR albo %LOCALAPPDATA%\apollon\logs */
+char *logfile_default_dir(void);   /* APOLLON_LOG_DIR or %LOCALAPPDATA%\apollon\logs */
 ```
 
-- Jeden globalny dziennik pod mutexem. Linia: `2026-12-09 16:15:01.733 [info] tekst`;
-  poziomy `błąd`, `uwaga`, `info`, `debug`.
-- Rotacja: 1 MiB na plik, 5 plików (`apollond.log`, `apollond.1.log`, …).
-- Pisze: start (wersja, kanał, wyjście), koniec pracy z powodem, podłączenie
-  i odłączenie klientów `persistent`, każdy utwór (także „bez przerwy”), pominięte
-  pliki, błędy wyjścia, braki próbek, ostrzeżenia GLib. Klienci `transient`
-  nie są zapisywani.
-- Robi I/O i blokuje — **nigdy z wątku audio**.
+- One global log under a mutex. A line: `2026-12-09 16:15:01.733 [info] tekst`; the levels `błąd` (error), `uwaga`
+  (warning), `info`, `debug`.
+- Rotation: 1 MiB per file, 5 files (`apollond.log`, `apollond.1.log`, …).
+- It records: the start (version, channel, output), the end with its reason, `persistent` clients connecting and
+  disconnecting, every track (also gapless ones), skipped files, output errors, missing samples, GLib warnings.
+  `transient` clients aren't recorded.
+- It does I/O and blocks: **never from the audio thread**.
 
-### 5.7 Programy
+### 5.7 Programs
 
 **`apollond`**
 
 ```
-apollond [--ipc-name <nazwa>] [--idle-timeout <sekundy>]
-         [--output default|null] [--log-dir <katalog>] [--console]
-apollond --play <plik> [--output default|null]
+apollond [--ipc-name <name>] [--idle-timeout <seconds>]
+         [--output default|null] [--log-dir <directory>] [--console]
+apollond --play <file> [--output default|null]
 apollond --version
 ```
 
-Kody wyjścia: 0 — normalny koniec, 1 — błąd, 2 — złe argumenty, 3 — pod tą
-nazwą już działa inny demon. `--play` to tryb z M1 (polecenia z klawiatury),
-zostawiony do testów i odsłuchu.
+Exit codes: 0 — a normal end, 1 — error, 2 — invalid arguments, 3 — another daemon is already running under this name.
+`--play` is the mode from M1 (keyboard commands), kept for tests and listening.
 
 **`apollonctl`**
 
 ```
-apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] <polecenie> [argumenty]
-  play [pliki...]   add <pliki...>   pause   resume   stop   next   prev
-  seek <czas|+czas|-czas>   volume [0-100]   status   watch   quit
+apollonctl [--ipc-name <name>] [--apollond <path>] <command> [arguments]
+  play [files...]   add <files...>   pause   resume   stop   next   prev
+  seek <time|+time|-time>   volume [0-100]   status   watch   quit
 ```
 
-- Ścieżki są sprawdzane i zamieniane na URI po stronie apollonctl; zły plik
-  nie trafia do demona. Długie listy idą paczkami `queue_add` (limit linii).
-- `play` z plikami, `add` i `watch` uruchamiają demona, gdy nie działa (szukany obok
-  apollonctl, potem w `PATH`); pozostałe polecenia kończą się kodem 3.
-- Kody wyjścia: 0 — OK, 1 — demon odrzucił polecenie, 2 — złe użycie,
-  3 — demon nie działa albo nie dał się uruchomić, 4 — błąd komunikacji.
+- Paths are checked and turned into URIs on the apollonctl side; a bad file doesn't reach the daemon. Long lists go in
+  `queue_add` batches (the line limit).
+- `play` with files, `add` and `watch` start the daemon when it isn't running (looked for next to apollonctl, then in
+  `PATH`); the other commands end with code 3.
+- Exit codes: 0 — OK, 1 — the daemon rejected the command, 2 — wrong usage, 3 — the daemon isn't running or couldn't be
+  started, 4 — a communication error.
 
 ---
 
-## 6. Testy
+## 6. Tests
 
-| Test Mesona | Program | Co sprawdza |
+| Meson test | Program | What it checks |
 | --- | --- | --- |
-| `version`, `apollond-version`, `apollonctl-version` | — | jak w M1 |
-| `logfile` | `test_logfile` | format linii, dopisywanie, rotacja, polskie nazwy katalogów, katalog domyślny |
-| `apollond-bez-konsoli`, `apollonctl-konsolowy` | `test_subsystem` | podsystem w nagłówku PE: GUI dla demona, konsola dla apollonctl |
-| `protocol` | `test_protocol` | kodek, framer, URI, przykłady z `PROTOCOL.md` |
-| `lifecycle` | `test_lifecycle` | cztery reguły zakończenia, czas podawany ręcznie |
-| `queue`, `gain` | `test_queue`, `test_gain` | czyste funkcje |
-| `ipc-transport` | `test_ipc` | named pipe bez demona: zajęta nazwa, limity czasu, przerywanie |
-| `ipc-server` | `test_ipc_server` | serwer z własnym handlerem: hello, kolejność, wolny klient, limity |
-| `ringbuf`, `output-null`, `decoder-flac`, `decoder-mp3`, `apollond-sciezki-utf8` | — | jak w M1 |
-| `player` | `test_player` | jak w M1 plus głośność |
-| `gapless` | `test_gapless` | wyjście porównane próbka w próbkę z ciągłym sinusem; MP3; inny format; seek, `clear_next`, `skip_to_next` |
-| `controller` | `test_controller` | wszystkie polecenia, zdarzenia, pomijanie plików, przesłuchany czas, przejścia gapless |
-| `apollond-ipc` | `test_daemon_ipc` | demon jako proces: reguły zakończenia, „już działa”, dziennik i `--console` |
-| `apollonctl-format` | `test_ctl_format` | parsowanie czasu i głośności, formatowanie statusu i zdarzeń |
-| `apollonctl` | `test_apollonctl` | polecenia na prawdziwym demonie, błędy użycia, `watch`, autostart |
-| `integracja` | `test_integration` | patrz niżej |
+| `version`, `apollond-version`, `apollonctl-version` | — | as in M1 |
+| `logfile` | `test_logfile` | line format, appending, rotation, Polish directory names, the default directory |
+| `apollond-bez-konsoli`, `apollonctl-konsolowy` | `test_subsystem` | the subsystem in the PE header: GUI for the daemon, console for apollonctl |
+| `protocol` | `test_protocol` | codec, framer, URIs, examples from `PROTOCOL.md` |
+| `lifecycle` | `test_lifecycle` | the four rules for ending, time supplied by hand |
+| `queue`, `gain` | `test_queue`, `test_gain` | pure functions |
+| `ipc-transport` | `test_ipc` | the named pipe without a daemon: a name in use, time limits, interruption |
+| `ipc-server` | `test_ipc_server` | the server with its own handler: hello, order, a slow client, limits |
+| `ringbuf`, `output-null`, `decoder-flac`, `decoder-mp3`, `apollond-sciezki-utf8` | — | as in M1 |
+| `player` | `test_player` | as in M1 plus volume |
+| `gapless` | `test_gapless` | the output compared sample by sample with a continuous sine; MP3; another format; seek, `clear_next`, `skip_to_next` |
+| `controller` | `test_controller` | all commands, events, skipping files, listened time, gapless transitions |
+| `apollond-ipc` | `test_daemon_ipc` | the daemon as a process: rules for ending, "already running", the log and `--console` |
+| `apollonctl-format` | `test_ctl_format` | parsing time and volume, formatting status and events |
+| `apollonctl` | `test_apollonctl` | commands on a real daemon, usage errors, `watch`, autostart |
+| `integracja` | `test_integration` | see below |
 
-**Test integracyjny (M2.7).** Demon z `--output null` sterowany wyłącznie przez
-apollonctl; obok rejestrator — klient `persistent` czytający zdarzenia w osobnym
-wątku. Scenariusz: `play` trzech plików, `pause`/`resume`, `seek`, `volume`,
-przejście bez przerwy, `next` do pliku w innym formacie, koniec kolejki, błędy
-poleceń na zatrzymanym, ponowne `play`, `next` bez przerwy, `quit`, wpisy
-w dzienniku. Każde oczekiwane zdarzenie musi być kolejnym (poza `position`).
-Sprzątanie demona także przy porażce: ścieżka `out:` zabija proces; rejestrator
-jest `persistent`, więc śmierć procesu testu kończy demona (reguła 2, sprawdzane
-osobnym przypadkiem); apollonctl dostaje nieistniejące `--apollond`, żeby nie
-uruchomił demona na prawdziwej karcie.
+**Integration test (M2.7).** The daemon with `--output null` controlled only by apollonctl; next to it a recorder, a
+`persistent` client reading events in a separate thread. The scenario: `play` of three files, `pause`/`resume`, `seek`,
+`volume`, a gapless transition, `next` to a file in another format, the end of the queue, command errors when stopped,
+`play` again, a gapless `next`, `quit`, log entries. Every expected event has to be the very next one (apart from
+`position`). The daemon is cleaned up also on failure: the `out:` path kills the process; the recorder is `persistent`, so
+the death of the test process ends the daemon (rule 2, checked by a separate case); apollonctl gets a nonexistent
+`--apollond`, so that it doesn't start a daemon on a real card.
 
-Ogólne zasady bez zmian: pliki audio generuje ffmpeg przy budowaniu (doszły
-`sine_long.flac` 5 s i pliki `gapless_*`), bez ffmpeg testy są SKIP; testy
-grające w czasie rzeczywistym mają `is_parallel: false`; żaden test nie używa
-prawdziwej karty dźwiękowej ani domyślnej nazwy kanału IPC.
+The general rules are unchanged: ffmpeg generates the audio files during the build (added: `sine_long.flac`, 5 s, and the
+`gapless_*` files), without ffmpeg the tests are SKIP; tests that play in real time have `is_parallel: false`; no test uses
+a real sound card or the default IPC channel name.
 
 ---
 
-## 7. Czego nie sprawdzono i znane ograniczenia
+## 7. What wasn't checked, and known limitations
 
-**Sprawdzane ręcznie przez użytkownika po krokach:** `apollonctl` na prawdziwej
-karcie (M2.4), gapless słuchem (M2.5), brak okna konsoli (M2.6).
+**Checked by hand by the user after the steps:** `apollonctl` on a real card (M2.4), gapless by ear (M2.5), no console
+window (M2.6).
 
-**Nigdy nie uruchomione:**
+**Never run:**
 
-- Cała warstwa `platform/posix/` — `ipc.c` i `process.c` to szkielety
-  zwracające `PLATFORM_ERR_UNSUPPORTED`, nic z posix nie było kompilowane.
-- Utrata urządzenia audio w trakcie pracy demona (kod ponownego otwarcia jest
-  z M1, nietestowany automatycznie).
-- Rotacja dziennika przy prawdziwym, wielodniowym użyciu (test sprawdza ją na
-  małych limitach).
-- 64 klientów naraz (limit serwera).
+- The whole `platform/posix/` layer: `ipc.c` and `process.c` are skeletons returning `PLATFORM_ERR_UNSUPPORTED`, and
+  nothing from posix has been compiled.
+- Losing the audio device while the daemon is running (the reopening code is from M1, not tested automatically).
+- Log rotation in real use over many days (the test checks it with small limits).
+- 64 clients at once (the server limit).
 
-**Znane ograniczenia:**
+**Known limitations:**
 
-- cmd.exe i PowerShell nie czekają na programy bez konsoli: po
-  `apollond --console` znak zachęty wraca od razu, a dziennik przeplata się
-  z nim. Najbardziej dotyka to `apollond --play` (klawiatura dzielona z
-  powłoką). Obejście: `start /wait` albo Git Bash.
-- Gapless tylko przy tej samej częstotliwości i liczbie kanałów. Utwory krótsze
-  niż bufor (0,5 s) mogą nie złapać się bez przerwy, bo kontroler ustawia
-  następny dopiero po przejściu.
-- `clear_next`, gdy bufor zawiera już początek następnego utworu, może dać
-  ułamek sekundy powtórki albo ciszy (rzadki przypadek: zmiana kolejki
-  w ostatnich 0,5 s utworu).
-- Dziennik pokazuje URI (`local:C:/...`), nie ścieżki w zapisie Windows.
-- Format pliku nadal rozpoznawany wyłącznie po rozszerzeniu.
-- Windows nie ma LeakSanitizera — wycieki sprawdzane czytaniem kodu.
-- Ograniczenie z M1 o stronie kodowej konsoli dzielonej przez dwa programy
-  nadal istnieje (dotyczy `apollonctl` w potokach).
+- cmd.exe and PowerShell don't wait for programs without a console: after `apollond --console` the prompt comes back at
+  once, and the log is interleaved with it. This affects `apollond --play` the most (the keyboard shared with the shell).
+  A workaround: `start /wait` or Git Bash.
+- Gapless only with the same sample rate and channel count. Tracks shorter than the buffer (0.5 s) may not catch the
+  gapless transition, because the controller sets the next one only after the transition.
+- `clear_next`, when the buffer already contains the beginning of the next track, may give a fraction of a second of
+  repetition or silence (a rare case: a queue change in the last 0.5 s of a track).
+- The log shows URIs (`local:C:/...`), not paths in Windows notation.
+- The file format is still recognized only by extension.
+- Windows has no LeakSanitizer; leaks are checked by reading the code.
+- The limitation from M1 about the console code page shared by two programs still exists (it concerns `apollonctl` in
+  pipelines).
 
 ---
 
-## 8. Stan gita
+## 8. State of git
 
-- Gałąź `main` istnieje lokalnie i zawiera wszystkie kroki M2 (scalane po
-  kolei przez `--ff-only`). Gałęzie kroków (`m2-protokol-ipc` …
-  `m2-test-integracyjny`) zostały, wszystkie zawarte w `main`.
-- `origin` to `github.com/sp3c-trum/apollon`; `origin/main` stoi na
-  `1aefac1` (Initial commit). **Nic z M1–M2 nie zostało wypchnięte** — do
-  decyzji użytkownika.
-- Commity po polsku, `M2.x: opis`, ze stopką `Co-Authored-By`.
+- The `main` branch exists locally and contains all the steps of M2 (merged one by one with `--ff-only`). The step branches
+  (`m2-protokol-ipc` … `m2-test-integracyjny`) stayed, all contained in `main`.
+- `origin` is `github.com/sp3c-trum/apollon`; `origin/main` stands at `1aefac1` (Initial commit). **Nothing from M1–M2 has
+  been pushed**; that is for the user to decide.
+- Commits in Polish, `M2.x: opis` (description), with a `Co-Authored-By` footer.
 
 ---
 
-## 9. Co dalej: M3 — biblioteka
+## 9. What's next: M3 — library
 
-Kroki z `ROADMAP.md`: schemat SQLite z migracjami; skaner w osobnym wątku
-(tagi i okładki przez libavformat); ponowny skan tylko zmienionych plików;
-miniatury okładek w `%LOCALAPPDATA%\apollon\covers\`; FTS5 i polecenia
-`apollonctl scan` / `search`; historia odsłuchań w tabeli `plays`.
+The steps from `ROADMAP.md`: an SQLite schema with migrations; a scanner in a separate thread (tags and covers through
+libavformat); a rescan of changed files only; cover thumbnails in `%LOCALAPPDATA%\apollon\covers\`; FTS5 and the commands
+`apollonctl scan` / `search`; play history in the `plays` table.
 
-Co z obecnego kodu ma znaczenie dla M3:
+What matters for M3 in the current code:
 
-- **Nowe zależności wymagają zgody** (`CLAUDE.md`): SQLite jest zainstalowane,
-  ale niepodpięte; libavformat (M3.2) to nowa, duża zależność — trzeba zapytać
-  przed dodaniem i rozstrzygnąć, czy FTS5 jest w pakiecie SQLite z MSYS2.
-- **Wątki demona**: akceptujący (główny), dwa na klienta, kontroler, dekodujący,
-  audio. Skaner będzie kolejnym; baza nie może należeć do wątku kontrolera,
-  jeśli skan ma nie blokować poleceń odtwarzania. Do ustalenia: osobny wątek
-  bazy z kolejką (jak kontroler) albo połączenie SQLite na wątek.
-- **Historia odsłuchań (M3.6)** ma gotowe miejsce: kontroler liczy przesłuchany
-  czas (`listened`) i kończy go przy przejściu gapless, `next`, `stop` i końcu
-  utworu — tam powstanie wpis do `plays`. Uwaga na zasadę: callbacki
-  kontrolera nie mogą blokować, więc zapis do bazy przez kolejkę, nie w wątku
-  kontrolera.
-- **Protokół**: `scan` i `search` to nowe polecenia — zmiana `PROTOCOL.md`
-  i przykładów w `test_protocol.c` razem; ewentualnie zdarzenie postępu skanu.
-  Kolejka na razie zna tylko URI `local:`; utwory z biblioteki mogą dalej grać
-  przez ścieżkę, ale `track_changed` będzie chciało tytułu i wykonawcy.
-- **Katalog danych**: dziennik używa `g_get_user_state_dir()`
-  (`%LOCALAPPDATA%`) z nadpisaniem przez zmienną dla testów — ten sam wzór
-  przyda się dla bazy i okładek (testy nie mogą pisać do profilu użytkownika).
-- **Ścieżki z polskimi znakami**: SQLite i libavformat dostają UTF-8, ale
-  libavformat na Windowsie otwiera pliki po swojemu — trzeba to sprawdzić
-  testem jak `apollond-sciezki-utf8`.
+- **New dependencies need approval** (`CLAUDE.md`): SQLite is installed but not hooked up; libavformat (M3.2) is a new,
+  large dependency, so it is necessary to ask before adding it and to settle whether FTS5 is in the SQLite package from
+  MSYS2.
+- **Daemon threads**: the accepting (main) one, two per client, controller, decoding, audio. The scanner will be another;
+  the database can't belong to the controller thread if a scan is not to block playback commands. To be settled: a separate
+  database thread with a queue (like the controller) or an SQLite connection per thread.
+- **Play history (M3.6)** has a place ready: the controller counts the listened time (`listened`) and closes it on a gapless
+  transition, `next`, `stop` and the end of a track; that is where the entry for `plays` will arise. Mind the rule:
+  controller callbacks must not block, so the database write goes through a queue, not in the controller thread.
+- **Protocol**: `scan` and `search` are new commands, so `PROTOCOL.md` and the examples in `test_protocol.c` change
+  together; possibly a scan progress event. For now the queue knows only `local:` URIs; library tracks can still play by
+  path, but `track_changed` will want a title and artist.
+- **Data directory**: the log uses `g_get_user_state_dir()` (`%LOCALAPPDATA%`) with an override through a variable for the
+  tests; the same pattern will be useful for the database and covers (tests must not write to the user's profile).
+- **Paths with Polish characters**: SQLite and libavformat get UTF-8, but libavformat on Windows opens files its own way;
+  this has to be checked with a test like `apollond-sciezki-utf8`.

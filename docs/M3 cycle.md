@@ -1,47 +1,47 @@
-# apollon — raport z cyklu M3 i aktualna specyfikacja techniczna
+# apollon — report on the M3 cycle and current technical specification
 
-Stan na 2026-12-09, commit `dd6f8d9` (M3.6), scalony do `main`.
+**English** · [Polski](M3%20cycle.pl.md)
 
-Ten dokument opisuje, **co faktycznie jest w repozytorium** po zamknięciu M3:
-jak przebiegła praca, jakie API mają nowe moduły, co jest przetestowane, a co nie.
-Uzupełnia `docs/M0 cycle.md` (M0–M1) i `docs/M2 cycle.md` (M2): tu są tylko zmiany
-i nowe moduły. Schemat bazy to kontrakt w `docs/DATABASE.md`, protokół IPC
-w `docs/PROTOCOL.md`, plan w `docs/ROADMAP.md`, zasady pracy w `CLAUDE.md`.
+As of 2026-12-09, commit `dd6f8d9` (M3.6), merged into `main`.
+
+This document describes **what is actually in the repository** after M3 was closed: how the work went, what APIs
+the new modules have, what is tested and what isn't. It complements `docs/M0 cycle.md` (M0–M1) and
+`docs/M2 cycle.md` (M2): here are only the changes and new modules. The database schema is a contract in
+`docs/DATABASE.md`, the IPC protocol is in `docs/PROTOCOL.md`, the plan in `docs/ROADMAP.md`, the working rules in
+`CLAUDE.md`.
 
 ---
 
-## 1. Stan w skrócie
+## 1. State at a glance
 
 | | |
 | --- | --- |
-| Zrobione | M0 (4/4), M1 (6/6), M2 (7/7), M3 (6/6 kroków) |
-| Następny krok | M4 — GUI; najpierw makiety głównego okna w `docs/mockups/` |
-| Build | zero ostrzeżeń przy `-Wall -Wextra -Wpedantic -Werror` |
-| Testy | 30/30 OK pod ASan + UBSan |
-| Kod | 112 plików w repozytorium, ok. 28 400 linii C (z testami); M3 to +11 500 linii w 59 plikach |
-| Schemat bazy | wersja 4 (migracje 1–4) |
-| Gałęzie | `main` zawiera wszystko i jest wypchnięty na `origin/main` |
+| Done | M0 (4/4), M1 (6/6), M2 (7/7), M3 (6/6 steps) |
+| Next step | M4 — GUI; first the mockups of the main window in `docs/mockups/` |
+| Build | zero warnings with `-Wall -Wextra -Wpedantic -Werror` |
+| Tests | 30/30 OK under ASan + UBSan |
+| Code | 112 files in the repository, about 28,400 lines of C (with tests); M3 is +11,500 lines in 59 files |
+| Database schema | version 4 (migrations 1–4) |
+| Branches | `main` contains everything and is pushed to `origin/main` |
 
-Co program dziś umie, poza tym, co było po M2:
+What the program can do today, beyond what was there after M2:
 
-- **Biblioteka.** `apollond` trzyma bazę SQLite (`%LOCALAPPDATA%\apollon\library.db`)
-  z folderami, utworami, albumami, wykonawcami i okładkami. Skanuje foldery we
-  własnym wątku, przyrostowo: plik bez zmian (ścieżka, mtime, rozmiar) nie jest
-  otwierany, zniknięte pliki są usuwane po pełnym przeglądzie folderu.
-- **Tagi i dane techniczne** czyta libavformat: tytuł, wykonawca, wykonawca albumu,
-  album, MusicBrainz Album Id, gatunek, rok, numery ścieżki i płyty, ReplayGain,
-  długość, kodek, częstotliwość, bity, kanały, bitrate. Gdy tagu brak, tytuł, album,
-  wykonawca, numer ścieżki i płyty są zgadywane ze ścieżki.
-- **Okładki** osadzone albo z pliku w katalogu albumu, deduplikowane po SHA-1,
-  z miniaturami 256/512/1024 px (JPEG) w `<katalog bazy>\covers\`.
-- **Wyszukiwanie** FTS5 z polskimi znakami składanymi w obie strony („lodz” znajduje
-  „Łódź” i odwrotnie), po początkach słów, w tytule, wykonawcy i albumie.
-- **Historia odsłuchań**: każde odtworzenie ≥ 1 s trafia do tabeli `plays`
-  z przesłuchanym czasem, flagami i kopią tagów.
-- **`apollonctl`** doszły polecenia `library add|remove|list`, `scan` (z paskiem
-  postępu), `search <fraza>` (czyta bazę sam, bez demona) i `play --search <fraza>`.
+- **Library.** `apollond` keeps an SQLite database (`%LOCALAPPDATA%\apollon\library.db`) with folders, tracks,
+  albums, artists and covers. It scans folders in its own thread, incrementally: an unchanged file (path, mtime,
+  size) isn't opened, and missing files are removed after a full walk of the folder.
+- **Tags and technical data** are read by libavformat: title, artist, album artist, album, MusicBrainz Album Id,
+  genre, year, track and disc numbers, ReplayGain, length, codec, sample rate, bits, channels, bitrate. When a tag is
+  missing, the title, album, artist, track number and disc number are guessed from the path.
+- **Covers**, embedded or from a file in the album directory, deduplicated by SHA-1, with 256/512/1024 px thumbnails
+  (JPEG) in `<database directory>\covers\`.
+- **FTS5 search** with Polish characters folded both ways ("lodz" finds "Łódź" and vice versa), by beginnings of words,
+  in the title, artist and album.
+- **Play history**: every playback ≥ 1 s goes into the `plays` table with the listened time, flags and a copy of the
+  tags.
+- **`apollonctl`** gained the commands `library add|remove|list`, `scan` (with a progress bar), `search <phrase>`
+  (reads the database itself, without the daemon) and `play --search <phrase>`.
 
-Ostatni pełny przebieg:
+The last full run:
 
 ```
 $ meson test -C build --print-errorlogs
@@ -82,170 +82,155 @@ Fail:              0
 
 ---
 
-## 2. Przebieg cyklu
+## 2. How the cycle went
 
-Każdy krok szedł tym samym torem: gałąź → plan (zatwierdzany przez użytkownika,
-często z poprawkami) → implementacja → `meson test` → przegląd → poprawki od razu →
-sprawdzenie ręczne przez użytkownika → commit → nowa gałąź od poprzedniej. Gałęzie
-M3 tworzą jedną liniową historię; do `main` trafiły razem, fast-forward, na końcu
-cyklu.
+Every step took the same route: branch → plan (approved by the user, often with corrections) → implementation →
+`meson test` → review → fixes at once → manual check by the user → commit → a new branch from the previous one. The M3
+branches form a single linear history; they went into `main` together, fast-forward, at the end of the cycle.
 
-| Commit | Gałąź | Krok | Co doszło |
+| Commit | Branch | Step | What was added |
 | --- | --- | --- | --- |
-| `e445692` | `m3-baza-biblioteki` | M3.1 | `daemon/db.c` (WAL, migracje w transakcjach, `schema_version`), tabele `folders`, `artists`, `covers`, `albums`, `tracks` z triggerami sprzątającymi, tożsamość albumu, `apollond --db`, `docs/DATABASE.md` |
-| `54af45b` | `m3-tagi` | M3.2 | `daemon/tags.c`: metadane przez libavformat na własnym AVIOContext (g_fopen), zgadywanie ze ścieżki, pliki `tests/tags/*.ffmeta` |
-| `4da3ce7` | `m3-skaner` | M3.3 | `daemon/scanner.c` (wątek, własne połączenie, paczki, przerywanie), `daemon/library.c`, polecenia i zdarzenia `library_*`, `apollonctl library` i `scan` |
-| `0d32a02` | `m3-okladki` | M3.4 | `daemon/covers.c` (dekodowanie i skalowanie FFmpeg, miniatury 256/512/1024), migracja 2 (okładka albumu), cache obrazów w skanie |
-| `0e846e9` | `m3-wyszukiwanie` | M3.5 | `common/search.c` (`search_fold`, zapytania tylko do odczytu), migracja 3 (`search_*`, `tracks_fts`), `apollonctl search` i `play --search` |
-| `dd6f8d9` | `m3-historia` | M3.6 | migracja 4 (`plays`), callback `played` kontrolera, `daemon/history.c` z własnym wątkiem i połączeniem |
+| `e445692` | `m3-baza-biblioteki` | M3.1 | `daemon/db.c` (WAL, migrations in transactions, `schema_version`), the tables `folders`, `artists`, `covers`, `albums`, `tracks` with cleanup triggers, album identity, `apollond --db`, `docs/DATABASE.md` |
+| `54af45b` | `m3-tagi` | M3.2 | `daemon/tags.c`: metadata through libavformat on our own AVIOContext (g_fopen), guessing from the path, the files `tests/tags/*.ffmeta` |
+| `4da3ce7` | `m3-skaner` | M3.3 | `daemon/scanner.c` (thread, own connection, batches, interruption), `daemon/library.c`, the `library_*` commands and events, `apollonctl library` and `scan` |
+| `0d32a02` | `m3-okladki` | M3.4 | `daemon/covers.c` (decoding and scaling with FFmpeg, 256/512/1024 thumbnails), migration 2 (album cover), image cache during a scan |
+| `0e846e9` | `m3-wyszukiwanie` | M3.5 | `common/search.c` (`search_fold`, read-only queries), migration 3 (`search_*`, `tracks_fts`), `apollonctl search` and `play --search` |
+| `dd6f8d9` | `m3-historia` | M3.6 | migration 4 (`plays`), the controller's `played` callback, `daemon/history.c` with its own thread and connection |
 
-Krok 3 z ROADMAP („ponowny skan tylko zmienionych plików”) wszedł razem z M3.3,
-a `apollonctl scan` razem z nim; numeracja commitów idzie więc o jeden przed
-numeracją ROADMAP od M3.3 (commit M3.4 to okładki, czyli punkt 4).
+Step 3 of the ROADMAP ("a rescan covers only changed files") came together with M3.3, and `apollonctl scan` with it;
+the commit numbering is therefore one ahead of the ROADMAP numbering from M3.3 on (commit M3.4 is the covers, i.e. item 4).
 
-### Decyzje projektowe, które zostają na dłużej
+### Design decisions that stay for longer
 
-- **Baza czytana bezpośrednio przez klientów.** GUI (M4) i `apollonctl search`
-  otwierają SQLite tylko do odczytu, bez demona. Kontraktem jest `docs/DATABASE.md`:
-  inna wersja schematu niż znana to odmowa, nie zgadywanie. Pisze wyłącznie apollond.
-- **Kilka połączeń RW w jednym procesie**, każde we własnym wątku: polecenia
-  biblioteki, skaner, historia. Każdy zapis zaczyna się od `BEGIN IMMEDIATE`
-  (transakcja odroczona przy dwóch pisarzach dostaje `SQLITE_BUSY` bez czekania).
-  Pliki są czytane poza transakcją, więc blokada pisarza trwa ułamki sekundy.
-- **Migracje tylko dopisywane.** Wydanej migracji nie wolno zmieniać. Test `db`
-  porównuje zrzut schematu po każdej ścieżce migracji z bazą tworzoną od zera.
-- **Niezmienniki w triggerach, nie w C**: nie ma albumu bez utworów, wykonawcy bez
-  odwołań ani okładki bez odwołań; okładka albumu to okładka pierwszego utworu, który
-  ją ma (migracja 2); `tracks_fts` odpowiada `tracks` (migracja 3). Obowiązują też
-  przy kaskadzie z `folders`.
-- **Tożsamość albumu**: MusicBrainz Album Id, a bez niego (wykonawca albumu albo
-  wykonawca; tytuł) po kluczach NFKC + casefold. Trwałym kluczem utworu jest `uri`,
-  nie `id`.
-- **FFmpeg nigdy nie dostaje ścieżki**: libavformat czyta przez własny AVIOContext
-  na `FILE*` z `g_fopen`, więc polskie znaki w nazwach działają. Pierwsze
-  `tags_read()` wycisza dziennik FFmpeg w całym procesie.
-- **Składanie znaków w jednym miejscu** (`search_fold`): ta sama funkcja wypełnia
-  kolumny `search_*` przy zapisie i przetwarza zapytanie. Zmiana jej reguł wymaga
-  migracji przeliczającej `search_*` (funkcja SQL `apollon_fold`).
-  `SEARCH_SCHEMA_VERSION == DB_SCHEMA_VERSION` pilnuje `_Static_assert`.
-- **Kontroler nie zna bazy.** Koniec odtworzenia zgłasza callbackiem `played`,
-  a `history_record` tylko kolejkuje; zapis robi wątek historii. Polecenia
-  odtwarzania nigdy nie czekają na bazę (test „baza zajęta”).
-- **Skan nie zatrzymuje demona**: póki trwa, reguła 4 (bezczynność) jest wstrzymana,
-  a reguła 3 (odtwarzanie stanęło) odłożona.
+- **The database is read directly by clients.** The GUI (M4) and `apollonctl search` open SQLite read-only, without the
+  daemon. The contract is `docs/DATABASE.md`: a schema version other than the known one means refusal, not guessing. Only
+  apollond writes.
+- **Several RW connections in one process**, each in its own thread: library commands, scanner, history. Every write starts
+  with `BEGIN IMMEDIATE` (with two writers a deferred transaction gets `SQLITE_BUSY` without waiting). Files are read
+  outside the transaction, so the writer lock lasts fractions of a second.
+- **Migrations are only appended.** A released migration must not be changed. The `db` test compares a dump of the schema
+  after every migration path with a database created from scratch.
+- **Invariants in triggers, not in C**: there is no album without tracks, artist without references or cover without
+  references; the album cover is the cover of the first track that has one (migration 2); `tracks_fts` matches `tracks`
+  (migration 3). They also hold on a cascade from `folders`.
+- **Album identity**: MusicBrainz Album Id, and without it (album artist or artist; title) by NFKC + casefold keys. The
+  permanent key of a track is `uri`, not `id`.
+- **FFmpeg never gets a path**: libavformat reads through our own AVIOContext on a `FILE*` from `g_fopen`, so Polish
+  characters in names work. The first `tags_read()` silences the FFmpeg log in the whole process.
+- **Character folding in one place** (`search_fold`): the same function fills the `search_*` columns on writing and
+  processes the query. Changing its rules requires a migration that recomputes `search_*` (the SQL function
+  `apollon_fold`). A `_Static_assert` guards `SEARCH_SCHEMA_VERSION == DB_SCHEMA_VERSION`.
+- **The controller doesn't know the database.** It reports the end of a playback with the `played` callback, and
+  `history_record` only queues it; the history thread does the writing. Playback commands never wait for the database (the
+  "database busy" test).
+- **A scan doesn't let the daemon end**: while it runs, rule 4 (inactivity) is suspended and rule 3 (playback stopped) is
+  postponed.
 
-### Poprawki planów przez użytkownika
+### The user's corrections to the plans
 
 - **M3.4**:
-  - cache skrót → wynik na czas skanu (12 utworów z tym samym JPEG = jedno
-    dekodowanie, licznik `covers_decoded`);
-  - rozmiar 1024 px bez powiększania;
-  - `covers_find_folder_image` nie pomija plików ukrytych ani systemowych
-    (Windows Media Player tak zapisuje `Folder.jpg`), pomija tylko nazwy od kropki;
-    na końcu listy `AlbumArt_*_Large.jpg`.
-- **M3.5**: `play --search` układa kolejkę w porządku albumowym, a `search`
-  wyświetla wyniki według trafności (`SEARCH_ORDER_RANK` / `SEARCH_ORDER_ALBUM`).
-- **M3.6**: kolumny `utc_offset_s` (strefa w chwili odtworzenia, do statystyk godzin
-  w M11) i `source` (`'apollon'`, a od M11 import `'spotify'`).
+  - a hash → result cache for the duration of a scan (12 tracks with the same JPEG = one decoding, the counter
+    `covers_decoded`);
+  - the 1024 px size without upscaling;
+  - `covers_find_folder_image` doesn't skip hidden or system files (Windows Media Player saves `Folder.jpg` that way), only
+    names starting with a dot; `AlbumArt_*_Large.jpg` at the end of the list.
+- **M3.5**: `play --search` arranges the queue in album order, and `search` displays results by relevance
+  (`SEARCH_ORDER_RANK` / `SEARCH_ORDER_ALBUM`).
+- **M3.6**: the columns `utc_offset_s` (the time zone at the time of playback, for the hourly stats in M11) and `source`
+  (`'apollon'`, and from M11 the `'spotify'` import).
 
-### Błędy znalezione w trakcie pracy, które warto pamiętać
+### Bugs found during the work that are worth remembering
 
-- **M3.4**: przezroczysty PNG testowy miał alfę 255. `-vf format=rgba` nie działa,
-  `format=rgba` musi być w samym grafie lavfi.
-- **M3.4**: `g_file_set_contents` zawodził w `%TEMP%` (chmod na krótkiej nazwie
-  ścieżki), więc testy piszą przez `g_fopen`.
-- **M3.5**: po migracji 3 indeks FTS był pusty. `'rebuild'` external content czyta
-  kolumny o nazwach kolumn FTS z `tracks`, a te nazywały się `title` itd., czyli
-  surowy tekst zamiast złożonego. Kolumny FTS nazywają się teraz `search_title`,
-  `search_artist` i `search_album`.
-- **M3.5**: `db_track_put` na bazie w wersji 1 zawodził, bo zna już kolumny
-  z migracji 3. Test migracji wstawia stare dane surowym SQL-em.
-- **M3.5**: Windows w trybie tekstowym zamienia w potoku `\n` na `\r\n`, więc
-  testy `apollonctl` nie szukają `"\n"` w wyjściu.
-- **M3.6**: utwór 752 ms nie daje wpisu w historii (próg 1 s), więc pliki testowe
-  historii muszą trwać ponad 1 s.
+- **M3.4**: the transparent test PNG had an alpha of 255. `-vf format=rgba` doesn't work; `format=rgba` has to be in the
+  lavfi graph itself.
+- **M3.4**: `g_file_set_contents` failed in `%TEMP%` (chmod on a short path name), so the tests write through `g_fopen`.
+- **M3.5**: after migration 3 the FTS index was empty. The external content `'rebuild'` reads columns with the names of the
+  FTS columns from `tracks`, and those were called `title` etc., i.e. the raw text instead of the folded one. The FTS
+  columns are now called `search_title`, `search_artist` and `search_album`.
+- **M3.5**: `db_track_put` failed on a version 1 database because it already knows the columns from migration 3. The
+  migration test inserts old data with raw SQL.
+- **M3.5**: in text mode Windows turns `\n` into `\r\n` in a pipe, so the `apollonctl` tests don't look for `"\n"` in the
+  output.
+- **M3.6**: a 752 ms track gives no history entry (the 1 s threshold), so the history test files have to last over 1 s.
 
-Przeglądy kodu: znaleziska były poprawiane przed commitem, w tym samym kroku.
-Liczby znalezisk nie zostały zapisane (rozmowy, w których powstały, zostały
-streszczone).
+Code reviews: findings were fixed before the commit, in the same step. The numbers of findings weren't recorded (the
+conversations in which they arose were summarized).
 
-### Wydajność (Windows, build z ASan + UBSan)
+### Performance (Windows, a build with ASan + UBSan)
 
-| Pomiar | Wynik |
+| Measurement | Result |
 | --- | --- |
-| Pierwszy skan 2000 plików FLAC, przed okładkami (M3.3) | 6,8–7,2 s |
-| To samo z okładkami (M3.4) | 7,66 s |
-| To samo z FTS5 (M3.5) | 9,16 s; FTS5 zrzuca dane przy każdym SAVEPOINT w `db_track_put`, ok. 0,4 ms na utwór |
-| Zapytanie na 10 000 utworów | średnio 4–7 ms, najdłużej 18–52 ms (zależnie od obciążenia); próg testu 500 ms |
-| Bez indeksu prefiksów FTS | zapis szybszy o ok. 1,7 s na 10 000 utworów, ale najwolniejsze zapytanie 43 ms; indeks zostaje |
+| First scan of 2000 FLAC files, before covers (M3.3) | 6.8–7.2 s |
+| The same with covers (M3.4) | 7.66 s |
+| The same with FTS5 (M3.5) | 9.16 s; FTS5 flushes data on every SAVEPOINT in `db_track_put`, about 0.4 ms per track |
+| A query on 10,000 tracks | 4–7 ms on average, 18–52 ms at the longest (depending on load); test threshold 500 ms |
+| Without the FTS prefix index | writing faster by about 1.7 s per 10,000 tracks, but the slowest query 43 ms; the index stays |
 
 ---
 
-## 3. Środowisko i budowanie
+## 3. Environment and building
 
-Bez zmian względem M0/M2 poza nowymi zależnościami (zatwierdzonymi przez
-użytkownika):
+Unchanged from M0/M2 apart from new dependencies (approved by the user):
 
-| Zależność | Wersja w MSYS2 | Wymagana | Gdzie |
+| Dependency | Version in MSYS2 | Required | Where |
 | --- | --- | --- | --- |
-| SQLite (`sqlite3`, z FTS5) | 3.51.0 | ≥ 3.35 | `meson.build` (wspólna: demon i `common/search.c`) |
-| libavformat | 62.3.100 | ≥ 61 | demon: tagi |
-| libavcodec | 62.11.100 | ≥ 61 | demon: dekodowanie i kodowanie okładek |
-| libavutil | — | ≥ 59 | demon |
-| libswscale | 9.1.100 | ≥ 8 | demon: skalowanie okładek |
+| SQLite (`sqlite3`, with FTS5) | 3.51.0 | ≥ 3.35 | `meson.build` (shared: the daemon and `common/search.c`) |
+| libavformat | 62.3.100 | ≥ 61 | daemon: tags |
+| libavcodec | 62.11.100 | ≥ 61 | daemon: decoding and encoding covers |
+| libavutil | — | ≥ 59 | daemon |
+| libswscale | 9.1.100 | ≥ 8 | daemon: scaling covers |
 
-- `sqlite_dep` jest zadeklarowane w głównym `meson.build`, bo używa go `common/`.
-- Testy ustawiają `APOLLON_DB` i `APOLLON_LOG_DIR` w `add_test_setup`, więc żaden
-  test nie dotyka bazy, miniatur ani dziennika użytkownika.
-- Pliki testowe generuje ffmpeg przy budowaniu. W M3 doszły: pliki z tagami
-  z `tests/tags/*.ffmeta`, okładki `cover_1200x600.jpg`, `cover_300x600.png`
-  (przezroczysty), `cover_64.png`, `tags_cover.flac`, `tags_apic.mp3`
-  i `history_long.flac` (15 s).
+- `sqlite_dep` is declared in the main `meson.build`, because `common/` uses it.
+- The tests set `APOLLON_DB` and `APOLLON_LOG_DIR` in `add_test_setup`, so no test touches the user's database, thumbnails
+  or log.
+- ffmpeg generates the test files during the build. M3 added: files with tags from `tests/tags/*.ffmeta`, the covers
+  `cover_1200x600.jpg`, `cover_300x600.png` (transparent), `cover_64.png`, `tags_cover.flac`, `tags_apic.mp3` and
+  `history_long.flac` (15 s).
 
 ---
 
-## 4. Struktura repozytorium (nowe w M3)
+## 4. Repository structure (new in M3)
 
 ```
 common/
-  search.h/.c            search_fold, odczyt bazy i zapytania FTS (apollonctl, GUI)
+  search.h/.c            search_fold, reading the database and FTS queries (apollonctl, GUI)
 platform/
   file.h                 + platform_path_case_insensitive, platform_file_set_hidden_system
 daemon/
-  db.h/.c, db_internal.h baza: połączenia, migracje 1–4, zapisy
-  tags.h/.c              metadane pliku przez libavformat
-  covers.h/.c            okładki: skrót, dekodowanie, miniatury, sprzątanie
-  scanner.h/.c           wątek skanu, paczki w transakcjach
-  library.h/.c           polecenia library_* (wątki klientów ↔ skaner)
-  history.h/.c           wątek historii odsłuchań
+  db.h/.c, db_internal.h database: connections, migrations 1–4, writes
+  tags.h/.c              file metadata through libavformat
+  covers.h/.c            covers: hash, decoding, thumbnails, cleanup
+  scanner.h/.c           scan thread, batches in transactions
+  library.h/.c           library_* commands (client threads ↔ scanner)
+  history.h/.c           play history thread
 client-cli/
   main.c                 + library, scan, search, play --search, --db
-  ctl_format.h/.c        + postęp skanu, wiersz wyniku wyszukiwania
+  ctl_format.h/.c        + scan progress, search result line
 tests/
   test_db.c, test_tags.c, test_scanner.c, test_covers.c, test_search.c,
   test_history.c; tags/*.ffmeta
 docs/
-  DATABASE.md            kontrakt bazy z GUI
+  DATABASE.md            database contract with the GUI
 ```
 
 ---
 
-## 5. Specyfikacja modułów
+## 5. Module specification
 
-Konwencje bez zmian: funkcje zwracają `int`, `0` = OK, `< 0` = kod błędu
-z własnego `enum` modułu; funkcje zwalniające przyjmują `NULL`.
+Conventions unchanged: functions return `int`, `0` = OK, `< 0` = an error code from the module's own `enum`; freeing
+functions accept `NULL`.
 
 ### 5.1 `daemon/db.h`
 
 ```c
 int  db_open(const char *path, db_mode mode, db **out);   /* DB_READ_WRITE | DB_READ_ONLY */
 void db_close(db *d);
-char *db_default_path(void);              /* APOLLON_DB albo %LOCALAPPDATA%\apollon\library.db */
+char *db_default_path(void);              /* APOLLON_DB or %LOCALAPPDATA%\apollon\library.db */
 int  db_schema_version(db *d, int *out);
 int  db_begin(db *d);  int db_commit(db *d);  int db_rollback(db *d);
 
 char *db_folder_normalize(const char *path);
-int  db_folder_add(db *d, const char *path, int64_t *id);     /* DB_ERR_CONFLICT przy pokrywaniu */
+int  db_folder_add(db *d, const char *path, int64_t *id);     /* DB_ERR_CONFLICT on overlap */
 int  db_folder_remove(db *d, int64_t id);
 int  db_folder_list(db *d, db_folder **out, size_t *count);
 int  db_folder_find(db *d, const char *path, int64_t *id);
@@ -255,21 +240,19 @@ int  db_folder_tracks(db *d, int64_t folder_id, db_folder_track_fn fn, void *use
 int  db_cover_put(db *d, const char *hash, const char *mime, int w, int h, int64_t *id);
 int  db_cover_hashes(db *d, void (*fn)(void *user, const char *hash), void *user);
 
-int  db_track_put(db *d, const db_track *t, int64_t *id);     /* atomowe, także w db_begin */
+int  db_track_put(db *d, const db_track *t, int64_t *id);     /* atomic, also inside db_begin */
 int  db_track_remove(db *d, const char *uri);
-int  db_track_by_uri(db *d, const char *uri, db_track_info *out);   /* id 0 = brak */
+int  db_track_by_uri(db *d, const char *uri, db_track_info *out);   /* id 0 = none */
 int  db_play_add(db *d, const db_play *p, int64_t *id);
-char *db_key(const char *text);           /* NFKC + casefold + zwinięte odstępy */
+char *db_key(const char *text);           /* NFKC + casefold + collapsed spaces */
 ```
 
-- `DB_SCHEMA_VERSION` 4, `DB_BUSY_TIMEOUT_MS` 5000. Kody: `INVAL`, `NOMEM`, `IO`,
-  `VERSION`, `READONLY`, `CONSTRAINT`, `SQL`, `BUSY`, `CONFLICT`.
-- Połączenie RW: WAL, `synchronous=NORMAL`, `foreign_keys=ON`, funkcja SQL
-  `apollon_fold`. Pojedynczy zapis poza `db_begin` to `BEGIN IMMEDIATE`, wewnątrz
-  `SAVEPOINT`.
-- Jeden `db` = jedno połączenie, używane z jednego wątku naraz. **Nigdy z wątku audio
-  ani z callbacków kontrolera.**
-- Tabele i ich znaczenie: `docs/DATABASE.md`.
+- `DB_SCHEMA_VERSION` 4, `DB_BUSY_TIMEOUT_MS` 5000. Codes: `INVAL`, `NOMEM`, `IO`, `VERSION`, `READONLY`, `CONSTRAINT`,
+  `SQL`, `BUSY`, `CONFLICT`.
+- An RW connection: WAL, `synchronous=NORMAL`, `foreign_keys=ON`, the SQL function `apollon_fold`. A single write outside
+  `db_begin` is a `BEGIN IMMEDIATE`, inside it a `SAVEPOINT`.
+- One `db` = one connection, used from one thread at a time. **Never from the audio thread or from controller callbacks.**
+- The tables and their meaning: `docs/DATABASE.md`.
 
 ### 5.2 `daemon/tags.h`
 
@@ -280,20 +263,18 @@ void tags_drop_cover(tags_info *t);
 const char *tags_error_text(int rc);
 ```
 
-- `tags_info`: napisy (NULL = brak), liczby (0 = brak), ReplayGain (NAN = brak),
-  dane techniczne, `guessed` (`TAGS_GUESSED_TITLE|ARTIST|ALBUM|TRACK|DISC`) oraz
-  bajty osadzonej okładki (`cover_data`, `cover_size`, `cover_mime`; preferowany
-  „Cover (front)”).
-- `root` ogranicza zgadywanie z katalogów (nie sięga do folderu biblioteki ani wyżej).
-- `avformat_find_stream_info` tylko wtedy, gdy nagłówek nie daje długości (MP3 bez
-  Xing).
+- `tags_info`: strings (NULL = missing), numbers (0 = missing), ReplayGain (NAN = missing), technical data, `guessed`
+  (`TAGS_GUESSED_TITLE|ARTIST|ALBUM|TRACK|DISC`) and the bytes of the embedded cover (`cover_data`, `cover_size`,
+  `cover_mime`; "Cover (front)" preferred).
+- `root` limits guessing from directories (it doesn't reach the library folder or above).
+- `avformat_find_stream_info` only when the header doesn't give the length (MP3 without Xing).
 
 ### 5.3 `daemon/covers.h`
 
 ```c
 void covers_hash(const uint8_t *data, size_t size, char hash[41]);   /* SHA-1 hex */
 int  covers_prepare(const uint8_t *data, size_t size, const char *hash, const char *dir,
-                    covers_info *out);        /* miniatury, gdy ich nie ma */
+                    covers_info *out);        /* thumbnails, when there are none */
 int  covers_image_size(const uint8_t *data, size_t size, int *w, int *h);
 int  covers_find_folder_image(const char *dir, char **path);
 char *covers_dir_for_db(const char *db_path);
@@ -301,21 +282,19 @@ char *covers_thumb_path(const char *dir, const char *hash, int size);
 int  covers_sweep(const char *dir, bool (*keep)(void *, const char *), void *user, int *removed);
 ```
 
-- Miniatury `<dir>/<sha1>_<256|512|1024>.jpg`, bez powiększania mniejszych obrazów.
-  Pipeline: libavcodec (`err_recognition` EXPLODE, limit 64 Mpx i 32 MB) →
-  libswscale `SWS_AREA` do RGBA → alfa na białe tło → YUVJ420P → MJPEG q 3.
-  Zapis atomowy: `.tmp` + `g_rename`.
-- Obraz z katalogu: `cover`, `folder`, `front` (`.jpg`/`.png`, bez rozróżniania
-  wielkości liter), na końcu `AlbumArt_*_Large.jpg`; pliki ukryte i systemowe są
-  brane pod uwagę, nazwy od kropki nie.
-- Kody: `INVAL`, `NOMEM`, `IO`, `FORMAT`, `TOO_BIG`. Błąd okładki nie przerywa
-  skanu: utwór idzie bez niej (`covers_failed`).
+- Thumbnails `<dir>/<sha1>_<256|512|1024>.jpg`, without upscaling smaller images. The pipeline: libavcodec
+  (`err_recognition` EXPLODE, limits of 64 Mpx and 32 MB) → libswscale `SWS_AREA` to RGBA → alpha onto a white background →
+  YUVJ420P → MJPEG q 3. Atomic write: `.tmp` + `g_rename`.
+- An image from the directory: `cover`, `folder`, `front` (`.jpg`/`.png`, regardless of letter case), and at the end
+  `AlbumArt_*_Large.jpg`; hidden and system files are considered, names starting with a dot aren't.
+- Codes: `INVAL`, `NOMEM`, `IO`, `FORMAT`, `TOO_BIG`. A cover error doesn't interrupt the scan: the track goes in without it
+  (`covers_failed`).
 
-### 5.4 `daemon/scanner.h` i `daemon/library.h`
+### 5.4 `daemon/scanner.h` and `daemon/library.h`
 
 ```c
 int  scanner_new(const scanner_config *config, scanner **out);
-int  scanner_start(scanner *s, int64_t *scan_id);   /* niezaczęty skan nie jest dublowany */
+int  scanner_start(scanner *s, int64_t *scan_id);   /* a scan not yet started isn't duplicated */
 void scanner_cancel_and_wait(scanner *s);
 void scanner_free(scanner *s);
 
@@ -325,38 +304,34 @@ int  library_command(library *lib, const protocol_command *cmd, protocol_respons
 void library_free(library *lib);
 ```
 
-- Skaner: własny wątek i połączenie RW; paczki do 500 utworów albo co 1 s; postęp
-  co 250 ms (`report`), koniec dokładnie raz na `scan_id` (także przerwany).
-  `scanner_stats`: `total`, `scanned`, `changed`, `removed`, `failed`, `tags_read`,
-  `covers_decoded`, `covers_generated`, `covers_failed`, `cancelled`.
-- Na skan: cache obrazów (skrót → wynik) i okładek katalogów; po nieprzerwanym
-  skanie `covers_sweep` usuwa miniatury bez wiersza w `covers`.
-- Zniknięte pliki usuwa tylko pełny przegląd folderu (odłączony dysk niczego nie
-  kasuje).
-- `library` łączy wątki klientów ze skanerem. Kolejność blokad opisuje komentarz na
-  początku `library.c`; callbacki skanera nie mogą brać blokad biblioteki.
+- The scanner: its own thread and RW connection; batches of up to 500 tracks or every 1 s; progress every 250 ms (`report`),
+  the end exactly once per `scan_id` (also when interrupted). `scanner_stats`: `total`, `scanned`, `changed`, `removed`,
+  `failed`, `tags_read`, `covers_decoded`, `covers_generated`, `covers_failed`, `cancelled`.
+- Per scan: a cache of images (hash → result) and of directory covers; after an uninterrupted scan `covers_sweep` deletes
+  thumbnails without a row in `covers`.
+- Missing files are removed only by a full walk of a folder (a disconnected drive deletes nothing).
+- `library` connects client threads with the scanner. The lock order is described by the comment at the beginning of
+  `library.c`; scanner callbacks must not take library locks.
 
 ### 5.5 `common/search.h`
 
 ```c
 char *search_fold(const char *text);
 char *search_default_db_path(void);
-int  search_open(const char *db_path, search **out);   /* tylko odczyt, query_only */
+int  search_open(const char *db_path, search **out);   /* read-only, query_only */
 int  search_query(search *s, const char *phrase, size_t limit, search_order order,
                   search_hit **hits, size_t *count);
 void search_hits_free(search_hit *hits, size_t count);
 void search_close(search *s);
 ```
 
-- `search_fold`: poprawny UTF-8 → casefold → NFKD → bez znaków łączących → tabela
-  (ł→l, đ/ð→d, ø→o, ß→ss, æ→ae, œ→oe, þ→th, ı→i, ħ→h, ŧ→t) → każdy znak niebędący
-  literą ani cyfrą to jedna spacja.
-- Zapytanie: słowa jako `"słowo"*` złączone AND; wybór N najlepszych po
-  `bm25(tracks_fts, 10, 5, 2)`, potem kolejność RANK albo ALBUM (wykonawca albumu
-  albo wykonawca, rok, album, płyta, ścieżka, plik).
-- Kody: `INVAL`, `NOMEM`, `NO_DB` (demon jeszcze nie działał), `VERSION`, `SQL`.
+- `search_fold`: valid UTF-8 → casefold → NFKD → without combining marks → a table (ł→l, đ/ð→d, ø→o, ß→ss, æ→ae, œ→oe, þ→th,
+  ı→i, ħ→h, ŧ→t) → every character that isn't a letter or digit becomes a single space.
+- The query: words as `"word"*` joined with AND; choosing the N best by `bm25(tracks_fts, 10, 5, 2)`, then the order RANK or
+  ALBUM (album artist or artist, year, album, disc, track, file).
+- Codes: `INVAL`, `NOMEM`, `NO_DB` (the daemon hasn't run yet), `VERSION`, `SQL`.
 
-### 5.6 `daemon/history.h` i zmiany w `daemon/controller.h`
+### 5.6 `daemon/history.h` and changes in `daemon/controller.h`
 
 ```c
 typedef struct {
@@ -369,133 +344,118 @@ typedef struct {
 
 bool history_counted(int64_t listened_ms, int64_t duration_ms);
 int  history_new(const char *db_path, history **out);
-void history_record(history *h, const controller_play *play);   /* tylko kolejka */
-void history_flush(history *h);                                  /* testy */
-void history_free(history *h);                                   /* dopisuje resztę */
+void history_record(history *h, const controller_play *play);   /* only queues */
+void history_flush(history *h);                                  /* tests */
+void history_free(history *h);                                   /* writes the rest */
 ```
 
-- `played` jest wołany dokładnie raz na każde otwarcie utworu: przy końcu pliku
-  i przejściu gapless (`completed`), przy `next`, `prev` do innego utworu i `play`
-  z pozycją (`skipped`), przy `stop`, `queue_clear`, zakończeniu i błędzie pliku
-  (oba false). `prev` po 3 s przewija na początek: to dalej ten sam wpis.
-- Wątek historii zbiera paczkę z kolejki, dopasowuje utwór po `uri` (track_id
-  i kopia tagów), dla plików spoza biblioteki czyta tagi pliku (przed
-  `BEGIN IMMEDIATE`) i zapisuje wszystko jedną transakcją.
-- `HISTORY_MIN_MS` 1000 (krótsze nie są zapisywane). `counted`: ≥ 30 s i (≥ połowa
-  albo ≥ 4 min).
-- `main.c`: `controller_free` (oddaje ostatni wpis) → `history_free` →
-  `library_free` → `ipc_server_free`. Bez biblioteki nie ma też historii.
+- `played` is called exactly once for every opening of a track: at the end of the file and on a gapless transition
+  (`completed`), on `next`, `prev` to another track and `play` with a position (`skipped`), on `stop`, `queue_clear`, exit and
+  a file error (both false). `prev` after 3 s seeks to the beginning: that is still the same entry.
+- The history thread collects a batch from the queue, matches the track by `uri` (track_id and a copy of the tags), reads the
+  file's tags for files from outside the library (before `BEGIN IMMEDIATE`) and writes everything in one transaction.
+- `HISTORY_MIN_MS` 1000 (shorter ones aren't recorded). `counted`: ≥ 30 s and (≥ half or ≥ 4 min).
+- `main.c`: `controller_free` (hands over the last entry) → `history_free` → `library_free` → `ipc_server_free`. Without a
+  library there is no history either.
 
-### 5.7 Protokół
+### 5.7 Protocol
 
-Doszły polecenia `library_add_folder`, `library_remove_folder`, `library_folders`,
-`library_scan` i zdarzenia `library_scan_progress` oraz `library_scan_finished`
-(`docs/PROTOCOL.md`, przykłady w `tests/test_protocol.c`). Polecenia `library_*` nie
-czekają w kolejce kontrolera. Zdarzenia skanu niosą `scan_id` i mogą wyprzedzić
-odpowiedź na `library_scan`. Wyszukiwanie i historia nie zmieniły protokołu.
+Added: the commands `library_add_folder`, `library_remove_folder`, `library_folders`, `library_scan` and the events
+`library_scan_progress` and `library_scan_finished` (`docs/PROTOCOL.md`, examples in `tests/test_protocol.c`). The `library_*`
+commands don't wait in the controller's queue. Scan events carry a `scan_id` and may arrive before the response to
+`library_scan`. Search and history didn't change the protocol.
 
-### 5.8 Programy
+### 5.8 Programs
 
-**`apollond`**: doszła opcja `--db <plik>` (bez niej `APOLLON_DB`, potem ścieżka
-domyślna). Baza otwiera się po zajęciu kanału IPC. Gdy się nie da, demon działa bez
-biblioteki i historii (ostrzeżenie w dzienniku, polecenia `library_*` → `bad_state`).
+**`apollond`**: added the option `--db <file>` (without it `APOLLON_DB`, then the default path). The database is opened after
+taking the IPC channel. When that fails, the daemon runs without a library and history (a warning in the log, `library_*`
+commands → `bad_state`).
 
 **`apollonctl`**
 
 ```
-apollonctl [--ipc-name <nazwa>] [--apollond <ścieżka>] [--db <plik>] <polecenie>
-  play --search <fraza>       zastąp kolejkę wynikami (porządek albumowy, do 1000)
-  library add|remove <katalog>   library list
-  scan                        skan z paskiem postępu
-  search <fraza>              do 50 wyników wg trafności; czyta bazę sam, bez demona
+apollonctl [--ipc-name <name>] [--apollond <path>] [--db <file>] <command>
+  play --search <phrase>      replace the queue with the results (album order, up to 1000)
+  library add|remove <directory>   library list
+  scan                        scan with a progress bar
+  search <phrase>             up to 50 results by relevance; reads the database itself, without the daemon
 ```
 
-Wiersz wyniku: `Tytuł — Wykonawca · Album  3:45`.
+A result line: `Title — Artist · Album  3:45`.
 
 ---
 
-## 6. Testy
+## 6. Tests
 
-Nowe i zmienione w M3:
+New and changed in M3:
 
-| Test Mesona | Program | Co sprawdza |
+| Meson test | Program | What it checks |
 | --- | --- | --- |
-| `db` | `test_db` | świeża baza, każda ścieżka migracji = schemat od zera, nieudana migracja, nowsza wersja, tożsamość albumu, foldery i konflikty, kaskady i triggery, okładka albumu, migracje 2–4 na starych danych, `plays`, tylko do odczytu, polskie ścieżki, dwaj pisarze |
-| `tags` | `test_tags` | FLAC/MP3 z tagami z `.ffmeta`, zgadywanie ze ścieżki, okładki osadzone (front przed back), MP3 bez Xing, polskie nazwy |
-| `scanner` | `test_scanner` | pierwszy i ponowny skan (zero `tags_read` bez zmian), zmiany i zniknięcia, przerwanie, okładki (jedno dekodowanie na obraz, ukryty `Folder.jpg`, sprzątanie miniatur), indeks wyszukiwania po skanie |
-| `covers` | `test_covers` | skrót, rozmiary i proporcje miniatur, brak powiększania, przezroczystość, uszkodzone i za duże obrazy, wybór pliku z katalogu |
-| `search` | `test_search` | składanie znaków, prefiksy, wiele słów, obie kolejności (te same wyniki, ALBUM po płytach i ścieżkach), aktualizacja indeksu przy zmianie tagów i usunięciu (`integrity-check`), tylko do odczytu, czas na 10 000 utworach |
-| `history` | `test_history` | `counted` na granicach; dograne do końca (track_id, kopia tagów, `started_at`, `utc_offset_s`, `source`); pominięte po 10 s; pauza; przewinięcie; gapless przez trzy utwory; `next` przy przygotowanym następnym; `queue_clear`; krótsze niż 1 s; quit; historia po usunięciu utworu; plik spoza biblioteki; baza zajęta (polecenie < 200 ms) |
-| `controller` | `test_controller` | + powody w callbacku `played` |
-| `protocol` | `test_protocol` | + przykłady `library_*` |
-| `apollonctl`, `apollonctl-format` | — | + `library`, `scan`, `search`, kolejka `play --search` w porządku albumowym, formatowanie postępu i wyników |
+| `db` | `test_db` | a fresh database, every migration path = the schema from scratch, a failed migration, a newer version, album identity, folders and conflicts, cascades and triggers, album cover, migrations 2–4 on old data, `plays`, read-only, Polish paths, two writers |
+| `tags` | `test_tags` | FLAC/MP3 with tags from `.ffmeta`, guessing from the path, embedded covers (front before back), MP3 without Xing, Polish names |
+| `scanner` | `test_scanner` | the first scan and a rescan (zero `tags_read` without changes), changes and disappearances, interruption, covers (one decoding per image, a hidden `Folder.jpg`, thumbnail cleanup), the search index after a scan |
+| `covers` | `test_covers` | hash, sizes and proportions of thumbnails, no upscaling, transparency, damaged and too large images, choosing a file from the directory |
+| `search` | `test_search` | character folding, prefixes, many words, both orders (the same results, ALBUM by discs and tracks), index updates on a tag change and removal (`integrity-check`), read-only, time on 10,000 tracks |
+| `history` | `test_history` | `counted` at the boundaries; played to the end (track_id, a copy of the tags, `started_at`, `utc_offset_s`, `source`); skipped after 10 s; pause; seeking; gapless through three tracks; `next` with a prepared next track; `queue_clear`; shorter than 1 s; quit; history after a track is removed; a file from outside the library; database busy (a command < 200 ms) |
+| `controller` | `test_controller` | + the reasons in the `played` callback |
+| `protocol` | `test_protocol` | + the `library_*` examples |
+| `apollonctl`, `apollonctl-format` | — | + `library`, `scan`, `search`, the `play --search` queue in album order, formatting progress and results |
 
 ---
 
-## 7. Czego nie sprawdzono i znane ograniczenia
+## 7. What wasn't checked, and known limitations
 
-**Sprawdzane ręcznie przez użytkownika po krokach:** skan prawdziwej biblioteki
-(M3.3), okładki i miniatury (M3.4), wyszukiwanie i `play --search` (M3.5).
-Historia (M3.6): do sprawdzenia ręcznego zostało odsłuchanie płyty z pominięciem
-i pauzą, płyta gapless i zabicie demona w trakcie utworu (lista w opisie kroku).
+**Checked by hand by the user after the steps:** a scan of a real library (M3.3), covers and thumbnails (M3.4), search and
+`play --search` (M3.5). History (M3.6): still to be checked by hand are listening to a record with a skip and a pause, a gapless
+record and killing the daemon during a track (the list is in the description of the step).
 
-**Nigdy nie uruchomione:**
+**Never run:**
 
-- Warstwa `platform/posix/` (nadal nigdy nie kompilowana; nowe
-  `platform_file_set_hidden_system` zwraca tam `UNSUPPORTED`).
-- Biblioteka rzędu 50 000+ utworów i skan przez sieć (udział SMB).
-- Prawdziwe statystyki z `plays` (M11): `counted` przy 30 s i 4 min sprawdza tylko
-  funkcja `history_counted`, bo wyjście „null” gra w czasie rzeczywistym.
+- The `platform/posix/` layer (still never compiled; the new `platform_file_set_hidden_system` returns `UNSUPPORTED` there).
+- A library of 50,000+ tracks and a scan over the network (an SMB share).
+- Real stats from `plays` (M11): `counted` at 30 s and 4 min is checked only by the function `history_counted`, because the
+  "null" output plays in real time.
 
-**Znane ograniczenia:**
+**Known limitations:**
 
-- FTS5 kosztuje ok. 0,4 ms na zapisany utwór (zrzut przy SAVEPOINT); pierwszy skan
-  2000 plików trwa ok. 9 s pod ASan.
-- `track_changed` i `status` nadal nie niosą tytułu ani wykonawcy, tylko URI i format
-  dźwięku. GUI w M4 weźmie je z bazy po `uri` albo protokół dostanie pola metadanych.
-- Pierwsze `tags_read()` wycisza dziennik FFmpeg w całym procesie.
-- Zabicie demona gubi wpis historii bieżącego utworu (dopuszczone w specyfikacji).
-- Historia dotyczy tylko odtwarzania w demonie (`source = 'apollon'`); import
-  Spotify dopiero w M11.
-- Windows nie ma LeakSanitizera, więc wycieki sprawdzane są czytaniem kodu.
-- Ograniczenia z M2 (gapless tylko w jednym formacie, konsola przy `--console`)
-  bez zmian.
+- FTS5 costs about 0.4 ms per track written (a flush at the SAVEPOINT); the first scan of 2000 files takes about 9 s under
+  ASan.
+- `track_changed` and `status` still don't carry a title or artist, only the URI and audio format. The GUI in M4 will take them
+  from the database by `uri`, or the protocol will get metadata fields.
+- The first `tags_read()` silences the FFmpeg log in the whole process.
+- Killing the daemon loses the history entry of the current track (allowed by the specification).
+- The history covers only playback in the daemon (`source = 'apollon'`); the Spotify import comes only in M11.
+- Windows has no LeakSanitizer, so leaks are checked by reading the code.
+- The limitations from M2 (gapless only within one format, the console with `--console`) are unchanged.
 
 ---
 
-## 8. Stan gita
+## 8. State of git
 
-- `main` zawiera M3.1–M3.6 i ten raport, scalone fast-forward z gałęzi
-  `m3-historia` (gałęzie kroków tworzą jedną liniową historię i wszystkie są w `main`).
-- `origin` to `github.com/sp3c-trum/apollon`; `main` jest wypchnięty (zawiera też
-  wcześniej niewypchnięte M1–M2). Gałęzie kroków zostały tylko lokalnie.
-- Commity po polsku, `M3.x: opis`, ze stopką `Co-Authored-By`.
+- `main` contains M3.1–M3.6 and this report, merged fast-forward from the branch `m3-historia` (the step branches form a single
+  linear history and all are in `main`).
+- `origin` is `github.com/sp3c-trum/apollon`; `main` is pushed (it also contains M1–M2, which hadn't been pushed before). The
+  step branches stayed local.
+- Commits in Polish, `M3.x: opis` (description), with a `Co-Authored-By` footer.
 
 ---
 
-## 9. Co dalej: M4 — GUI
+## 9. What's next: M4 — GUI
 
-Kroki z `ROADMAP.md`: makiety w `docs/mockups/`, szkielet AdwApplication z klientem
-IPC w pętli GLib i autostartem demona, `style.css` od pierwszego dnia, pasek boczny
-i siatka albumów z miniaturami, widok albumu (GtkColumnView), dolny pasek
-odtwarzania, widok „Teraz odtwarzane”.
+The steps from `ROADMAP.md`: mockups in `docs/mockups/`, an AdwApplication skeleton with an IPC client in the GLib loop and daemon
+autostart, `style.css` from day one, a sidebar and an album grid with thumbnails, an album view (GtkColumnView), a bottom playback
+bar, a Now playing view.
 
-Co z obecnego kodu ma znaczenie dla M4:
+What matters for M4 in the current code:
 
-- **Dane biblioteki GUI czyta samo** z SQLite, tylko do odczytu, według
-  `docs/DATABASE.md` (sekcja „Jak czytać”). Wersja schematu ma być dokładnie 4.
-  Przydatne: `common/search.c` jako wzór otwarcia i zapytań, indeks
-  `tracks(album_id, disc_no, track_no)` do listy utworów albumu, `albums.cover_id` →
-  `covers.hash` → `covers_thumb_path`.
-- **Miniatury** leżą obok bazy (`<katalog bazy>\covers\<sha1>_<rozmiar>.jpg`). 256 px
-  do siatki, 512 do widoku albumu, 1024 do „Teraz odtwarzane”. Mniejsze oryginały
-  nie są powiększane, więc plik 1024 może mieć mniej pikseli.
-- **Odświeżanie widoków po skanie**: zdarzenie `library_scan_finished` (GUI jako
-  klient `persistent` z `events`). Do decyzji, czy potrzebne będzie zdarzenie
-  „biblioteka zmieniona” poza skanem.
-- **Metadane bieżącego utworu**: patrz ograniczenie o `track_changed` wyżej;
-  decyzja w planie M4.1 albo M4.5.
-- **Klient IPC w GLib**: `client-cli/ctl_client.c` działa blokująco. GUI potrzebuje
-  wersji asynchronicznej (GIO/GSource na named pipe), bez wątków dotykających GTK.
-- **Style tylko w CSS** (`client-gtk/data/style.css`), a w C wyłącznie klasy, inaczej
-  motywy z M7 nie zadziałają.
+- **The GUI reads the library data itself** from SQLite, read-only, according to `docs/DATABASE.md` (the section "How to read").
+  The schema version has to be exactly 4. Useful: `common/search.c` as a model for opening and queries, the index
+  `tracks(album_id, disc_no, track_no)` for an album's track list, `albums.cover_id` → `covers.hash` → `covers_thumb_path`.
+- **Thumbnails** lie next to the database (`<database directory>\covers\<sha1>_<size>.jpg`). 256 px for the grid, 512 for the album
+  view, 1024 for Now playing. Smaller originals aren't upscaled, so a 1024 file may have fewer pixels.
+- **Refreshing views after a scan**: the `library_scan_finished` event (the GUI as a `persistent` client with `events`). To be
+  decided whether a "library changed" event outside a scan will be needed.
+- **Metadata of the current track**: see the limitation about `track_changed` above; a decision in the plan of M4.1 or M4.5.
+- **An IPC client in GLib**: `client-cli/ctl_client.c` works in a blocking way. The GUI needs an asynchronous version (GIO/GSource
+  on the named pipe), without threads touching GTK.
+- **Styles only in CSS** (`client-gtk/data/style.css`), and in C only classes, otherwise the themes from M7 won't work.

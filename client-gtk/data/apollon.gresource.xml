@@ -30,8 +30,8 @@
     <file>themes/ciemny.css</file>
     <file>themes/jasny.css</file>
     <file>themes/oled.css</file>
-    <!-- Licencje zależności do „O programie” (about.c); z docs/. -->
-    <file>THIRD_PARTY.md</file>
+    <!-- Licencje zależności do „O programie” (about.c); z docs/, wersja polska (msgid). -->
+    <file alias="THIRD_PARTY.md">THIRD_PARTY.pl.md</file>
     <!-- Ikona programu do „O programie”; z data/icons/. -->
     <file alias="icons/scalable/apps/io.github.sp3c_trum.Apollon.svg">apollon.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-tracks-symbolic.svg</file>

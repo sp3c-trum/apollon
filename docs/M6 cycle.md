@@ -1,55 +1,49 @@
-# apollon — raport z cyklu M6 i aktualna specyfikacja techniczna
+# apollon — report on the M6 cycle and current technical specification
 
-Stan na 2026-12-12, commit `8072b8b` (M6.7), gałąź `m6-m3u`.
+**English** · [Polski](M6%20cycle.pl.md)
 
-Ten dokument opisuje, **co faktycznie jest w repozytorium** po zamknięciu M6:
-jak przebiegła praca, jak zbudowane są nowe części, co jest przetestowane, a co
-nie. Uzupełnia `docs/M5 cycle.md` i wcześniejsze raporty; tu są tylko zmiany
-i nowe moduły. Wygląd rozstrzyga `docs/DESIGN.md`, protokół `docs/PROTOCOL.md`,
-bazę `docs/DATABASE.md`, plan `docs/ROADMAP.md`, zasady i pułapki `CLAUDE.md`.
+As of 2026-12-12, commit `8072b8b` (M6.7), branch `m6-m3u`.
+
+This document describes **what is actually in the repository** after M6 was closed: how the work went, how the
+new parts are built, what is tested and what isn't. It complements `docs/M5 cycle.md` and the earlier reports; here
+are only the changes and new modules. The look is decided by `docs/DESIGN.md`, the protocol by `docs/PROTOCOL.md`,
+the database by `docs/DATABASE.md`, the plan by `docs/ROADMAP.md`, the rules and pitfalls by `CLAUDE.md`.
 
 ---
 
-## 1. Stan w skrócie
+## 1. State at a glance
 
 | | |
 | --- | --- |
-| Zrobione | M0 (4/4), M1 (6/6), M2 (7/7), M3 (6/6), M4 (6/6), M5 (4/4), M6 (7/7) |
-| Następny krok | M7 — motywy z kolorów okładki i ustawienia |
-| Build | zero ostrzeżeń przy `-Wall -Wextra -Wpedantic -Werror` (build i build-rel) |
-| Testy | 64/64 OK pod ASan + UBSan; suite `perf` ma 7 testów (nowe: `queue-store-perf`, `search-perf`) |
-| Kod | 356 plików w repozytorium, ok. 84 200 linii C (z testami); M6 to +24 300 linii C netto w 114 plikach (+27 200 w 138 plikach razem z UI, CSS, tłumaczeniami i dokumentami) |
-| GUI | ok. 25 750 linii C w `client-gtk/` (+10 150 w M6) |
-| Schemat bazy | wersja 7 (migracja 6: playlisty, migracja 7: pamięć kolejki) |
-| Nowe zależności | brak |
+| Done | M0 (4/4), M1 (6/6), M2 (7/7), M3 (6/6), M4 (6/6), M5 (4/4), M6 (7/7) |
+| Next step | M7 — themes with colors from the cover, and settings |
+| Build | zero warnings with `-Wall -Wextra -Wpedantic -Werror` (build and build-rel) |
+| Tests | 64/64 OK under ASan + UBSan; the `perf` suite has 7 tests (new: `queue-store-perf`, `search-perf`) |
+| Code | 356 files in the repository, about 84,200 lines of C (with tests); M6 is +24,300 lines of C net in 114 files (+27,200 in 138 files including UI, CSS, translations and documents) |
+| GUI | about 25,750 lines of C in `client-gtk/` (+10,150 in M6) |
+| Database schema | version 7 (migration 6: playlists, migration 7: queue memory) |
+| New dependencies | none |
 
-Co doszło w M6:
+What was added in M6:
 
-- **Playlisty w demonie** — tabele `playlists` / `playlist_items` (pozycje po
-  URI, bez klucza obcego do `tracks`), polecenia `playlist_*`, zdarzenie
-  `playlists_changed`, `apollonctl playlist`. Kanoniczne URI `local:` w
-  `common/uri.c` — ta sama reguła co skaner.
-- **Kolejka w demonie** — `queue_insert`, `queue_play_next` (znacznik „odtwórz
-  następne”), `queue_remove`, `queue_move`, gapless zawsze zgodny z kolejką,
-  strażnik `queue_version` (`conflict`). Kolejka, bieżąca pozycja i miejsce
-  w utworze przeżywają restart demona (start w pauzie, nigdy nie gra sam).
-- **Playlisty w GUI** — sekcja w panelu, widok „Playlisty” (siatka kart),
-  strona playlisty z mozaiką 2×2, zmiana nazwy w miejscu, przestawianie
-  przeciąganiem i Alt+↑/↓, Delete, usuwanie z potwierdzeniem.
-- **Menu kontekstowe** — jedno menu utworu i albumu (prawy klik, Shift+F10,
-  klawisz Menu, „…”) w albumie, Utworach, na playliście, w kolejce, w siatce
-  i w wynikach wyszukiwania; zaznaczanie wielu; przeciąganie utworów
-  i albumów na playlisty i do kolejki; toasty z liczebnikami.
-- **Panel kolejki** po prawej (Ctrl+Q), ten sam widżet co w „Teraz
-  odtwarzane”: sekcje „Następne w kolejce” / „Dalej”, przestawianie,
-  „Wyczyść” i usuwanie z „Cofnij”.
-- **Globalne wyszukiwanie** (Ctrl+F) — widok „Wyniki” z najlepszym wynikiem,
-  utworami, albumami, wykonawcami i playlistami; ranking dokładne > początek
-  słowa > środek słowa, remis → odsłuchania; < 50 ms na 20 000 utworów.
-- **Import i eksport M3U/M3U8** — także stare .m3u w CP1250; pliki spoza
-  biblioteki grają jako „poza biblioteką”.
+- **Playlists in the daemon** — the tables `playlists` / `playlist_items` (items by URI, without a foreign key to `tracks`), the
+  `playlist_*` commands, the `playlists_changed` event, `apollonctl playlist`. Canonical `local:` URIs in `common/uri.c` — the
+  same rule as the scanner.
+- **The queue in the daemon** — `queue_insert`, `queue_play_next` (the "play next" marker), `queue_remove`, `queue_move`, gapless
+  always consistent with the queue, the `queue_version` guard (`conflict`). The queue, the current position and the place in the
+  track survive a daemon restart (it starts paused and never plays by itself).
+- **Playlists in the GUI** — a section in the sidebar, the "Playlists" view (a grid of cards), a playlist page with a 2×2 mosaic,
+  renaming in place, reordering by dragging and Alt+↑/↓, Delete, deletion with a confirmation.
+- **Context menu** — one track and album menu (right-click, Shift+F10, the Menu key, "…") in an album, Tracks, on a playlist, in
+  the queue, in the grid and in search results; selecting many; dragging tracks and albums onto playlists and into the queue;
+  toasts with counts.
+- **A queue panel** on the right (Ctrl+Q), the same widget as in Now playing: the sections "Next in queue" / "Up next",
+  reordering, "Clear" and removal with "Undo".
+- **Global search** (Ctrl+F) — the "Results" view with the top result, tracks, albums, artists and playlists; ranking exact >
+  beginning of a word > middle of a word, a tie → plays; < 50 ms on 20,000 tracks.
+- **M3U/M3U8 import and export** — also old .m3u files in CP1250; files from outside the library play as "outside the library".
 
-Ostatni pełny przebieg:
+The last full run:
 
 ```
 $ meson test -C build --print-errorlogs
@@ -64,307 +58,256 @@ Fail:              0
 
 ---
 
-## 2. Przebieg cyklu
+## 2. How the cycle went
 
-Tor kroku bez zmian: gałąź → plan (zatwierdzany przez użytkownika z poprawkami)
-→ implementacja → `meson test` → sprawdzenie ręczne → poprawki → commit na
-polecenie → nowa gałąź od poprzedniej. Gałęzie tworzą jedną liniową historię
-od M5.
+The route of a step is unchanged: branch → plan (approved by the user with corrections) → implementation → `meson test` →
+manual check → fixes → commit on request → a new branch from the previous one. The branches form a single linear history from M5.
 
-| Commit | Gałąź | Krok ROADMAP | Co doszło |
+| Commit | Branch | ROADMAP step | What was added |
 | --- | --- | --- | --- |
-| `e7baaeb` | `m6-playlisty` | M6.1 | migracja 6, `db_playlist_*`, polecenia `playlist_*`, `playlists_changed`, `common/playlist_read.c`, `common/uri.c`, `apollonctl playlist`; ROADMAP/SPEC: M6 w 7 krokach |
-| `a493e4d` | `m6-kolejka` | M6.2 | `queue_insert` / `queue_play_next` / `queue_remove` / `queue_move`, `resync_next()`, migracja 7 i wątek `daemon/queue_store.c`, `controller_restore` („parked”), `apollonctl queue` |
-| `ba2ffff` | `m6-playlisty-gui` | M6.3 | `playlist_model.c`, `playlists_view.c`, `playlist_view.c`, `playlist_row.c`, `playlist_cover.c` (mozaika w snapshot), `gui_send.h` |
-| `a8862bb` | `m6-menu-kontekstowe` | M6.4 | `track_actions.c`, `context_menu.c`, `track_menu_logic.c`, `list_drag.c`, `track_drag.c` (`ApollonTrackDrag`), `gui_send_uris` + `protocol_uri_batch`, mały toast |
-| `26bdfef` | `m6-panel-kolejki` | M6.5 | `queue_model.c` (`ApollonQueue`), `queue_panel.c`, `queue_logic.c`, strażnik `queue_version`, `queue_remove` zakresem, `next` w `queue_list` |
-| `8910b8c` | `m6-wyszukiwanie` | M6.6 | `search_all()` i tiery w `common/search.c`, `search_model.c`, `search_view.c`, `card_row.c`, karta playlisty wydzielona z `playlists_view.c` |
-| `8072b8b` | `m6-m3u` | M6.7 | `common/m3u.c`, `client-gtk/playlist_io.c`, „poza biblioteką” w `playlist_read`, eksport w `playlist_view.c` |
+| `e7baaeb` | `m6-playlisty` | M6.1 | migration 6, `db_playlist_*`, the `playlist_*` commands, `playlists_changed`, `common/playlist_read.c`, `common/uri.c`, `apollonctl playlist`; ROADMAP/SPEC: M6 in 7 steps |
+| `a493e4d` | `m6-kolejka` | M6.2 | `queue_insert` / `queue_play_next` / `queue_remove` / `queue_move`, `resync_next()`, migration 7 and the `daemon/queue_store.c` thread, `controller_restore` ("parked"), `apollonctl queue` |
+| `ba2ffff` | `m6-playlisty-gui` | M6.3 | `playlist_model.c`, `playlists_view.c`, `playlist_view.c`, `playlist_row.c`, `playlist_cover.c` (the mosaic in a snapshot), `gui_send.h` |
+| `a8862bb` | `m6-menu-kontekstowe` | M6.4 | `track_actions.c`, `context_menu.c`, `track_menu_logic.c`, `list_drag.c`, `track_drag.c` (`ApollonTrackDrag`), `gui_send_uris` + `protocol_uri_batch`, a small toast |
+| `26bdfef` | `m6-panel-kolejki` | M6.5 | `queue_model.c` (`ApollonQueue`), `queue_panel.c`, `queue_logic.c`, the `queue_version` guard, `queue_remove` by range, `next` in `queue_list` |
+| `8910b8c` | `m6-wyszukiwanie` | M6.6 | `search_all()` and tiers in `common/search.c`, `search_model.c`, `search_view.c`, `card_row.c`, the playlist card split out of `playlists_view.c` |
+| `8072b8b` | `m6-m3u` | M6.7 | `common/m3u.c`, `client-gtk/playlist_io.c`, "outside the library" in `playlist_read`, export in `playlist_view.c` |
 
-### Decyzje projektowe, które zostają na dłużej
+### Design decisions that stay for longer
 
-- **Playlisty trzymają URI, nie `track_id`.** Bez klucza obcego do `tracks`:
-  skaner ich nie rusza, pozycja bez utworu jest niedostępna i wraca sama po
-  skanie (z tym samym `playlist_items.id`). Tożsamość pozycji to
-  `playlist_items.id` — ten sam utwór może być na playliście kilka razy.
-- **Jedna reguła kanonicznych URI** (`common/uri.c`) dla folderów, skanera,
-  `playlist_add`, `queue_add` / `queue_replace` i importu M3U; pisownię
-  wielkości liter z biblioteki dokłada demon (`library_canonical_uris`).
-- **Kontroler planuje zapis kolejki, nie zapisuje.** `persist()` oddaje kopię
-  callbackiem `save`; zapis robi wątek `queue_store` z własnym połączeniem RW
-  (zawartość 2 s po ostatniej zmianie, stan od razu, pozycja co 10 s).
-- **Odtworzona kolejka jest „parked”** — dla reguł cyklu życia demona to nie
-  jest granie, dopóki coś nie zagra (inaczej demon z `apollonctl` żyłby wiecznie).
-- **Edycja kolejki z GUI liczy pozycje bezwzględne i wysyła `queue_version`.**
-  Demon przy innej wersji odpowiada `conflict` i nic nie zmienia. Zmiana
-  utworu nie zmienia ani wersji, ani pozycji, więc przeciąganie niesie
-  (wersja, from, count) z chwili startu, a `queue_logic_drop` decyduje przy
-  upuszczeniu.
-- **Jedno menu, cel kopiowany przy otwarciu.** Widoki tylko opisują cel
-  (`track_target`), akcje są w jednej grupie `track` na oknie
-  (`track_actions.c`); recykling wiersza nie rusza otwartego menu.
-- **Przeciąganie tylko własnym typem** `ApollonTrackDrag` (bez tekstu) — pola
-  tekstowe i inne programy go nie przyjmują.
-- **Długie listy URI w częściach** < 768 KiB (`gui_send_uris`,
-  `protocol_uri_batch` wspólne z apollonctl); kolejność wyniku jak przy
-  jednym poleceniu.
-- **Wyszukiwanie w GUI czyta bazę samo** (`search_all`, jedna migawka), tiery
-  w C na złożonych polach całego utworu; pamięć nazw i odsłuchań odświeżana
-  po `PRAGMA data_version`. Ekran wyników to strona `view_stack`, nie filtr.
-- **„Poza biblioteką” bez zmiany schematu** — pozycję spoza `tracks`, której
-  plik istnieje, rozpoznaje `playlist_read` (sprawdzenie dysku w wątku
-  roboczym). Tytuł z nazwy pliku (decyzja użytkownika: bez `#EXTINF` w bazie).
+- **Playlists hold URIs, not `track_id`.** Without a foreign key to `tracks`: the scanner doesn't touch them, an item without a
+  track is unavailable and comes back by itself after a scan (with the same `playlist_items.id`). The identity of an item is
+  `playlist_items.id` — the same track can be on a playlist several times.
+- **One rule for canonical URIs** (`common/uri.c`) for folders, the scanner, `playlist_add`, `queue_add` / `queue_replace` and M3U
+  import; the daemon adds the library's spelling of letter case (`library_canonical_uris`).
+- **The controller plans the queue write, it doesn't write.** `persist()` hands over a copy through the `save` callback; the
+  `queue_store` thread writes it with its own RW connection (contents 2 s after the last change, state at once, position every
+  10 s).
+- **A restored queue is "parked"** — for the daemon's lifecycle rules that isn't playback until something plays (otherwise a daemon
+  started by `apollonctl` would live forever).
+- **Queue editing from the GUI counts absolute positions and sends `queue_version`.** With a different version the daemon answers
+  `conflict` and changes nothing. A track change alters neither the version nor the positions, so a drag carries (version, from,
+  count) from the moment it started, and `queue_logic_drop` decides on dropping.
+- **One menu, the target copied on opening.** Views only describe the target (`track_target`); the actions are in a single `track`
+  group on the window (`track_actions.c`); row recycling doesn't affect an open menu.
+- **Dragging only with our own type** `ApollonTrackDrag` (without text) — text fields and other programs don't accept it.
+- **Long URI lists in parts** < 768 KiB (`gui_send_uris`, `protocol_uri_batch` shared with apollonctl); the order of the result is
+  as with a single command.
+- **Search in the GUI reads the database itself** (`search_all`, one snapshot), with the tiers in C on the folded fields of the
+  whole track; the memory of names and plays is refreshed by `PRAGMA data_version`. The results screen is a `view_stack` page, not a
+  filter.
+- **"Outside the library" without a schema change** — `playlist_read` recognizes an item that isn't in `tracks` but whose file
+  exists (a disk check in a worker thread). The title from the file name (the user's decision: no `#EXTINF` in the database).
 
-### Poprawki planów przez użytkownika
+### The user's corrections to the plans
 
-- **M6.3:** po pierwszej próbie ręcznej — nie działało przeciąganie ani
-  zaznaczanie Shift/Ctrl; przyczyną było zaznaczanie GTK 4.18 przy puszczeniu
-  przycisku (CLAUDE.md, „Playlisty w GUI”).
-- **M6.4:** toasty o dodaniu do kolejki/playlisty mają być wyraźnie mniejsze
-  (mały toast: tytuł 13 px).
+- **M6.3:** after the first manual trial, neither dragging nor Shift/Ctrl selection worked; the cause was GTK 4.18 selecting on
+  release of the button (CLAUDE.md, „Playlisty w GUI”).
+- **M6.4:** toasts about adding to the queue/playlist should be clearly smaller (a small toast: title 13 px).
 - **M6.5:**
-  - dwa panele boczne naraz: poniżej ~1180 px (treść ≥ 600 px) kolejka jest
-    nakładką, drugi punkt przełamania w `window.ui`, test w `queue-panel`;
-  - kolejka przy panelu otwartym z `gui.ini` pobierana dopiero po pierwszej
-    klatce; `gui-startup-perf` z kolejką 10 000 bez pogorszenia startu;
-  - mały toast, ale „Cofnij” z obszarem kliknięcia ≥ 32 px;
-  - „Cofnij” także po usunięciu więcej niż jednego utworu.
+  - two side panels at once: below ~1180 px (content ≥ 600 px) the queue is an overlay, a second breakpoint in `window.ui`, a test
+    in `queue-panel`;
+  - with the panel opened from `gui.ini` the queue is fetched only after the first frame; `gui-startup-perf` with a queue of 10,000
+    without a slower startup;
+  - a small toast, but "Undo" with a click area ≥ 32 px;
+  - "Undo" also after removing more than one track.
 - **M6.6:**
-  - Enter w polu przy zapytaniu w toku: zapytanie od razu, a gra wynik
-    pełnej frazy (numer zlecenia);
-  - tier zapytań wielowyrazowych liczony na całym utworze („radiohead creep”,
-    „creep radiohead”, „pink floyd” → wykonawca);
-  - dopasowanie w środku słowa dopiero od 3 znaków;
-  - otwarte wyniki odświeżają się po skanie i zmianie playlist bez utraty
-    przewinięcia i fokusu.
-- **M6.7:** pozycja spoza biblioteki z tytułem z nazwy pliku (bez migracji
-  na `#EXTINF`).
+  - Enter in the field with a query in progress: the query at once, and the result of the full phrase plays (a request number);
+  - the tier of multi-word queries computed on the whole track ("radiohead creep", "creep radiohead", "pink floyd" → the artist);
+  - matching in the middle of a word only from 3 characters;
+  - open results refresh after a scan and a playlist change without losing the scroll position and focus.
+- **M6.7:** an item from outside the library with the title from the file name (without a migration for `#EXTINF`).
 
-### Błędy znalezione w trakcie pracy, które warto pamiętać
+### Bugs found during the work that are worth remembering
 
-- **GTK 4.18 zmienia zaznaczenie wiersza przy PUSZCZENIU** przycisku, a
-  `GtkDragSource` przejmuje sekwencję — stąd wspólny `list_drag.c`
-  (zaznaczenie przeżywa start przeciągania).
-- **`GtkSliceListModel::set_offset` zgłasza zmianę całości** — przebudowa
-  wszystkich wierszy, a GTK 4.18 padał przy przewiniętej liście. Ogon kolejki
-  to własny `ApollonQueueTail`.
-- **`GtkPopoverMenu` z rodzicem w wierszu** ginął z recyklingiem — menu ma
-  rodzica w oknie i jest odpinane w idle po „closed”; `track_actions_detach`
-  w dispose okna (inaczej „Finalizing … still has children”).
-- **`bm25` dla jednej litery** kosztował ok. 55 ms na 20 000 utworów —
-  krótkie frazy idą przez FTS5 bez rankingu, najpierw trafienia w tytule.
-- **`ApollonSquare` w karcie najlepszego wyniku** dawał ostrzeżenie GTK (min >
-  naturalny rozmiar; fatalne w testach) — okładka ma stały rozmiar z CSS.
-- **`g_signal_handlers_block_by_func` z wskaźnikiem funkcji** łamie
-  `-Wpedantic`; używamy zapamiętanych id handlerów.
-- **`strchr` z punktem kodowym > 127** obcina znak do bajtu („ż” U+017C → `|`)
-  — nazwa pliku eksportu zamieniała polskie litery na `_`.
-- **Okno miało już cel upuszczania plików** (folder do biblioteki) — import
-  M3U korzysta z tego samego celu, zamiast dokładać drugi.
+- **GTK 4.18 changes a row's selection on RELEASE** of the button, and `GtkDragSource` takes over the sequence — hence the shared
+  `list_drag.c` (the selection survives the start of a drag).
+- **`GtkSliceListModel::set_offset` reports a change of the whole** — all rows are rebuilt, and GTK 4.18 crashed on a scrolled list.
+  The tail of the queue is our own `ApollonQueueTail`.
+- **A `GtkPopoverMenu` with its parent in a row** disappeared with recycling — the menu has its parent in the window and is detached
+  in idle after "closed"; `track_actions_detach` in the window's dispose (otherwise "Finalizing … still has children").
+- **`bm25` for a single letter** cost about 55 ms on 20,000 tracks — short phrases go through FTS5 without ranking, matches in the
+  title first.
+- **`ApollonSquare` in the top result card** gave a GTK warning (min > natural size; fatal in tests) — the cover has a fixed size
+  from CSS.
+- **`g_signal_handlers_block_by_func` with a function pointer** breaks `-Wpedantic`; we use remembered handler ids.
+- **`strchr` with a code point > 127** truncates the character to a byte ("ż" U+017C → `|`) — the export file name turned Polish
+  letters into `_`.
+- **The window already had a drop target for files** (a folder for the library) — M3U import uses the same target instead of adding a
+  second one.
 
-### Wydajność
+### Performance
 
-| Pomiar (build-rel) | Wynik | Próg |
+| Measurement (build-rel) | Result | Threshold |
 | --- | --- | --- |
-| `queue-store-perf`: zapis 10 000 pozycji (najgorszy z 5) | 51,7 ms | 100 ms |
-| `queue-store-perf`: start z 10 000 pozycjami (odczyt / do pierwszego statusu) | 3,2 ms / 6,9 ms | — |
-| `search-perf`: `search_all`, 20 000 utworów, 50 000 odsłuchań, najgorsza mediana | 27,2 ms („wykonawca morze 12”) | 50 ms |
-| `search-perf`: „a” / „łódź” / „rze” | 15,3 / 10,8 / 2,3 ms | 50 ms |
-| `search-perf`: `search_warm` (pamięć nazw i odsłuchań) | 87,5 ms (raz, w tle) | — |
+| `queue-store-perf`: writing 10,000 items (the worst of 5) | 51.7 ms | 100 ms |
+| `queue-store-perf`: startup with 10,000 items (read / until the first status) | 3.2 ms / 6.9 ms | — |
+| `search-perf`: `search_all`, 20,000 tracks, 50,000 plays, the worst median | 27.2 ms („wykonawca morze 12”) | 50 ms |
+| `search-perf`: „a” / „łódź” / „rze” | 15.3 / 10.8 / 2.3 ms | 50 ms |
+| `search-perf`: `search_warm` (memory of names and plays) | 87.5 ms (once, in the background) | — |
 
-`gui-startup-perf` dostał wariant z panelem kolejki otwartym z `gui.ini`
-i kolejką 10 000 (`APOLLON_STARTUP_TRACE_QUEUE`) — „gotowe” bez pogorszenia
-względem M4.8, bo kolejka przychodzi po pierwszej klatce.
-
----
-
-## 3. Środowisko i budowanie
-
-Bez zmian względem M5. Nowe zmienne testów: `APOLLON_QUEUE_MEMORY=off`
-(meson.build — testy dzielą `APOLLON_DB`, pamięć kolejki włączają tylko testy
-`apollond-ipc` na własnej bazie).
+`gui-startup-perf` got a variant with the queue panel opened from `gui.ini` and a queue of 10,000
+(`APOLLON_STARTUP_TRACE_QUEUE`) — "ready" isn't worse than in M4.8, because the queue arrives after the first frame.
 
 ---
 
-## 4. Struktura repozytorium (nowe w M6)
+## 3. Environment and building
 
-| Plik | Rola |
+Unchanged from M5. New test variables: `APOLLON_QUEUE_MEMORY=off` (meson.build — the tests share `APOLLON_DB`; only the
+`apollond-ipc` tests turn the queue memory on, on their own database).
+
+---
+
+## 4. Repository structure (new in M6)
+
+| File | Role |
 | --- | --- |
-| `common/uri.c` | kanoniczne ścieżki i URI `local:` |
-| `common/playlist_read.c` | odczyt playlist dla GUI i apollonctl (mozaika, niedostępne, poza biblioteką) |
-| `common/m3u.c` | odczyt i zapis M3U/M3U8 (kodowania, `#EXTINF`, ścieżki, nazwa pliku) |
-| `common/search.c` (+`search_all`) | wyszukiwanie globalne z tierami i pamięcią nazw/odsłuchań |
-| `daemon/queue_store.c` | wątek zapisu i odczytu kolejki (migracja 7) |
-| `daemon/queue.c`, `controller.c` (+edycja) | wstawianie, „odtwórz następne”, usuwanie, przestawianie, `resync_next()`, `controller_restore` |
-| `client-gtk/playlist_model.c` | `ApollonPlaylists` i pozycje strony, scalanie po id |
-| `client-gtk/playlists_view.c`, `playlist_view.c`, `playlist_row.c`, `playlist_cover.c` | widok Playlisty, strona playlisty, wiersz, mozaika |
-| `client-gtk/gui_send.c` | wysyłka poleceń z widoków (`gui_sender`), `gui_send_uris` w częściach |
-| `client-gtk/track_actions.c`, `context_menu.c`, `track_menu_logic.c` | menu kontekstowe utworu i albumu |
-| `client-gtk/list_drag.c`, `track_drag.c` | przeciąganie (`ApollonTrackDrag`), linia wstawienia, autoprzewijanie |
-| `client-gtk/queue_model.c`, `queue_panel.c`, `queue_logic.c` | panel kolejki, edycja z `queue_version`, cofanie |
-| `client-gtk/search_model.c`, `search_view.c`, `card_row.c` | wyszukiwanie: model (GTask, numer zlecenia), widok „Wyniki”, rząd kart |
-| `client-gtk/playlist_io.c` | import/eksport M3U w GTask, import = `playlist_create` + `gui_send_uris` |
+| `common/uri.c` | canonical paths and `local:` URIs |
+| `common/playlist_read.c` | reading playlists for the GUI and apollonctl (mosaic, unavailable, outside the library) |
+| `common/m3u.c` | reading and writing M3U/M3U8 (encodings, `#EXTINF`, paths, file name) |
+| `common/search.c` (+`search_all`) | global search with tiers and a memory of names/plays |
+| `daemon/queue_store.c` | the thread that writes and reads the queue (migration 7) |
+| `daemon/queue.c`, `controller.c` (+editing) | inserting, "play next", removing, moving, `resync_next()`, `controller_restore` |
+| `client-gtk/playlist_model.c` | `ApollonPlaylists` and page items, merging by id |
+| `client-gtk/playlists_view.c`, `playlist_view.c`, `playlist_row.c`, `playlist_cover.c` | the Playlists view, playlist page, row, mosaic |
+| `client-gtk/gui_send.c` | sending commands from views (`gui_sender`), `gui_send_uris` in parts |
+| `client-gtk/track_actions.c`, `context_menu.c`, `track_menu_logic.c` | the track and album context menu |
+| `client-gtk/list_drag.c`, `track_drag.c` | dragging (`ApollonTrackDrag`), insertion line, auto-scroll |
+| `client-gtk/queue_model.c`, `queue_panel.c`, `queue_logic.c` | the queue panel, editing with `queue_version`, undo |
+| `client-gtk/search_model.c`, `search_view.c`, `card_row.c` | search: the model (GTask, request number), the "Results" view, a row of cards |
+| `client-gtk/playlist_io.c` | M3U import/export in a GTask, import = `playlist_create` + `gui_send_uris` |
 
 ---
 
-## 5. Specyfikacja modułów
+## 5. Module specification
 
-### 5.1 Playlisty
+### 5.1 Playlists
 
-- Pisze tylko demon: `db_playlist_*` w `daemon/db.c` przez polecenia
-  `playlist_*` (`daemon/library.c`), każde w `BEGIN IMMEDIATE`; pod `db_lock`
-  `playlists_changed` idzie **przed** odpowiedzią (version = licznik procesu).
-- `position` 0…n−1 pilnuje `db.c` (indeks celowo bez `UNIQUE`).
-- GUI: `ApollonPlaylists` (lista w GTask, jedno kolejne zlecenie) i pozycje
-  strony scalane po id (te same obiekty, `notify::revision`). Przestawienie
-  jest optymistyczne; dopóki są `playlist_move` bez odpowiedzi, wynik odczytu
-  jest odkładany, błąd = odczyt od nowa.
-- Pozycja niedostępna (brak w `tracks` i brak pliku) — wyszarzona, nie gra.
-  Pozycja poza biblioteką (brak w `tracks`, plik jest) — tytuł z nazwy pliku,
-  „Poza biblioteką”, gra.
+- Only the daemon writes: `db_playlist_*` in `daemon/db.c` through the `playlist_*` commands (`daemon/library.c`), each in a
+  `BEGIN IMMEDIATE`; under `db_lock`, `playlists_changed` goes out **before** the response (version = a counter of the process).
+- `db.c` takes care of `position` 0…n−1 (the index is deliberately without `UNIQUE`).
+- GUI: `ApollonPlaylists` (the list in a GTask, one following request) and page items merged by id (the same objects,
+  `notify::revision`). Reordering is optimistic; as long as there are `playlist_move` commands without a response, the result of a
+  read is put aside, and an error = reading again.
+- An unavailable item (not in `tracks` and no file) — greyed out, doesn't play. An item outside the library (not in `tracks`, the
+  file is there) — the title from the file name, "Outside the library", plays.
 
-### 5.2 Kolejka
+### 5.2 Queue
 
-- Edycja w `daemon/queue.c` i `controller.c`; po każdej zmianie
-  `resync_next()` porównuje przygotowany następny utwór (gapless) z tym, co
-  stoi za bieżącym. Usunięcie bieżącego: `close_track` przed `queue_remove`,
-  potem start następnego.
-- `queue_version` rośnie tylko przy zmianie zawartości; `queue_insert`,
-  `queue_remove` (zakres `from`/`count`) i `queue_move` przyjmują wersję jako
-  strażnika (`conflict`).
-- Pamięć: start demona czyta kolejkę (`queue_store_new`) i woła
-  `controller_restore` po otwarciu nakładki; kolejność końca:
-  `controller_free` przed `queue_store_free`.
-- GUI: jeden `ApollonQueue` (app.c) dla panelu i „Teraz odtwarzane”; cofnięcie
-  usunięcia = `queue_insert` kawałków rosnąco z `next` (`queue_logic_undo_plan`).
+- Editing in `daemon/queue.c` and `controller.c`; after every change `resync_next()` compares the prepared next track (gapless) with
+  what stands after the current one. Removing the current one: `close_track` before `queue_remove`, then the next one starts.
+- `queue_version` grows only when the contents change; `queue_insert`, `queue_remove` (the range `from`/`count`) and `queue_move`
+  accept the version as a guard (`conflict`).
+- Memory: at startup the daemon reads the queue (`queue_store_new`) and calls `controller_restore` after opening the overlay; the
+  shutdown order: `controller_free` before `queue_store_free`.
+- GUI: one `ApollonQueue` (app.c) for the panel and Now playing; undoing a removal = `queue_insert` of the pieces in ascending order
+  from `next` (`queue_logic_undo_plan`).
 
-### 5.3 Wyszukiwanie
+### 5.3 Search
 
-- `search_all(s, phrase, limits, out)` — jedna transakcja odczytu; kandydaci
-  utworów z FTS5 (fraza < 3 znaków bez `bm25`) i `instr()` (od 3 znaków);
-  albumy i wykonawcy z pamięci złożonych nazw; playlisty po nazwie.
-- Tier: EXACT (fraza = tytuł, „wykonawca tytuł”, „tytuł wykonawca”),
-  WORD_PREFIX (każde słowo frazy początkiem słowa któregoś pola), INFIX.
-  Kolejność: tier, odsłuchania, nazwa, id. Najlepszy wynik: tier, odsłuchania,
-  remis wykonawca > album > utwór > playlista.
-- GUI: `ApollonSearch` (GTask, numer zlecenia, wymienny runner dla testów),
-  opóźnienie 100 ms w `GtkSearchEntry`. Okno: strona „search”, lista widoków
-  bez zaznaczenia, Esc wraca do zapamiętanego widoku, `gui.ini` nigdy nie
-  zapisuje „search”.
+- `search_all(s, phrase, limits, out)` — one read transaction; candidate tracks from FTS5 (a phrase < 3 characters without `bm25`)
+  and `instr()` (from 3 characters); albums and artists from the memory of folded names; playlists by name.
+- Tier: EXACT (phrase = title, "artist title", "title artist"), WORD_PREFIX (every word of the phrase is the beginning of a word in
+  some field), INFIX. Order: tier, plays, name, id. Top result: tier, plays, with a tie artist > album > track > playlist.
+- GUI: `ApollonSearch` (GTask, request number, a runner replaceable in tests), a delay of 100 ms in `GtkSearchEntry`. Window: the
+  "search" page, the list of views without a selection, Esc returns to the remembered view, `gui.ini` never stores "search".
 
 ### 5.4 M3U
 
-- Odczyt: BOM UTF-8 / UTF-16, poprawny UTF-8, inaczej CP1250; `#EXTINF`,
-  `#PLAYLIST`; `\` to separator na każdym systemie; „\Muzyka\a.flac” bierze
-  dysk pliku .m3u; http(s) i „C:plik” pomijane i liczone.
-- Import: `m3u_import_file` → `playlist_create` (nazwa z `#PLAYLIST` albo
-  pliku) → `playlist_add` w częściach; toast z podsumowaniem. Wejścia:
-  przycisk w panelu i plik upuszczony na okno (wspólny cel z folderami).
-- Eksport: okno „Ścieżki względne” (wybór pamiętany do końca sesji) → okno
-  zapisu z nazwą z `m3u_file_name` → zapis w GTask; `#EXTINF` tylko dla
-  utworów z biblioteki; ścieżka względna tylko przy wspólnym korzeniu.
+- Reading: a UTF-8 / UTF-16 BOM, valid UTF-8, otherwise CP1250; `#EXTINF`, `#PLAYLIST`; `\` is a separator on every system;
+  „\Muzyka\a.flac” takes the drive of the .m3u file; http(s) and „C:plik” are skipped and counted.
+- Import: `m3u_import_file` → `playlist_create` (the name from `#PLAYLIST` or the file) → `playlist_add` in parts; a toast with a
+  summary. Entry points: the button in the sidebar and a file dropped on the window (the same target as folders).
+- Export: a "Relative paths" dialog (the choice is remembered until the end of the session) → a save dialog with the name from
+  `m3u_file_name` → writing in a GTask; `#EXTINF` only for tracks from the library; a relative path only with a common root.
 
-### 5.5 Protokół
+### 5.5 Protocol
 
-Nowe polecenia: `playlist_create`, `playlist_rename`,
-`playlist_set_description`, `playlist_delete`, `playlist_add`,
-`playlist_remove`, `playlist_move`, `queue_insert`, `queue_play_next`,
-`queue_remove`, `queue_move`; zdarzenie `playlists_changed`; pole `next`
-w `queue_list`; błąd `conflict`. Przykłady w PROTOCOL.md są wklejone do
+New commands: `playlist_create`, `playlist_rename`, `playlist_set_description`, `playlist_delete`, `playlist_add`,
+`playlist_remove`, `playlist_move`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`; the event
+`playlists_changed`; the field `next` in `queue_list`; the error `conflict`. The examples in PROTOCOL.md are pasted into
 `tests/test_protocol.c`.
 
 ---
 
-## 6. Testy
+## 6. Tests
 
-Nowe i zmienione w M6:
+New and changed in M6:
 
-| Test Mesona | Co sprawdza |
+| Meson test | What it checks |
 | --- | --- |
-| `playlists` | `db_playlist_*`, odczyt, mozaika, kanoniczne URI, pozycje „poza biblioteką” |
-| `db`, `scanner` | migracje 6 i 7; pozycje niedostępne i powrót po skanie |
-| `protocol`, `apollond-ipc`, `integracja`, `controller` | nowe polecenia, kolejność zdarzeń, `conflict`, pamięć kolejki po restarcie demona |
-| `queue-store` (+`queue-store-perf`) | zapis i odczyt kolejki, opóźnienia zapisu, 10 000 pozycji |
-| `gapless` | gapless po `queue_move` / `queue_remove` |
-| `apollonctl` | `playlist`, `queue insert/next/rm/mv`, „poza biblioteką” |
-| `playlist-model`, `playlist-view` | scalanie po id, mozaika 0/1/4 albumy, niedostępne nie grają, przeciąganie → `playlist_move`, Alt+↑/↓, recykling wierszy |
-| `gui-send`, `track-menu-logic`, `track-menu` | części < 768 KiB, pozycje menu w każdym miejscu, wiele zaznaczonych, duplikaty, przeciąganie na playlistę |
-| `queue-logic`, `queue-panel` | przełączanie, szerokość/nakładka, indeksy po zmianie utworu w trakcie przeciągania, Wyczyść + Cofnij |
-| `search` (+`search-perf`) | ranking, polskie znaki w obie strony, frazy wielowyrazowe, limity |
-| `search-view` | Esc wraca z nietkniętym stosem, szybkie pisanie, Enter od razu, ↓/↑, menu, brak wyników, odświeżenie bez utraty fokusu |
-| `m3u` | kodowania (UTF-8, BOM, CP1250 z „ąęł”, UTF-16), ścieżki, http, brakujące, zapis, pętla eksport → import, nazwy plików |
-| `playlist-m3u` | import w oknie, toast, wiersz poza biblioteką gra, upuszczanie plików, okno eksportu, pętla eksport → import |
-| `ui-text` | nowe teksty z liczebnikami |
+| `playlists` | `db_playlist_*`, reading, the mosaic, canonical URIs, "outside the library" items |
+| `db`, `scanner` | migrations 6 and 7; unavailable items and their return after a scan |
+| `protocol`, `apollond-ipc`, `integracja`, `controller` | the new commands, the order of events, `conflict`, queue memory after a daemon restart |
+| `queue-store` (+`queue-store-perf`) | writing and reading the queue, write delays, 10,000 items |
+| `gapless` | gapless after `queue_move` / `queue_remove` |
+| `apollonctl` | `playlist`, `queue insert/next/rm/mv`, "outside the library" |
+| `playlist-model`, `playlist-view` | merging by id, the mosaic with 0/1/4 albums, unavailable ones don't play, dragging → `playlist_move`, Alt+↑/↓, row recycling |
+| `gui-send`, `track-menu-logic`, `track-menu` | parts < 768 KiB, menu items in every place, multiple selection, duplicates, dragging onto a playlist |
+| `queue-logic`, `queue-panel` | toggling, width/overlay, indexes after a track change during dragging, Clear + Undo |
+| `search` (+`search-perf`) | ranking, Polish characters both ways, multi-word phrases, limits |
+| `search-view` | Esc returns with the stack untouched, fast typing, Enter at once, ↓/↑, the menu, no results, refreshing without losing focus |
+| `m3u` | encodings (UTF-8, BOM, CP1250 with „ąęł”, UTF-16), paths, http, missing files, writing, an export → import round trip, file names |
+| `playlist-m3u` | import in the window, the toast, a row outside the library plays, dropping files, the export dialog, an export → import round trip |
+| `ui-text` | new texts with counts |
 
-Prawdziwego przeciągania myszą ani okien `GtkFileDialog` testy nie zrobią
-(OLE `DoDragDrop` czyta fizyczny przycisk); testy emitują „prepare” / „drop”
-i wołają funkcje uruchamiane po wyborze pliku.
-
----
-
-## 7. Czego nie sprawdzono i znane ograniczenia
-
-**Do sprawdzenia ręcznie przez użytkownika** (listy z kroków):
-
-- przeciąganie myszą w playliście, panelu kolejki i z wyników wyszukiwania
-  (także na playlistę w panelu i do kolejki);
-- plik .m3u przeciągnięty z Eksploratora (OLE), prawdziwe stare .m3u
-  z Winampa/foobar2000 w CP1250, otwarcie eksportu w innym odtwarzaczu;
-- wygląd: karta „Najlepszy wynik”, rzędy kart przy zwężaniu, mały toast
-  z „Cofnij”, wiersz „Poza biblioteką”;
-- kolejka po restarcie demona z prawdziwą kartą dźwiękową (pauza na
-  zapamiętanym miejscu).
-
-**Nigdy nie uruchomione:** warstwa `platform/posix/` (nadal nie kompilowana),
-ekran HiDPI > 2×.
-
-**Znane ograniczenia:**
-
-- Adresy http(s) z M3U nie są importowane (strumienie — razem z M9).
-- Ścieżki UNC (`\\serwer\udział`) nie działają: `uri_path_normalize` skleja
-  podwójny ukośnik (ta sama reguła co foldery biblioteki).
-- `apollonctl` nie ma importu ani eksportu M3U.
-- Wybór „Ścieżki względne” nie jest zapisywany w `gui.ini`.
-- Losowo i Powtarzaj nadal nieaktywne (tryby demona — później).
+The tests can't do real dragging with the mouse or `GtkFileDialog` windows (OLE `DoDragDrop` reads the physical button); they emit
+"prepare" / "drop" and call the functions that run after a file has been chosen.
 
 ---
 
-## 8. Stan gita
+## 7. What wasn't checked, and known limitations
 
-- Gałęzie `m6-playlisty` → `m6-kolejka` → `m6-playlisty-gui` →
-  `m6-menu-kontekstowe` → `m6-panel-kolejki` → `m6-wyszukiwanie` → `m6-m3u`
-  tworzą liniową historię od M5. Po zamknięciu cyklu `main` przesunięty
-  (fast-forward) na koniec M6 i wypchnięty na `origin`.
-- Commity po polsku, `M6.x: opis`, ze stopką `Co-Authored-By`.
+**To be checked by hand by the user** (the lists from the steps):
+
+- dragging with the mouse in a playlist, in the queue panel and from search results (also onto a playlist in the sidebar and into the
+  queue);
+- an .m3u file dragged from Explorer (OLE), real old .m3u files from Winamp/foobar2000 in CP1250, opening an export in another
+  player;
+- the look: the "Top result" card, rows of cards when narrowing, the small toast with "Undo", an "Outside the library" row;
+- the queue after a daemon restart with a real sound card (paused at the remembered place).
+
+**Never run:** the `platform/posix/` layer (still not compiled), a HiDPI screen > 2×.
+
+**Known limitations:**
+
+- http(s) addresses from M3U aren't imported (streams — together with M9).
+- UNC paths (`\\serwer\udział`) don't work: `uri_path_normalize` collapses the double slash (the same rule as library folders).
+- `apollonctl` has no M3U import or export.
+- The "Relative paths" choice isn't saved in `gui.ini`.
+- Shuffle and Repeat are still inactive (daemon modes — later).
 
 ---
 
-## 9. Co dalej: M7 — motywy i dopracowany wygląd
+## 8. State of git
 
-Kroki z `ROADMAP.md`:
-1. System motywów: pliki CSS w `%APPDATA%\apollon\themes\`, wybór
-   w ustawieniach, przeładowanie bez restartu.
-2. Kolor akcentu z okładki albumu (kolor dominujący, kontrola kontrastu).
-3. Rozmyta okładka jako tło „Teraz odtwarzane”.
-4. Animacje przejść między widokami i efekty najechania.
-5. Wbudowane motywy: ciemny, jasny, czarny OLED.
-6. Okno ustawień libadwaita.
+- The branches `m6-playlisty` → `m6-kolejka` → `m6-playlisty-gui` → `m6-menu-kontekstowe` → `m6-panel-kolejki` →
+  `m6-wyszukiwanie` → `m6-m3u` form a linear history from M5. After the cycle was closed, `main` was moved (fast-forward) to the end
+  of M6 and pushed to `origin`.
+- Commits in Polish, `M6.x: opis` (description), with a `Co-Authored-By` footer.
 
-Co z obecnego kodu ma znaczenie dla M7:
+---
 
-- **Akcent zmienia wyłącznie `client-gtk/theme.c`** (`gui_theme_set_dynamic`,
-  dostawca APPLICATION+1 z `:root { --accent; --glow-2 }`). Nowe widżety M6
-  (karty wyników, mały toast, linia wstawienia, `.drop-target`, wiersze
-  „poza biblioteką”) biorą kolory ze zmiennych palety, więc pójdą za motywem
-  i akcentem — pod warunkiem że motywy nadpisują te same zmienne `:root`.
-- **Poświata** (`glow.c`) ma już dwie warstwy i przenikanie 600 ms — M7
-  zamrozi kolory starej warstwy. Rozmytą okładkę liczyć raz na utwór, nie
-  filtrem w każdej klatce (CLAUDE.md, „Płynność GUI”).
-- **Animacje mierzyć, nie zakładać:** `transform` w `@keyframes` wymusza
-  rozmieszczenie (w `GtkColumnView` — wszystkich wierszy); przełączanie widoków
-  w panelu jest dziś celowo bez przenikania. `gui-frames-perf` przed i po.
-- **Ustawienia** są dziś w `gui.ini` (`[window]`, `[player]`, `[mini]`,
-  `[notifications]`, panel kolejki). Okno ustawień pisze przez
-  `gui_settings_*` z zapisem scalającym (load → swoje pola → save), jak
-  dwa okna dziś. Dobry kandydat do ustawień: wybór „Ścieżki względne”
-  eksportu M3U.
+## 9. What's next: M7 — themes and a polished look
+
+The steps from `ROADMAP.md`:
+1. A theme system: CSS files in `%APPDATA%\apollon\themes\`, a choice in the settings, reloading without a restart.
+2. The accent color from the album cover (dominant color, contrast check).
+3. The blurred cover as the background of Now playing.
+4. Transition animations between views and hover effects.
+5. Built-in themes: dark, light, OLED black.
+6. A libadwaita settings window.
+
+What matters for M7 in the current code:
+
+- **Only `client-gtk/theme.c` changes the accent** (`gui_theme_set_dynamic`, an APPLICATION+1 provider with
+  `:root { --accent; --glow-2 }`). The new M6 widgets (result cards, the small toast, the insertion line, `.drop-target`, "outside the
+  library" rows) take their colors from the palette variables, so they will follow the theme and the accent, provided the themes
+  override the same `:root` variables.
+- **The glow** (`glow.c`) already has two layers and a 600 ms crossfade — M7 will freeze the colors of the old layer. Compute the
+  blurred cover once per track, not with a filter in every frame (CLAUDE.md, „Płynność GUI”).
+- **Measure animations, don't assume:** `transform` in `@keyframes` forces layout (in a `GtkColumnView` — of all rows); switching views
+  in the sidebar is deliberately without a crossfade today. `gui-frames-perf` before and after.
+- **Settings** are in `gui.ini` today (`[window]`, `[player]`, `[mini]`, `[notifications]`, the queue panel). The settings window
+  writes through `gui_settings_*` with merging writes (load → its own fields → save), as the two windows do today. A good candidate for
+  the settings: the "Relative paths" choice of M3U export.

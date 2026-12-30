@@ -1,12 +1,14 @@
-# Wydanie apollona
+# Releasing apollon
 
-Paczka to folder `dist/apollon-<wersja>/`, który działa na Windowsie bez MSYS2. Instalator
-(M10.3) weźmie go w całości. Numer wersji jest w jednym miejscu: `project(version: …)`
-w `meson.build`; stamtąd idzie do VERSIONINFO, „O programie”, `hello` i `--version`.
+**English** · [Polski](RELEASE.pl.md)
 
-## Składanie
+The package is the folder `dist/apollon-<version>/`, which works on Windows without MSYS2. The installer
+(M10.3) will take it as a whole. The version number is in one place: `project(version: …)` in
+`meson.build`; from there it goes to VERSIONINFO, "About", `hello` and `--version`.
 
-Git Bash, `C:\msys64\clang64\bin` na początku PATH (skrypt potrzebuje Pythona z clang64):
+## Putting it together
+
+Git Bash, `C:\msys64\clang64\bin` first in PATH (the script needs the Python from clang64):
 
 ```sh
 meson setup build-dist --buildtype=release -Db_ndebug=true -Dstrip=true
@@ -15,68 +17,69 @@ meson test -C build-dist --print-errorlogs
 python tools/make_dist.py --acoustid-keys "$APPDATA/apollon/keys.ini"
 ```
 
-(clang 23 wymaga jeszcze `-Dc_args=-Wno-error=unused-but-set-global`.)
+(clang 23 also needs `-Dc_args=-Wno-error=unused-but-set-global`.)
 
-- Bez świeżego, pełnego wyniku testów (wszystkie poza `perf`, nowsze od programów) skrypt
-  sam uruchamia `meson test`, a przy błędzie paczki nie robi. Test powtórzony osobno liczy
-  się według ostatniego wyniku, a skrypt wypisuje, co było powtarzane.
-- `--acoustid-keys`: plik z `[acoustid] app_key`, spoza repozytorium. Do
-  `share/apollon/keys.ini` trafia tylko ten jeden klucz. **Każdy, kto dostanie paczkę, może
-  go odczytać.** Bez argumentu paczka nie ma klucza i pliki bez tagów są rozpoznawane
-  tylko z nazw. Klucz w `%APPDATA%\apollon\keys.ini` ma pierwszeństwo.
-- `dlls.txt` w paczce to lista DLL z pakietami. Nowa pozycja względem poprzedniej paczki
-  jest ostrzeżeniem: sprawdź, skąd się wzięła i jaką ma licencję.
-- `share/licenses`: teksty licencji pakietów, spis `PACKAGES.txt` i wspólne teksty w `texts/`.
+- Without a fresh, complete test result (everything except `perf`, newer than the programs) the script
+  runs `meson test` itself, and makes no package if anything fails. A test repeated separately counts by
+  its latest result, and the script lists what was repeated.
+- `--acoustid-keys`: a file with `[acoustid] app_key`, from outside the repository. Only that one key
+  goes to `share/apollon/keys.ini`. **Anyone who receives the package can read it.** Without the argument
+  the package has no key and untagged files are identified from their names only. The key in
+  `%APPDATA%\apollon\keys.ini` takes precedence.
+- `dlls.txt` in the package lists the DLLs with their packages. A new entry compared with the previous
+  package is a warning: check where it came from and what license it has.
+- `share/licenses`: license texts of the packages, the `PACKAGES.txt` list and the common texts in
+  `texts/`.
 
-## Co jest w paczce
+## What is in the package
 
-| Katalog | Zawartość |
+| Directory | Contents |
 | --- | --- |
-| `bin` | trzy programy, `apollon.ico`, DLL z MSYS2, `gspawn-win64-helper*.exe` (GLib) |
-| `lib/gdk-pixbuf-2.0` | loadery obrazów i `loaders.cache` ze ścieżkami względnymi |
-| `share/glib-2.0/schemas` | schematy GTK 4 (okno wyboru plików) |
-| `share/icons` | Adwaita: tylko symboliczne; hicolor: `index.theme` |
-| `share/locale` | `apollon.mo` (pl, en) i polskie katalogi GTK, libadwaita, GLib |
-| `share/apollon` | fonty Inter dla instalatora, `keys.ini` |
-| `etc/fonts` | konfiguracja fontconfig |
+| `bin` | the three programs, `apollon.ico`, DLLs from MSYS2, `gspawn-win64-helper*.exe` (GLib) |
+| `lib/gdk-pixbuf-2.0` | image loaders and `loaders.cache` with relative paths |
+| `share/glib-2.0/schemas` | GTK 4 schemas (file chooser) |
+| `share/icons` | Adwaita: symbolic icons only; hicolor: `index.theme` |
+| `share/locale` | `apollon.mo` (pl, en) and the Polish catalogs of GTK, libadwaita and GLib |
+| `share/apollon` | Inter fonts for the installer, `keys.ini` |
+| `etc/fonts` | fontconfig configuration |
 
-Programy znajdują to względem siebie, a GTK, GLib i GdkPixbuf względem swoich DLL, więc
-folder można przenieść. Celowo nie ma `gdbus.exe`: apollon nie używa D-Bus, a GIO wypisuje
-tylko ostrzeżenie, którego nikt nie widzi.
+The programs find these relative to themselves, and GTK, GLib and GdkPixbuf relative to their DLLs, so
+the folder can be moved. `gdbus.exe` is left out on purpose: apollon doesn't use D-Bus, and GIO only
+prints a warning that nobody sees.
 
-## Sprawdzenie na tym komputerze
+## Checking on this computer
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\check_dist.ps1
 ```
 
-Skrypt kopiuje paczkę do folderu ze spacją i polskimi znakami, uruchamia ją w pustym
-środowisku (PATH: `bin` paczki i Windows) i sprawdza programy, ikony, SVG, polskie napisy
-GTK, okno wyboru folderu, start demona, bezgłośne granie i to, czy żadna DLL nie przyszła
-z MSYS2. Danych użytkownika nie dotyka. Wynik: `dist/check_dist.txt` i zrzut okna
-`dist/check_dist.png` (**obejrzyj go**). Kod wyjścia 1 = coś zawiodło.
+The script copies the package to a folder with a space and Polish characters in its name, runs it in an
+empty environment (PATH: the package's `bin` and Windows) and checks the programs, icons, SVG, GTK's
+Polish strings, the folder chooser, daemon startup, silent playback and that no DLL came from MSYS2. It
+doesn't touch user data. The result: `dist/check_dist.txt` and a screenshot of the window,
+`dist/check_dist.png` (**look at it**). Exit code 1 = something failed.
 
-To nie zastępuje czystego systemu: ten komputer ma np. sterowniki i biblioteki Visual C++.
+This doesn't replace a clean system: this computer has, for example, drivers and Visual C++ libraries.
 
-## Sprawdzenie w Piaskownicy Windows
+## Checking in Windows Sandbox
 
-Piaskownica jest w Windows Pro, Enterprise i Education („Włącz lub wyłącz funkcje systemu
-Windows” → „Piaskownica systemu Windows”). **W wersji Home jej nie ma**: tam użyj maszyny
-wirtualnej (np. VirtualBox) albo skopiuj folder paczki na inny komputer bez MSYS2.
+Sandbox is part of Windows Pro, Enterprise and Education ("Turn Windows features on or off" → "Windows
+Sandbox"). **The Home edition doesn't have it**: use a virtual machine there (e.g. VirtualBox) or copy
+the package folder to another computer without MSYS2.
 
-Zapisz jako `dist\apollon.wsb`, popraw ścieżki i otwórz dwuklikiem:
+Save this as `dist\apollon.wsb`, correct the paths and double-click it:
 
 ```xml
 <Configuration>
   <MappedFolders>
     <MappedFolder>
-      <HostFolder>C:\Users\Admin\Desktop\apollon-main\dist\apollon-0.9.0</HostFolder>
+      <HostFolder>C:\dev\apollon\dist\apollon-0.9.0</HostFolder>
       <SandboxFolder>C:\apollon</SandboxFolder>
       <ReadOnly>true</ReadOnly>
     </MappedFolder>
     <MappedFolder>
-      <HostFolder>C:\Muzyka\Próbka</HostFolder>
-      <SandboxFolder>C:\Muzyka</SandboxFolder>
+      <HostFolder>C:\Music\Sample</HostFolder>
+      <SandboxFolder>C:\Music</SandboxFolder>
       <ReadOnly>true</ReadOnly>
     </MappedFolder>
   </MappedFolders>
@@ -86,18 +89,17 @@ Zapisz jako `dist\apollon.wsb`, popraw ścieżki i otwórz dwuklikiem:
 </Configuration>
 ```
 
-Do sprawdzenia:
+What to check:
 
-1. Okno startuje bez komunikatu o brakującej DLL; tekst jest ostry (bez Inter: Segoe UI).
-2. Wszystkie ikony są narysowane (panel, pasek, serca, tryby), nigdzie „brak obrazu”.
-3. „Dodaj folder z muzyką” otwiera systemowe okno; po wyborze `C:\Muzyka` pojawiają się
-   albumy z okładkami.
-4. FLAC, MP3 i Opus grają (słuchem), następny utwór wchodzi bez przerwy.
-5. Kursor nad wykonawcą w „Teraz odtwarzane” to dłoń, przy krawędzi okna strzałki.
-6. Ustawienia: zmiana języka na English i z powrotem, motyw jasny, „O programie” pokazuje
-   właściwą wersję i licencje.
-7. Klawisz głośności pokazuje nakładkę multimediów z tytułem i okładką; powiadomienie
-   o zmianie utworu przychodzi, gdy okno jest schowane.
-8. Teksty z LRCLIB przychodzą (certyfikaty bierze się z magazynu Windows).
-9. „Pokaż w folderze” w menu utworu otwiera folder.
-10. Po zamknięciu okna `apollond.exe` znika z Menedżera zadań.
+1. The window opens without a message about a missing DLL; text is sharp (without Inter: Segoe UI).
+2. All icons are drawn (sidebar, bar, hearts, modes), with no "missing image" anywhere.
+3. "Add music folder" opens the system dialog; after choosing `C:\Music`, albums appear with covers.
+4. FLAC, MP3 and Opus play (by ear), and the next track follows without a gap.
+5. The cursor over the artist in Now playing is a hand, and arrows at the edge of the window.
+6. Settings: changing the language to English and back, the light theme, and "About" showing the right
+   version and the licenses.
+7. A volume key shows the media overlay with the title and cover; the track change notification arrives
+   when the window is hidden.
+8. Lyrics arrive from LRCLIB (certificates come from the Windows store).
+9. "Show in folder" in the track menu opens the folder.
+10. After the window is closed, `apollond.exe` disappears from Task Manager.

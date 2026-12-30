@@ -74,6 +74,8 @@ bieżącym krokiem i odhacz go po skończeniu.
 - Testy używają wyjścia audio "null", nie prawdziwej karty dźwiękowej.
 - Nowe zależności tylko po zapytaniu.
 - Wygląd GUI: docs/DESIGN.md (rozstrzyga) + docs/mockups/*.png.
+- README i dokumenty w docs/ mają dwie wersje: X.md (angielska) i X.pl.md (polska).
+  Zmieniasz jedną, zmień drugą w tym samym commicie.
 
 ## Pułapki (nie widać ich w kodzie)
 - Stan projektu, API modułów i znane ograniczenia: docs/M6 cycle.md (M6:
@@ -350,7 +352,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   krawędzi (gdk_toplevel_begin_resize, kursor). Rogi kwadratowe
   (.frame-clipped), bo region jest prostokątny. Zaokrąglenia DWM nie działają
   na oknie z regionem. Sprawdzone pikselami na tle magenta.
-- Płynność GUI (M4.7, docs/M4 cycle.md „Płynność”): faza layout dominowała
+- Płynność GUI (M4.7, docs/M4 cycle.pl.md „Płynność”): faza layout dominowała
   przewijanie. GtkGridView trzyma ok. max-columns × 30 kart i przy zmianie
   kotwicy przepina naraz do 80 — każda zmiana rozmiaru widżetu karty
   (GtkLabel z nowym tekstem, GtkPicture z nową teksturą, widoczność)
@@ -497,7 +499,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   liście. Odświeżenie kolejki zostawia wspólny początek (te same obiekty).
 - Katalog dziennika demona: paths_log_dir() w common/paths.c — tę samą
   regułę pokazuje GUI na ekranie „apollond nie może wystartować”.
-- Start GUI (M4.8, docs/M4 cycle.md „Start GUI”): klient IPC (a z nim start
+- Start GUI (M4.8, docs/M4 cycle.pl.md „Start GUI”): klient IPC (a z nim start
   demona) rusza w handle_local_options, przed GTK — callbacki przychodzą
   dopiero w pętli głównej. Klient czeka na zdarzenie Local\apollon-ready-<nazwa>
   (platform_ipc_ready_*) razem z uchwytem procesu, nie odpytuje. Demon ma
@@ -736,7 +738,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   platform/desktop.h + client-gtk/animations.c ustawiają gtk-enable-animations
   (na starcie i gdy okno staje się aktywne). Własny ruch w ticku pyta
   gui_animations_enabled.
-- Licencje: docs/THIRD_PARTY.md jest zasobem apollon.exe (legal.c czyta tabelę) —
+- Licencje: docs/THIRD_PARTY.pl.md jest zasobem apollon.exe (legal.c czyta tabelę) —
   zmiana kolumn psuje „O programie”. FFmpeg z MSYS2 to GPL-3.0: do rozstrzygnięcia w M10.
 - Urządzenie wyjściowe (M7.6): miniaudio samo podąża za zmianą domyślnego
   urządzenia tylko bez pDeviceID. Wybrane urządzenie po zniknięciu zmienia się
