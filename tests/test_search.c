@@ -709,6 +709,18 @@ static int test_all(const char *base)
     CHECK(r.n_playlists == 1 && strcmp(r.playlists[0].name, "Moja Łąka") == 0);
     CHECK(r.n_tracks == 0 && r.n_albums == 0);
     search_results_clear(&r);
+    /* Polubione: tylko z nazwą od wołającego, jak playlista o id SEARCH_LIKES_ID. */
+    CHECK(search_all(s, "polub", &all_limits, &r) == SEARCH_OK && r.n_playlists == 0);
+    search_results_clear(&r);
+    search_limits with_likes = all_limits;
+    with_likes.likes_name = "Polubione";
+    CHECK(search_all(s, "polub", &with_likes, &r) == SEARCH_OK && r.n_playlists == 1);
+    CHECK(r.playlists[0].id == SEARCH_LIKES_ID && strcmp(r.playlists[0].name, "Polubione") == 0);
+    CHECK(r.best_kind == SEARCH_KIND_PLAYLIST);
+    search_results_clear(&r);
+    CHECK(search_all(s, "kasia", &with_likes, &r) == SEARCH_OK && r.n_playlists == 1);
+    CHECK(r.playlists[0].id != SEARCH_LIKES_ID);
+    search_results_clear(&r);
 
     /* Limity, pusta fraza, brak wyników. */
     {

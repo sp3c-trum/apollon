@@ -43,6 +43,8 @@ static const char *const cmd_names[PROTOCOL_CMD_COUNT] = {
     [PROTOCOL_CMD_PLAYLIST_REMOVE] = "playlist_remove",
     [PROTOCOL_CMD_PLAYLIST_MOVE] = "playlist_move",
     [PROTOCOL_CMD_PLAYLIST_SET_COVER] = "playlist_set_cover",
+    [PROTOCOL_CMD_LIKE_ADD] = "like_add",
+    [PROTOCOL_CMD_LIKE_REMOVE] = "like_remove",
     [PROTOCOL_CMD_QUEUE_INSERT] = "queue_insert",
     [PROTOCOL_CMD_QUEUE_PLAY_NEXT] = "queue_play_next",
     [PROTOCOL_CMD_QUEUE_REMOVE] = "queue_remove",
@@ -65,6 +67,7 @@ static const char *const event_names[PROTOCOL_EVENT_COUNT] = {
     [PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED] = "library_scan_finished",
     [PROTOCOL_EVENT_QUEUE_CHANGED] = "queue_changed",
     [PROTOCOL_EVENT_PLAYLISTS_CHANGED] = "playlists_changed",
+    [PROTOCOL_EVENT_LIKES_CHANGED] = "likes_changed",
     [PROTOCOL_EVENT_SETTINGS_CHANGED] = "settings_changed",
     [PROTOCOL_EVENT_REPLAYGAIN_CHANGED] = "replaygain_changed",
     [PROTOCOL_EVENT_LYRICS_CHANGED] = "lyrics_changed",
@@ -474,6 +477,9 @@ static bool command_valid(const protocol_command *c)
     case PROTOCOL_CMD_PLAYLIST_MOVE:
         return in_range(c->playlist_id, 1, PROTOCOL_MAX_ID) && item_ids_valid(c) &&
                c->has_position && in_range(c->position, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_CMD_LIKE_ADD:
+    case PROTOCOL_CMD_LIKE_REMOVE:
+        return uris_valid(c);
     case PROTOCOL_CMD_SETTINGS_SET:
         return setting_valid(c);
     case PROTOCOL_CMD_LYRICS_GET:
@@ -614,6 +620,8 @@ static bool event_valid(const protocol_event *e)
     case PROTOCOL_EVENT_PLAYLISTS_CHANGED:
         return in_range(e->playlist_id, 0, PROTOCOL_MAX_ID) &&
                in_range(e->playlists_version, 0, PROTOCOL_MAX_ID);
+    case PROTOCOL_EVENT_LIKES_CHANGED:
+        return in_range(e->likes_version, 0, PROTOCOL_MAX_ID);
     case PROTOCOL_EVENT_SETTINGS_CHANGED:
         return protocol_settings_valid(&e->settings);
     case PROTOCOL_EVENT_REPLAYGAIN_CHANGED:
@@ -1091,6 +1099,8 @@ static int parse_command(yyjson_val *root, protocol_command *c, protocol_parse_i
     }
     case PROTOCOL_CMD_QUEUE_ADD:
     case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
+    case PROTOCOL_CMD_LIKE_ADD:
+    case PROTOCOL_CMD_LIKE_REMOVE:
         rc = parse_queue_add(args, c);
         break;
     case PROTOCOL_CMD_QUEUE_INSERT:
@@ -1594,6 +1604,10 @@ static int parse_event(yyjson_val *root, protocol_event *e)
             return PROTOCOL_ERR_MESSAGE;
         break;
     }
+    case PROTOCOL_EVENT_LIKES_CHANGED:
+        if (!json_i64(yyjson_obj_get(root, "version"), &e->likes_version))
+            return PROTOCOL_ERR_MESSAGE;
+        break;
     case PROTOCOL_EVENT_SETTINGS_CHANGED: {
         yyjson_val *lost = yyjson_obj_get(root, "device_lost");
         if (!yyjson_is_bool(lost))
@@ -1767,7 +1781,9 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
     case PROTOCOL_CMD_QUEUE_ADD:
     case PROTOCOL_CMD_QUEUE_REPLACE:
     case PROTOCOL_CMD_QUEUE_INSERT:
-    case PROTOCOL_CMD_QUEUE_PLAY_NEXT: {
+    case PROTOCOL_CMD_QUEUE_PLAY_NEXT:
+    case PROTOCOL_CMD_LIKE_ADD:
+    case PROTOCOL_CMD_LIKE_REMOVE: {
         yyjson_mut_val *uris = yyjson_mut_arr(doc);
         for (size_t i = 0; i < c->uri_count; i++)
             chk(ok, yyjson_mut_arr_add_str(doc, uris, c->uris[i]));
@@ -2080,6 +2096,9 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
         else
             chk(ok, yyjson_mut_obj_add_null(doc, root, "playlist_id"));
         chk(ok, yyjson_mut_obj_add_int(doc, root, "version", e->playlists_version));
+        break;
+    case PROTOCOL_EVENT_LIKES_CHANGED:
+        chk(ok, yyjson_mut_obj_add_int(doc, root, "version", e->likes_version));
         break;
     case PROTOCOL_EVENT_SETTINGS_CHANGED:
         add_settings(doc, root, &e->settings, ok);

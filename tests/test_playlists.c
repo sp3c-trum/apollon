@@ -628,6 +628,89 @@ out:
     return failed;
 }
 
+/* Polubione: dodanie, duplikat bez zmian, kolejność, usunięcie, utwór poza biblioteką. */
+static int test_likes(const char *base)
+{
+    int failed = 0;
+    char *path = db_path_in(base, "polubione.db");
+    db *d = NULL;
+    sqlite3 *conn = NULL;
+    playlist_read_info info = {0};
+    playlist_read_item *items = NULL;
+    size_t count = 0;
+    char **uris = NULL;
+    int64_t folder = 0, changed = -1;
+    bool found = false;
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(db_folder_add(d, "C:/Muzyka", &folder) == DB_OK);
+    db_track t;
+    memset(&t, 0, sizeof(t));
+    t.uri = "local:C:/Muzyka/b.flac";
+    t.path = "C:/Muzyka/b.flac";
+    t.title = "Bez";
+    t.duration_ms = 1000;
+    t.folder_id = folder;
+    t.rg_track_gain = t.rg_track_peak = t.rg_album_gain = t.rg_album_peak = NAN;
+    CHECK(db_track_put(d, &t, NULL) == DB_OK);
+
+    char *two[] = {"local:C:/Muzyka/a.flac", "local:C:/Muzyka/b.flac"};
+    char *three[] = {"local:C:/Muzyka/b.flac", "subsonic:s/1", "subsonic:s/1"};
+    CHECK(db_like_add(d, two, 2, &changed) == DB_OK && changed == 2);
+    CHECK(q_int(d, "SELECT count(*) FROM likes") == 2);
+    CHECK(sqlite3_exec(db_handle(d), "UPDATE likes SET liked_at = 100", NULL, NULL, NULL) ==
+          SQLITE_OK);
+    /* Duplikat (także w jednym poleceniu): data zostaje, liczy się tylko nowy. */
+    CHECK(db_like_add(d, three, 3, &changed) == DB_OK && changed == 1);
+    CHECK(q_int(d, "SELECT liked_at FROM likes WHERE uri = %Q", two[1]) == 100);
+    CHECK(db_like_add(d, two, 2, &changed) == DB_OK && changed == 0);
+    CHECK(db_like_add(d, two, 0, NULL) == DB_ERR_INVAL);
+
+    /* Od ostatnio polubionych; razem polubione w kolejności dodania. */
+    CHECK(db_read_open(path, &conn) == DB_READ_OK);
+    CHECK(playlist_read_get(conn, PLAYLIST_READ_LIKES_ID, &found, &info, &items, &count) ==
+          DB_READ_OK);
+    CHECK(found && count == 3 && info.id == PLAYLIST_READ_LIKES_ID && info.name == NULL);
+    CHECK(info.items == 3 && info.unavailable == 2 && info.duration_ms == 1000);
+    CHECK(info.mosaic_count == 0);
+    CHECK(strcmp(items[0].uri, "subsonic:s/1") == 0 && strcmp(items[1].uri, two[0]) == 0 &&
+          strcmp(items[2].uri, two[1]) == 0);
+    CHECK(items[2].position == 2 && items[2].added_at == 100 && items[2].available);
+    playlist_read_items_free(items, count);
+    items = NULL;
+    playlist_read_info_clear(&info);
+    CHECK(playlist_read_likes_info(conn, &info) == DB_READ_OK && info.items == 3);
+    CHECK(playlist_read_likes_uris(conn, &uris, &count) == DB_READ_OK && count == 3 &&
+          uris[3] == NULL);
+    /* Zwykła lista playlist ich nie widzi. */
+    playlist_read_info *list = NULL;
+    CHECK(playlist_read_list(conn, &list, &count) == DB_READ_OK && count == 0 && list == NULL);
+
+    /* Plik znika z biblioteki: polubienie zostaje i wraca razem z utworem. */
+    CHECK(db_track_remove(d, two[1]) == DB_OK);
+    CHECK(playlist_read_get(conn, PLAYLIST_READ_LIKES_ID, &found, NULL, &items, &count) ==
+          DB_READ_OK);
+    CHECK(count == 3 && !items[2].available && items[2].title == NULL);
+    playlist_read_items_free(items, count);
+    items = NULL;
+    CHECK(db_track_put(d, &t, NULL) == DB_OK);
+    CHECK(playlist_read_get(conn, PLAYLIST_READ_LIKES_ID, &found, NULL, &items, &count) ==
+          DB_READ_OK);
+    CHECK(count == 3 && items[2].available);
+
+    /* Usunięcie; niepolubiony jest pomijany bez błędu. */
+    CHECK(db_like_remove(d, three, 2, &changed) == DB_OK && changed == 2);
+    CHECK(db_like_remove(d, three, 2, &changed) == DB_OK && changed == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM likes") == 1);
+out:
+    g_strfreev(uris);
+    playlist_read_items_free(items, count);
+    playlist_read_info_clear(&info);
+    sqlite3_close(conn);
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
 int main(void)
 {
     char *base = g_dir_make_tmp("apollon-playlisty-XXXXXX", NULL);
@@ -636,7 +719,7 @@ int main(void)
     const int failed = test_metadata(base) != 0 || test_items(base) != 0 ||
                        test_foreign_keys(base) != 0 || test_in_transaction(base) != 0 ||
                        test_read(base) != 0 || test_mosaic(base) != 0 || test_uri() != 0 ||
-                       test_canonical(base) != 0;
+                       test_canonical(base) != 0 || test_likes(base) != 0;
     remove_tree(base);
     g_free(base);
     if (!failed)

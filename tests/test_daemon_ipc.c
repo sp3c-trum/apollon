@@ -19,6 +19,7 @@
 #include "fake_lrclib.h"
 #include "ipc_test_client.h"
 #include "lyrics.h"
+#include "platform/file.h"
 #include "platform/startup.h"
 #include "playlist_read.h"
 #include "uri.h"
@@ -1332,6 +1333,18 @@ static bool expect_playlists_event(test_client *tc, int64_t playlist_id, int64_t
     return ok;
 }
 
+static bool expect_likes_event(test_client *tc, int64_t version)
+{
+    protocol_message *msg = NULL;
+    if (client_recv(tc, &msg) != PROTOCOL_OK)
+        return false;
+    const bool ok = msg->kind == PROTOCOL_MSG_EVENT &&
+                    msg->u.event.type == PROTOCOL_EVENT_LIKES_CHANGED &&
+                    msg->u.event.likes_version == version;
+    protocol_message_free(msg);
+    return ok;
+}
+
 /*
  * Polecenie, które zmienia playlisty: najpierw zdarzenie (przed odpowiedzią),
  * potem odpowiedź ok. *reply (może być NULL) dostaje odpowiedź.
@@ -1524,6 +1537,53 @@ static int test_playlists(void)
     const int64_t expected_ids[] = {0, 0, p, p, p, p, p, 0, 0, 0};
     for (size_t i = 0; i < G_N_ELEMENTS(expected_ids); i++)
         CHECK(expect_playlists_event(watcher, expected_ids[i], (int64_t)i + 1));
+
+    /* Polubione: uri kanoniczne, także pisownia z biblioteki; zdarzenie przed odpowiedzią. */
+    {
+        db *lib_db = NULL;
+        db_track t;
+        memset(&t, 0, sizeof(t));
+        t.uri = "local:C:/Muzyka/Żaba.flac";
+        t.path = "C:/Muzyka/Żaba.flac";
+        t.rg_track_gain = t.rg_track_peak = t.rg_album_gain = t.rg_album_peak = NAN;
+        const bool seeded = db_open_current(db_path, &lib_db) == DB_OK &&
+                            db_folder_add(lib_db, "C:/Muzyka", &t.folder_id) == DB_OK &&
+                            db_track_put(lib_db, &t, NULL) == DB_OK;
+        db_close(lib_db);
+        CHECK(seeded);
+        CHECK(client_send(tc, "{\"id\":30,\"cmd\":\"like_add\",\"args\":{\"uris\":[\"local:c:/"
+                              "Muzyka/x/../a.flac\",\"local:c:/muzyka/żABA.flac\"]}}"));
+        CHECK(expect_likes_event(tc, 1));
+        msg = client_recv_response(tc, 30);
+        CHECK(msg != NULL && msg->u.response.ok &&
+              msg->u.response.result == PROTOCOL_RESULT_QUEUE_ADD && msg->u.response.added == 2);
+        protocol_message_free(msg);
+        msg = NULL;
+        CHECK(read_items(db_path, PLAYLIST_READ_LIKES_ID, &items, &count) && count == 2);
+        CHECK(strcmp(items[0].uri, "local:C:/Muzyka/a.flac") == 0);
+        if (platform_path_case_insensitive())
+            CHECK(strcmp(items[1].uri, t.uri) == 0 && items[1].available);
+        playlist_read_items_free(items, count);
+        items = NULL;
+        /* Drugi raz i usunięcie niepolubionego: ok bez zdarzenia. */
+        CHECK(client_command_ok(tc, 31,
+                                "{\"id\":31,\"cmd\":\"like_add\",\"args\":{\"uris\":"
+                                "[\"local:C:/Muzyka/a.flac\"]}}"));
+        CHECK(client_command_ok(tc, 32,
+                                "{\"id\":32,\"cmd\":\"like_remove\",\"args\":{\"uris\":"
+                                "[\"local:C:/Muzyka/nie.flac\"]}}"));
+        CHECK(client_command_fails(tc, 33,
+                                   "{\"id\":33,\"cmd\":\"like_add\",\"args\":{\"uris\":"
+                                   "[\"local:Muzyka/a.flac\"]}}",
+                                   PROTOCOL_ERROR_BAD_ARGS));
+        CHECK(client_send(tc, "{\"id\":34,\"cmd\":\"like_remove\",\"args\":{\"uris\":"
+                              "[\"local:C:/Muzyka/a.flac\"]}}"));
+        CHECK(expect_likes_event(tc, 2));
+        CHECK((msg = client_recv_response(tc, 34)) != NULL && msg->u.response.ok);
+        protocol_message_free(msg);
+        msg = NULL;
+        CHECK(expect_likes_event(watcher, 1) && expect_likes_event(watcher, 2));
+    }
 
     /* queue_add: uri z "/./" (i "\\" na Windowsie) trafia do kolejki w postaci kanonicznej. */
     if (audio_tiny != NULL) {

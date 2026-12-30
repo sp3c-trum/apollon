@@ -84,6 +84,8 @@ typedef enum {
     PROTOCOL_CMD_LYRICS_SAVE,
     PROTOCOL_CMD_SET_SHUFFLE,
     PROTOCOL_CMD_SET_REPEAT,
+    PROTOCOL_CMD_LIKE_ADD,
+    PROTOCOL_CMD_LIKE_REMOVE,
     PROTOCOL_CMD_COUNT,
 } protocol_cmd;
 
@@ -100,6 +102,7 @@ typedef enum {
     PROTOCOL_EVENT_REPLAYGAIN_CHANGED,
     PROTOCOL_EVENT_LYRICS_CHANGED,
     PROTOCOL_EVENT_MODES_CHANGED,
+    PROTOCOL_EVENT_LIKES_CHANGED,
     PROTOCOL_EVENT_COUNT,
 } protocol_event_type;
 
@@ -329,9 +332,8 @@ typedef struct {
     /* set_repeat */
     protocol_repeat repeat;
 
-    /* queue_add, queue_replace, queue_insert, queue_play_next, playlist_add:
-     * `uri_count` napisów; po
-     * protocol_parse() tablica kończy się NULL-em */
+    /* queue_add, queue_replace, queue_insert, queue_play_next, playlist_add,
+     * like_add, like_remove: `uri_count` napisów; po protocol_parse() tablica kończy się NULL-em */
     char **uris;
     size_t uri_count;
 
@@ -433,7 +435,7 @@ typedef struct {
     protocol_track track;
 
     /* PROTOCOL_RESULT_QUEUE_ADD (queue_add, queue_replace, queue_insert,
-     * queue_play_next, playlist_add) */
+     * queue_play_next, playlist_add, like_add) */
     int64_t added;
 
     /* PROTOCOL_RESULT_FOLDER */
@@ -507,6 +509,8 @@ typedef struct {
      * version rośnie przy każdej zmianie playlist w tym procesie demona */
     int64_t playlist_id;
     int64_t playlists_version;
+    /* likes_changed: rośnie przy każdej zmianie polubień w tym procesie demona */
+    int64_t likes_version;
 
     /* settings_changed: wszystkie ustawienia; device_lost = wybrane urządzenie
      * zniknęło i demon sam wrócił na domyślne systemu */

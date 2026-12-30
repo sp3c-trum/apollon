@@ -211,6 +211,8 @@ przyjęte ustawienie `events`. Gdy demon nie obsługuje wersji klienta, odpowiad
 | `playlist_add` | `id`, `uris` (niepusta tablica URI), opcjonalnie `position` (≥ 0) | `added` |
 | `playlist_remove` | `id`, `item_ids` (niepusta tablica id pozycji) | — |
 | `playlist_move` | `id`, `item_ids` (niepusta tablica id pozycji), `position` (≥ 0) | — |
+| `like_add` | `uris` (niepusta tablica URI) | `added` |
+| `like_remove` | `uris` (niepusta tablica URI) | — |
 
 Polecenia odtwarzania wykonują się po kolei, w kolejności, w jakiej dotarły do demona — także gdy
 przychodzą od kilku klientów naraz. Polecenie, które niczego nie zmienia (np. `pause`
@@ -608,9 +610,30 @@ Udana zmiana wysyła `playlists_changed` (§6) **przed** odpowiedzią na polecen
 {"id":41,"cmd":"playlist_set_cover","args":{"id":7,"path":null}}
 ```
 
+### Polubione
+
+Polubione utwory żyją w tabeli `likes` (`DATABASE.md`), po jednym wierszu na URI. Pisze ją
+wyłącznie demon; klienci czytają ją sami — po `likes_changed` i po każdym (ponownym)
+połączeniu. Polubienie dotyczy URI, nie wiersza biblioteki, więc usunięcie pliku
+z biblioteki go nie rusza.
+
+| `cmd` | Zachowanie | Błędy |
+| --- | --- | --- |
+| `like_add` | Dodaje utwory do polubionych, w postaci kanonicznej (§3). Już polubiony zostaje ze swoją datą. `added` to liczba nowych. Plik nie musi istnieć ani być w bibliotece. Duże listy klient dzieli jak `queue_add`. | URI `local:` ze ścieżką względną → `bad_args` |
+| `like_remove` | Cofa polubienie. Utwór, który nie był polubiony, to nie błąd. | jak wyżej |
+
+Każde polecenie to jedna transakcja. Zmiana wysyła `likes_changed` (§6) **przed**
+odpowiedzią; gdy nic się nie zmieniło, zdarzenia nie ma.
+
+```
+{"id":42,"cmd":"like_add","args":{"uris":["local:C:/Muzyka/Łąka/żółw.flac","local:C:/Muzyka/b.mp3"]}}
+{"id":42,"ok":true,"result":{"added":1}}
+{"id":43,"cmd":"like_remove","args":{"uris":["local:C:/Muzyka/b.mp3"]}}
+```
+
 Odbiorca rozpoznaje rodzaj wyniku po polach: `server` — wynik `hello`, `state` — wynik
-`status`, `added` — wynik `queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`
-i `playlist_add`, `items` — wynik `queue_list`, `folder` — `library_add_folder`,
+`status`, `added` — wynik `queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`,
+`playlist_add` i `like_add`, `items` — wynik `queue_list`, `folder` — `library_add_folder`,
 `folders` — `library_folders`, `scan_id` — `library_scan`, `playlist_id` —
 `playlist_create`, `settings` — `settings_get`, `devices` — `audio_devices`, `lines` —
 `lyrics_get`.
@@ -631,6 +654,7 @@ Dostają je klienci z `events` równym `true`.
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
 | `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej, `set_shuffle`, nowy obieg w trybie losowym); ruch bieżącej pozycji niesie `track_changed` |
 | `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename`, `playlist_set_description` i `playlist_set_cover` (lista playlist, ich nazwy, opisy i okładki); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
+| `likes_changed` | `version` | udane `like_add` albo `like_remove`, które coś zmieniło |
 | `settings_changed` | `settings` (jak w `settings_get`), `device_lost` (bool) | udane `settings_set`, które coś zmieniło; `device_lost` = `true`, gdy wybrane urządzenie zniknęło i demon sam wrócił na domyślne |
 | `lyrics_changed` | `uri`, `status`: `"found"`, `"none"` (LRCLIB nie ma tekstu) albo `"failed"` (brak sieci, błąd serwera, limit zapytań) | koniec szukania w LRCLIB, na które `lyrics_get` odpowiedziało `pending`; bywa, że wyprzedza tę odpowiedź, gdy idzie innym połączeniem |
 
@@ -648,6 +672,7 @@ Dostają je klienci z `events` równym `true`.
 {"event":"queue_changed","queue_version":4,"queue_length":12}
 {"event":"playlists_changed","playlist_id":null,"version":1}
 {"event":"playlists_changed","playlist_id":7,"version":2}
+{"event":"likes_changed","version":1}
 {"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false},"device_lost":false}
 {"event":"lyrics_changed","uri":"local:C:/Muzyka/Łąka/żółw.flac","status":"found"}
 ```
@@ -658,7 +683,8 @@ gdy już przeczytał stan po nowszej wersji. Licznik żyje w procesie demona i p
 ponownym uruchomieniu startuje od zera — dlatego **po każdym (ponownym) połączeniu
 klient czyta playlisty od nowa, niezależnie od `version`** (jak przy `queue_version`).
 Skan biblioteki nie wysyła `playlists_changed`, choć zmienia dostępność pozycji: to
-sygnalizuje `library_scan_finished`.
+sygnalizuje `library_scan_finished`. `version` w `likes_changed` to osobny licznik o tych
+samych zasadach.
 
 Liczniki skanu: `total` — pliki audio znalezione w folderach (0, dopóki demon przegląda
 katalogi), `scanned` — pliki porównane z biblioteką, `changed` — nowe i zmienione,

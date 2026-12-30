@@ -42,6 +42,7 @@ struct library {
     GMutex db_lock;
     db *d;                     /* pod db_lock */
     int64_t playlists_version; /* pod db_lock; licznik zdarzeń playlists_changed */
+    int64_t likes_version;     /* pod db_lock; licznik zdarzeń likes_changed */
     scanner *scan;
 };
 
@@ -127,6 +128,8 @@ bool library_handles(protocol_cmd cmd)
     case PROTOCOL_CMD_PLAYLIST_REMOVE:
     case PROTOCOL_CMD_PLAYLIST_MOVE:
     case PROTOCOL_CMD_PLAYLIST_SET_COVER:
+    case PROTOCOL_CMD_LIKE_ADD:
+    case PROTOCOL_CMD_LIKE_REMOVE:
         return true;
     default:
         return false;
@@ -477,6 +480,39 @@ static void playlist_command(library *lib, const protocol_command *cmd, protocol
     g_strfreev(uris);
 }
 
+/* like_add, like_remove. Zdarzenie jak playlists_changed: pod db_lock, przed odpowiedzią. */
+static void like_command(library *lib, const protocol_command *cmd, protocol_response *resp)
+{
+    char **uris = NULL;
+    if (library_canonical_uris(lib, cmd->uris, cmd->uri_count, &uris) != LIBRARY_OK) {
+        fail(resp, PROTOCOL_ERROR_BAD_ARGS,
+             g_strdup("ścieżka w adresie local: musi być bezwzględna"));
+        return;
+    }
+    const bool add = cmd->cmd == PROTOCOL_CMD_LIKE_ADD;
+    int64_t changed = 0;
+    g_mutex_lock(&lib->db_lock);
+    const int rc = add ? db_like_add(lib->d, uris, cmd->uri_count, &changed)
+                       : db_like_remove(lib->d, uris, cmd->uri_count, &changed);
+    if (rc == DB_OK && add) {
+        resp->result = PROTOCOL_RESULT_QUEUE_ADD;
+        resp->added = changed;
+    }
+    if (rc == DB_OK && changed > 0) {
+        lib->likes_version++;
+        if (lib->config.emit != NULL) {
+            protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
+            msg.u.event.type = PROTOCOL_EVENT_LIKES_CHANGED;
+            msg.u.event.likes_version = lib->likes_version;
+            lib->config.emit(lib->config.user, &msg);
+        }
+    }
+    g_mutex_unlock(&lib->db_lock);
+    if (rc != DB_OK)
+        fail_db(resp, rc);
+    g_strfreev(uris);
+}
+
 /* Obraz z pliku wybranego przez użytkownika → miniatury. Pod covers_lock skanera. */
 static bool prepare_playlist_cover(library *lib, const char *path, covers_info *info,
                                    protocol_response *resp)
@@ -569,6 +605,10 @@ int library_command(library *lib, const protocol_command *cmd, protocol_response
         break;
     case PROTOCOL_CMD_PLAYLIST_SET_COVER:
         playlist_set_cover(lib, cmd, resp);
+        break;
+    case PROTOCOL_CMD_LIKE_ADD:
+    case PROTOCOL_CMD_LIKE_REMOVE:
+        like_command(lib, cmd, resp);
         break;
     default:
         fail(resp, PROTOCOL_ERROR_UNKNOWN_COMMAND, g_strdup("to nie polecenie biblioteki"));

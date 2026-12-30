@@ -16,7 +16,7 @@
 #include <stdint.h>
 
 /* Wersja schematu bazy, którą rozumie ten moduł (= DB_SCHEMA_VERSION demona). */
-#define SEARCH_SCHEMA_VERSION 11
+#define SEARCH_SCHEMA_VERSION 12
 
 enum {
     SEARCH_OK = 0,
@@ -127,9 +127,15 @@ typedef struct {
     size_t best_index;
 } search_results;
 
+/* = PLAYLIST_READ_LIKES_ID */
+#define SEARCH_LIKES_ID ((int64_t)-1)
+
 /* Najwięcej wyników na listę (0 = tej listy nie liczyć). */
 typedef struct {
     int tracks, albums, artists, playlists;
+    /* Nazwa Polubionych do porównania z frazą (GUI: przetłumaczona); NULL = bez nich.
+     * Trafienie jest na liście playlist z id SEARCH_LIKES_ID. */
+    const char *likes_name;
 } search_limits;
 
 /*

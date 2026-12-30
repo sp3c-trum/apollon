@@ -1,6 +1,6 @@
 # apollon — baza biblioteki
 
-Wersja schematu: **11**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
+Wersja schematu: **12**. Implementacja: `daemon/db.h`, `daemon/db.c` (migracje są tam
 jako SQL). Testy: `tests/test_db.c`.
 
 Ten dokument to kontrakt, tak jak `PROTOCOL.md`. GUI czyta bazę bezpośrednio z SQLite,
@@ -502,6 +502,26 @@ Pozycje czyta się `ORDER BY position` (jak `common/playlist_read.c`).
 - Zapis wyłącznie przez demona (polecenia `playlist_*`, `PROTOCOL.md`), każda zmiana
   w jednej transakcji `BEGIN IMMEDIATE`; po niej demon rozgłasza `playlists_changed`,
   a klient czyta bazę od nowa.
+
+### `likes` — polubione utwory
+
+Migracja 12 (M12.1).
+
+| Kolumna | Typ | Opis |
+| --- | --- | --- |
+| `id` | INTEGER PK | tożsamość wiersza listy; w jednym poleceniu rośnie w kolejności `uris` |
+| `uri` | TEXT NOT NULL UNIQUE | utwór, postać kanoniczna (jak `playlist_items.uri`) |
+| `liked_at` | INTEGER NOT NULL | kiedy polubiony; ponowne `like_add` jej nie zmienia |
+
+- **Bez klucza obcego do `tracks`** i bez triggerów: usunięcie pliku albo folderu
+  z biblioteki nie cofa polubienia, a gdy plik wróci pod tę samą ścieżkę, pozycja znów
+  jest dostępna (`LEFT JOIN tracks`, jak przy playlistach). Pliku przeniesionego gdzie
+  indziej baza nie rozpozna.
+- Playlista „Polubione” to ta tabela czytana `ORDER BY liked_at DESC, id`: ostatnio
+  polubione pierwsze, a album polubiony naraz w kolejności utworów.
+  `playlist_read_get` zwraca ją pod umownym id −1 (`PLAYLIST_READ_LIKES_ID`); w tabeli
+  `playlists` jej nie ma.
+- Zapis wyłącznie przez demona (`like_add`, `like_remove`), po zmianie `likes_changed`.
 
 ### `queue_items` i `queue_state` — zapamiętana kolejka odtwarzania
 

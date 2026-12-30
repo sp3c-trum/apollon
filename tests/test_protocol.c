@@ -751,6 +751,11 @@ static const char *const doc_examples[] = {
     "{\"id\":41,\"cmd\":\"playlist_set_cover\",\"args\":{\"id\":7,\"path\":null}}",
     "{\"event\":\"playlists_changed\",\"playlist_id\":null,\"version\":1}",
     "{\"event\":\"playlists_changed\",\"playlist_id\":7,\"version\":2}",
+    "{\"id\":42,\"cmd\":\"like_add\",\"args\":{\"uris\":[\"local:C:/Muzyka/Łąka/żółw.flac\","
+    "\"local:C:/Muzyka/b.mp3\"]}}",
+    "{\"id\":42,\"ok\":true,\"result\":{\"added\":1}}",
+    "{\"id\":43,\"cmd\":\"like_remove\",\"args\":{\"uris\":[\"local:C:/Muzyka/b.mp3\"]}}",
+    "{\"event\":\"likes_changed\",\"version\":1}",
     "{\"id\":5,\"cmd\":\"seek\",\"args\":{\"position_ms\":61500}}",
     "{\"id\":50,\"cmd\":\"settings_get\"}",
     "{\"id\":50,\"ok\":true,\"result\":{\"settings\":{\"prev_restart_ms\":3000,\"restore_queue\":"
@@ -877,6 +882,9 @@ static int test_playlist_messages(void)
 
     static const char *const bad[] = {
         "{\"id\":1,\"cmd\":\"playlist_create\"}",
+        "{\"id\":1,\"cmd\":\"like_add\",\"args\":{\"uris\":[]}}",
+        "{\"id\":1,\"cmd\":\"like_add\",\"args\":{\"uris\":[\"bez-schematu\"]}}",
+        "{\"id\":1,\"cmd\":\"like_remove\",\"args\":{}}",
         "{\"id\":1,\"cmd\":\"playlist_create\",\"args\":{\"name\":null}}",
         "{\"id\":1,\"cmd\":\"playlist_create\",\"args\":{\"name\":\"a\",\"description\":5}}",
         "{\"id\":1,\"cmd\":\"playlist_rename\",\"args\":{\"name\":\"a\"}}",
@@ -912,6 +920,7 @@ static int test_playlist_messages(void)
           PROTOCOL_ERR_MESSAGE);
     CHECK(parse_str("{\"event\":\"playlists_changed\",\"playlist_id\":null}", &got) ==
           PROTOCOL_ERR_MESSAGE);
+    CHECK(parse_str("{\"event\":\"likes_changed\"}", &got) == PROTOCOL_ERR_MESSAGE);
     CHECK(strcmp(protocol_cmd_name(PROTOCOL_CMD_PLAYLIST_SET_DESCRIPTION),
                  "playlist_set_description") == 0);
     CHECK(strcmp(protocol_event_name(PROTOCOL_EVENT_PLAYLISTS_CHANGED), "playlists_changed") == 0);

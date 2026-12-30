@@ -34,7 +34,7 @@ enum {
 };
 
 /* Wersja schematu, którą zna ten program (najwyższa migracja). */
-#define DB_SCHEMA_VERSION 11
+#define DB_SCHEMA_VERSION 12
 
 /* Ile milisekund połączenie czeka na blokadę, zanim zwróci DB_ERR_BUSY. */
 #define DB_BUSY_TIMEOUT_MS 5000
@@ -282,6 +282,15 @@ int db_playlist_remove(db *d, int64_t id, const int64_t *item_ids, size_t count)
  */
 int db_playlist_move(db *d, int64_t id, const int64_t *item_ids, size_t count, int64_t position,
                      bool *changed);
+
+/*
+ * Polubione (docs/DATABASE.md, likes): `count` uri (> 0, postać kanoniczna od
+ * wołającego) w jednej transakcji. Uri już polubiony zostaje ze swoją datą,
+ * niepolubiony przy usuwaniu jest pomijany; *changed (może być NULL) = ile
+ * wierszy naprawdę przybyło albo ubyło.
+ */
+int db_like_add(db *d, char *const *uris, size_t count, int64_t *changed);
+int db_like_remove(db *d, char *const *uris, size_t count, int64_t *changed);
 
 /*
  * Klucz tożsamości napisu: NFKC, casefold, bez białych znaków na brzegach,

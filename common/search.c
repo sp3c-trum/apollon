@@ -7,12 +7,14 @@
 #include <sqlite3.h>
 
 #include "db_read.h"
+#include "playlist_read.h"
 
 _Static_assert(SEARCH_OK == DB_READ_OK && SEARCH_ERR_NO_DB == DB_READ_ERR_NO_DB &&
                    SEARCH_ERR_VERSION == DB_READ_ERR_VERSION && SEARCH_ERR_SQL == DB_READ_ERR_SQL &&
                    SEARCH_ERR_NOMEM == DB_READ_ERR_NOMEM && SEARCH_ERR_INVAL == DB_READ_ERR_INVAL,
                "kody search i db_read się rozjechały");
 _Static_assert(SEARCH_SCHEMA_VERSION == DB_READ_SCHEMA_VERSION, "wersje schematu");
+_Static_assert(SEARCH_LIKES_ID == PLAYLIST_READ_LIKES_ID, "id Polubionych");
 
 /*
  * Kolejność albumowa. NOCASE składa tylko ASCII, ale tu wystarcza: chodzi
@@ -836,13 +838,27 @@ static void find_named(GArray *entries, GHashTable *plays, const query_ctx *q, i
     g_array_free(cands, TRUE);
 }
 
-static int find_playlists(search *s, const query_ctx *q, int limit, search_results *out)
+static int find_playlists(search *s, const query_ctx *q, int limit, const char *likes_name,
+                          search_results *out)
 {
     sqlite3_stmt *st = NULL;
     int rc = map_rc(sqlite3_prepare_v2(s->conn, "SELECT id, name FROM playlists", -1, &st, NULL));
     GArray *cands = g_array_new(FALSE, FALSE, sizeof(candidate));
     GPtrArray *keys = g_ptr_array_new_with_free_func(g_free);
     int step = SQLITE_DONE;
+    if (rc == SEARCH_OK && likes_name != NULL) {
+        char *folded = search_fold(likes_name);
+        const char *fields[1] = {folded};
+        candidate c = {
+            .item = {.id = SEARCH_LIKES_ID,
+                     .tier = tier_of(q->phrase, q->words, q->n_words, q->infix, fields, 1)},
+            .key = folded};
+        g_ptr_array_add(keys, folded);
+        if (c.item.tier != SEARCH_TIER_NONE) {
+            c.item.name = g_strdup(likes_name);
+            g_array_append_val(cands, c);
+        }
+    }
     while (rc == SEARCH_OK && (step = sqlite3_step(st)) == SQLITE_ROW) {
         char *folded = column_fold(st, 1);
         const char *fields[1] = {folded};
@@ -929,7 +945,7 @@ int search_all(search *s, const char *phrase, const search_limits *limits, searc
         find_named(s->artists, s->artist_plays, &q, limits->artists, &out->artists,
                    &out->n_artists);
     if (rc == SEARCH_OK && limits->playlists > 0)
-        rc = find_playlists(s, &q, limits->playlists, out);
+        rc = find_playlists(s, &q, limits->playlists, limits->likes_name, out);
     sqlite3_exec(s->conn, "COMMIT", NULL, NULL, NULL);
     g_free(buf);
     g_free(folded);

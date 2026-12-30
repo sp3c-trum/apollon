@@ -344,10 +344,21 @@ static const char migration_11[] =
     "ALTER TABLE queue_state ADD COLUMN shuffle INTEGER NOT NULL DEFAULT 0;"
     "ALTER TABLE queue_state ADD COLUMN repeat INTEGER NOT NULL DEFAULT 0;";
 
+/*
+ * Polubione (M12). Po uri, bez klucza obcego do tracks: jak playlisty, polubienie
+ * przeżywa usunięcie pliku z biblioteki. id: stała tożsamość wiersza dla list GUI
+ * i kolejność utworów polubionych w tej samej sekundzie (cały album naraz).
+ */
+static const char migration_12[] = "CREATE TABLE likes ("
+                                   "  id INTEGER PRIMARY KEY,"
+                                   "  uri TEXT NOT NULL UNIQUE,"
+                                   "  liked_at INTEGER NOT NULL"
+                                   ");";
+
 const db_migration db_migrations[] = {
     {1, migration_1}, {2, migration_2},   {3, migration_3},   {4, migration_4},
     {5, migration_5}, {6, migration_6},   {7, migration_7},   {8, migration_8},
-    {9, migration_9}, {10, migration_10}, {11, migration_11},
+    {9, migration_9}, {10, migration_10}, {11, migration_11}, {12, migration_12},
 };
 const size_t db_migration_count = G_N_ELEMENTS(db_migrations);
 
@@ -393,6 +404,8 @@ typedef enum {
     STMT_QUEUE_STATE,
     STMT_SETTING_SET,
     STMT_SETTING_GET,
+    STMT_LIKE_ADD,
+    STMT_LIKE_REMOVE,
     STMT_COUNT,
 } stmt_id;
 
@@ -500,6 +513,8 @@ static const char *const stmt_sql[STMT_COUNT] = {
                          " WHERE id = 1",
     [STMT_SETTING_SET] = "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
     [STMT_SETTING_GET] = "SELECT value FROM settings WHERE key = ?1",
+    [STMT_LIKE_ADD] = "INSERT INTO likes(uri, liked_at) VALUES(?1, ?2) ON CONFLICT(uri) DO NOTHING",
+    [STMT_LIKE_REMOVE] = "DELETE FROM likes WHERE uri = ?1",
 };
 
 struct db {
@@ -1927,6 +1942,54 @@ int db_playlist_move(db *d, int64_t id, const int64_t *item_ids, size_t count, i
     if (rc != DB_OK && changed != NULL)
         *changed = false;
     return rc;
+}
+
+/* ---- polubione ----------------------------------------------------------- */
+
+static int likes_write(db *d, stmt_id id, char *const *uris, size_t count, int64_t *changed)
+{
+    if (changed != NULL)
+        *changed = 0;
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (uris == NULL || count == 0)
+        return DB_ERR_INVAL;
+    for (size_t i = 0; i < count; i++) {
+        if (uris[i] == NULL || uris[i][0] == '\0')
+            return DB_ERR_INVAL;
+    }
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    const int64_t now = g_get_real_time() / G_USEC_PER_SEC;
+    int64_t n = 0;
+    sqlite3_stmt *stmt = stmt_get(d, id);
+    if (stmt == NULL)
+        rc = DB_ERR_SQL;
+    for (size_t i = 0; i < count && rc == DB_OK; i++) {
+        sqlite3_bind_text(stmt, 1, uris[i], -1, SQLITE_STATIC);
+        if (id == STMT_LIKE_ADD)
+            sqlite3_bind_int64(stmt, 2, now);
+        rc = stmt_run(d, stmt, NULL);
+        if (rc == DB_OK)
+            n += sqlite3_changes(d->conn);
+    }
+    rc = write_end(d, own, rc);
+    if (rc == DB_OK && changed != NULL)
+        *changed = n;
+    return rc;
+}
+
+int db_like_add(db *d, char *const *uris, size_t count, int64_t *changed)
+{
+    return likes_write(d, STMT_LIKE_ADD, uris, count, changed);
+}
+
+int db_like_remove(db *d, char *const *uris, size_t count, int64_t *changed)
+{
+    return likes_write(d, STMT_LIKE_REMOVE, uris, count, changed);
 }
 
 /* ---- zapamiętana kolejka ------------------------------------------------ */

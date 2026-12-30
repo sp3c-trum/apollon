@@ -257,6 +257,34 @@ out:
     return failed;
 }
 
+/* Migracja 12 na bazie z danymi: playlisty i utwory zostają, likes jest pusta i działa. */
+static int test_likes_migration(const char *base)
+{
+    int failed = 0;
+    char *path = g_build_filename(base, "polubione.db", NULL);
+    db *d = NULL;
+    CHECK(db_open_unmigrated(path, &d) == DB_OK);
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 11) == DB_OK);
+    CHECK(sqlite3_exec(db_handle(d),
+                       "INSERT INTO playlists(id, name, created_at, updated_at)"
+                       " VALUES(1, 'Lato', 5, 5);"
+                       "INSERT INTO playlist_items(playlist_id, position, uri, added_at)"
+                       " VALUES(1, 0, 'local:C:/a.flac', 5);",
+                       NULL, NULL, NULL) == SQLITE_OK);
+    db_close(d);
+    d = NULL;
+    CHECK(db_open(path, DB_READ_WRITE, &d) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM playlist_items WHERE uri = 'local:C:/a.flac'") == 1);
+    CHECK(q_int(d, "SELECT count(*) FROM likes") == 0);
+    char *uris[] = {"local:C:/a.flac"};
+    int64_t changed = 0;
+    CHECK(db_like_add(d, uris, 1, &changed) == DB_OK && changed == 1);
+out:
+    db_close(d);
+    g_free(path);
+    return failed;
+}
+
 static int test_failed_migration(const char *base)
 {
     int failed = 0;
@@ -847,6 +875,10 @@ static int test_album_cover(const char *base)
     CHECK(q_int(d, "SELECT count(*) FROM queue_items WHERE original_position IS NULL") == 1);
     CHECK(q_int(d, "SELECT count(*) FROM queue_state WHERE shuffle = 0 AND repeat = 0"
                    " AND position_ms = 1500") == 1);
+    /* Migracja 12 dokłada pustą tabelę polubień. */
+    CHECK(db_migrate(d, db_migrations, db_migration_count, 12) == DB_OK);
+    CHECK(q_int(d, "SELECT count(*) FROM likes") == 0);
+    CHECK(q_int(d, "SELECT count(*) FROM queue_items") == 1);
     db_close(d);
     d = NULL;
 
@@ -1349,14 +1381,15 @@ int main(void)
     if (base == NULL)
         return 1;
 
-    int failed =
-        test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
-        test_each_version(base) != 0 || test_failed_migration(base) != 0 ||
-        test_unsupported_version(base) != 0 || test_uri_unique(base) != 0 ||
-        test_album_identity(base) != 0 || test_album_mbid(base) != 0 || test_folders(base) != 0 ||
-        test_cascade(base) != 0 || test_album_cover(base) != 0 || test_plays(base) != 0 ||
-        test_read_only(base) != 0 || test_paths(base) != 0 || test_folder_queries(base) != 0 ||
-        test_two_writers(base) != 0 || test_replaygain(base) != 0;
+    int failed = test_sqlite_build() != 0 || test_keys() != 0 || test_fresh(base) != 0 ||
+                 test_each_version(base) != 0 || test_likes_migration(base) != 0 ||
+                 test_failed_migration(base) != 0 || test_unsupported_version(base) != 0 ||
+                 test_uri_unique(base) != 0 || test_album_identity(base) != 0 ||
+                 test_album_mbid(base) != 0 || test_folders(base) != 0 || test_cascade(base) != 0 ||
+                 test_album_cover(base) != 0 || test_plays(base) != 0 ||
+                 test_read_only(base) != 0 || test_paths(base) != 0 ||
+                 test_folder_queries(base) != 0 || test_two_writers(base) != 0 ||
+                 test_replaygain(base) != 0;
 
     remove_tree(base);
     g_free(base);

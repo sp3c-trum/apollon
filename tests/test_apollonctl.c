@@ -251,6 +251,8 @@ static int test_without_daemon(void)
     CHECK(FAILS(name, 3, "apollond nie działa", "volume", "50"));
     CHECK(FAILS(name, 3, "apollond nie działa", "seek", "-10"));
     CHECK(FAILS(name, 3, "apollond nie działa", "quit"));
+    CHECK(FAILS(name, 3, "apollond nie działa", "like"));
+    CHECK(FAILS(name, 3, "apollond nie działa", "unlike"));
 
     CHECK(FAILS(name, 2, "nieznane polecenie", "taniec"));
     CHECK(FAILS(name, 2, "zły czas", "seek", "abc"));
@@ -706,6 +708,25 @@ static int test_library(const char *tmp_dir)
     CHECK(CTL(name, &out, NULL, "--db", db, "playlist", "list") == 0);
     CHECK(has_text("playlist list", out, "nie ma playlist"));
     g_clear_pointer(&out, g_free);
+
+    /* Polubione: plik, drugi raz bez zmian, usunięcie także nieistniejącego pliku. */
+    CHECK(CTL(name, &out, NULL, "like", first, second) == 0);
+    CHECK(has_text("like", out, "dodano do Polubionych: 2"));
+    g_clear_pointer(&out, g_free);
+    CHECK(CTL(name, &out, NULL, "like", first) == 0);
+    CHECK(has_text("like", out, "dodano do Polubionych: 0"));
+    g_clear_pointer(&out, g_free);
+    CHECK(OK(name, "unlike", second, "local:C:/nie/ma/tego.flac"));
+    CHECK(CTL(name, &out, NULL, "--db", db, "likes") == 0);
+    CHECK(has_text("likes", out, "Polubione  (1 utwór)"));
+    CHECK(has_text("likes", out, "Pierwszy.flac  (poza biblioteką)"));
+    g_clear_pointer(&out, g_free);
+    CHECK(FAILS(name, 2, "nie ma takiego pliku", "like", "C:/nie/ma/tego.flac"));
+    /* Bez argumentu: bieżący utwór kolejki. */
+    CHECK(CTL(name, &out, NULL, "like") == 0);
+    CHECK(has_text("like", out, "dodano do Polubionych: "));
+    g_clear_pointer(&out, g_free);
+    CHECK(OK(name, "unlike"));
 
     CHECK(OK(name, "quit"));
     CHECK(wait_exit(proc, EXIT_TIMEOUT_MS, &code) && code == 0);

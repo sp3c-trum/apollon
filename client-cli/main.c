@@ -80,6 +80,9 @@ static const char usage_text[] =
     "  playlist create <nazwa>   nowa playlista; wypisuje jej id\n"
     "  playlist add <id> [--at <poz>] <plik>...  dopisz pliki (poz od 1; bez --at: koniec)\n"
     "  playlist rm <id> [<id pozycji>...]  usuń playlistę albo tylko podane pozycje\n"
+    "  like [<plik>|<uri>]...    dodaj do Polubionych (bez argumentu: grający utwór)\n"
+    "  unlike [<plik>|<uri>]...  usuń z Polubionych (plik nie musi już istnieć)\n"
+    "  likes             Polubione, od ostatnio dodanych (czyta bazę sam)\n"
     "  stats [week|month|year|all]  statystyki słuchania: bieżący tydzień (domyślnie),\n"
     "                    miesiąc, rok albo cały czas; czyta bazę sam, jak search\n"
     "  quit              zakończ apollond\n"
@@ -499,14 +502,14 @@ static int cmd_status(const globals *g, char **args, int n)
 }
 
 /* URI bieżącego utworu; *out zwalnia g_free(). */
-static int current_uri(ipc_client *c, char **out)
+static int current_uri(ipc_client *c, const char *what, char **out)
 {
     protocol_message *status = NULL;
-    int code = request(c, "lyrics", command_of(PROTOCOL_CMD_STATUS), &status);
+    int code = request(c, what, command_of(PROTOCOL_CMD_STATUS), &status);
     if (code == EXIT_OK && status->u.response.has_track) {
         *out = g_strdup(status->u.response.track.uri);
     } else if (code == EXIT_OK) {
-        fprintf(stderr, "apollonctl: lyrics: żaden utwór nie jest bieżący\n");
+        fprintf(stderr, "apollonctl: %s: żaden utwór nie jest bieżący\n", what);
         code = EXIT_REJECTED;
     }
     protocol_message_free(status);
@@ -586,7 +589,7 @@ static int cmd_lyrics(const globals *g, char **args, int n)
     protocol_message *reply = NULL;
     code = connect_daemon(g, false, online, &c);
     if (code == EXIT_OK && uri == NULL)
-        code = current_uri(c, &uri);
+        code = current_uri(c, "lyrics", &uri);
     if (code == EXIT_OK)
         code = get_lyrics(c, uri, online, &reply);
     if (code == EXIT_OK && online)
@@ -853,6 +856,27 @@ static int playlist_list(const globals *g)
     return code;
 }
 
+static void print_items(const playlist_read_item *items, size_t count, bool ids)
+{
+    for (size_t i = 0; i < count; i++) {
+        const playlist_read_item *it = &items[i];
+        char *text = NULL;
+        if (it->available && it->title != NULL)
+            text = it->artist != NULL ? g_strdup_printf("%s – %s", it->artist, it->title)
+                                      : g_strdup(it->title);
+        else
+            text = ctl_display_uri(it->uri);
+        printf("%3" G_GINT64_FORMAT ". ", it->position + 1);
+        if (ids)
+            printf("[%" G_GINT64_FORMAT "] ", it->id);
+        printf("%s%s\n", text,
+               it->available ? ""
+               : it->outside ? "  (poza biblioteką)"
+                             : "  (niedostępny)");
+        g_free(text);
+    }
+}
+
 static int playlist_show(const globals *g, const char *arg)
 {
     int64_t id = 0;
@@ -879,21 +903,8 @@ static int playlist_show(const globals *g, const char *arg)
         if (info.description != NULL)
             printf("%s\n", info.description);
     }
-    for (size_t i = 0; code == EXIT_OK && i < count; i++) {
-        const playlist_read_item *it = &items[i];
-        char *text = NULL;
-        if (it->available && it->title != NULL)
-            text = it->artist != NULL ? g_strdup_printf("%s – %s", it->artist, it->title)
-                                      : g_strdup(it->title);
-        else
-            text = ctl_display_uri(it->uri);
-        printf("%3" G_GINT64_FORMAT ". [%" G_GINT64_FORMAT "] %s%s\n", it->position + 1, it->id,
-               text,
-               it->available ? ""
-               : it->outside ? "  (poza biblioteką)"
-                             : "  (niedostępny)");
-        g_free(text);
-    }
+    if (code == EXIT_OK)
+        print_items(items, count, true);
     playlist_read_items_free(items, count);
     playlist_read_info_clear(&info);
     sqlite3_close(conn);
@@ -1016,6 +1027,112 @@ static int cmd_playlist(const globals *g, char **args, int n)
                          : playlist_rm(c, id, args + 2, n - 2);
     ipc_client_free(c);
     g_strfreev(uris);
+    return code;
+}
+
+/* ---- polubione ---------------------------------------------------------- */
+
+/* Argumenty like i unlike: uri local: dosłownie, reszta to pliki (unlike: także już nieistniejące).
+ */
+static int like_uris(char **args, int n, bool must_exist, char ***out)
+{
+    char **uris = g_new0(char *, (gsize)n + 1);
+    for (int i = 0; i < n; i++) {
+        if (g_str_has_prefix(args[i], "local:")) {
+            uris[i] = g_strdup(args[i]);
+            continue;
+        }
+        if (must_exist) {
+            char **one = NULL;
+            const int code = collect_uris(args + i, 1, &one);
+            if (code != EXIT_OK) {
+                g_strfreev(uris);
+                return code;
+            }
+            uris[i] = one[0];
+            g_free(one);
+            continue;
+        }
+        char *absolute = g_canonicalize_filename(args[i], NULL);
+        const int rc = protocol_uri_from_path(absolute, &uris[i]);
+        g_free(absolute);
+        if (rc != PROTOCOL_OK) {
+            fprintf(stderr, "apollonctl: %s: niepoprawna ścieżka\n", args[i]);
+            g_strfreev(uris);
+            return EXIT_REJECTED;
+        }
+    }
+    *out = uris;
+    return EXIT_OK;
+}
+
+static int like_send(const globals *g, bool add, char **args, int n)
+{
+    const char *what = add ? "like" : "unlike";
+    char **uris = NULL;
+    int code = n > 0 ? like_uris(args, n, add, &uris) : EXIT_OK;
+    if (code != EXIT_OK)
+        return code;
+    ipc_client *c = NULL;
+    /* Bez argumentów potrzebny jest grający utwór: nie ma po co uruchamiać demona. */
+    code = connect_daemon(g, n > 0, false, &c);
+    if (code == EXIT_OK && n == 0) {
+        uris = g_new0(char *, 2);
+        code = current_uri(c, what, &uris[0]);
+        n = 1;
+    }
+    int64_t added = 0;
+    for (size_t done = 0; code == EXIT_OK && done < (size_t)n;) {
+        const size_t batch = protocol_uri_batch(uris + done, (size_t)n - done, QUEUE_ADD_BUDGET);
+        protocol_command cmd = command_of(add ? PROTOCOL_CMD_LIKE_ADD : PROTOCOL_CMD_LIKE_REMOVE);
+        cmd.uris = uris + done;
+        cmd.uri_count = batch;
+        protocol_message *reply = NULL;
+        code = request(c, what, cmd, &reply);
+        if (code == EXIT_OK && add)
+            added += reply->u.response.added;
+        protocol_message_free(reply);
+        done += batch;
+    }
+    if (code == EXIT_OK && add)
+        printf("dodano do Polubionych: %" G_GINT64_FORMAT "\n", added);
+    else if (code == EXIT_OK)
+        printf("usunięto z Polubionych\n");
+    ipc_client_free(c);
+    g_strfreev(uris);
+    return code;
+}
+
+static int cmd_like(const globals *g, char **args, int n)
+{
+    return like_send(g, true, args, n);
+}
+
+static int cmd_unlike(const globals *g, char **args, int n)
+{
+    return like_send(g, false, args, n);
+}
+
+static int cmd_likes(const globals *g, char **args, int n)
+{
+    (void)args;
+    (void)n;
+    sqlite3 *conn = NULL;
+    int code = open_db(g, &conn);
+    bool found = false;
+    playlist_read_item *items = NULL;
+    size_t count = 0;
+    if (code == EXIT_OK && playlist_read_get(conn, PLAYLIST_READ_LIKES_ID, &found, NULL, &items,
+                                             &count) != DB_READ_OK) {
+        fprintf(stderr, "apollonctl: likes: %s\n", sqlite3_errmsg(conn));
+        code = EXIT_REJECTED;
+    }
+    if (code == EXIT_OK) {
+        printf("Polubione  (%zu %s)\n", count, tracks_word(count));
+        print_items(items, count, false);
+    }
+    playlist_read_items_free(items, count);
+    sqlite3_close(conn);
     return code;
 }
 
@@ -1329,13 +1446,14 @@ typedef struct {
 } command;
 
 static const command commands[] = {
-    {"play", 0, -1, cmd_play},         {"add", 1, -1, cmd_add},      {"pause", 0, 0, cmd_pause},
-    {"resume", 0, 0, cmd_resume},      {"stop", 0, 0, cmd_stop},     {"next", 0, 0, cmd_next},
-    {"prev", 0, 0, cmd_prev},          {"seek", 1, 1, cmd_seek},     {"volume", 0, 1, cmd_volume},
-    {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch},   {"quit", 0, 0, cmd_quit},
-    {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},     {"search", 1, -1, cmd_search},
-    {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue},  {"lyrics", 0, 2, cmd_lyrics},
-    {"shuffle", 0, 1, cmd_shuffle},    {"repeat", 0, 1, cmd_repeat}, {"stats", 0, 1, cmd_stats},
+    {"play", 0, -1, cmd_play},         {"add", 1, -1, cmd_add},       {"pause", 0, 0, cmd_pause},
+    {"resume", 0, 0, cmd_resume},      {"stop", 0, 0, cmd_stop},      {"next", 0, 0, cmd_next},
+    {"prev", 0, 0, cmd_prev},          {"seek", 1, 1, cmd_seek},      {"volume", 0, 1, cmd_volume},
+    {"status", 0, 0, cmd_status},      {"watch", 0, 0, cmd_watch},    {"quit", 0, 0, cmd_quit},
+    {"library", 1, 2, cmd_library},    {"scan", 0, 0, cmd_scan},      {"search", 1, -1, cmd_search},
+    {"playlist", 1, -1, cmd_playlist}, {"queue", 0, -1, cmd_queue},   {"lyrics", 0, 2, cmd_lyrics},
+    {"shuffle", 0, 1, cmd_shuffle},    {"repeat", 0, 1, cmd_repeat},  {"stats", 0, 1, cmd_stats},
+    {"like", 0, -1, cmd_like},         {"unlike", 0, -1, cmd_unlike}, {"likes", 0, 0, cmd_likes},
 };
 
 static int run(int argc, char **argv)

@@ -14,6 +14,12 @@
     " LEFT JOIN playlist_items i ON i.playlist_id = p.id"                                          \
     " LEFT JOIN tracks t ON t.uri = i.uri"
 
+/* Polubione w tym samym układzie kolumn co INFO_SELECT (bez nazwy, opisu i okładki). */
+#define LIKES_INFO_SELECT                                                                          \
+    "SELECT -1, NULL, NULL, count(i.id), count(i.id) - count(t.id),"                               \
+    " COALESCE(sum(t.duration_ms), 0), 0, 0, NULL"                                                 \
+    " FROM likes i LEFT JOIN tracks t ON t.uri = i.uri"
+
 static char *column_dup(sqlite3_stmt *stmt, int col)
 {
     const unsigned char *text = sqlite3_column_text(stmt, col);
@@ -33,14 +39,17 @@ static int read_outside(sqlite3 *conn, playlist_read_info *p)
     if (p->unavailable == 0)
         return DB_READ_OK;
     sqlite3_stmt *stmt = NULL;
-    int rc = sqlite3_prepare_v2(conn,
-                                "SELECT i.uri FROM playlist_items i"
-                                " LEFT JOIN tracks t ON t.uri = i.uri"
-                                " WHERE i.playlist_id = ?1 AND t.id IS NULL",
-                                -1, &stmt, NULL);
+    const bool likes = p->id == PLAYLIST_READ_LIKES_ID;
+    int rc = sqlite3_prepare_v2(
+        conn,
+        likes ? "SELECT i.uri FROM likes i LEFT JOIN tracks t ON t.uri = i.uri WHERE t.id IS NULL"
+              : "SELECT i.uri FROM playlist_items i LEFT JOIN tracks t ON t.uri = i.uri"
+                " WHERE i.playlist_id = ?1 AND t.id IS NULL",
+        -1, &stmt, NULL);
     if (rc != SQLITE_OK)
         return db_read_map(rc);
-    sqlite3_bind_int64(stmt, 1, p->id);
+    if (!likes)
+        sqlite3_bind_int64(stmt, 1, p->id);
     while ((rc = sqlite3_step(stmt)) == SQLITE_ROW)
         if (file_exists((const char *)sqlite3_column_text(stmt, 0)))
             p->outside++;
@@ -53,7 +62,7 @@ static int read_outside(sqlite3 *conn, playlist_read_info *p)
 /* Okładki albumów do mozaiki (playlist_read_info.mosaic). */
 static int read_mosaic(sqlite3 *conn, playlist_read_info *p)
 {
-    if (p->custom_cover)
+    if (p->custom_cover || p->id == PLAYLIST_READ_LIKES_ID)
         return DB_READ_OK;
     sqlite3_stmt *stmt = NULL;
     int rc = sqlite3_prepare_v2(conn,
@@ -170,27 +179,34 @@ void playlist_read_items_free(playlist_read_item *items, size_t count)
     g_free(items);
 }
 
+#define ITEM_COLUMNS                                                                               \
+    " t.id, t.title, t.artist, t.album, t.duration_ms, t.album_id, COALESCE(tc.hash, ac.hash)"
+#define ITEM_JOINS                                                                                 \
+    " LEFT JOIN tracks t ON t.uri = i.uri"                                                         \
+    " LEFT JOIN covers tc ON tc.id = t.cover_id"                                                   \
+    " LEFT JOIN albums a ON a.id = t.album_id"                                                     \
+    " LEFT JOIN covers ac ON ac.id = a.cover_id"
+
 static int read_items(sqlite3 *conn, int64_t id, playlist_read_item **items, size_t *count)
 {
+    const bool likes = id == PLAYLIST_READ_LIKES_ID;
     sqlite3_stmt *stmt = NULL;
     int rc = sqlite3_prepare_v2(conn,
-                                "SELECT i.id, i.position, i.uri, i.added_at, t.id, t.title,"
-                                " t.artist, t.album, t.duration_ms, t.album_id,"
-                                " COALESCE(tc.hash, ac.hash)"
-                                " FROM playlist_items i LEFT JOIN tracks t ON t.uri = i.uri"
-                                " LEFT JOIN covers tc ON tc.id = t.cover_id"
-                                " LEFT JOIN albums a ON a.id = t.album_id"
-                                " LEFT JOIN covers ac ON ac.id = a.cover_id"
-                                " WHERE i.playlist_id = ?1 ORDER BY i.position, i.id",
+                                likes ? "SELECT i.id, 0, i.uri, i.liked_at," ITEM_COLUMNS
+                                        " FROM likes i" ITEM_JOINS " ORDER BY i.liked_at DESC, i.id"
+                                      : "SELECT i.id, i.position, i.uri, i.added_at," ITEM_COLUMNS
+                                        " FROM playlist_items i" ITEM_JOINS
+                                        " WHERE i.playlist_id = ?1 ORDER BY i.position, i.id",
                                 -1, &stmt, NULL);
     if (rc != SQLITE_OK)
         return db_read_map(rc);
-    sqlite3_bind_int64(stmt, 1, id);
+    if (!likes)
+        sqlite3_bind_int64(stmt, 1, id);
     GArray *list = g_array_new(FALSE, TRUE, sizeof(playlist_read_item));
     while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
         playlist_read_item it = {0};
         it.id = sqlite3_column_int64(stmt, 0);
-        it.position = sqlite3_column_int64(stmt, 1);
+        it.position = likes ? (int64_t)list->len : sqlite3_column_int64(stmt, 1);
         it.uri = column_dup(stmt, 2);
         it.added_at = sqlite3_column_int64(stmt, 3);
         it.available = sqlite3_column_type(stmt, 4) != SQLITE_NULL;
@@ -237,11 +253,14 @@ int playlist_read_get(sqlite3 *conn, int64_t id, bool *found, playlist_read_info
         return DB_READ_ERR_INVAL;
 
     sqlite3_stmt *stmt = NULL;
-    int rc =
-        sqlite3_prepare_v2(conn, INFO_SELECT " WHERE p.id = ?1 GROUP BY p.id", -1, &stmt, NULL);
+    const bool likes = id == PLAYLIST_READ_LIKES_ID;
+    int rc = sqlite3_prepare_v2(
+        conn, likes ? LIKES_INFO_SELECT : INFO_SELECT " WHERE p.id = ?1 GROUP BY p.id", -1, &stmt,
+        NULL);
     if (rc != SQLITE_OK)
         return db_read_map(rc);
-    sqlite3_bind_int64(stmt, 1, id);
+    if (!likes)
+        sqlite3_bind_int64(stmt, 1, id);
     rc = sqlite3_step(stmt);
     if (rc == SQLITE_ROW) {
         *found = true;
@@ -268,4 +287,49 @@ int playlist_read_get(sqlite3 *conn, int64_t id, bool *found, playlist_read_info
     if (irc != DB_READ_OK)
         *found = false;
     return irc;
+}
+
+int playlist_read_likes_info(sqlite3 *conn, playlist_read_info *info)
+{
+    if (info != NULL)
+        memset(info, 0, sizeof(*info));
+    if (conn == NULL || info == NULL)
+        return DB_READ_ERR_INVAL;
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(conn, LIKES_INFO_SELECT, -1, &stmt, NULL);
+    if (rc != SQLITE_OK)
+        return db_read_map(rc);
+    if ((rc = sqlite3_step(stmt)) == SQLITE_ROW)
+        read_info(stmt, info);
+    const int result = rc == SQLITE_ROW ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
+    sqlite3_finalize(stmt);
+    return result;
+}
+
+int playlist_read_likes_uris(sqlite3 *conn, char ***uris, size_t *count)
+{
+    if (uris != NULL)
+        *uris = NULL;
+    if (count != NULL)
+        *count = 0;
+    if (conn == NULL || uris == NULL)
+        return DB_READ_ERR_INVAL;
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(conn, "SELECT uri FROM likes", -1, &stmt, NULL);
+    if (rc != SQLITE_OK)
+        return db_read_map(rc);
+    GPtrArray *list = g_ptr_array_new_with_free_func(g_free);
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW)
+        g_ptr_array_add(list, column_dup(stmt, 0));
+    const int result = rc == SQLITE_DONE ? DB_READ_OK : db_read_map(sqlite3_extended_errcode(conn));
+    sqlite3_finalize(stmt);
+    if (result != DB_READ_OK) {
+        g_ptr_array_free(list, TRUE);
+        return result;
+    }
+    if (count != NULL)
+        *count = list->len;
+    g_ptr_array_add(list, NULL);
+    *uris = (char **)g_ptr_array_free(list, FALSE);
+    return DB_READ_OK;
 }
