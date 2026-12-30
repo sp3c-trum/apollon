@@ -166,8 +166,8 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 └──────────────────────────────────────────────────────────┘
 ```
 
-- Panel boczny, od góry: znak „apollon” (22/700), pole wyszukiwania, pięć widoków
-  (Albumy, Wykonawcy, Utwory, Playlisty, Statystyki), sekcja „TWOJE PLAYLISTY”,
+- Panel boczny, od góry: znak „apollon” (22/700), pole wyszukiwania, sześć widoków
+  (Start, Albumy, Wykonawcy, Utwory, Playlisty, Statystyki), sekcja „TWOJE PLAYLISTY”,
   na dole stan biblioteki („C:/Muzyka · 3 104 utwory · zeskanowano dziś”), a obok niego
   po prawej przycisk ikony „Ustawienia” (Ctrl+,) — zawsze w tym samym miejscu, także
   gdy nic nie gra i bez połączenia z demonem. Mały skan w tle (kopiowanie albumu) widać
@@ -205,6 +205,8 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 | Pasek postępu skanu | `GtkProgressBar` | `.scan-progress` | tor 6 px `control`, wypełnienie akcent |
 | Mozaika playlisty | `ApollonPlaylistCover` (węzeł `playlistcover`) | `.playlist-hero-cover`, `.playlist-card-cover`, `.sidebar-playlist-cover` | okładki pierwszych różnych albumów z okładką w kolejności playlisty: ≥ 4 → 2×2 z pierwszych czterech, 1–3 → okładka pierwszego, 0 → tło `field_bg` + ikona listy w `text_muted`; własna okładka playlisty zastępuje mozaikę wszędzie; rysowana z miniatur 256/512, bez plików na dysku |
 | Wiersz playlisty | wiersz `GtkListView` | `.playlist-row` | jak wiersz utworu; niedostępny (pliku nie ma w bibliotece): tekst `text_muted`, miniatura 50 %, bez play, podpowiedź „Brak pliku”; linia wstawienia przy przeciąganiu: 2 px w akcencie u góry (`.drop-before`) albo u dołu (`.drop-after`) wiersza |
+
+| Kafelek „Wróć do” | `ApollonHomeTile` (`GtkButton`) w `ApollonCardRow` | `.home-tile` | 64 px wysokości, tło `surface`, promień 12; po lewej okładka (album, mozaika albo gradient Polubionych) na całą wysokość, nazwa 14/600 w jednej linii; najechanie: tło `raised` i przycisk Odtwórz 36 px w `accent` (`.home-tile-play`, także przy fokusie); pusta playlista bez Odtwórz |
 
 Fokus klawiatury na przyciskach: pierścień 2 px `focus_ring` z odstępem 2 px (podwójny
 cień jak w arkuszu systemu). Fokus nie może zniknąć przez własny CSS. Ten sam pierścień
@@ -271,6 +273,53 @@ playlisty: dialog „Dodać mimo to?” (Dodaj / Pomiń duplikaty; zamknięcie =
 każdym poleceniu toast z liczebnikiem („Dodano 3 utwory do „Wieczór””).
 
 ## 7. Ekrany
+
+### Start (bez makiety, M12.3)
+
+```
+ Dobry wieczór
+ ┌────┬──────────────┐ ┌────┬──────────────┐ ┌────┬──────────────┐ ┌────┬──────────────┐
+ │ ♥  │ Polubione    │ │okł.│ Album A    ▶ │ │moz.│ Na lato      │ │okł.│ Album B      │
+ └────┴──────────────┘ └────┴──────────────┘ └────┴──────────────┘ └────┴──────────────┘
+ ┌────┬──────────────┐ ┌────┬──────────────┐ ┌────┬──────────────┐ ┌────┬──────────────┐
+ │okł.│ Album C      │ │okł.│ Album D      │ │moz.│ Do pracy     │ │okł.│ Album E      │
+ └────┴──────────────┘ └────┴──────────────┘ └────┴──────────────┘ └────┴──────────────┘
+
+ Ostatnio dodane                               rząd kart albumów (jak w siatce)
+
+ Twój tydzień                                                    Zobacz statystyki
+ [ CZAS SŁUCHANIA ]  [ (okrągła) WYKONAWCA TYGODNIA ]  [ (okładka) ALBUM TYGODNIA ]
+
+ Dawno niesłuchane                             rząd kart, podpis „ostatnio w marcu 2026”
+
+ Polubione ostatnio                                              Pokaż wszystkie
+ miniatura  tytuł / wykonawca                   czas  ♥  …       5 wierszy
+```
+
+Pierwszy widok w panelu (`go-home-symbolic`) i domyślny po uruchomieniu; „Widok startowy:
+Ostatnio otwarty” w Ustawieniach → Wygląd wraca do widoku z poprzedniego razu
+(`[view] start=last` w gui.ini). Złożony z istniejących części: karty i rzędy jak
+w Wynikach, kafelki i podpisy jak w Statystykach, wiersze jak w Wynikach. Akcent motywu,
+nie okładki. Pusta sekcja znika razem z nagłówkiem. Definicje sekcji: DATABASE.md
+„Strona startowa”.
+
+- **Powitanie** (`.title-view`): „Dzień dobry” 5:00–17:59, „Dobry wieczór” 18:00–4:59.
+- **„Wróć do”** (bez nagłówka, zaraz pod powitaniem): Polubione zawsze pierwsze, potem
+  albumy i playlisty razem, od ostatnio używanych. Najwyżej 8 kafelków w 4 kolumnach;
+  przy 3 i 2 kolumnach 6. Klik otwiera, Odtwórz na najechaniu gra.
+- **Ostatnio dodane**, **Dawno niesłuchane**: tyle kart, ile mieści się w jednym rzędzie.
+- **Twój tydzień**: od poniedziałku, jak tydzień w Statystykach, do których prowadzi link.
+  W wąskiej treści kafelki stoją jeden pod drugim.
+- **Polubione ostatnio**: pięć wierszy z sercem i „…”.
+- Album i wykonawca otwierają się na stosie Startu („wstecz” wraca), playlista i Polubione
+  w widoku Playlisty. Menu i przeciąganie albumów jak w siatce; playlisty, jak wszędzie,
+  bez menu.
+- **Bez przeskakiwania:** strona odświeża się po skanie, zmianie polubionych i playlist
+  oraz po końcu utworu (najwyżej raz na 30 s). Dopóki wskaźnik albo fokus klawiatury jest
+  w sekcji, jej kolejność czeka; liczby tygodnia zmieniają się od razu.
+- Przy pierwszym pokazaniu dwie dolne sekcje dochodzą klatkę po górnych.
+- Pusta biblioteka: ekran „Pusta biblioteka i skan” zamiast strony. Zanim biblioteka się
+  wczyta, treść jest pusta (bez ekranu ładowania).
 
 ### Albumy (`albumy.png`)
 Nagłówek: „Albumy” (`.title-view`) i pod nim „248 albumów · 3 104 utwory · 214 godzin
@@ -532,7 +581,8 @@ nagłówki grup 16/700.
   Ciemny i Jasny. Motyw zmienia się po kliknięciu, nigdy na najechaniu; wybrany ma ramkę
   2 px w akcencie. Motyw z błędem ma pod nazwą „Błąd w linii N” i nie daje się wybrać
   (toast, zostaje poprzedni). Pod siatką „Otwórz folder motywów”. Dalej „Kolory z okładki”
-  i animacje: jak w systemie („Efekty animacji” Windowsa), ograniczone, pełne.
+  i animacje: jak w systemie („Efekty animacji” Windowsa), ograniczone, pełne. Na końcu
+  „Widok startowy”: Start albo ostatnio otwarty.
 - **Biblioteka:** foldery (ścieżka, liczba utworów, ostatni skan), Dodaj, Usuń
   z potwierdzeniem, „Skanuj teraz” i ta sama karta skanu co w pustej bibliotece.
   Niżej „Odświeżanie biblioteki”: od razu po zmianie plików (domyślnie), co pewien czas

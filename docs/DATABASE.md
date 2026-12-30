@@ -458,6 +458,22 @@ wpisów): sam odczyt całej tabeli to ok. 35 ms, z indeksem pokrywającym ok. 19
 kosztowałyby 4,3–6,9 MB bazy i 10–40 % wolniejszy zapis odsłuchań, a tabela pomocnicza
 musiałaby odtwarzać w demonie reguły tożsamości, które zależą od bieżącej biblioteki.
 
+### Strona startowa (`common/home_query.h`, M12.3)
+
+Wszystko z jednej migawki, bez własnych tabel. `plays` nie zapisuje, z jakiego albumu czy
+playlisty grano, więc:
+
+- **Ostatnio słuchane albumy** („Wróć do”): albumy utworów z `counted = 1`, od ostatniego
+  początku (`started_at`). Wpis z pustym `track_id` szuka utworu po `uri`. Playlisty
+  dokłada GUI z własnej pamięci (`[home] playlists` w gui.ini: id i czas ostatniego
+  otwarcia albo zagrania, najwyżej 8), a nieistniejące pomija.
+- **Ostatnio dodane**: `albums.added_at` malejąco.
+- **Dawno niesłuchane**: albumy z ≥ 10 odsłuchaniami łącznie i ostatnim ≥ 90 dni temu, od
+  najczęściej słuchanych. Dni są kalendarzowe (czas lokalny wpisu), 90. dzień już się liczy.
+- **Polubione ostatnio**: jak playlista „Polubione”, tylko utwory obecne w `tracks`.
+- **Twój tydzień**: Statystyki za bieżący tydzień kalendarzowy z `period_only`: czytane są
+  tylko wiersze okresu (indeks `plays_started`), bez odkryć, serii i porównania.
+
 ### `playlists` — playlisty
 
 | Kolumna | Typ | Opis |
@@ -515,8 +531,8 @@ Migracja 12 (M12.1).
 
 - **Bez klucza obcego do `tracks`** i bez triggerów: usunięcie pliku albo folderu
   z biblioteki nie cofa polubienia, a gdy plik wróci pod tę samą ścieżkę, pozycja znów
-  jest dostępna (`LEFT JOIN tracks`, jak przy playlistach). Pliku przeniesionego gdzie
-  indziej baza nie rozpozna.
+  jest dostępna (`LEFT JOIN tracks`, jak przy playlistach). Plik przeniesiony
+  w obrębie obserwowanych folderów skaner rozpoznaje i zmienia tu jego uri (M12.2).
 - Playlista „Polubione” to ta tabela czytana `ORDER BY liked_at DESC, id`: ostatnio
   polubione pierwsze, a album polubiony naraz w kolejności utworów.
   `playlist_read_get` zwraca ją pod umownym id −1 (`PLAYLIST_READ_LIKES_ID`); w tabeli

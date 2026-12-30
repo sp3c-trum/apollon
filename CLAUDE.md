@@ -460,7 +460,7 @@ bieżącym krokiem i odhacz go po skończeniu.
   karencję startu 15 s (reguła 4 czeka na pierwszego persistent;
   `--start-grace 0` ją wyłącza — testy bezczynności). Migruje tylko
   library_new; skaner i historia: db_open_current (inna wersja = błąd).
-  Wykonawcy i Utwory dostają bibliotekę przy pierwszym map. Oś czasu:
+  Albumy, Wykonawcy i Utwory dostają bibliotekę przy pierwszym map. Oś czasu:
   APOLLON_STARTUP_TRACE=1|exit, APOLLON_STARTUP_TRACE_FILE; test
   gui-startup-perf.
 - Halo grającego albumu (halo.c): animacja box-shadow w CSS kosztowała 36 %
@@ -812,6 +812,18 @@ bieżącym krokiem i odhacz go po skończeniu.
   controller_free — skaner oddaje przeniesione pliki kontrolerowi (controller_rename).
 - Przeniesione pliki: scanner.c dobiera pary (rozmiar, długość, tagi), db_tracks_move zmienia
   uri wszędzie naraz. Nowa tabela z uri utworu musi trafić do db_tracks_move.
+- Start (M12.3): common/home_query.c (jedna migawka; `today` podaje wywołujący), home_logic.c,
+  home_model.c (ApollonHome: listy scalane po obiektach, jedno zlecenie naraz + najwyżej jedno
+  kolejne), home_view.c, home_tile.c. Sekcja pod wskaźnikiem albo fokusem (`set_held`) trzyma
+  kolejność do wyjścia. Playlisty w „Wróć do” zna tylko GUI ([home] playlists w gui.ini,
+  note_playlist w window.c), bo plays nie zapisuje źródła grania. Tydzień: stats_options
+  z period_only (tylko wiersze okresu, bez serii i odkryć — te pola są wtedy zerowe).
+  Przy pierwszej treści dolne sekcje dochodzą klatkę później (lower_tick): cała strona naraz
+  to ok. 85 ms układu. Testy czekają na apollon_home_view_is_lower_pending.
+- Wspólne dla Wyników i Startu: album_source.c (menu i przeciąganie albumu z dowolnego
+  widżetu), track_lines.c (wiersz utworu z sercem i „…”), ApollonCardRow z set_grid (kafelki
+  w kilku rzędach). Nowe okno zaczyna od „home”: test, który potrzebuje siatki, sam ustawia
+  widok „albums”.
 - „Dodano N do Polubionych” liczy `added` z odpowiedzi demona (gui_send.c), nie długość listy.
 - gtk_accessible_announce na Windowsie PADA (GTK 4.18: GtkTestATContext nie ma tej funkcji,
   skok pod NULL) na widżecie z ustawioną rolą. W lyrics_view działa tylko dlatego, że
