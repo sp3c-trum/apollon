@@ -327,6 +327,16 @@ int gui_settings_save_sleep_button(const char *path, bool show)
     return rc;
 }
 
+int gui_settings_save_volume_before_mute(const char *path, int volume)
+{
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    merged.volume_before_mute = volume;
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
+    return rc;
+}
+
 int gui_settings_save_taskbar_progress(const char *path, bool show)
 {
     gui_settings merged;

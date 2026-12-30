@@ -172,6 +172,14 @@ void apollon_window_open_playlist(ApollonWindow *win, int64_t id, gboolean renam
  * strona nowej playlisty z nazwą w edycji (błąd = toast).
  */
 void apollon_window_new_playlist(ApollonWindow *win);
+/*
+ * Ctrl+J: strona, z której gra — playlista, jeśli granie zaczęło się z niej w tym
+ * oknie i utwór na niej jest, inaczej jego album (bez albumu: Utwory) — z tym
+ * utworem zaznaczonym. Źródła nie zna demon, więc po restarcie zostaje album.
+ */
+void apollon_window_go_playing(ApollonWindow *win);
+/* Granie playlisty zaczęte poza oknem (lista skoków). */
+void apollon_window_set_source_playlist(ApollonWindow *win, int64_t id);
 /* playlists_changed (id 0 = null) albo zmiana biblioteki: strony czytają od nowa. */
 void apollon_window_playlists_changed(ApollonWindow *win, int64_t id);
 /* Do testów. */

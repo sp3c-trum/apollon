@@ -640,11 +640,19 @@ nagłówki grup 16/700.
   lrclib.net) i „Zapisuj pobrane teksty jako .lrc obok utworu” (domyślnie wyłączone,
   nieaktywne bez pierwszego). Wartości trzyma demon, więc bez połączenia wiersze są nieaktywne, a odrzucona zmiana wraca z toastem.
 - **Powiadomienia:** przełącznik i „Pokaż przykładowe”.
-- **Skróty:** z tabeli, która je rejestruje; klawisze w `.keycap`.
+- **Skróty:** z tabeli, która je rejestruje; klawisze w `.keycap`. Ta sama lista to ściąga
+  pod `?` i F1 (`GtkShortcutsWindow`, także z miniodtwarzacza).
 - **O programie:** wersja i `AdwAboutDialog` z licencjami z docs/THIRD_PARTY.md.
 
 Gdy nad oknem stoi dialog, skróty okna (spacja, Ctrl+←→, Ctrl+F, Esc) są wyłączone:
 spacja przełącza zaznaczoną opcję, a Esc zamyka dialog.
+
+W polu tekstowym i w otwartym okienku znaki (`M`, `?`, `[`, spacja) i strzałki, także z Ctrl
+i Shift, należą do nich; reszta skrótów działa. Alt+← cofa o jeden krok z każdego miejsca:
+zamyka „Teraz odtwarzane”, potem wyniki wyszukiwania, potem stronę; w polu tekstowym nic nie robi.
+Ctrl+J otwiera playlistę, z której zaczęło się granie w tym oknie, albo album utworu (bez albumu:
+Utwory), zaznacza wiersz i przewija do niego. F2 dotyczy playlisty z fokusem (wiersz panelu,
+karta), a bez niej otwartej strony; Polubione mają nazwę stałą.
 
 ## 8. Poświata z okładki
 

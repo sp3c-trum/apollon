@@ -73,6 +73,42 @@ własny motyw.
   `apollonctl stats`.
 - **apollonctl** — pełne sterowanie z terminala.
 
+## Skróty klawiszowe
+
+Ta sama lista jest w apollonie pod klawiszem `?` albo `F1` oraz w Ustawieniach.
+„mini” = działa też w miniodtwarzaczu.
+
+| Skrót | Działanie | mini |
+|---|---|---|
+| `Spacja` | odtwórz albo wstrzymaj | tak |
+| `Ctrl+→` / `Ctrl+←` | następny / poprzedni utwór | tak |
+| `Shift+→` / `Shift+←` | przewiń o 5 s | tak |
+| `Ctrl+Shift+→` / `Ctrl+Shift+←` | przewiń o 30 s | tak |
+| `Ctrl+↑` / `Ctrl+↓` | głośniej / ciszej o 5 | tak |
+| `M` | wycisz albo przywróć dźwięk | tak |
+| `Ctrl+S` | losowo | tak |
+| `Ctrl+R` | powtarzaj: wszystko, jeden utwór, wyłączone | tak |
+| `Ctrl+L` | grający utwór do Polubionych albo z nich | tak |
+| `Ctrl+T` | wyłącznik czasowy | tak |
+| `[` / `]` | tekst utworu wcześniej / później o 0,5 s | |
+| `Ctrl+1` … `Ctrl+6` | Start, Albumy, Wykonawcy, Utwory, Playlisty, Statystyki | |
+| `Ctrl+P` | otwórz albo zamknij „Teraz odtwarzane” | |
+| `Ctrl+J` | przejdź do grającego utworu (jego playlista albo album) | |
+| `Alt+←` | wstecz | |
+| `Ctrl+F` | szukaj w bibliotece | |
+| `Ctrl+N` | nowa playlista | |
+| `F2` | zmień nazwę zaznaczonej playlisty | |
+| `Ctrl+Q` | pokaż albo ukryj kolejkę | |
+| `Ctrl+M` | miniodtwarzacz albo pełne okno | tak |
+| `Ctrl+,` | ustawienia | tak |
+| `Esc` | zamknij „Teraz odtwarzane” albo wyniki wyszukiwania | |
+| `?` / `F1` | ściąga skrótów | tak |
+| `Ctrl+Shift+Q` | zakończ | tak |
+| `Shift+F10` / `Menu` | menu utworu z fokusem | |
+| `Alt+↑` / `Alt+↓`, `Delete` | na playliście i w kolejce: przesuń, usuń | |
+
+W polu tekstowym litery, `?`, spacja i strzałki należą do pola.
+
 ## Prywatność
 
 apollon łączy się z siecią tylko w jednym celu: po brakujący tekst utworu z LRCLIB.
@@ -204,8 +240,8 @@ przestawialna kolejka z pamięcią po restarcie, globalne wyszukiwanie, motywy
 z kolorami z okładki, okno ustawień, teksty utworów, ReplayGain, tryby losowo
 i powtarzaj. Z **M11** gotowe są statystyki, mapa nawyków i odkrycia, z **M12**
 polubione utwory, obserwowanie folderów, strona startowa, wyłącznik
-czasowy i pasek zadań Windows.
-Dalej: reszta M12 (skróty, tagowanie, wersja angielska), serwer Subsonic (M9), instalator (M10).
+czasowy, pasek zadań Windows i komplet skrótów.
+Dalej: reszta M12 (tagowanie, wersja angielska), serwer Subsonic (M9), instalator (M10).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
 raport cyklu M6: [docs/M6 cycle.md](docs/M6%20cycle.md).

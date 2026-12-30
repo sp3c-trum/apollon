@@ -7,6 +7,10 @@
  * Skrót aplikacji (GUI_SHORTCUT_APP) to nazwa akcji ("app.quit"); pozostałe
  * mają id, pod którym widżet podaje swoją funkcję (gui_shortcuts_install).
  * Wpis tabeli bez funkcji albo funkcja bez wpisu to błąd programu (critical).
+ *
+ * Skróty jednoznakowe (spacja, M, ?, [) i ze strzałkami nie działają, gdy fokus
+ * jest w polu tekstowym albo w okienku: klawisz idzie do nich. Pilnuje tego
+ * gui_shortcuts_install dla każdego klawisza z osobna, funkcje nie muszą.
  */
 #ifndef APOLLON_GUI_SHORTCUTS_H
 #define APOLLON_GUI_SHORTCUTS_H
@@ -65,6 +69,12 @@ GtkShortcutController *gui_shortcuts_install(GtkWidget *widget, gui_shortcut_sco
                                              const gui_shortcut_handler *handlers, guint n_handlers,
                                              gpointer user);
 
+/* Klawisz należy do pola tekstowego, gdy ma ono fokus: znak bez Ctrl i Alt albo
+ * strzałka (także z Ctrl i Shift: skoki o słowo i zaznaczanie). */
+gboolean gui_shortcut_trigger_types(const char *trigger);
+/* Klawisz do pokazania na listach skrótów (bez NULL i odpowiedników numerycznych). */
+gboolean gui_shortcut_trigger_listed(const char *trigger);
+
 /* Klawisze do pokazania („Ctrl+→”, „Spacja”). g_free(). */
 char *gui_shortcut_label(const char *trigger);
 
@@ -73,6 +83,8 @@ char *gui_shortcut_label(const char *trigger);
  * capture, więc spacja i Esc muszą wtedy zostać dla okienka.
  */
 gboolean gui_shortcuts_in_popover(GtkWidget *window);
+/* Fokus jest w polu tekstowym (wyszukiwanie, filtr, nazwa playlisty). */
+gboolean gui_shortcuts_in_editable(GtkWidget *window);
 
 G_END_DECLS
 

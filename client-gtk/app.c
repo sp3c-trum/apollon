@@ -295,6 +295,7 @@ static void sync_mini(ApollonApp *self)
     const gboolean connected = self->state == IPC_ASYNC_CONNECTED;
     apollon_mini_window_set_connected(self->mini, connected);
     apollon_mini_window_set_modes(self->mini, self->shuffle, self->repeat);
+    apollon_mini_window_set_volume(self->mini, self->volume);
     apollon_mini_window_set_state(self->mini,
                                   connected ? self->play_state : PROTOCOL_STATE_STOPPED);
     apollon_mini_window_set_track(self->mini, self->has_track ? &self->track : NULL);
@@ -1318,6 +1319,8 @@ static void on_ipc_event(const protocol_message *event, void *user)
         self->state_events++;
         self->volume = ev->volume;
         each_player(self, player_volume);
+        if (self->mini != NULL)
+            apollon_mini_window_set_volume(self->mini, self->volume);
         break;
     case PROTOCOL_EVENT_MODES_CHANGED:
         self->state_events++;
@@ -1426,6 +1429,15 @@ static gboolean mini_idle(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+/* Wyciszenie z mini przywraca się w głównym oknie i odwrotnie. */
+static void share_mute(ApollonApp *self)
+{
+    if (self->main_win != NULL && self->mini != NULL)
+        g_object_bind_property(apollon_window_get_player_bar(self->main_win), "volume-before-mute",
+                               apollon_mini_window_get_controls(self->mini), "volume-before-mute",
+                               G_BINDING_BIDIRECTIONAL | G_BINDING_SYNC_CREATE);
+}
+
 /* ---- --action i lista skoków (M12.5) ---------------------------------------- */
 
 static void show_main(ApollonApp *self, gboolean close_mini);
@@ -1441,6 +1453,7 @@ static void open_and_play(ApollonApp *self, launch_action a)
         apollon_window_close_now_playing(self->main_win);
         apollon_window_open_album(self->main_win, a.id);
         album_player_play(self->player, a.id);
+        apollon_window_set_source_playlist(self->main_win, 0);
         return;
     }
     if (apollon_playlists_find(self->playlists, a.id) == NULL) {
@@ -1450,6 +1463,7 @@ static void open_and_play(ApollonApp *self, launch_action a)
     apollon_window_close_now_playing(self->main_win);
     apollon_window_open_playlist(self->main_win, a.id, FALSE);
     album_player_play_playlist(self->player, a.id);
+    apollon_window_set_source_playlist(self->main_win, a.id);
 }
 
 /* Wykonuje czekającą akcję, gdy jest już z czego: stan z demona, a dla albumu i lista. */
@@ -2180,6 +2194,7 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     startup_trace_mark("okno zbudowane");
     taskbar_add_window(self->taskbar, win);
     g_signal_connect_swapped(win, "recents-changed", G_CALLBACK(poke_jumps), self);
+    share_mute(self);
     apollon_heart_set_root_likes(GTK_WIDGET(win), self->likes);
     apollon_sleep_set_root(GTK_WIDGET(win), self->sleep);
     if (startup_trace_enabled())
@@ -2253,6 +2268,7 @@ static void show_mini(ApollonApp *self)
         g_set_weak_pointer(&self->mini, mini);
         startup_trace_mark("mini zbudowane");
         taskbar_add_window(self->taskbar, GTK_WINDOW(mini));
+        share_mute(self);
         apollon_heart_set_root_likes(GTK_WIDGET(mini), self->likes);
         apollon_sleep_set_root(GTK_WIDGET(mini), self->sleep);
         if (startup_trace_enabled())

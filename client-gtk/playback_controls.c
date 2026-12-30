@@ -118,7 +118,9 @@ static void update_mute_button(ApollonPlaybackControls *self, int volume)
         return;
     gtk_button_set_icon_name(GTK_BUTTON(self->w.mute_button), bar_volume_icon(volume));
     const char *text = volume > 0 ? _("Wycisz") : _("Przywróć dźwięk");
-    gtk_widget_set_tooltip_text(self->w.mute_button, text);
+    char *tooltip = g_strdup_printf("%s (M)", text);
+    gtk_widget_set_tooltip_text(self->w.mute_button, tooltip);
+    g_free(tooltip);
     gtk_accessible_update_property(GTK_ACCESSIBLE(self->w.mute_button),
                                    GTK_ACCESSIBLE_PROPERTY_LABEL, text, -1);
 }
@@ -563,6 +565,31 @@ void apollon_playback_controls_cycle_repeat(ApollonPlaybackControls *c)
                                                                     : PROTOCOL_REPEAT_OFF;
     if (c->connected)
         g_signal_emit(c, signals[SIGNAL_SET_REPEAT], 0, (int)next);
+}
+
+void apollon_playback_controls_change_volume(ApollonPlaybackControls *c, int delta)
+{
+    g_return_if_fail(APOLLON_IS_PLAYBACK_CONTROLS(c));
+    const int v = CLAMP(c->volume + delta, 0, 100);
+    if (!c->connected || c->volume_pressed || v == c->volume)
+        return;
+    gtk_adjustment_set_value(c->volume_adjustment, v);
+    on_volume_change(NULL, GTK_SCROLL_JUMP, v, c);
+}
+
+void apollon_playback_controls_toggle_mute(ApollonPlaybackControls *c)
+{
+    g_return_if_fail(APOLLON_IS_PLAYBACK_CONTROLS(c));
+    if (c->connected && !c->volume_pressed)
+        on_mute(NULL, c);
+}
+
+void apollon_playback_controls_seek_by(ApollonPlaybackControls *c, int64_t delta_ms)
+{
+    g_return_if_fail(APOLLON_IS_PLAYBACK_CONTROLS(c));
+    /* W trakcie przeciągania pozycję wyznacza ręka na suwaku. */
+    if (c->connected && !c->seek.dragging)
+        on_progress_change(NULL, GTK_SCROLL_JUMP, (double)(c->seek.shown_ms + delta_ms), c);
 }
 
 void apollon_playback_controls_test_progress_press(ApollonPlaybackControls *c, gboolean pressed)

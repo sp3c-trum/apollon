@@ -714,7 +714,7 @@ static void test_shortcuts(ctx *c)
     for (guint i = 0; i < gui_shortcuts_count(); i++) {
         const gui_shortcut *s = gui_shortcuts_get(i);
         for (int k = 0; k < GUI_SHORTCUT_MAX_TRIGGERS; k++)
-            keys += s->triggers[k] != NULL && !g_str_has_prefix(s->triggers[k], "KP_");
+            keys += gui_shortcut_trigger_listed(s->triggers[k]);
         /* Główne okno ma funkcję dla każdego swojego wpisu (reszta: critical w install). */
         if ((s->scopes & GUI_SHORTCUT_WINDOW) != 0)
             CHECK(window_shortcut(c, s->triggers[0]) != NULL);
@@ -726,7 +726,7 @@ static void test_shortcuts(ctx *c)
     CHECK(label_ok);
 
     /* Nad oknem stoi dialog: spacja przełącza w nim opcje, Esc go zamyka. */
-    const char *const taken[] = {"space", "Escape", "<Control>f"};
+    const char *const taken[] = {"space", "Escape", "<Control>f", "F1", "m", "<Alt>Left"};
     for (size_t i = 0; i < G_N_ELEMENTS(taken); i++)
         CHECK(!gtk_shortcut_action_activate(window_shortcut(c, taken[i]), 0, GTK_WIDGET(c->win),
                                             NULL));

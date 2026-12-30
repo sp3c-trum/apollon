@@ -43,6 +43,12 @@ gboolean apollon_tracks_view_get_descending(ApollonTracksView *view);
 void apollon_tracks_view_set_filter(ApollonTracksView *view, const char *text);
 
 /* ---- do testów ---- */
+/*
+ * Zaznacza utwór, przewija do niego i daje mu fokus; filtr, który go chowa, jest
+ * czyszczony. FALSE = nie ma go w bibliotece.
+ */
+gboolean apollon_tracks_view_reveal(ApollonTracksView *view, const char *uri);
+
 GListModel *apollon_tracks_view_get_model(ApollonTracksView *view); /* widoczne wiersze */
 GtkColumnView *apollon_tracks_view_get_table(ApollonTracksView *view);
 const char *apollon_tracks_view_get_summary(ApollonTracksView *view);

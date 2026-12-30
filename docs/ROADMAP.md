@@ -120,7 +120,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 - [x] 3. Strona startowa: „Wróć do”, ostatnio dodane, tydzień, dawno niesłuchane i polubione; ustawienie „Widok startowy”.
 - [x] 4. Wyłącznik czasowy i „Zatrzymaj po bieżącym”: `sleep_set` / `sleep_cancel` w demonie, `apollonctl sleep`, księżyc w „Teraz odtwarzane” (do wyłączenia w ustawieniach), Ctrl+T, ustawienie „Po wyłączniku zamknij apollona”.
 - [x] 5. Pasek zadań Windows: przyciski pod miniaturą, postęp na ikonie (do wyłączenia w ustawieniach), lista skoków z ostatnio odtwarzanymi i zadaniami, `apollon --action=…`. (platform/taskbar, platform/jump_list; DESIGN.md §7.)
-- [ ] 6. Skróty klawiszowe.
+- [x] 6. Skróty klawiszowe: głośność, wyciszenie, przewijanie, widoki, „Teraz odtwarzane”, przejście do grającego (Ctrl+J), wstecz (Alt+←), nowa playlista i zmiana nazwy, ściąga (`?`, F1). Wszystko z tabeli `shortcuts.c`, lista w README.
 - [ ] 7. Rozpoznawanie i tagowanie plików bez tagów.
 - [ ] 8. Wersja angielska i język wg systemu.
 

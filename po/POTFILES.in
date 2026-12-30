@@ -62,3 +62,4 @@ client-gtk/data/tracks_view.ui
 client-gtk/data/window.ui
 client-gtk/jump_model.c
 client-gtk/taskbar_logic.c
+client-gtk/shortcuts_window.c

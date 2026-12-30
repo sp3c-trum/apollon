@@ -13,7 +13,7 @@
  *
  * Sterowanie przez ApollonPlaybackControls (ta sama logika co pasek); sygnały
  * jak w ApollonPlayerBar: "play-pause", "next", "prev", "seek" (gint64 ms),
- * "set-volume" (nigdy — mini nie ma głośności). Stan wyłącznie z demona (set_*).
+ * "set-volume" (tylko ze skrótów: mini nie ma suwaka głośności). Stan wyłącznie z demona (set_*).
  *
  * Położenie i „zawsze na wierzchu” w gui.ini ([mini], gui_settings_save_mini);
  * pierwsze otwarcie — prawy dolny róg obszaru roboczego monitora okna `ref`.
@@ -25,6 +25,7 @@
 
 #include "cover_cache.h"
 #include "heart_button.h"
+#include "playback_controls.h"
 #include "protocol.h"
 #include "sleep_button.h"
 
@@ -52,6 +53,9 @@ void apollon_mini_window_set_modes(ApollonMiniWindow *win, gboolean shuffle,
                                    protocol_repeat repeat);
 void apollon_mini_window_set_position(ApollonMiniWindow *win, int64_t position_ms,
                                       int64_t duration_ms);
+void apollon_mini_window_set_volume(ApollonMiniWindow *win, int volume);
+/* Sterowanie: aplikacja łączy "volume-before-mute" z paskiem głównego okna. */
+ApollonPlaybackControls *apollon_mini_window_get_controls(ApollonMiniWindow *win);
 /* Główne okno widoczne: „Zamknij miniodtwarzacz”, schowane: „Zamknij apollon”. */
 void apollon_mini_window_set_main_visible(ApollonMiniWindow *win, gboolean visible);
 /* Zapis położenia i przełącznika do gui.ini (także przy close-request). */

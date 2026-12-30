@@ -51,6 +51,12 @@ int64_t apollon_playlist_view_get_playlist(ApollonPlaylistView *view);
 /* Odczyt od nowa (playlists_changed, zmiana biblioteki). */
 void apollon_playlist_view_refresh(ApollonPlaylistView *view);
 
+/*
+ * Zaznacza pierwszą pozycję o tym uri, przewija do niej i daje jej fokus; w trakcie
+ * odczytu — zaraz po nim. Nie ma jej: sygnał "reveal-missing" (uri).
+ */
+void apollon_playlist_view_reveal(ApollonPlaylistView *view, const char *uri);
+
 /* Nazwa w trybie edycji (nowa playlista, „Zmień nazwę”). */
 void apollon_playlist_view_start_rename(ApollonPlaylistView *view);
 

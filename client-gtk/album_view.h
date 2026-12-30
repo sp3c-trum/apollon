@@ -41,6 +41,12 @@ void apollon_album_view_set_back_label(ApollonAlbumView *view, const char *text)
 
 /* ---- do testów ---- */
 /* Czy odczyt utworów trwa. */
+/*
+ * Zaznacza utwór o tym uri, przewija do niego i daje mu fokus; w trakcie odczytu —
+ * zaraz po nim. Utworu nie ma na płycie: nic.
+ */
+void apollon_album_view_reveal(ApollonAlbumView *view, const char *uri);
+
 gboolean apollon_album_view_is_loading(ApollonAlbumView *view);
 /* Lista utworów w kolejności albumu (ApollonTrackItem). */
 GListModel *apollon_album_view_get_tracks(ApollonAlbumView *view);

@@ -492,6 +492,36 @@ void apollon_tracks_view_set_filter(ApollonTracksView *view, const char *text)
     apply_filter(view, text);
 }
 
+static guint find_uri(GListModel *m, const char *uri)
+{
+    const guint n = g_list_model_get_n_items(m);
+    for (guint i = 0; i < n; i++) {
+        ApollonTrackItem *t = g_list_model_get_item(m, i);
+        const gboolean hit = g_strcmp0(apollon_track_item_get_uri(t), uri) == 0;
+        g_object_unref(t);
+        if (hit)
+            return i;
+    }
+    return GTK_INVALID_LIST_POSITION;
+}
+
+gboolean apollon_tracks_view_reveal(ApollonTracksView *view, const char *uri)
+{
+    g_return_val_if_fail(APOLLON_IS_TRACKS_VIEW(view), FALSE);
+    guint at = find_uri(G_LIST_MODEL(view->filtered), uri);
+    if (at == GTK_INVALID_LIST_POSITION && view->query != NULL && view->query[0] != '\0') {
+        apollon_tracks_view_set_filter(view, "");
+        at = find_uri(G_LIST_MODEL(view->filtered), uri);
+    }
+    if (at == GTK_INVALID_LIST_POSITION)
+        return FALSE;
+    gtk_column_view_scroll_to(view->table, at, NULL, GTK_LIST_SCROLL_FOCUS | GTK_LIST_SCROLL_SELECT,
+                              NULL);
+    /* Wiersz, który dopiero powstał, nie bierze fokusu od scroll_to; lista oddaje mu go. */
+    gtk_widget_grab_focus(GTK_WIDGET(view->table));
+    return TRUE;
+}
+
 GListModel *apollon_tracks_view_get_model(ApollonTracksView *view)
 {
     g_return_val_if_fail(APOLLON_IS_TRACKS_VIEW(view), NULL);

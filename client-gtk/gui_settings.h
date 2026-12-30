@@ -110,6 +110,8 @@ int gui_settings_save_start(const char *path, bool last);
 int gui_settings_save_sleep_quit(const char *path, bool quit);
 /* Ustawienia: tylko [sleep] button. */
 int gui_settings_save_sleep_button(const char *path, bool show);
+/* Mini: tylko [player] volume_before_mute (wyciszenie klawiszem M). */
+int gui_settings_save_volume_before_mute(const char *path, int volume);
 /* Ustawienia: tylko [taskbar] progress. */
 int gui_settings_save_taskbar_progress(const char *path, bool show);
 /* Lista skoków: tylko [taskbar] hidden; NULL = nic nie jest ukryte. */

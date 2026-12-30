@@ -680,6 +680,17 @@ bieżącym krokiem i odhacz go po skończeniu.
   wywołującego; brak jednego z nich to g_critical. Skróty okna działają w fazie
   capture, więc window.c pomija je przy otwartym AdwDialog (keys_taken) — inaczej
   spacja grałaby zamiast przełączać opcję.
+- Pole tekstowe (M12.6): znaki i strzałki odsiewa jedno miejsce, run_typed w shortcuts.c (wg
+  wyzwalacza: `?` nie działa w polu, F1 tak) — nie sprawdzaj fokusu w funkcjach skrótów.
+  GtkEditableLabel jest GtkEditable także bez edycji i bierze fokus sam, stąd wyjątek
+  w gui_shortcuts_in_editable. Nowy wpis tabeli wymaga przypadku w teście shortcuts
+  i wiersza w README. Kolizje: skróty okna i list (Playlista, Kolejka) działają naraz.
+- Ściąga: GtkShortcutsWindow jest przestarzałe od GTK 4.18, następca (AdwShortcutsDialog)
+  wymaga libadwaita 1.8. Podgląd: APOLLON_TEST_SHORTCUTS_PNG=<plik> i test_shortcuts.
+- Ctrl+J: źródła grania (playlisty) nie zna demon; pamięta je okno (source_playlist), a każdy
+  sygnał grania okna je zeruje. scroll_to(FOCUS) na świeżej liście nie daje fokusu wierszowi —
+  potrzebne grab_focus na liście; na stronie albumu (lista w GtkViewport) przewija dopiero
+  gtk_viewport_scroll_to klatkę później (show_revealed).
 - Animacje: GTK 4.18 na Windowsie NIE czyta „Efektów animacji” systemu —
   platform/desktop.h + client-gtk/animations.c ustawiają gtk-enable-animations
   (na starcie i gdy okno staje się aktywne). Własny ruch w ticku pyta

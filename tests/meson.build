@@ -976,6 +976,16 @@ test_player_bar = executable(
 test('player-bar', test_player_bar, env: gui_test_env, timeout: 120, is_parallel: false,
   depends: po_targets[0])
 
+# Skróty (M12.6): tabela bez kolizji, każdy wpis działa, pola tekstowe, Ctrl+J.
+test_shortcuts = executable(
+  'test_shortcuts',
+  'test_shortcuts.c',
+  'library_gen.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('shortcuts', test_shortcuts, env: gui_test_env, timeout: 120, is_parallel: false,
+  depends: po_targets[0])
+
 # Miniodtwarzacz w całej aplikacji z prawdziwym demonem: --mini bez biblioteki,
 # stan w mini i pasku, przełączanie, zamknięcie głównego przy mini (IPC zostaje),
 # zamknięcie ostatniego okna kończy demona (reguła 2). Prawdziwe okna.

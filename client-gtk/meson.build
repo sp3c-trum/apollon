@@ -132,6 +132,7 @@ apollon_gui_core = static_library(
   'sleep_model.c',
   'settings_dialog.c',
   'shortcuts.c',
+  'shortcuts_window.c',
   'smooth_scroll.c',
   'stats_view.c',
   'taskbar.c',

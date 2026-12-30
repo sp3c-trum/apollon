@@ -60,6 +60,8 @@ struct _ApollonPlaylistView {
 
     guint64 serial;
     GCancellable *reading;
+    char *reveal;      /* uri do wskazania po odczycie */
+    guint reveal_tick; /* czeka na rozmiar listy; widżet sam go zdejmuje przy końcu */
     guint moves_pending;
     apollon_playlist_items *deferred; /* ostatni odłożony wynik odczytu */
 
@@ -83,6 +85,7 @@ enum {
     SIGNAL_ERROR,
     SIGNAL_TOAST,
     SIGNAL_DROP_TRACKS,
+    SIGNAL_REVEAL_MISSING,
     N_SIGNALS
 };
 static guint signals[N_SIGNALS];
@@ -377,6 +380,54 @@ static void apply(ApollonPlaylistView *view, apollon_playlist_items *r)
     gtk_widget_set_visible(GTK_WIDGET(view->scroll), !empty);
 }
 
+static gboolean on_reveal_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer user);
+
+/*
+ * Wiersz wskazany przez reveal(), po odczycie strony. Lista bez rozmiaru (strona
+ * dopiero wchodzi) nie przewija i gubi fokus, więc wtedy czeka na klatkę.
+ */
+static void show_revealed(ApollonPlaylistView *view)
+{
+    if (view->reveal == NULL || view->reading != NULL || view->reveal_tick != 0)
+        return;
+    GListModel *m = G_LIST_MODEL(view->selection);
+    const guint n = g_list_model_get_n_items(m);
+    guint at = 0;
+    for (; at < n; at++) {
+        ApollonPlaylistEntry *t = g_list_model_get_item(m, at);
+        const gboolean hit = g_strcmp0(apollon_playlist_entry_get_uri(t), view->reveal) == 0;
+        g_object_unref(t);
+        if (hit)
+            break;
+    }
+    if (at == n) {
+        char *uri = g_steal_pointer(&view->reveal);
+        g_signal_emit(view, signals[SIGNAL_REVEAL_MISSING], 0, uri);
+        g_free(uri);
+        return;
+    }
+    if (!gtk_widget_get_mapped(GTK_WIDGET(view->list)) ||
+        gtk_widget_get_height(GTK_WIDGET(view->list)) == 0) {
+        view->reveal_tick =
+            gtk_widget_add_tick_callback(GTK_WIDGET(view), on_reveal_tick, NULL, NULL);
+        return;
+    }
+    g_clear_pointer(&view->reveal, g_free);
+    gtk_list_view_scroll_to(view->list, at, GTK_LIST_SCROLL_FOCUS | GTK_LIST_SCROLL_SELECT, NULL);
+    /* Wiersz, który dopiero powstał, nie bierze fokusu od scroll_to; lista oddaje mu go. */
+    gtk_widget_grab_focus(GTK_WIDGET(view->list));
+}
+
+static gboolean on_reveal_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer user)
+{
+    (void)clock;
+    (void)user;
+    ApollonPlaylistView *view = APOLLON_PLAYLIST_VIEW(widget);
+    view->reveal_tick = 0;
+    show_revealed(view); /* dalej bez rozmiaru: czeka na następną klatkę */
+    return G_SOURCE_REMOVE;
+}
+
 typedef struct {
     GWeakRef view;
     guint64 serial;
@@ -405,6 +456,7 @@ static void read_done(GObject *source, GAsyncResult *res, gpointer user)
         apply(view, r);
         apollon_playlist_items_free(r);
     }
+    show_revealed(view);
     g_object_unref(view);
 }
 
@@ -1213,6 +1265,14 @@ void apollon_playlist_view_refresh(ApollonPlaylistView *view)
     start_read(view);
 }
 
+void apollon_playlist_view_reveal(ApollonPlaylistView *view, const char *uri)
+{
+    g_return_if_fail(APOLLON_IS_PLAYLIST_VIEW(view));
+    g_set_str(&view->reveal, uri);
+    if (view->reading == NULL)
+        show_revealed(view);
+}
+
 gboolean apollon_playlist_view_is_loading(ApollonPlaylistView *view)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYLIST_VIEW(view), FALSE);
@@ -1345,6 +1405,7 @@ static void view_finalize(GObject *object)
     ApollonPlaylistView *view = APOLLON_PLAYLIST_VIEW(object);
     g_free(view->db_path);
     g_free(view->name);
+    g_free(view->reveal);
     G_OBJECT_CLASS(apollon_playlist_view_parent_class)->finalize(object);
 }
 
@@ -1367,6 +1428,9 @@ static void apollon_playlist_view_class_init(ApollonPlaylistViewClass *klass)
                                          NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
 
     /* Polubione: utwory albo album upuszczone na stronę (ApollonTrackDrag). */
+    signals[SIGNAL_REVEAL_MISSING] =
+        g_signal_new("reveal-missing", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                     NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
     signals[SIGNAL_DROP_TRACKS] =
         g_signal_new("drop-tracks", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                      NULL, G_TYPE_NONE, 1, APOLLON_TYPE_TRACK_DRAG);

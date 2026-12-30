@@ -873,8 +873,7 @@ static void fill_shortcuts(ApollonSettingsDialog *d)
         GtkWidget *row = adw_action_row_new();
         adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), _(s->title));
         for (int k = 0; k < GUI_SHORTCUT_MAX_TRIGGERS; k++) {
-            /* Drugi Delete, z klawiatury numerycznej, nic by nie powiedział. */
-            if (s->triggers[k] == NULL || g_str_has_prefix(s->triggers[k], "KP_"))
+            if (!gui_shortcut_trigger_listed(s->triggers[k]))
                 continue;
             char *text = gui_shortcut_label(s->triggers[k]);
             GtkWidget *key = gtk_label_new(text);

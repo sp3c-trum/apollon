@@ -24,6 +24,7 @@
 #include "queue_panel.h"
 #include "search_view.h"
 #include "shortcuts.h"
+#include "shortcuts_window.h"
 #include "stats_logic.h"
 #include "stats_view.h"
 #include "theme.h"
@@ -92,6 +93,8 @@ struct _ApollonWindow {
     ApollonLibrary *library;
     cover_cache *covers;
     ApollonNowPlaying *np;
+    int64_t
+        source_playlist; /* playlista, z której GUI ostatnio zaczęło grać; 0 = nie z playlisty */
 
     char *settings_path;
     /* Położenie z gui.ini do ustawienia przy pierwszym map. */
@@ -394,6 +397,17 @@ static void on_search_leave_up(ApollonSearchView *view, gpointer user)
     gtk_widget_grab_focus(win->search_entry);
 }
 
+/* Czyści frazę i wraca do widoku sprzed wyszukiwania. */
+static void leave_search(ApollonWindow *win)
+{
+    win->activate_serial = 0;
+    apollon_search_query(win->search, "");
+    search_leave(win);
+    g_signal_handler_block(win->search_entry, win->search_changed_id);
+    gtk_editable_set_text(GTK_EDITABLE(win->search_entry), "");
+    g_signal_handler_unblock(win->search_entry, win->search_changed_id);
+}
+
 /* Esc w polu albo w wynikach: czyści frazę i wraca do poprzedniego widoku. */
 static gboolean search_escape(ApollonWindow *win)
 {
@@ -407,12 +421,7 @@ static gboolean search_escape(ApollonWindow *win)
     /* Menu, okna dialogowe i inne pola dostają Esc same. */
     if (focus != NULL && !in_entry && !in_results)
         return FALSE;
-    win->activate_serial = 0;
-    apollon_search_query(win->search, "");
-    search_leave(win);
-    g_signal_handler_block(win->search_entry, win->search_changed_id);
-    gtk_editable_set_text(GTK_EDITABLE(win->search_entry), "");
-    g_signal_handler_unblock(win->search_entry, win->search_changed_id);
+    leave_search(win);
     if (in_entry)
         gtk_widget_grab_focus(win->search_entry);
     return TRUE;
@@ -712,6 +721,8 @@ void apollon_window_scan_finished(ApollonWindow *win)
     apollon_stats_refresh(win->stats);
 }
 
+static void on_reveal_missing(GtkWidget *view, const char *uri, gpointer user);
+
 /* ---- playlisty ---------------------------------------------------------------- */
 
 /* Otwarta albo grana playlista trafia do „Wróć do” na Starcie. */
@@ -728,18 +739,23 @@ static void on_home_play_playlist(GtkWidget *view, gint64 id, gpointer user)
     (void)view;
     note_playlist(user, id);
     g_signal_emit(user, signals[SIGNAL_PLAY_PLAYLIST], 0, id);
+    apollon_window_set_source_playlist(user, id);
 }
 
 static void on_playlist_play(GtkWidget *view, char **uris, int index, gpointer user)
 {
     note_playlist(user, apollon_playlist_view_get_playlist(APOLLON_PLAYLIST_VIEW(view)));
     g_signal_emit(user, signals[SIGNAL_PLAY_URIS], 0, uris, index);
+    apollon_window_set_source_playlist(
+        user, apollon_playlist_view_get_playlist(APOLLON_PLAYLIST_VIEW(view)));
 }
 
 static void on_playlist_shuffle(GtkWidget *view, char **uris, gpointer user)
 {
     note_playlist(user, apollon_playlist_view_get_playlist(APOLLON_PLAYLIST_VIEW(view)));
     g_signal_emit(user, signals[SIGNAL_SHUFFLE_URIS], 0, uris);
+    apollon_window_set_source_playlist(
+        user, apollon_playlist_view_get_playlist(APOLLON_PLAYLIST_VIEW(view)));
 }
 
 static void on_playlist_error(GtkWidget *view, const char *text, gpointer user)
@@ -802,6 +818,7 @@ void apollon_window_open_playlist(ApollonWindow *win, int64_t id, gboolean renam
     g_signal_connect(view, "error", G_CALLBACK(on_playlist_error), win);
     g_signal_connect(view, "toast", G_CALLBACK(on_playlist_error), win);
     g_signal_connect(view, "drop-tracks", G_CALLBACK(on_playlist_drop), win);
+    g_signal_connect(view, "reveal-missing", G_CALLBACK(on_reveal_missing), win);
     apollon_playlist_view_set_playlist(APOLLON_PLAYLIST_VIEW(view), id);
     ApollonPlaylistInfo *info =
         win->playlists != NULL ? apollon_playlists_find(win->playlists, id) : NULL;
@@ -812,6 +829,81 @@ void apollon_window_open_playlist(ApollonWindow *win, int64_t id, gboolean renam
     if (rename)
         apollon_playlist_view_start_rename(APOLLON_PLAYLIST_VIEW(view));
     sync_sidebar_selection(win);
+}
+
+/* ---- „Przejdź do grającego” (Ctrl+J) ---- */
+
+void apollon_window_set_source_playlist(ApollonWindow *win, int64_t id)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    win->source_playlist = id;
+}
+
+/* Każde granie z okna zaczyna nowe źródło; playlisty wpisują się tuż po sygnale. */
+static void on_new_source(ApollonWindow *win)
+{
+    win->source_playlist = 0;
+}
+
+static void go_playing_album(ApollonWindow *win, const char *uri)
+{
+    ApollonTrackItem *t =
+        win->library != NULL ? apollon_library_find_track(win->library, uri) : NULL;
+    if (t == NULL) {
+        apollon_window_toast(win, _("Grającego utworu nie ma w bibliotece"));
+        return;
+    }
+    const int64_t album = apollon_track_item_get_album_id(t);
+    if (album <= 0) {
+        apollon_window_set_view(win, "tracks");
+        apollon_tracks_view_reveal(win->tracks_view, uri);
+        return;
+    }
+    /* Strona tego albumu już otwarta: tylko wiersz. */
+    GtkWidget *child = gtk_stack_get_visible_child(win->view_stack);
+    AdwNavigationPage *page = ADW_IS_NAVIGATION_VIEW(child)
+                                  ? adw_navigation_view_get_visible_page(ADW_NAVIGATION_VIEW(child))
+                                  : NULL;
+    GtkWidget *view = page != NULL ? adw_navigation_page_get_child(page) : NULL;
+    if (view == NULL || !APOLLON_IS_ALBUM_VIEW(view) ||
+        apollon_album_view_get_album(APOLLON_ALBUM_VIEW(view)) != album) {
+        apollon_window_open_album(win, album);
+        view = adw_navigation_page_get_child(adw_navigation_view_get_visible_page(win->albums_nav));
+    }
+    apollon_album_view_reveal(APOLLON_ALBUM_VIEW(view), uri);
+}
+
+/* Grającego utworu nie ma (już) na tej playliście: dołożony do kolejki albo usunięty. */
+static void on_reveal_missing(GtkWidget *view, const char *uri, gpointer user)
+{
+    (void)view;
+    go_playing_album(user, uri);
+}
+
+void apollon_window_go_playing(ApollonWindow *win)
+{
+    g_return_if_fail(APOLLON_IS_WINDOW(win));
+    const char *playing = win->np != NULL ? apollon_now_playing_get_uri(win->np) : NULL;
+    if (playing == NULL) {
+        apollon_window_toast(win, _("Nic nie gra"));
+        return;
+    }
+    char *uri = g_strdup(playing);
+    if (win->now_open)
+        leave_now_playing(win);
+    const int64_t id = win->source_playlist;
+    if (id != 0 && win->sender.send != NULL && win->playlists != NULL &&
+        apollon_playlists_find(win->playlists, id) != NULL) {
+        ApollonPlaylistView *page = apollon_window_get_playlist_page(win);
+        if (page != NULL && apollon_playlist_view_get_playlist(page) == id)
+            apollon_window_set_view(win, "playlists");
+        else
+            apollon_window_open_playlist(win, id, FALSE);
+        apollon_playlist_view_reveal(apollon_window_get_playlist_page(win), uri);
+    } else {
+        go_playing_album(win, uri);
+    }
+    g_free(uri);
 }
 
 void apollon_window_playlists_changed(ApollonWindow *win, int64_t id)
@@ -1629,19 +1721,19 @@ static gboolean dialog_open(ApollonWindow *win)
 
 /*
  * Klawisz należy do kogoś innego: do otwartego okna dialogowego (ustawienia,
- * potwierdzenia — spacja przełącza tam opcję, Esc zamyka) albo do pola
- * tekstowego z fokusem (wyszukiwanie, filtr Utworów).
+ * potwierdzenia) albo do okienka. Pola tekstowe odsiewa shortcuts.c: znaki
+ * i strzałki idą do pola, reszta (Ctrl+S, Ctrl+J, F1…) nic tam nie znaczy.
  */
 static gboolean keys_taken(ApollonWindow *win)
 {
-    if (dialog_open(win) || gui_shortcuts_in_popover(GTK_WIDGET(win)))
-        return TRUE;
-    for (GtkWidget *w = gtk_root_get_focus(GTK_ROOT(win)); w != NULL;
-         w = gtk_widget_get_parent(w)) {
-        if (GTK_IS_EDITABLE(w))
-            return TRUE;
-    }
-    return FALSE;
+    return dialog_open(win) || gui_shortcuts_in_popover(GTK_WIDGET(win));
+}
+
+/* Sterowanie, które widać: jego suwaki reagują od razu, nie po zdarzeniu z demona. */
+static ApollonPlaybackControls *visible_controls(ApollonWindow *win)
+{
+    return win->now_open ? apollon_now_view_get_controls(win->now_view)
+                         : apollon_player_bar_get_controls(win->player_bar);
 }
 
 static gboolean shortcut_play_pause(GtkWidget *widget, GVariant *args, gpointer user)
@@ -1660,7 +1752,6 @@ static gboolean shortcut_next(GtkWidget *widget, GVariant *args, gpointer user)
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
-    /* W polu tekstowym Ctrl+strzałki przeskakują słowa. */
     if (keys_taken(win))
         return FALSE;
     apollon_player_bar_next(win->player_bar);
@@ -1796,21 +1887,194 @@ static gboolean shortcut_lyrics_shift(GtkWidget *widget, GVariant *args, gpointe
                                      g_variant_get_int32(args));
 }
 
-/* Shift+F10 / klawisz Menu: menu wiersza (karty) z fokusem. */
-static gboolean shortcut_menu(GtkWidget *widget, GVariant *args, gpointer user)
+static gboolean shortcut_volume(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win))
+        return FALSE;
+    apollon_playback_controls_change_volume(visible_controls(win), g_variant_get_int32(args));
+    return TRUE;
+}
+
+static gboolean shortcut_mute(GtkWidget *widget, GVariant *args, gpointer user)
 {
     (void)args;
     (void)user;
     ApollonWindow *win = APOLLON_WINDOW(widget);
     if (keys_taken(win))
         return FALSE;
+    apollon_playback_controls_toggle_mute(visible_controls(win));
+    return TRUE;
+}
+
+static gboolean shortcut_seek(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win))
+        return FALSE;
+    apollon_playback_controls_seek_by(visible_controls(win), g_variant_get_int32(args));
+    return TRUE;
+}
+
+/* Ctrl+1…6: wiersz panelu o tym numerze. */
+static gboolean shortcut_view(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win))
+        return FALSE;
+    GtkListBoxRow *row =
+        gtk_list_box_get_row_at_index(win->nav_list, g_variant_get_int32(args) - 1);
+    if (row == NULL)
+        return FALSE;
+    if (win->now_open)
+        leave_now_playing(win);
+    apollon_window_set_view(win, gtk_widget_get_name(GTK_WIDGET(row)));
+    return TRUE;
+}
+
+static gboolean shortcut_now_playing(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win))
+        return FALSE;
+    if (win->now_open)
+        apollon_window_close_now_playing(win);
+    else
+        apollon_window_open_now_playing(win, FALSE);
+    return TRUE;
+}
+
+static gboolean shortcut_go_playing(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win))
+        return FALSE;
+    apollon_window_go_playing(win);
+    return TRUE;
+}
+
+/* Stos nawigacji widocznego widoku; NULL = widok bez stosu. */
+static AdwNavigationView *visible_nav(ApollonWindow *win)
+{
+    GtkWidget *child = gtk_stack_get_visible_child(win->view_stack);
+    return child != NULL && ADW_IS_NAVIGATION_VIEW(child) ? ADW_NAVIGATION_VIEW(child) : NULL;
+}
+
+/*
+ * Alt+←: jeden krok wstecz z każdego miejsca okna. AdwNavigationView ma ten
+ * skrót sam, ale tylko przy fokusie wewnątrz stosu i także w trakcie pisania
+ * nazwy playlisty — stąd TRUE bez skutku w polu tekstowym.
+ */
+static gboolean shortcut_back(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win))
+        return FALSE;
+    if (gui_shortcuts_in_editable(widget))
+        return TRUE;
+    if (win->now_open) {
+        apollon_window_close_now_playing(win);
+        return TRUE;
+    }
+    if (win->searching) {
+        leave_search(win);
+        return TRUE;
+    }
+    AdwNavigationView *nav = visible_nav(win);
+    if (nav != NULL)
+        adw_navigation_view_pop(nav);
+    return TRUE;
+}
+
+static gboolean shortcut_new_playlist(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win))
+        return FALSE;
+    if (win->sender.send == NULL)
+        return FALSE;
+    if (win->now_open)
+        leave_now_playing(win);
+    apollon_window_new_playlist(win);
+    return TRUE;
+}
+
+/* Playlista z fokusem (wiersz panelu, karta), a bez niej otwarta strona; 0 = żadna. */
+static int64_t selected_playlist(ApollonWindow *win)
+{
+    GtkWidget *focus = gtk_root_get_focus(GTK_ROOT(win));
+    if (focus != NULL && gtk_widget_is_ancestor(focus, GTK_WIDGET(win->playlist_list)))
+        return (int64_t)GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(focus), "apollon-playlist-id"));
+    /* Fokus ma komórka siatki (karta to jej dziecko), karta albo przycisk w karcie. */
+    GtkWidget *cell = focus != NULL ? gtk_widget_get_first_child(focus) : NULL;
+    ApollonPlaylistInfo *card = cell != NULL ? apollon_playlist_card_get(cell) : NULL;
+    for (GtkWidget *w = focus; w != NULL && card == NULL; w = gtk_widget_get_parent(w))
+        card = apollon_playlist_card_get(w);
+    if (card != NULL)
+        return apollon_playlist_info_get_id(card);
+    ApollonPlaylistView *page = apollon_window_get_playlist_page(win);
+    return page != NULL && g_strcmp0(apollon_window_get_view(win), "playlists") == 0
+               ? apollon_playlist_view_get_playlist(page)
+               : 0;
+}
+
+static gboolean shortcut_rename(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win))
+        return FALSE;
+    const int64_t id = win->now_open || win->sender.send == NULL ? 0 : selected_playlist(win);
+    if (id <= 0)
+        return FALSE; /* nic nie wskazano albo Polubione (stała nazwa) */
+    ApollonPlaylistView *page = apollon_window_get_playlist_page(win);
+    if (page != NULL && apollon_playlist_view_get_playlist(page) == id) {
+        apollon_window_set_view(win, "playlists");
+        apollon_playlist_view_start_rename(page);
+    } else {
+        apollon_window_open_playlist(win, id, TRUE);
+    }
+    return TRUE;
+}
+
+static gboolean shortcut_help(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win))
+        return FALSE;
+    gui_shortcuts_window_present(GTK_WINDOW(win));
+    return TRUE;
+}
+
+/* Shift+F10 / klawisz Menu: menu wiersza (karty) z fokusem. */
+static gboolean shortcut_menu(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (keys_taken(win) || gui_shortcuts_in_editable(widget))
+        return FALSE;
     return context_menu_open_for_focus(gtk_root_get_focus(GTK_ROOT(win)));
 }
 
 /*
  * Faza capture: spacja trafia do odtwarzania, zanim zobaczy ją lista
- * (zaznaczenie wiersza) albo przycisk z fokusem. Wyjątek — pole tekstowe:
- * skrót zwraca FALSE i klawisz idzie dalej do pola.
+ * (zaznaczenie wiersza) albo przycisk z fokusem. Wyjątek — pole tekstowe
+ * (shortcuts.h): klawisz idzie dalej do pola.
  */
 static void install_shortcuts(ApollonWindow *win)
 {
@@ -1826,6 +2090,16 @@ static void install_shortcuts(ApollonWindow *win)
         {"find", shortcut_find},
         {"escape", shortcut_escape},
         {"menu", shortcut_menu},
+        {"volume", shortcut_volume},
+        {"mute", shortcut_mute},
+        {"seek", shortcut_seek},
+        {"view", shortcut_view},
+        {"now-playing", shortcut_now_playing},
+        {"go-playing", shortcut_go_playing},
+        {"back", shortcut_back},
+        {"new-playlist", shortcut_new_playlist},
+        {"rename", shortcut_rename},
+        {"help", shortcut_help},
     };
     gui_shortcuts_install(GTK_WIDGET(win), GUI_SHORTCUT_WINDOW, GTK_PHASE_CAPTURE, handlers,
                           G_N_ELEMENTS(handlers), NULL);
@@ -2062,6 +2336,10 @@ static void apollon_window_init(ApollonWindow *win)
                                           .go_artist = actions_go_artist,
                                           .remove_from_queue = actions_remove_from_queue};
     win->track_actions = apollon_track_actions_new(GTK_WIDGET(win), &ops, win);
+    static const char *const sources[] = {"play-album", "shuffle-album", "play-track",
+                                          "play-uris",  "shuffle-uris",  "play-playlist"};
+    for (size_t i = 0; i < G_N_ELEMENTS(sources); i++)
+        g_signal_connect(win, sources[i], G_CALLBACK(on_new_source), NULL);
     g_signal_connect(win->new_playlist_button, "clicked", G_CALLBACK(on_new_playlist), win);
     gtk_widget_set_sensitive(GTK_WIDGET(win->new_playlist_button), FALSE);
     g_signal_connect(win->import_playlist_button, "clicked", G_CALLBACK(on_import_clicked), win);

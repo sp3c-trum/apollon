@@ -7,6 +7,7 @@
 #include "platform/window.h"
 #include "playback_controls.h"
 #include "shortcuts.h"
+#include "shortcuts_window.h"
 #include "theme.h"
 #include "track_detail.h"
 #include "ui_text.h"
@@ -198,6 +199,7 @@ static void load_settings(ApollonMiniWindow *win)
     win->restore_x = s.mini_x;
     win->restore_y = s.mini_y;
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(win->pin_button), s.mini_on_top);
+    apollon_playback_controls_set_volume_before_mute(win->controls, s.volume_before_mute);
     gui_settings_clear(&s);
 }
 
@@ -378,8 +380,6 @@ static gboolean shortcut_play_pause(GtkWidget *widget, GVariant *args, gpointer 
 {
     (void)args;
     (void)user;
-    if (gui_shortcuts_in_popover(widget))
-        return FALSE; /* spacja wybiera pozycję okienka */
     apollon_playback_controls_play_pause(APOLLON_MINI_WINDOW(widget)->controls);
     return TRUE;
 }
@@ -432,6 +432,38 @@ static gboolean shortcut_sleep(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE;
 }
 
+static gboolean shortcut_volume(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)user;
+    apollon_playback_controls_change_volume(APOLLON_MINI_WINDOW(widget)->controls,
+                                            g_variant_get_int32(args));
+    return TRUE;
+}
+
+static gboolean shortcut_mute(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    apollon_playback_controls_toggle_mute(APOLLON_MINI_WINDOW(widget)->controls);
+    return TRUE;
+}
+
+static gboolean shortcut_seek(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)user;
+    apollon_playback_controls_seek_by(APOLLON_MINI_WINDOW(widget)->controls,
+                                      g_variant_get_int32(args));
+    return TRUE;
+}
+
+static gboolean shortcut_help(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    gui_shortcuts_window_present(GTK_WINDOW(widget));
+    return TRUE;
+}
+
 static gboolean shortcut_menu(GtkWidget *widget, GVariant *args, gpointer user)
 {
     (void)args;
@@ -444,9 +476,18 @@ static gboolean shortcut_menu(GtkWidget *widget, GVariant *args, gpointer user)
 static void install_shortcuts(ApollonMiniWindow *self)
 {
     static const gui_shortcut_handler handlers[] = {
-        {"play-pause", shortcut_play_pause}, {"next", shortcut_next},     {"prev", shortcut_prev},
-        {"shuffle", shortcut_shuffle},       {"repeat", shortcut_repeat}, {"like", shortcut_like},
-        {"sleep", shortcut_sleep},           {"menu", shortcut_menu},
+        {"play-pause", shortcut_play_pause},
+        {"next", shortcut_next},
+        {"prev", shortcut_prev},
+        {"shuffle", shortcut_shuffle},
+        {"repeat", shortcut_repeat},
+        {"like", shortcut_like},
+        {"sleep", shortcut_sleep},
+        {"menu", shortcut_menu},
+        {"volume", shortcut_volume},
+        {"mute", shortcut_mute},
+        {"seek", shortcut_seek},
+        {"help", shortcut_help},
     };
     gui_shortcuts_install(GTK_WIDGET(self), GUI_SHORTCUT_MINI, GTK_PHASE_CAPTURE, handlers,
                           G_N_ELEMENTS(handlers), NULL);
@@ -498,6 +539,17 @@ static void forward_volume(ApollonPlaybackControls *c, int volume, gpointer user
 
 /* ---- API ---------------------------------------------------------------------- */
 
+static void on_before_mute(GObject *controls, GParamSpec *pspec, gpointer user)
+{
+    (void)pspec;
+    ApollonMiniWindow *self = user;
+    const int v =
+        apollon_playback_controls_get_volume_before_mute(APOLLON_PLAYBACK_CONTROLS(controls));
+    if (self->settings_path != NULL &&
+        gui_settings_save_volume_before_mute(self->settings_path, v) != 0)
+        g_warning("apollon: nie da się zapisać %s", self->settings_path);
+}
+
 ApollonMiniWindow *apollon_mini_window_new(GtkApplication *app, const char *settings_path,
                                            const char *db_path, cover_cache *covers, GtkWindow *ref)
 {
@@ -512,6 +564,8 @@ ApollonMiniWindow *apollon_mini_window_new(GtkApplication *app, const char *sett
     if (ref != NULL)
         g_set_weak_pointer(&self->ref, ref);
     load_settings(self);
+    g_signal_connect(self->controls, "notify::volume-before-mute", G_CALLBACK(on_before_mute),
+                     self);
     return self;
 }
 
@@ -561,6 +615,18 @@ void apollon_mini_window_set_modes(ApollonMiniWindow *win, gboolean shuffle, pro
 {
     g_return_if_fail(APOLLON_IS_MINI_WINDOW(win));
     apollon_playback_controls_set_modes(win->controls, shuffle, repeat);
+}
+
+void apollon_mini_window_set_volume(ApollonMiniWindow *win, int volume)
+{
+    g_return_if_fail(APOLLON_IS_MINI_WINDOW(win));
+    apollon_playback_controls_set_volume(win->controls, volume);
+}
+
+ApollonPlaybackControls *apollon_mini_window_get_controls(ApollonMiniWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_MINI_WINDOW(win), NULL);
+    return win->controls;
 }
 
 void apollon_mini_window_set_position(ApollonMiniWindow *win, int64_t position_ms,

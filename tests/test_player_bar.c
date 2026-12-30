@@ -456,7 +456,7 @@ static void test_bar(ApollonLibrary *lib, cover_cache *covers)
     click(mute);
     CHECK(c.last_volume == 0 && apollon_player_bar_get_volume_before_mute(bar) == 55);
     CHECK(strcmp(gtk_button_get_icon_name(GTK_BUTTON(mute)), "audio-volume-muted-symbolic") == 0);
-    CHECK(strcmp(gtk_widget_get_tooltip_text(mute), "Przywróć dźwięk") == 0);
+    CHECK(strcmp(gtk_widget_get_tooltip_text(mute), "Przywróć dźwięk (M)") == 0);
     click(mute);
     CHECK(c.last_volume == 55);
     /* Demon potwierdza 55, potem ktoś inny ścisza do zera; nic nie zapamiętane → 30. */

@@ -68,6 +68,14 @@ void apollon_playback_controls_prev(ApollonPlaybackControls *c);
 void apollon_playback_controls_toggle_shuffle(ApollonPlaybackControls *c);
 void apollon_playback_controls_cycle_repeat(ApollonPlaybackControls *c);
 
+/*
+ * Głośność o `delta` (0–100) i pozycja o `delta_ms`: jak suwak z klawiatury, więc
+ * z tym samym ogranicznikiem, a szybka seria sumuje się. Wyciszenie jak przycisk.
+ */
+void apollon_playback_controls_change_volume(ApollonPlaybackControls *c, int delta);
+void apollon_playback_controls_toggle_mute(ApollonPlaybackControls *c);
+void apollon_playback_controls_seek_by(ApollonPlaybackControls *c, int64_t delta_ms);
+
 /* Do testów: wciśnięcie/puszczenie przycisku myszy na suwaku (jak z myszy). */
 void apollon_playback_controls_test_progress_press(ApollonPlaybackControls *c, gboolean pressed);
 void apollon_playback_controls_test_volume_press(ApollonPlaybackControls *c, gboolean pressed);

@@ -3238,3 +3238,9 @@ heatmap > .chart-tick {
 .stats-found-artists {
   margin-top: 20px;
 }
+
+/* ---- ściąga skrótów (GtkShortcutsWindow, „?” i F1) ---- */
+
+/* Adwaita daje etykietom stron „1 / 2” ujemne marginesy szersze od samej cyfry
+ * (ostrzeżenie GTK o ujemnej szerokości). */
+window.shortcuts stackswitcher.circular > button.circular > label { margin: 0; }

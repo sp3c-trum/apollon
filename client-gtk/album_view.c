@@ -43,6 +43,8 @@ struct _ApollonAlbumView {
     gboolean multi_disc;
     guint64 serial;
     GCancellable *reading;
+    char *reveal;      /* uri do wskazania po odczycie */
+    guint reveal_tick; /* czeka na rozmiar listy; widżet sam go zdejmuje przy końcu */
 };
 
 enum { SIGNAL_PLAY, SIGNAL_SHUFFLE, SIGNAL_SHOW_ARTIST, N_SIGNALS };
@@ -207,6 +209,79 @@ static void set_multi_disc(ApollonAlbumView *view, gboolean multi)
     }
 }
 
+static void show_revealed(ApollonAlbumView *view);
+
+/*
+ * Lista stoi w GtkViewport razem z nagłówkiem, więc scroll_to jej nie przewija,
+ * a viewport idzie za fokusem tylko, gdy wiersz ma już miejsce. Świeży dostaje
+ * je w układzie tej klatki — stąd przewinięcie w następnej.
+ */
+static gboolean on_scroll_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer user)
+{
+    (void)clock;
+    (void)user;
+    ApollonAlbumView *view = APOLLON_ALBUM_VIEW(widget);
+    GtkRoot *root = gtk_widget_get_root(widget);
+    GtkWidget *row = root != NULL ? gtk_root_get_focus(root) : NULL;
+    if (row != NULL && gtk_widget_is_ancestor(row, GTK_WIDGET(view->list))) {
+        if (gtk_widget_get_height(row) == 0)
+            return G_SOURCE_CONTINUE;
+        GtkWidget *port = gtk_widget_get_ancestor(row, GTK_TYPE_VIEWPORT);
+        if (port != NULL)
+            gtk_viewport_scroll_to(GTK_VIEWPORT(port), row, NULL);
+    }
+    view->reveal_tick = 0;
+    show_revealed(view); /* wskazany w międzyczasie */
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean on_reveal_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer user);
+
+/*
+ * Wiersz wskazany przez reveal(), po odczycie strony. Lista bez rozmiaru (strona
+ * dopiero wchodzi) nie przewija i gubi fokus, więc wtedy czeka na klatkę.
+ */
+static void show_revealed(ApollonAlbumView *view)
+{
+    if (view->reveal == NULL || view->reading != NULL || view->reveal_tick != 0)
+        return;
+    GListModel *m = G_LIST_MODEL(view->selection);
+    const guint n = g_list_model_get_n_items(m);
+    guint at = 0;
+    for (; at < n; at++) {
+        ApollonTrackItem *t = g_list_model_get_item(m, at);
+        const gboolean hit = g_strcmp0(apollon_track_item_get_uri(t), view->reveal) == 0;
+        g_object_unref(t);
+        if (hit)
+            break;
+    }
+    if (at == n) {
+        g_clear_pointer(&view->reveal, g_free);
+        return;
+    }
+    if (!gtk_widget_get_mapped(GTK_WIDGET(view->list)) ||
+        gtk_widget_get_height(GTK_WIDGET(view->list)) == 0) {
+        view->reveal_tick =
+            gtk_widget_add_tick_callback(GTK_WIDGET(view), on_reveal_tick, NULL, NULL);
+        return;
+    }
+    g_clear_pointer(&view->reveal, g_free);
+    gtk_list_view_scroll_to(view->list, at, GTK_LIST_SCROLL_FOCUS | GTK_LIST_SCROLL_SELECT, NULL);
+    /* Wiersz, który dopiero powstał, nie bierze fokusu od scroll_to; lista oddaje mu go. */
+    gtk_widget_grab_focus(GTK_WIDGET(view->list));
+    view->reveal_tick = gtk_widget_add_tick_callback(GTK_WIDGET(view), on_scroll_tick, NULL, NULL);
+}
+
+static gboolean on_reveal_tick(GtkWidget *widget, GdkFrameClock *clock, gpointer user)
+{
+    (void)clock;
+    (void)user;
+    ApollonAlbumView *view = APOLLON_ALBUM_VIEW(widget);
+    view->reveal_tick = 0;
+    show_revealed(view); /* dalej bez rozmiaru: czeka na następną klatkę */
+    return G_SOURCE_REMOVE;
+}
+
 static void read_done(GObject *source, GAsyncResult *res, gpointer user)
 {
     (void)source;
@@ -260,6 +335,7 @@ static void read_done(GObject *source, GAsyncResult *res, gpointer user)
     gtk_widget_set_visible(GTK_WIDGET(view->format_badge), badge != NULL);
     g_free(badge);
     read_result_free(r);
+    show_revealed(view);
 }
 
 static void start_read(ApollonAlbumView *view)
@@ -448,6 +524,14 @@ void apollon_album_view_set_back_label(ApollonAlbumView *view, const char *text)
     g_free(label);
 }
 
+void apollon_album_view_reveal(ApollonAlbumView *view, const char *uri)
+{
+    g_return_if_fail(APOLLON_IS_ALBUM_VIEW(view));
+    g_set_str(&view->reveal, uri);
+    if (view->reading == NULL)
+        show_revealed(view);
+}
+
 gboolean apollon_album_view_is_loading(ApollonAlbumView *view)
 {
     g_return_val_if_fail(APOLLON_IS_ALBUM_VIEW(view), FALSE);
@@ -522,6 +606,7 @@ static void view_finalize(GObject *object)
 {
     ApollonAlbumView *view = APOLLON_ALBUM_VIEW(object);
     g_free(view->cover_hash);
+    g_free(view->reveal);
     G_OBJECT_CLASS(apollon_album_view_parent_class)->finalize(object);
 }
 

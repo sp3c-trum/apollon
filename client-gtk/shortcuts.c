@@ -22,6 +22,48 @@ static const gui_shortcut table[] = {
      0,
      GUI_SHORTCUT_SECTION_PLAYBACK,
      N_("Poprzedni utwór")},
+    {"seek",
+     {"<Shift>Left"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     -5000,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Przewiń 5 s wstecz")},
+    {"seek",
+     {"<Shift>Right"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     5000,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Przewiń 5 s naprzód")},
+    {"seek",
+     {"<Control><Shift>Left"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     -30000,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Przewiń 30 s wstecz")},
+    {"seek",
+     {"<Control><Shift>Right"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     30000,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Przewiń 30 s naprzód")},
+    {"volume",
+     {"<Control>Up"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     5,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Głośniej")},
+    {"volume",
+     {"<Control>Down"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     -5,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Ciszej")},
+    {"mute",
+     {"m"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     0,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Wycisz albo przywróć dźwięk")},
     {"shuffle",
      {"<Control>s"},
      GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
@@ -62,12 +104,59 @@ static const gui_shortcut table[] = {
      GUI_SHORTCUT_SECTION_PLAYBACK,
      N_("Tekst utworu później o 0,5 s")},
 
+    /* Numer widoku: kolejność wierszy panelu (window.ui). */
+    {"view", {"<Control>1"}, GUI_SHORTCUT_WINDOW, 1, GUI_SHORTCUT_SECTION_APP, N_("Widok: Start")},
+    {"view", {"<Control>2"}, GUI_SHORTCUT_WINDOW, 2, GUI_SHORTCUT_SECTION_APP, N_("Widok: Albumy")},
+    {"view",
+     {"<Control>3"},
+     GUI_SHORTCUT_WINDOW,
+     3,
+     GUI_SHORTCUT_SECTION_APP,
+     N_("Widok: Wykonawcy")},
+    {"view", {"<Control>4"}, GUI_SHORTCUT_WINDOW, 4, GUI_SHORTCUT_SECTION_APP, N_("Widok: Utwory")},
+    {"view",
+     {"<Control>5"},
+     GUI_SHORTCUT_WINDOW,
+     5,
+     GUI_SHORTCUT_SECTION_APP,
+     N_("Widok: Playlisty")},
+    {"view",
+     {"<Control>6"},
+     GUI_SHORTCUT_WINDOW,
+     6,
+     GUI_SHORTCUT_SECTION_APP,
+     N_("Widok: Statystyki")},
+    {"now-playing",
+     {"<Control>p"},
+     GUI_SHORTCUT_WINDOW,
+     0,
+     GUI_SHORTCUT_SECTION_APP,
+     N_("Otwórz albo zamknij „Teraz odtwarzane”")},
+    {"go-playing",
+     {"<Control>j"},
+     GUI_SHORTCUT_WINDOW,
+     0,
+     GUI_SHORTCUT_SECTION_APP,
+     N_("Przejdź do grającego utworu")},
+    {"back", {"<Alt>Left"}, GUI_SHORTCUT_WINDOW, 0, GUI_SHORTCUT_SECTION_APP, N_("Wstecz")},
     {"find",
      {"<Control>f"},
      GUI_SHORTCUT_WINDOW,
      0,
      GUI_SHORTCUT_SECTION_APP,
      N_("Szukaj w bibliotece")},
+    {"new-playlist",
+     {"<Control>n"},
+     GUI_SHORTCUT_WINDOW,
+     0,
+     GUI_SHORTCUT_SECTION_APP,
+     N_("Nowa playlista")},
+    {"rename",
+     {"F2"},
+     GUI_SHORTCUT_WINDOW,
+     0,
+     GUI_SHORTCUT_SECTION_APP,
+     N_("Zmień nazwę zaznaczonej playlisty")},
     /* Ctrl+Q: panel kolejki (M6.5, jak w odtwarzaczach); wyjście Ctrl+Shift+Q. */
     {"win.show-queue",
      {"<Control>q"},
@@ -93,6 +182,12 @@ static const gui_shortcut table[] = {
      0,
      GUI_SHORTCUT_SECTION_APP,
      N_("Zamknij „Teraz odtwarzane” albo wyniki wyszukiwania")},
+    {"help",
+     {"question", "F1"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     0,
+     GUI_SHORTCUT_SECTION_APP,
+     N_("Ściąga skrótów")},
     {"app.quit",
      {"<Control><Shift>q"},
      GUI_SHORTCUT_APP,
@@ -190,6 +285,69 @@ gboolean gui_shortcuts_in_popover(GtkWidget *window)
     return focus != NULL && gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER) != NULL;
 }
 
+gboolean gui_shortcuts_in_editable(GtkWidget *window)
+{
+    for (GtkWidget *w = gtk_root_get_focus(GTK_ROOT(window)); w != NULL;
+         w = gtk_widget_get_parent(w)) {
+        /* Nazwa playlisty bierze fokus także wtedy, gdy nikt jej nie zmienia. */
+        if (GTK_IS_EDITABLE_LABEL(w))
+            return gtk_editable_label_get_editing(GTK_EDITABLE_LABEL(w));
+        if (GTK_IS_EDITABLE(w))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+gboolean gui_shortcut_trigger_types(const char *trigger)
+{
+    guint key = 0;
+    GdkModifierType mods = 0;
+    if (trigger == NULL || !gtk_accelerator_parse(trigger, &key, &mods))
+        return FALSE;
+    if ((mods & GDK_ALT_MASK) != 0)
+        return FALSE; /* pola nie znają Alt+strzałek */
+    switch (key) {
+    case GDK_KEY_Left:
+    case GDK_KEY_Right:
+    case GDK_KEY_Up:
+    case GDK_KEY_Down:
+        return TRUE;
+    default:
+        return (mods & GDK_CONTROL_MASK) == 0 && gdk_keyval_to_unicode(key) >= ' ' &&
+               key != GDK_KEY_Delete && key != GDK_KEY_KP_Delete;
+    }
+}
+
+gboolean gui_shortcut_trigger_listed(const char *trigger)
+{
+    /* Drugi Delete, z klawiatury numerycznej, nic by nie powiedział. */
+    return trigger != NULL && !g_str_has_prefix(trigger, "KP_");
+}
+
+/* Skrót, który ustępuje polu tekstowemu i okienku. */
+typedef struct {
+    GtkShortcutFunc fn;
+    gpointer user;
+} typed_shortcut;
+
+static gboolean run_typed(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    const typed_shortcut *t = user;
+    GtkWidget *root = GTK_WIDGET(gtk_widget_get_root(widget));
+    if (root != NULL && (gui_shortcuts_in_editable(root) || gui_shortcuts_in_popover(root)))
+        return FALSE;
+    return t->fn(widget, args, t->user);
+}
+
+static GtkShortcutAction *action_for(const char *trigger, GtkShortcutFunc fn, gpointer user)
+{
+    if (!gui_shortcut_trigger_types(trigger))
+        return gtk_callback_action_new(fn, user, NULL);
+    typed_shortcut *t = g_new(typed_shortcut, 1);
+    *t = (typed_shortcut){fn, user};
+    return gtk_callback_action_new(run_typed, t, g_free);
+}
+
 GtkShortcutController *gui_shortcuts_install(GtkWidget *widget, gui_shortcut_scope scope,
                                              GtkPropagationPhase phase,
                                              const gui_shortcut_handler *handlers, guint n_handlers,
@@ -211,7 +369,7 @@ GtkShortcutController *gui_shortcuts_install(GtkWidget *widget, gui_shortcut_sco
                 continue;
             GtkShortcut *s =
                 gtk_shortcut_new(gtk_shortcut_trigger_parse_string(table[i].triggers[k]),
-                                 gtk_callback_action_new(fn, user, NULL));
+                                 action_for(table[i].triggers[k], fn, user));
             if (table[i].arg != 0)
                 gtk_shortcut_set_arguments(s, g_variant_new_int32(table[i].arg));
             gtk_shortcut_controller_add_shortcut(GTK_SHORTCUT_CONTROLLER(c), s);
