@@ -30,6 +30,7 @@
 #include "artists_view.h"
 #include "cover_cache.h"
 #include "gui_send.h"
+#include "home_view.h"
 #include "ipc_client_async.h"
 #include "library_model.h"
 #include "now_playing.h"
@@ -57,6 +58,10 @@ ApollonWindow *apollon_window_new(GtkApplication *app, const char *settings_path
 
 /* Stan okna do gui.ini (także przy close-request i przed schowaniem przy przejściu do mini). */
 void apollon_window_save_settings(ApollonWindow *win);
+
+/* Widok „Start” (własność okna); domyślny po uruchomieniu ([view] start w gui.ini). */
+ApollonHomeView *apollon_window_get_home_view(ApollonWindow *win);
+ApollonHome *apollon_window_get_home(ApollonWindow *win);
 
 /* Pokazuje stan połączenia; log_dir — katalog dziennika demona (ekran FAILED). */
 void apollon_window_show_status(ApollonWindow *win, const ipc_async_status *st,

@@ -58,7 +58,7 @@ static bool is_mapped(void *data)
 static void test_views_and_bar(void)
 {
     ApollonWindow *win = apollon_window_new(NULL, NULL);
-    CHECK(g_strcmp0(apollon_window_get_view(win), "albums") == 0);
+    CHECK(g_strcmp0(apollon_window_get_view(win), "home") == 0);
     CHECK(apollon_window_set_view(win, "stats"));
     CHECK(g_strcmp0(apollon_window_get_view(win), "stats") == 0);
     GtkListBox *nav = GTK_LIST_BOX(child(win, "nav_list"));
@@ -68,7 +68,7 @@ static void test_views_and_bar(void)
     CHECK(g_strcmp0(apollon_window_get_view(win), "stats") == 0);
 
     /* Wybór wiersza w panelu (jak kliknięcie) przełącza widok. */
-    gtk_list_box_select_row(nav, gtk_list_box_get_row_at_index(nav, 2));
+    gtk_list_box_select_row(nav, gtk_list_box_get_row_at_index(nav, 3));
     CHECK(g_strcmp0(apollon_window_get_view(win), "tracks") == 0);
 
     /* Pasek jest w oknie (jego stany: test player-bar); poświata idzie za graniem. */
@@ -111,7 +111,13 @@ static void test_settings(const char *base)
     gui_settings_load(path, &s);
     CHECK(s.width == 1000 && s.height == 700 && !s.maximized);
     CHECK(s.view != NULL && strcmp(s.view, "artists") == 0);
+    CHECK(!s.start_last);
     gui_settings_clear(&s);
+    /* „Widok startowy” (M12.3): domyślnie Start, „ostatnio otwarty” bierze [view] current. */
+    ApollonWindow *home = apollon_window_new(NULL, path);
+    CHECK(g_strcmp0(apollon_window_get_view(home), "home") == 0);
+    gtk_window_destroy(GTK_WINDOW(home));
+    CHECK(gui_settings_save_start(path, true) == 0);
 
     ApollonWindow *second = apollon_window_new(NULL, path);
     int w = 0, h = 0;

@@ -7,7 +7,7 @@
  * playlista — bez demona) i dla każdego motywu (domyślnie ciemny, jasny,
  * oled) zrzuca samo okno (platform_native_capture: PrintWindow, menu
  * kontekstowe jako osobna powierzchnia doklejona w swoim miejscu) na
- * ekranach: Albumy, album, Utwory, Wykonawcy, playlista, wyniki
+ * ekranach: Start, Albumy, album, Utwory, Wykonawcy, playlista, wyniki
  * wyszukiwania, Teraz odtwarzane, panel kolejki, mini, pusta biblioteka,
  * menu kontekstowe, dialog, toast. Pojedyncze zrzuty idą do
  * <katalog>/<motyw>/NN-nazwa.png, arkusz (siatka miniatur z podpisami) do
@@ -497,6 +497,14 @@ static void shoot_theme(scene *sc)
     apollon_window_close_now_playing(win);
     apollon_window_set_queue_shown(win, FALSE);
 
+    apollon_window_set_view(win, "home");
+    GtkWidget *home = GTK_WIDGET(apollon_window_get_home_view(win));
+    GtkAdjustment *home_pos = gtk_scrolled_window_get_vadjustment(
+        GTK_SCROLLED_WINDOW(gtk_widget_get_template_child(home, APOLLON_TYPE_HOME_VIEW, "scroll")));
+    gtk_adjustment_set_value(home_pos, 0);
+    take(w, NULL, "Start");
+    gtk_adjustment_set_value(home_pos, gtk_adjustment_get_upper(home_pos));
+    take(w, NULL, "Start - dół");
     apollon_window_set_view(win, "albums");
     adw_navigation_view_pop_to_tag(apollon_window_get_nav(win, "albums"), "root");
     take(w, NULL, "Albumy");

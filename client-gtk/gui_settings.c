@@ -10,6 +10,7 @@
 
 #define GROUP_WINDOW "window"
 #define GROUP_VIEW "view"
+#define GROUP_HOME "home"
 #define GROUP_ALBUMS "albums"
 #define GROUP_ARTISTS "artists"
 #define GROUP_TRACKS "tracks"
@@ -81,6 +82,10 @@ void gui_settings_load(const char *path, gui_settings *out)
             out->view = view;
         else
             g_free(view);
+        char *start = get_name(kf, GROUP_VIEW, "start");
+        out->start_last = g_strcmp0(start, "last") == 0;
+        g_free(start);
+        out->home_visits = get_name(kf, GROUP_HOME, "playlists");
         out->albums_sort = get_name(kf, GROUP_ALBUMS, "sort");
         out->artists_sort = get_name(kf, GROUP_ARTISTS, "sort");
         out->tracks_sort = get_name(kf, GROUP_TRACKS, "sort");
@@ -147,6 +152,10 @@ int gui_settings_save(const char *path, const gui_settings *s)
     }
     if (s->view != NULL)
         g_key_file_set_string(kf, GROUP_VIEW, "current", s->view);
+    if (s->start_last)
+        g_key_file_set_string(kf, GROUP_VIEW, "start", "last");
+    if (s->home_visits != NULL)
+        g_key_file_set_string(kf, GROUP_HOME, "playlists", s->home_visits);
     if (s->albums_sort != NULL)
         g_key_file_set_string(kf, GROUP_ALBUMS, "sort", s->albums_sort);
     if (s->artists_sort != NULL)
@@ -219,6 +228,7 @@ int gui_settings_save_main(const char *path, const gui_settings *s)
     merged.dynamic_accent_off = old.dynamic_accent_off; /* jw. */
     merged.theme = old.theme;                           /* jw. (napis należy do `old`) */
     merged.animations = old.animations;
+    merged.start_last = old.start_last; /* jw. */
     const int rc = gui_settings_save(path, &merged);
     gui_settings_clear(&old);
     return rc;
@@ -264,11 +274,22 @@ int gui_settings_save_notifications(const char *path, bool enabled)
     return rc;
 }
 
+int gui_settings_save_start(const char *path, bool last)
+{
+    gui_settings merged;
+    gui_settings_load(path, &merged);
+    merged.start_last = last;
+    const int rc = gui_settings_save(path, &merged);
+    gui_settings_clear(&merged);
+    return rc;
+}
+
 void gui_settings_clear(gui_settings *s)
 {
     if (s == NULL)
         return;
     g_free(s->view);
+    g_free(s->home_visits);
     g_free(s->albums_sort);
     g_free(s->artists_sort);
     g_free(s->tracks_sort);

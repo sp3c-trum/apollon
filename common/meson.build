@@ -16,6 +16,7 @@ yyjson_dep = dependency('yyjson')
 apollon_common = static_library(
   'apollon-common',
   'db_read.c',
+  'home_query.c',
   'identity.c',
   'library_query.c',
   'lrc.c',

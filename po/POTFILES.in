@@ -10,6 +10,9 @@ client-gtk/artist_page.c
 client-gtk/artists_view.c
 client-gtk/context_menu.c
 client-gtk/heart_button.c
+client-gtk/home_logic.c
+client-gtk/home_tile.c
+client-gtk/home_view.c
 client-gtk/likes_model.c
 client-gtk/lyrics_view.c
 client-gtk/mini_window.c
@@ -41,6 +44,7 @@ client-gtk/window.c
 client-gtk/data/album_view.ui
 client-gtk/data/albums_view.ui
 client-gtk/data/artists_view.ui
+client-gtk/data/home_view.ui
 client-gtk/data/lyrics_view.ui
 client-gtk/data/mini_window.ui
 client-gtk/data/now_view.ui

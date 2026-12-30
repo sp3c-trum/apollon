@@ -116,6 +116,12 @@ void apollon_playlist_cover_set_likes(ApollonPlaylistCover *self, gboolean likes
         gtk_widget_remove_css_class(GTK_WIDGET(self), "likes");
 }
 
+void apollon_playlist_cover_set_icon(ApollonPlaylistCover *self, const char *icon_name)
+{
+    g_return_if_fail(APOLLON_IS_PLAYLIST_COVER(self));
+    gtk_image_set_from_icon_name(GTK_IMAGE(self->placeholder), icon_name);
+}
+
 gboolean apollon_playlist_cover_get_likes(ApollonPlaylistCover *self)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYLIST_COVER(self), FALSE);

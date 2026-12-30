@@ -32,6 +32,9 @@ typedef struct {
      */
     void (*read)(void *user, const char *db_path, int64_t album_id, GCancellable *cancel,
                  album_player_read_done done, void *token);
+    /* To samo dla playlisty (id z playlists albo PLAYLIST_READ_LIKES_ID). */
+    void (*read_playlist)(void *user, const char *db_path, int64_t id, GCancellable *cancel,
+                          album_player_read_done done, void *token);
     /*
      * Wysyła queue_replace {uris, play_index} (ALBUM_PLAYER_REPLACE) albo
      * queue_add {uris} (ALBUM_PLAYER_ADD); ALBUM_PLAYER_SHUFFLE to queue_replace
@@ -55,6 +58,9 @@ void album_player_free(album_player *p);
 /* Zlecenie: zagraj album od początku, a w trybie losowym od losowego utworu. Zwraca numer zlecenia
  * (rośnie od 1). */
 guint64 album_player_play(album_player *p, int64_t album_id);
+
+/* Jak album_player_play, z pozycjami playlisty, które da się zagrać (send: album_id 0). */
+guint64 album_player_play_playlist(album_player *p, int64_t playlist_id);
 
 /* Zagraj album od utworu `uri` (nie ma go w albumie → od początku). */
 guint64 album_player_play_from(album_player *p, int64_t album_id, const char *uri);

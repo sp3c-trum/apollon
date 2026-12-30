@@ -2775,6 +2775,115 @@ button.lyrics-back {
 }
 
 /* ======================================================================
+ * Start (M12.3; DESIGN.md §7 „Start”)
+ * Karty jak w Wynikach (cardrow), „Twój tydzień” z kafelków Statystyk.
+ * ====================================================================== */
+
+.home-page > * + * {
+  margin-top: 32px;
+}
+
+/* Powitanie i kafelki to jedna całość. */
+.home-page > .title-view + * {
+  margin-top: 24px;
+}
+
+/* Odstęp 16 px między kafelkami: po 8 px z każdej strony, a krawędzie równo z treścią. */
+cardrow.home-tiles {
+  margin: -8px;
+}
+
+button.home-tile {
+  min-width: 190px;
+  min-height: 64px;
+  padding: 0;
+  margin: 8px;
+  border-radius: 12px;
+  background-color: var(--surface);
+  box-shadow: none;
+  transition: background-color 150ms ease-out;
+}
+
+button.home-tile:hover {
+  background-color: var(--raised);
+}
+
+.home-tile-cover {
+  min-width: 64px;
+  min-height: 64px;
+  margin-right: 12px;
+  border-radius: 12px 0 0 12px;
+}
+
+.home-tile-cover .cover-placeholder {
+  -gtk-icon-size: 24px;
+}
+
+button.home-tile-play {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin: 0 12px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity 150ms ease-out, background-color 150ms ease-out;
+}
+
+button.home-tile-play:hover {
+  background-color: color-mix(in srgb, var(--accent) 88%, var(--hover-mix));
+}
+
+button.home-tile:hover button.home-tile-play,
+button.home-tile:focus-visible button.home-tile-play,
+button.home-tile-play:focus-visible {
+  opacity: 1;
+}
+
+.home-week.horizontal > * + * {
+  margin-left: 16px;
+}
+
+.home-week.vertical > * + * {
+  margin-top: 16px;
+}
+
+button.home-top {
+  min-height: 0;
+  box-shadow: none;
+  font-weight: normal;
+  transition: background-color 150ms ease-out;
+}
+
+button.home-top:hover {
+  background-color: var(--raised);
+}
+
+.home-top-cover {
+  min-width: 64px;
+  min-height: 64px;
+  margin-right: 16px;
+  border-radius: 8px;
+}
+
+button.home-top.artist .home-top-cover {
+  border-radius: 999px;
+}
+
+.home-top-cover .cover-placeholder {
+  -gtk-icon-size: 24px;
+}
+
+.home-top-name {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+/* ======================================================================
  * Statystyki (M11.2; DESIGN.md §7 „Statystyki”)
  * ====================================================================== */
 

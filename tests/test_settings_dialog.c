@@ -391,6 +391,16 @@ static void test_appearance(ctx *c)
     g_object_get(gs, "gtk-enable-animations", &on, NULL);
     CHECK(on);
 
+    CHECK(adw_combo_row_get_selected(child(c, "start_row")) == 0); /* Start */
+    adw_combo_row_set_selected(child(c, "start_row"), 1);
+    gui_settings_clear(&s);
+    gui_settings_load(c->ini, &s);
+    CHECK(s.start_last);
+    adw_combo_row_set_selected(child(c, "start_row"), 0);
+    gui_settings_clear(&s);
+    gui_settings_load(c->ini, &s);
+    CHECK(!s.start_last && s.animations == GUI_ANIMATIONS_FULL);
+
     click(tile(c, "ciemny"));
 out:
     gui_settings_clear(&s);

@@ -366,6 +366,11 @@ static bool in_range(const stats_range *r, int64_t day)
 static const char SQL_PLAYS[] =
     "SELECT started_at, utc_offset_s, listened_ms, counted, track_id, title, artist, album,"
     " album_artist, uri FROM plays NOT INDEXED";
+/* Sam okres (period_only): dzień jest lokalny, stąd zapas doby po obu stronach. */
+static const char SQL_PLAYS_PERIOD[] =
+    "SELECT started_at, utc_offset_s, listened_ms, counted, track_id, title, artist, album,"
+    " album_artist, uri FROM plays INDEXED BY plays_started"
+    " WHERE started_at >= ?1 AND started_at < ?2";
 enum { COL_ARTIST = 6 };
 
 static void set_byte(GByteArray *bytes, int64_t i)
@@ -506,7 +511,7 @@ static int prepare(sqlite3 *conn, const char *sql, sqlite3_stmt **st)
 }
 
 /* ranges[PREV] bywa pusty. */
-static int read_plays(collector *c, const stats_range ranges[BUCKETS])
+static int read_plays(collector *c, const stats_range ranges[BUCKETS], bool period_only)
 {
     const bool prev = ranges[PREV].to_day > ranges[PREV].from_day;
     c->base_day = prev ? ranges[PREV].from_day : ranges[CUR].from_day;
@@ -516,7 +521,11 @@ static int read_plays(collector *c, const stats_range ranges[BUCKETS])
         c->days[i].day = c->base_day + (int64_t)i;
 
     sqlite3_stmt *st = NULL;
-    int rc = prepare(c->conn, SQL_PLAYS, &st);
+    int rc = prepare(c->conn, period_only ? SQL_PLAYS_PERIOD : SQL_PLAYS, &st);
+    if (rc == STATS_OK && period_only) {
+        sqlite3_bind_int64(st, 1, (ranges[CUR].from_day - 1) * DAY_S);
+        sqlite3_bind_int64(st, 2, (ranges[CUR].to_day + 1) * DAY_S);
+    }
     int step = SQLITE_DONE;
     while (rc == STATS_OK && (step = sqlite3_step(st)) == SQLITE_ROW)
         add_row(c, st, ranges);
@@ -1133,6 +1142,7 @@ static int64_t rank(collector *c, GHashTable *table, bool fresh, size_t limit, c
 static int build(collector *c, const stats_options *o, stats_report *r)
 {
     stats_range ranges[BUCKETS] = {0};
+    const bool period_only = o->period_only && !o->range.all;
     r->range = o->range;
     int rc = find_first(c->conn, &r->first_day);
     if (rc != STATS_OK)
@@ -1143,7 +1153,7 @@ static int build(collector *c, const stats_options *o, stats_report *r)
             return rc;
     }
     ranges[CUR] = r->range;
-    if (!o->range.all) {
+    if (!o->range.all && !period_only) {
         const int64_t length = r->range.to_day - r->range.from_day;
         r->has_previous = true;
         r->compared_days =
@@ -1154,7 +1164,7 @@ static int build(collector *c, const stats_options *o, stats_report *r)
         ranges[PREV].to_day = ranges[PREV].from_day + r->compared_days;
     }
 
-    c->rc = read_plays(c, ranges);
+    c->rc = read_plays(c, ranges, period_only);
     for (guint i = 0; i < c->order->len && c->rc == STATS_OK; i++)
         resolve(c, g_ptr_array_index(c->order, i));
     if (c->rc != STATS_OK)
@@ -1169,15 +1179,17 @@ static int build(collector *c, const stats_options *o, stats_report *r)
     r->days =
         g_memdup2(c->days + (r->range.from_day - c->base_day), r->day_count * sizeof(stats_day));
     memcpy(r->hours, c->hours, sizeof(r->hours));
-    r->longest = longest_streak(c, r->range.from_day, r->range.to_day);
-    r->longest_ever = longest_streak(c, 0, c->heard->len);
-    r->current_streak = current_streak(c, o->today);
+    if (!period_only) {
+        r->longest = longest_streak(c, r->range.from_day, r->range.to_day);
+        r->longest_ever = longest_streak(c, 0, c->heard->len);
+        r->current_streak = current_streak(c, o->today);
+    }
 
     const size_t n = o->limit;
     rank(c, c->tracks, false, n, SQL_TRACK, track_item, &r->tracks, &r->track_count);
     rank(c, c->albums, false, n, SQL_ALBUM, album_item, &r->albums, &r->album_count);
     rank(c, c->artists, false, n, SQL_ARTIST, artist_item, &r->artists, &r->artist_count);
-    if (!o->range.all) {
+    if (!o->range.all && !period_only) {
         find_new(c);
         r->new_tracks = rank(c, c->tracks, true, n, SQL_TRACK, track_item, &r->found_tracks,
                              &r->found_track_count);
@@ -1212,33 +1224,44 @@ void stats_close(stats *s)
     g_free(s);
 }
 
-int stats_query(stats *s, const stats_options *options, stats_report **out)
+int stats_query_conn(sqlite3 *conn, const stats_options *options, stats_report **out)
 {
     if (out == NULL)
         return STATS_ERR_INVAL;
     *out = NULL;
-    if (s == NULL || options == NULL)
+    if (conn == NULL || options == NULL)
         return STATS_ERR_INVAL;
     const stats_range *range = &options->range;
     if (!range->all &&
         (range->from_day < 0 || range->to_day <= range->from_day || range->to_day > MAX_DAY))
         return STATS_ERR_INVAL;
 
-    int rc = db_read_map(sqlite3_exec(s->conn, "BEGIN", NULL, NULL, NULL));
-    if (rc != STATS_OK)
-        return rc;
     stats_report *r = g_new0(stats_report, 1);
     collector c;
-    collector_init(&c, s->conn);
-    rc = build(&c, options, r);
+    collector_init(&c, conn);
+    const int rc = build(&c, options, r);
     collector_clear(&c);
-    sqlite3_exec(s->conn, "COMMIT", NULL, NULL, NULL);
     if (rc != STATS_OK) {
         stats_report_free(r);
         return rc;
     }
     *out = r;
     return STATS_OK;
+}
+
+int stats_query(stats *s, const stats_options *options, stats_report **out)
+{
+    if (out == NULL)
+        return STATS_ERR_INVAL;
+    *out = NULL;
+    if (s == NULL)
+        return STATS_ERR_INVAL;
+    int rc = db_read_map(sqlite3_exec(s->conn, "BEGIN", NULL, NULL, NULL));
+    if (rc != STATS_OK)
+        return rc;
+    rc = stats_query_conn(s->conn, options, out);
+    sqlite3_exec(s->conn, "COMMIT", NULL, NULL, NULL);
+    return rc;
 }
 
 static void items_free(stats_item *items, size_t count)

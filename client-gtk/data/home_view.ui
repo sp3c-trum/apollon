@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Start (M12.3) — docs/DESIGN.md §7 „Start”. Kafelki, karty, wiersze i „Twój
+  tydzień” z C (home_view.c), wygląd wyłącznie w style.css. Sekcje są ukryte do
+  pierwszego wyniku; pusty cardrow (margines ujemny) miałby ujemną szerokość.
+-->
+<interface domain="apollon">
+  <requires lib="gtk" version="4.0"/>
+  <template class="ApollonHomeView" parent="GtkWidget">
+    <property name="layout-manager">
+      <object class="GtkBinLayout"/>
+    </property>
+    <child>
+      <!-- Szerokość samego widoku, nie okna (zadokowana kolejka zabiera miejsce). -->
+      <object class="AdwBreakpointBin">
+        <property name="width-request">280</property>
+        <property name="height-request">200</property>
+        <child>
+          <object class="AdwBreakpoint">
+            <condition>max-width: 760px</condition>
+            <setter object="week_box" property="orientation">vertical</setter>
+          </object>
+        </child>
+        <property name="child">
+          <object class="GtkStack" id="state_stack">
+            <property name="transition-type">none</property>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">loading</property>
+                <property name="child">
+                  <object class="GtkBox"/>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">content</property>
+                <property name="child">
+                  <object class="GtkScrolledWindow" id="scroll">
+                    <property name="hscrollbar-policy">never</property>
+                    <property name="child">
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <style>
+                          <class name="view-page"/>
+                          <class name="home-page"/>
+                        </style>
+                        <child>
+                          <object class="GtkLabel" id="greeting">
+                            <property name="xalign">0</property>
+                            <property name="accessible-role">heading</property>
+                            <style>
+                              <class name="title-view"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="ApollonScanCard" id="scan_card">
+                            <property name="visible">False</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="tiles_section">
+                            <property name="visible">False</property>
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="ApollonCardRow" id="tiles_row">
+                                <accessibility>
+                                  <property name="label" translatable="yes">Wróć do</property>
+                                </accessibility>
+                                <style>
+                                  <class name="home-tiles"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="added_section">
+                            <property name="visible">False</property>
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkBox">
+                                <style>
+                                  <class name="search-section-title"/>
+                                </style>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Ostatnio dodane</property>
+                                    <property name="xalign">0</property>
+                                    <property name="hexpand">True</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="ApollonCardRow" id="added_row"/>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="week_section">
+                            <property name="visible">False</property>
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkBox">
+                                <style>
+                                  <class name="search-section-title"/>
+                                </style>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Twój tydzień</property>
+                                    <property name="xalign">0</property>
+                                    <property name="hexpand">True</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkButton" id="stats_button">
+                                    <property name="label" translatable="yes">Zobacz statystyki</property>
+                                    <style>
+                                      <class name="search-more"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox" id="week_box">
+                                <property name="homogeneous">True</property>
+                                <style>
+                                  <class name="home-week"/>
+                                </style>
+                                <child>
+                                  <object class="GtkBox">
+                                    <property name="orientation">vertical</property>
+                                    <style>
+                                      <class name="stats-tile"/>
+                                    </style>
+                                    <child>
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="yes">Czas słuchania</property>
+                                        <property name="xalign">0</property>
+                                        <style>
+                                          <class name="label-caps"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel" id="week_time">
+                                        <property name="xalign">0</property>
+                                        <property name="wrap">True</property>
+                                        <style>
+                                          <class name="stats-value"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel" id="week_plays">
+                                        <property name="xalign">0</property>
+                                        <property name="wrap">True</property>
+                                        <style>
+                                          <class name="secondary"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="forgotten_section">
+                            <property name="visible">False</property>
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkBox">
+                                <style>
+                                  <class name="search-section-title"/>
+                                </style>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Dawno niesłuchane</property>
+                                    <property name="xalign">0</property>
+                                    <property name="hexpand">True</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="ApollonCardRow" id="forgotten_row"/>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox" id="liked_section">
+                            <property name="visible">False</property>
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkBox">
+                                <style>
+                                  <class name="search-section-title"/>
+                                </style>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Polubione ostatnio</property>
+                                    <property name="xalign">0</property>
+                                    <property name="hexpand">True</property>
+                                    <property name="accessible-role">heading</property>
+                                    <style>
+                                      <class name="heading"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkButton" id="likes_button">
+                                    <property name="label" translatable="yes">Pokaż wszystkie</property>
+                                    <style>
+                                      <class name="search-more"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListView" id="liked_list">
+                                <property name="tab-behavior">item</property>
+                                <accessibility>
+                                  <property name="label" translatable="yes">Polubione ostatnio</property>
+                                </accessibility>
+                                <style>
+                                  <class name="track-list"/>
+                                  <class name="search-tracks"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStackPage">
+                <property name="name">empty</property>
+                <property name="child">
+                  <object class="GtkScrolledWindow">
+                    <property name="hscrollbar-policy">never</property>
+                    <property name="child">
+                      <object class="ApollonEmptyState">
+                        <property name="icon-name">folder-symbolic</property>
+                        <property name="title" translatable="yes">Twoja biblioteka jest pusta</property>
+                        <property name="description" translatable="yes">Wskaż folder z muzyką. apollon przeskanuje go i pokaże albumy, wykonawców i okładki. Pliki zostają tam, gdzie są.</property>
+                        <child>
+                          <object class="GtkButton" id="add_button">
+                            <property name="halign">center</property>
+                            <style>
+                              <class name="pill"/>
+                              <class name="primary"/>
+                              <class name="add-folder"/>
+                            </style>
+                            <property name="child">
+                              <object class="GtkBox">
+                                <style>
+                                  <class name="button-content"/>
+                                </style>
+                                <child>
+                                  <object class="GtkImage">
+                                    <property name="icon-name">folder-symbolic</property>
+                                    <property name="accessible-role">presentation</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel">
+                                    <property name="label" translatable="yes">Dodaj folder z muzyką</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label" translatable="yes">Możesz też przeciągnąć folder do tego okna.</property>
+                            <property name="justify">center</property>
+                            <property name="wrap">True</property>
+                            <style>
+                              <class name="secondary"/>
+                              <class name="muted"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="ApollonScanCard" id="empty_scan_card">
+                            <property name="visible">False</property>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </child>
+  </template>
+</interface>

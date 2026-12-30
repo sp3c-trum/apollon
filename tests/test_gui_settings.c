@@ -241,6 +241,20 @@ int main(int argc, char **argv)
     CHECK(s.animations == GUI_ANIMATIONS_SYSTEM);
     gui_settings_clear(&s);
 
+    /* [view] start i [home] playlists (M12.3): zapis okna nie rusza „start”. */
+    CHECK(!s.start_last && s.home_visits == NULL);
+    CHECK(gui_settings_save_start(path, true) == 0);
+    const gui_settings visits = {.width = 900, .height = 600, .home_visits = "3:100"};
+    CHECK(gui_settings_save_main(path, &visits) == 0);
+    CHECK(gui_settings_save_mini(path, &mini) == 0);
+    gui_settings_load(path, &s);
+    CHECK(s.start_last && g_strcmp0(s.home_visits, "3:100") == 0);
+    gui_settings_clear(&s);
+    CHECK(gui_settings_save_start(path, false) == 0);
+    gui_settings_load(path, &s);
+    CHECK(!s.start_last && g_strcmp0(s.home_visits, "3:100") == 0 && s.width == 900);
+    gui_settings_clear(&s);
+
     /* Domyślna ścieżka: APOLLON_CONFIG_DIR. */
     g_setenv("APOLLON_CONFIG_DIR", dir, TRUE);
     char *def = gui_settings_path();

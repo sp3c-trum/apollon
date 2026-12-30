@@ -139,6 +139,11 @@ typedef struct {
     stats_range range;
     int64_t today; /* numer dnia dzisiejszego; STATS_NO_DAY = okres traktowany jak skończony */
     size_t limit;  /* najdłuższy ranking; 0 = bez limitu */
+    /*
+     * Tylko wpisy okresu, po indeksie (Start): total, days, hours i rankingi jak
+     * zawsze; bez porównania, odkryć i serii (zera). Z `all` nie ma znaczenia.
+     */
+    bool period_only;
 } stats_options;
 
 typedef struct stats stats;
@@ -148,6 +153,12 @@ void stats_close(stats *s); /* NULL dozwolony */
 
 /* Zwolnić przez stats_report_free(). */
 int stats_query(stats *s, const stats_options *options, stats_report **out);
+/*
+ * To samo na cudzym połączeniu, w transakcji otwartej przez wywołującego: wynik
+ * jest z tej samej migawki co jego inne odczyty (home_query).
+ */
+struct sqlite3;
+int stats_query_conn(struct sqlite3 *conn, const stats_options *options, stats_report **out);
 void stats_report_free(stats_report *r); /* NULL dozwolony */
 
 /* Zmiana w procentach; false, gdy przedtem było 0 (nie ma do czego porównać). */

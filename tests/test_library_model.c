@@ -31,6 +31,7 @@
 #include "db_internal.h"
 #include "library_model.h"
 #include "platform/startup.h"
+#include "playlist_read.h"
 
 static int failed;
 
@@ -644,8 +645,11 @@ static void test_player(const char *base)
     int64_t folder = 0;
 
     fprintf(stderr, "granie albumu\n");
-    const album_player_ops ops = {
-        .read = fake_read, .send = fake_send, .user = &f, .shuffle_seed = 42};
+    const album_player_ops ops = {.read = fake_read,
+                                  .read_playlist = fake_read,
+                                  .send = fake_send,
+                                  .user = &f,
+                                  .shuffle_seed = 42};
     p = album_player_new(NULL, &ops);
     CHECK(album_player_play(p, 1) == 1);
     CHECK(album_player_play(p, 2) == 2);
@@ -656,6 +660,15 @@ static void test_player(const char *base)
 
     /* „Odtwórz” bez wybranego utworu: w trybie losowym start losuje demon. */
     CHECK(f.last_index == 0 && f.last_action == ALBUM_PLAYER_START);
+
+    /* Playlista (M12.3): późniejsza od wolnego albumu wygrywa, idzie bez albumu, od początku. */
+    g_array_set_size(f.sent, 0);
+    album_player_play(p, 1);
+    album_player_play_playlist(p, 7);
+    spin_for(500);
+    CHECK(f.sent->len == 1 && g_array_index(f.sent, int64_t, 0) == 0);
+    CHECK(g_strv_length(f.last_uris) == 5 && f.last_index == 0);
+    CHECK(f.last_action == ALBUM_PLAYER_START);
     char **again = g_strdupv(f.last_uris);
     album_player_play_uris(p, again, -1);
     CHECK(f.last_index == 0 && f.last_action == ALBUM_PLAYER_START);
@@ -739,6 +752,14 @@ static void test_player(const char *base)
     CHECK(g_array_index(f.sent, int64_t, 0) == album);
     CHECK(g_strv_length(f.last_uris) == 2 && strcmp(f.last_uris[0], "local:C:/M/t1.flac") == 0 &&
           strcmp(f.last_uris[1], "local:C:/M/t2.flac") == 0);
+
+    /* Polubione z bazy: ostatnio polubiony pierwszy, bez pozycji spoza biblioteki. */
+    char *liked[] = {"local:C:/M/t2.flac", "local:C:/M/nie-ma.flac"};
+    CHECK(db_like_add(d, liked, 2, NULL) == DB_OK);
+    g_array_set_size(f.sent, 0);
+    album_player_play_playlist(p, PLAYLIST_READ_LIKES_ID);
+    CHECK(spin_until(sent_one, &f, 10000));
+    CHECK(g_strv_length(f.last_uris) == 1 && strcmp(f.last_uris[0], "local:C:/M/t2.flac") == 0);
 
     /* Album bez utworów (nie ma go): nic nie idzie. */
     g_array_set_size(f.sent, 0);

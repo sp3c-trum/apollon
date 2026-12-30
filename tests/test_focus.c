@@ -430,11 +430,8 @@ static void test_theme(scene *sc, run *r)
     GtkWindow *w = GTK_WINDOW(win);
     static const struct {
         const char *view, *label;
-    } views[] = {{"albums", "Albumy"},
-                 {"artists", "Wykonawcy"},
-                 {"tracks", "Utwory"},
-                 {"playlists", "Playlisty"},
-                 {"stats", "Statystyki"}};
+    } views[] = {{"home", "Start"},    {"albums", "Albumy"},       {"artists", "Wykonawcy"},
+                 {"tracks", "Utwory"}, {"playlists", "Playlisty"}, {"stats", "Statystyki"}};
     for (size_t i = 0; i < G_N_ELEMENTS(views); i++) {
         CHECK(apollon_window_set_view(win, views[i].view));
         spin_for(150);
@@ -511,7 +508,7 @@ static void test_theme(scene *sc, run *r)
 
     gtk_window_present(GTK_WINDOW(sc->empty));
     CHECK(spin_until(is_mapped, sc->empty, 5000));
-    static const char *const empties[] = {"albums", "artists", "tracks"};
+    static const char *const empties[] = {"home", "albums", "artists", "tracks"};
     for (size_t i = 0; i < G_N_ELEMENTS(empties); i++) {
         apollon_window_set_view(sc->empty, empties[i]);
         spin_for(150);

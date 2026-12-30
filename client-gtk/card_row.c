@@ -2,6 +2,8 @@
 
 struct _ApollonCardRow {
     GtkWidget parent;
+    int max_columns; /* 0: jeden rząd bez ograniczenia */
+    int min_shown;
     guint shown;
 };
 
@@ -34,9 +36,21 @@ static int slots_for(GtkWidget *self, int width, int *slot_width)
         *slot_width = 0;
         return 0;
     }
-    const int slots = MAX(1, width / min);
+    const int max = APOLLON_CARD_ROW(self)->max_columns;
+    int slots = MAX(1, width / min);
+    if (max > 0 && slots > max)
+        slots = max;
     *slot_width = width / slots;
     return slots;
+}
+
+/* Ile rzędów wolno zająć przy tylu kolumnach. */
+static int max_rows(GtkWidget *self, int slots)
+{
+    const ApollonCardRow *row = APOLLON_CARD_ROW(self);
+    if (row->max_columns == 0 || slots <= 0)
+        return 1;
+    return MAX(2, (row->min_shown + slots - 1) / slots);
 }
 
 static GtkSizeRequestMode card_row_request_mode(GtkWidget *widget)
@@ -58,8 +72,9 @@ static void card_row_measure(GtkWidget *widget, GtkOrientation orientation, int 
     const int slots = for_size >= 0 ? slots_for(widget, for_size, &slot_width) : 1;
     if (for_size < 0)
         slot_width = slot_min(widget);
+    const int places = slots * max_rows(widget, slots);
     int min = 0, nat = 0, i = 0;
-    for (GtkWidget *c = gtk_widget_get_first_child(widget); c != NULL && i < slots;
+    for (GtkWidget *c = gtk_widget_get_first_child(widget); c != NULL && i < places;
          c = gtk_widget_get_next_sibling(c)) {
         if (!counts(c))
             continue;
@@ -69,8 +84,9 @@ static void card_row_measure(GtkWidget *widget, GtkOrientation orientation, int 
         nat = MAX(nat, cnat);
         i++;
     }
-    *minimum = min;
-    *natural = nat;
+    const int rows = slots > 0 ? MAX(1, (i + slots - 1) / slots) : 1;
+    *minimum = min * rows;
+    *natural = nat * rows;
 }
 
 static void card_row_size_allocate(GtkWidget *widget, int width, int height, int baseline)
@@ -79,20 +95,29 @@ static void card_row_size_allocate(GtkWidget *widget, int width, int height, int
     ApollonCardRow *row = APOLLON_CARD_ROW(widget);
     int slot_width = 0;
     const int slots = slots_for(widget, width, &slot_width);
-    int i = 0;
+    const int places = slots * max_rows(widget, slots);
+    int count = 0, i = 0;
+    for (GtkWidget *c = gtk_widget_get_first_child(widget); c != NULL;
+         c = gtk_widget_get_next_sibling(c))
+        count += counts(c) ? 1 : 0;
+    const int rows = slots > 0 ? MAX(1, (MIN(count, places) + slots - 1) / slots) : 1;
+    const int row_height = height / rows;
     for (GtkWidget *c = gtk_widget_get_first_child(widget); c != NULL;
          c = gtk_widget_get_next_sibling(c)) {
         if (!counts(c))
             continue;
-        const gboolean fits = i < slots;
+        const gboolean fits = i < places;
         /* Jak GtkPaned/GtkStack: dziecko poza miejscami nie jest ani alokowane, ani rysowane. */
         gtk_widget_set_child_visible(c, fits);
         if (fits)
-            gtk_widget_size_allocate(c, &(GtkAllocation){i * slot_width, 0, slot_width, height},
+            gtk_widget_size_allocate(c,
+                                     &(GtkAllocation){i % slots * slot_width,
+                                                      i / slots * row_height, slot_width,
+                                                      row_height},
                                      -1);
         i++;
     }
-    row->shown = (guint)MIN(i, slots);
+    row->shown = (guint)MIN(i, places);
 }
 
 static void card_row_dispose(GObject *object)
@@ -127,6 +152,14 @@ void apollon_card_row_append(ApollonCardRow *row, GtkWidget *card)
 {
     g_return_if_fail(APOLLON_IS_CARD_ROW(row));
     gtk_widget_set_parent(card, GTK_WIDGET(row));
+}
+
+void apollon_card_row_set_grid(ApollonCardRow *row, guint max_columns, guint min_shown)
+{
+    g_return_if_fail(APOLLON_IS_CARD_ROW(row));
+    row->max_columns = (int)max_columns;
+    row->min_shown = (int)min_shown;
+    gtk_widget_queue_resize(GTK_WIDGET(row));
 }
 
 guint apollon_card_row_get_shown(ApollonCardRow *row)

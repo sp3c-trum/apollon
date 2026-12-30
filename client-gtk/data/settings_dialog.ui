@@ -77,6 +77,20 @@
                 </property>
               </object>
             </child>
+            <child>
+              <object class="AdwComboRow" id="start_row">
+                <property name="title" translatable="yes">Widok startowy</property>
+                <property name="subtitle" translatable="yes">Co widać po uruchomieniu programu.</property>
+                <property name="model">
+                  <object class="GtkStringList">
+                    <items>
+                      <item translatable="yes">Start</item>
+                      <item translatable="yes">Ostatnio otwarty</item>
+                    </items>
+                  </object>
+                </property>
+              </object>
+            </child>
           </object>
         </child>
       </object>

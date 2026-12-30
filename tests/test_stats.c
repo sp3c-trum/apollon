@@ -981,6 +981,30 @@ static bool extras_are(db *d, const stats_report *r)
     return ok;
 }
 
+/* period_only (Start) daje te same liczby okresu co pełny przebieg. */
+static bool same_in_period(const char *path, const stats_report *full, int64_t today)
+{
+    stats *s = NULL;
+    stats_report *r = NULL;
+    const stats_options o = {.range = full->range, .today = today, .period_only = true};
+    bool ok = stats_open(path, &s) == STATS_OK && stats_query(s, &o, &r) == STATS_OK;
+    ok = ok && r->total.listened_ms == full->total.listened_ms &&
+         r->total.plays == full->total.plays && r->total.entries == full->total.entries &&
+         r->total.tracks == full->total.tracks && r->album_count == full->album_count &&
+         r->artist_count == full->artist_count && !r->has_previous &&
+         memcmp(r->hours, full->hours, sizeof(r->hours)) == 0;
+    for (size_t i = 0; ok && i < r->album_count; i++)
+        ok = g_strcmp0(r->albums[i].title, full->albums[i].title) == 0 &&
+             r->albums[i].plays == full->albums[i].plays &&
+             r->albums[i].library_id == full->albums[i].library_id;
+    for (size_t i = 0; ok && i < r->artist_count; i++)
+        ok = g_strcmp0(r->artists[i].artist, full->artists[i].artist) == 0 &&
+             r->artists[i].plays == full->artists[i].plays;
+    stats_report_free(r);
+    stats_close(s);
+    return ok;
+}
+
 static int test_sql(void)
 {
     int failed = 0;
@@ -1033,6 +1057,7 @@ static int test_sql(void)
             CHECK(totals_are(d, from, today + 1, &r->current));
             CHECK(totals_are(d, from - length, from - length + r->compared_days, &r->previous));
         }
+        CHECK(p == STATS_ALL || same_in_period(path, r, today));
         stats_report_free(r);
         r = NULL;
     }

@@ -23,7 +23,7 @@ struct _ApollonSettingsDialog {
     GtkFlowBox *theme_box;
     GtkButton *themes_folder_button;
     AdwSwitchRow *dynamic_row;
-    AdwComboRow *animations_row;
+    AdwComboRow *animations_row, *start_row;
     AdwPreferencesGroup *folders_group;
     GtkButton *add_folder_button, *scan_button;
     ApollonScanCard *scan_card;
@@ -280,6 +280,15 @@ static void on_animations_changed(ApollonSettingsDialog *d)
         return;
     gui_animations_apply((gui_animations_mode)adw_combo_row_get_selected(d->animations_row));
     save_appearance(d);
+}
+
+static void on_start_changed(ApollonSettingsDialog *d)
+{
+    if (d->updating)
+        return;
+    if (gui_settings_save_start(d->settings_path, adw_combo_row_get_selected(d->start_row) == 1) !=
+        0)
+        apollon_settings_dialog_toast(d, _("Nie udało się zapisać ustawień"));
 }
 
 static void themes_folder_opened(GObject *source, GAsyncResult *res, gpointer user)
@@ -912,6 +921,7 @@ static void apollon_settings_dialog_class_init(ApollonSettingsDialogClass *klass
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, themes_folder_button);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, dynamic_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, animations_row);
+    gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, start_row);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, library_page);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, folders_group);
     gtk_widget_class_bind_template_child(wc, ApollonSettingsDialog, add_folder_button);
@@ -956,6 +966,7 @@ static void apollon_settings_dialog_init(ApollonSettingsDialog *d)
         {d->themes_folder_button, "clicked", G_CALLBACK(on_themes_folder)},
         {d->dynamic_row, "notify::active", G_CALLBACK(on_dynamic_changed)},
         {d->animations_row, "notify::selected", G_CALLBACK(on_animations_changed)},
+        {d->start_row, "notify::selected", G_CALLBACK(on_start_changed)},
         {d->add_folder_button, "clicked", G_CALLBACK(on_add_folder)},
         {d->scan_button, "clicked", G_CALLBACK(on_scan)},
         {d->scan_card, "cancel", G_CALLBACK(on_cancel_scan)},
@@ -995,6 +1006,7 @@ ApollonSettingsDialog *apollon_settings_dialog_new(const settings_dialog_deps *d
     d->updating = TRUE;
     adw_switch_row_set_active(d->dynamic_row, !s.dynamic_accent_off);
     adw_combo_row_set_selected(d->animations_row, (guint)s.animations);
+    adw_combo_row_set_selected(d->start_row, s.start_last ? 1 : 0);
     adw_switch_row_set_active(d->notifications_row, !s.notifications_off);
     d->updating = FALSE;
     gui_settings_clear(&s);

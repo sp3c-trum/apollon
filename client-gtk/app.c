@@ -62,7 +62,7 @@ struct _ApollonApp {
     guint connections;         /* udane połączenia z demonem */
     gboolean check_first_read; /* po połączeniu: odczyt ze startu jeszcze trwał */
     gboolean trace_connected, trace_frame, trace_data_frame, trace_ready;
-    gboolean trace_mini_frame, trace_queue;
+    gboolean trace_mini_frame, trace_queue, trace_home;
     gboolean status_received; /* pierwsza odpowiedź na status po połączeniu */
     /* Bieżący utwór (status, track_changed); has_track FALSE = żaden. Napisy własne. */
     gboolean has_track;
@@ -250,6 +250,9 @@ static void sync_window(ApollonApp *self, ApollonWindow *win)
     ApollonAlbumsView *albums = apollon_window_get_albums_view(win);
     apollon_albums_view_set_scan(albums, self->scanning && !self->scan_background, self->scanned,
                                  self->total, self->changed);
+    apollon_home_view_set_scan(apollon_window_get_home_view(win),
+                               self->scanning && !self->scan_background, self->scanned, self->total,
+                               self->changed);
 }
 
 /* Bieżący utwór dla widoków: tylko przy połączeniu i graniu albo pauzie. */
@@ -671,6 +674,12 @@ static void on_play_uris(ApollonWindow *win, char **uris, int index, gpointer us
 {
     (void)win;
     album_player_play_uris(APOLLON_APP(user)->player, uris, index);
+}
+
+static void on_play_playlist(ApollonWindow *win, gint64 id, gpointer user)
+{
+    (void)win;
+    album_player_play_playlist(APOLLON_APP(user)->player, id);
 }
 
 static void on_shuffle_uris(ApollonWindow *win, char **uris, gpointer user)
@@ -1775,6 +1784,12 @@ static void trace_after_paint(GdkFrameClock *clock, gpointer user)
         self->trace_data_frame = TRUE;
         startup_trace_mark("pierwsza klatka z biblioteką");
     }
+    if (!self->trace_home && self->main_win != NULL &&
+        g_strcmp0(apollon_home_view_get_state(apollon_window_get_home_view(self->main_win)),
+                  "content") == 0) {
+        self->trace_home = TRUE;
+        startup_trace_mark("Start z sekcjami");
+    }
     trace_check_ready(self);
 }
 
@@ -1911,6 +1926,9 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_signal_connect(win, "play-track", G_CALLBACK(on_play_track), self);
     g_signal_connect(win, "play-uris", G_CALLBACK(on_play_uris), self);
     g_signal_connect(win, "shuffle-uris", G_CALLBACK(on_shuffle_uris), self);
+    g_signal_connect(win, "play-playlist", G_CALLBACK(on_play_playlist), self);
+    g_signal_connect(apollon_window_get_home_view(APOLLON_WINDOW(win)), "cancel-scan",
+                     G_CALLBACK(on_cancel_scan), self);
     const gui_sender sender = {.send = sender_send, .user = self};
     apollon_window_set_playlists(APOLLON_WINDOW(win), self->playlists, &sender);
     g_signal_connect(win, "add-folders", G_CALLBACK(on_add_folders), self);

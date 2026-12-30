@@ -578,6 +578,21 @@ test_stats_logic = executable(
 )
 test('stats-logic', test_stats_logic, depends: po_targets[0])
 
+# „Start” (M12.3) bez okna: sekcje z bazy przy podanym dniu (granice 90 dni
+# i 10 odsłuchań), powitanie, pamięć playlist i kolejność „Wróć do”.
+test_home_query = executable(
+  'test_home_query',
+  'test_home_query.c',
+  dependencies: [apollond_core_dep, sqlite_dep],
+)
+test('home-query', test_home_query)
+test_home_logic = executable(
+  'test_home_logic',
+  'test_home_logic.c',
+  dependencies: [apollon_gui_text_dep],
+)
+test('home-logic', test_home_logic, depends: po_targets[0])
+
 # GUI: krzywa wygładzonego przewijania kółkiem (bez okna).
 test_scroll_logic = executable(
   'test_scroll_logic',
@@ -884,6 +899,21 @@ test_stats_view = executable(
 test('stats-view', test_stats_view, env: gui_test_env, timeout: 300, is_parallel: false,
   depends: po_targets[0])
 test('stats-view-perf', test_stats_view, args: ['--perf'], env: gui_test_env, suite: 'perf',
+  timeout: 300, is_parallel: false, depends: po_targets[0])
+
+# „Start” (M12.3): sekcje, odświeżenie bez podmiany obiektów, wstrzymanie pod
+# wskaźnikiem, akcje, pusta biblioteka, widok startowy z gui.ini.
+# home-view-perf (release): pierwsze pokazanie do namalowanej klatki < 150 ms.
+test_home_view = executable(
+  'test_home_view',
+  'test_home_view.c',
+  'library_gen.c',
+  'plays_gen.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('home-view', test_home_view, env: gui_test_env, timeout: 300, is_parallel: false,
+  depends: po_targets[0])
+test('home-view-perf', test_home_view, args: ['--perf'], env: gui_test_env, suite: 'perf',
   timeout: 300, is_parallel: false, depends: po_targets[0])
 
 # Pasek odtwarzania, skróty okna i przenikanie poświaty w prawdziwym oknie.

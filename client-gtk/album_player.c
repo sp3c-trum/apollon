@@ -1,6 +1,8 @@
 #include "album_player.h"
 
+#include "db_read.h"
 #include "library_query.h"
+#include "playlist_read.h"
 #include "track_logic.h"
 
 struct album_player {
@@ -13,12 +15,12 @@ struct album_player {
     GRand *rand;
 };
 
-typedef enum { REQ_PLAY, REQ_SHUFFLE, REQ_ENQUEUE } request_kind;
+typedef enum { REQ_PLAY, REQ_PLAYLIST, REQ_SHUFFLE, REQ_ENQUEUE } request_kind;
 
 typedef struct {
     album_player *p;
     guint64 serial;
-    int64_t album_id;
+    int64_t album_id; /* albo playlisty (REQ_PLAYLIST) */
     GCancellable *cancel;
     request_kind kind;
     char *start_uri;
@@ -69,6 +71,28 @@ static void read_thread(GTask *task, gpointer source, gpointer data, GCancellabl
     g_task_return_pointer(task, uris, (GDestroyNotify)g_strfreev);
 }
 
+static void read_playlist_thread(GTask *task, gpointer source, gpointer data, GCancellable *cancel)
+{
+    (void)source;
+    default_read *d = data;
+    sqlite3 *conn = NULL;
+    playlist_read_item *items = NULL;
+    size_t n = 0;
+    bool found = false;
+    GPtrArray *uris = g_ptr_array_new();
+    if (!g_cancellable_is_cancelled(cancel) && db_read_open(d->db_path, &conn) == DB_READ_OK &&
+        playlist_read_get(conn, d->album_id, &found, NULL, &items, &n) == DB_READ_OK) {
+        for (size_t i = 0; i < n; i++) {
+            if (items[i].available || items[i].outside)
+                g_ptr_array_add(uris, g_strdup(items[i].uri));
+        }
+    }
+    playlist_read_items_free(items, n);
+    sqlite3_close(conn);
+    g_ptr_array_add(uris, NULL);
+    g_task_return_pointer(task, g_ptr_array_free(uris, FALSE), (GDestroyNotify)g_strfreev);
+}
+
 static void read_finished(GObject *source, GAsyncResult *res, gpointer user)
 {
     (void)source;
@@ -79,10 +103,9 @@ static void read_finished(GObject *source, GAsyncResult *res, gpointer user)
     d->done(uris, d->token);
 }
 
-static void read_default(void *user, const char *db_path, int64_t album_id, GCancellable *cancel,
-                         album_player_read_done done, void *token)
+static void read_in_task(GTaskThreadFunc thread, const char *db_path, int64_t album_id,
+                         GCancellable *cancel, album_player_read_done done, void *token)
 {
-    (void)user;
     default_read *d = g_new0(default_read, 1);
     d->db_path = g_strdup(db_path);
     d->album_id = album_id;
@@ -90,8 +113,22 @@ static void read_default(void *user, const char *db_path, int64_t album_id, GCan
     d->token = token;
     GTask *task = g_task_new(NULL, cancel, read_finished, NULL);
     g_task_set_task_data(task, d, default_read_free);
-    g_task_run_in_thread(task, read_thread);
+    g_task_run_in_thread(task, thread);
     g_object_unref(task);
+}
+
+static void read_default(void *user, const char *db_path, int64_t album_id, GCancellable *cancel,
+                         album_player_read_done done, void *token)
+{
+    (void)user;
+    read_in_task(read_thread, db_path, album_id, cancel, done, token);
+}
+
+static void read_playlist_default(void *user, const char *db_path, int64_t id, GCancellable *cancel,
+                                  album_player_read_done done, void *token)
+{
+    (void)user;
+    read_in_task(read_playlist_thread, db_path, id, cancel, done, token);
 }
 
 void album_player_read_album_uris(const char *db_path, int64_t album_id, GCancellable *cancel,
@@ -124,6 +161,9 @@ static void on_read(char **uris, void *token)
         case REQ_SHUFFLE:
             send_shuffled(p, r->album_id, uris);
             break;
+        case REQ_PLAYLIST:
+            p->ops.send(p->ops.user, 0, uris, 0, ALBUM_PLAYER_START);
+            break;
         case REQ_PLAY:
         default:
             p->ops.send(p->ops.user, r->album_id, uris, track_logic_play_index(uris, r->start_uri),
@@ -147,6 +187,8 @@ album_player *album_player_new(const char *db_path, const album_player_ops *ops)
     p->ops = *ops;
     if (p->ops.read == NULL)
         p->ops.read = read_default;
+    if (p->ops.read_playlist == NULL)
+        p->ops.read_playlist = read_playlist_default;
     p->rand = p->ops.shuffle_seed != 0 ? g_rand_new_with_seed(p->ops.shuffle_seed) : g_rand_new();
     return p;
 }
@@ -184,7 +226,8 @@ static void start(album_player *p, int64_t album_id, request_kind kind, const ch
     r->kind = kind;
     r->start_uri = g_strdup(start_uri);
     r->cancel = g_object_ref(cancel);
-    p->ops.read(p->ops.user, p->db_path, album_id, r->cancel, on_read, r);
+    (kind == REQ_PLAYLIST ? p->ops.read_playlist : p->ops.read)(p->ops.user, p->db_path, album_id,
+                                                                r->cancel, on_read, r);
 }
 
 guint64 album_player_play_from(album_player *p, int64_t album_id, const char *uri)
@@ -198,6 +241,14 @@ guint64 album_player_play_from(album_player *p, int64_t album_id, const char *ur
 guint64 album_player_play(album_player *p, int64_t album_id)
 {
     return album_player_play_from(p, album_id, NULL);
+}
+
+guint64 album_player_play_playlist(album_player *p, int64_t playlist_id)
+{
+    g_return_val_if_fail(p != NULL, 0);
+    GCancellable *cancel = next_play(p);
+    start(p, playlist_id, REQ_PLAYLIST, NULL, cancel, p->serial);
+    return p->serial;
 }
 
 guint64 album_player_shuffle(album_player *p, int64_t album_id)

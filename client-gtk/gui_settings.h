@@ -5,7 +5,9 @@
  *   [window]  width, height (rozmiar niezmaksymalizowany, piksele GTK),
  *             maximized, x, y (piksele ekranu; tylko gdy has_position),
  *             queue_panel — panel kolejki otwarty (M6.5)
- *   [view]    current — nazwa ostatniego widoku ("albums", ...)
+ *   [view]    current — nazwa ostatniego widoku ("albums", ...),
+ *             start — "last": start na ostatnim widoku (brak = „Start”; M12.3)
+ *   [home]    playlists — ostatnio otwierane playlisty (home_visits_format)
  *   [albums]  sort — sortowanie siatki albumów ("artist", "title", "year", "added")
  *   [artists] sort — sortowanie wykonawców ("name", "plays", "albums")
  *   [tracks]  sort — kolumna tabeli Utwory ("title", "artist", ...), descending
@@ -20,7 +22,8 @@
  *             animations — "reduced" albo "full" (M7.6; brak = jak w systemie)
  *
  * Okna i ustawienia piszą ten sam plik: każde zmienia tylko swoje pola
- * (gui_settings_save_main, _save_mini, _save_appearance, _save_notifications),
+ * (gui_settings_save_main, _save_mini, _save_appearance, _save_notifications,
+ * _save_start),
  * resztę bierze z pliku.
  *
  * Brak pliku, uszkodzony plik albo brakujący klucz = wartość „brak”
@@ -45,6 +48,8 @@ typedef struct {
     bool has_position;
     int x, y;
     char *view;         /* NULL = brak */
+    bool start_last;    /* [view] start; brak = „Start” */
+    char *home_visits;  /* NULL = brak */
     char *albums_sort;  /* NULL = brak */
     char *artists_sort; /* NULL = brak */
     char *tracks_sort;  /* NULL = brak */
@@ -93,6 +98,9 @@ int gui_settings_save_appearance(const char *path, const gui_settings *s);
 
 /* [notifications] enabled, reszta z pliku. 0 = OK. */
 int gui_settings_save_notifications(const char *path, bool enabled);
+
+/* [view] start („Widok startowy” w ustawieniach), reszta z pliku. 0 = OK. */
+int gui_settings_save_start(const char *path, bool last);
 
 void gui_settings_clear(gui_settings *s); /* NULL dozwolony */
 

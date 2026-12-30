@@ -4,19 +4,17 @@
 #include <glib/gi18n.h>
 
 #include "album_card.h"
+#include "album_source.h"
 #include "artist_card.h"
 #include "card_row.h"
 #include "context_menu.h"
 #include "cover_image.h"
 #include "empty_state.h"
-#include "heart_button.h"
-#include "list_drag.h"
 #include "playlist_cover.h"
 #include "playlists_view.h"
 #include "smooth_scroll.h"
 #include "track_drag.h"
-#include "track_row.h"
-#include "track_thumb.h"
+#include "track_lines.h"
 #include "ui_text.h"
 
 struct _ApollonSearchView {
@@ -44,6 +42,7 @@ struct _ApollonSearchView {
     gulong results_id, albums_id, artists_id, playlists_id;
     cover_cache *covers;
     ApollonNowPlaying *np;
+    track_lines_env lines;
     GtkSliceListModel *top_slice;
     GtkMultiSelection *top_sel, *all_sel;
     GPtrArray *album_cards, *artist_cards, *playlist_cards; /* przyciski z kartą */
@@ -80,122 +79,9 @@ static void emit_id(ApollonSearchView *view, guint signal, int64_t id)
 
 /* ---- wiersze utworów -------------------------------------------------------- */
 
-/* Menu wiersza: zaznaczenie, gdy wiersz jest zaznaczony, inaczej tylko on. */
-static track_target *row_target(GtkWidget *row, gpointer user)
+static void on_line_play(gpointer user, const char *uri)
 {
-    GtkSelectionModel *sel = user;
-    GtkBitset *set = list_select_for(sel, list_item_position(row), TRUE);
-    track_target *t = apollon_track_target_for(G_LIST_MODEL(sel), set, TRACK_PLACE_TRACKS);
-    gtk_bitset_unref(set);
-    return t;
-}
-
-static ApollonTrackDrag *row_drag(GtkBitset *moved, gpointer user)
-{
-    return apollon_track_drag_for(G_LIST_MODEL(user), moved);
-}
-
-static void on_thumb_play(ApollonTrackThumb *th, gpointer user)
-{
-    const char *uri = apollon_track_thumb_get_uri(th);
-    if (uri != NULL)
-        g_signal_emit(user, signals[SIGNAL_PLAY_TRACK], 0, uri);
-}
-
-static GtkWidget *row_text(const char *css_class)
-{
-    GtkWidget *w = gtk_inscription_new(NULL);
-    gtk_inscription_set_text_overflow(GTK_INSCRIPTION(w), GTK_INSCRIPTION_OVERFLOW_ELLIPSIZE_END);
-    gtk_widget_add_css_class(w, css_class);
-    return w;
-}
-
-static void row_setup(ApollonSearchView *view, GtkListItem *li, GtkSelectionModel *sel)
-{
-    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-    gtk_widget_add_css_class(row, "search-track-row");
-    GtkWidget *th = apollon_track_thumb_new();
-    g_signal_connect(th, "play", G_CALLBACK(on_thumb_play), view);
-    gtk_box_append(GTK_BOX(row), th);
-    GtkWidget *texts = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_set_hexpand(texts, TRUE);
-    gtk_widget_set_valign(texts, GTK_ALIGN_CENTER);
-    gtk_box_append(GTK_BOX(texts), row_text("item-title"));
-    gtk_box_append(GTK_BOX(texts), row_text("secondary"));
-    gtk_box_append(GTK_BOX(row), texts);
-    GtkWidget *time = gtk_label_new(NULL);
-    gtk_widget_set_valign(time, GTK_ALIGN_CENTER);
-    gtk_widget_add_css_class(time, "caption");
-    gtk_widget_add_css_class(time, "search-track-time");
-    gtk_box_append(GTK_BOX(row), time);
-    gtk_box_append(GTK_BOX(row), apollon_heart_row_new());
-    gtk_box_append(GTK_BOX(row), context_menu_more_button(row));
-    list_item_attach(row, li);
-    context_menu_attach(row, row_target, sel);
-    list_drag_attach(row, sel, GDK_ACTION_COPY, row_drag, sel);
-    gtk_list_item_set_child(li, row);
-}
-
-static void top_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
-{
-    (void)f;
-    ApollonSearchView *view = user;
-    row_setup(view, GTK_LIST_ITEM(object), GTK_SELECTION_MODEL(view->top_sel));
-}
-
-static void all_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
-{
-    (void)f;
-    ApollonSearchView *view = user;
-    row_setup(view, GTK_LIST_ITEM(object), GTK_SELECTION_MODEL(view->all_sel));
-}
-
-static void row_bind(GtkSignalListItemFactory *f, GObject *object, gpointer user)
-{
-    (void)f;
-    ApollonSearchView *view = user;
-    GtkListItem *li = GTK_LIST_ITEM(object);
-    ApollonTrackItem *t = gtk_list_item_get_item(li);
-    GtkWidget *row = gtk_list_item_get_child(li);
-    GtkWidget *th = gtk_widget_get_first_child(row);
-    GtkWidget *texts = gtk_widget_get_next_sibling(th);
-    GtkWidget *time = gtk_widget_get_next_sibling(texts);
-    const char *uri = apollon_track_item_get_uri(t);
-    const char *title = apollon_track_item_get_title(t);
-    char *fallback = title == NULL || title[0] == '\0' ? ui_text_title_from_uri(uri) : NULL;
-    apollon_track_thumb_bind(APOLLON_TRACK_THUMB(th), uri, fallback != NULL ? fallback : title,
-                             apollon_track_item_get_cover(t), TRUE, view->covers, view->np);
-    gtk_inscription_set_text(GTK_INSCRIPTION(gtk_widget_get_first_child(texts)),
-                             fallback != NULL ? fallback : title);
-    const char *artist = apollon_track_item_get_artist(t);
-    GtkWidget *second = gtk_widget_get_last_child(texts);
-    gtk_inscription_set_text(GTK_INSCRIPTION(second), artist != NULL ? artist : "");
-    gtk_widget_set_visible(second, artist != NULL && artist[0] != '\0');
-    char *d = ui_text_duration(apollon_track_item_get_duration_ms(t));
-    gtk_label_set_text(GTK_LABEL(time), d);
-    g_free(d);
-    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(gtk_widget_get_next_sibling(time)), uri);
-    gtk_list_item_set_accessible_label(li, fallback != NULL ? fallback : title);
-    g_free(fallback);
-}
-
-static void row_unbind(GtkSignalListItemFactory *f, GObject *object, gpointer user)
-{
-    (void)f;
-    (void)user;
-    GtkWidget *row = gtk_list_item_get_child(GTK_LIST_ITEM(object));
-    apollon_track_thumb_unbind(APOLLON_TRACK_THUMB(gtk_widget_get_first_child(row)));
-    GtkWidget *heart = gtk_widget_get_prev_sibling(gtk_widget_get_last_child(row));
-    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(heart), NULL);
-}
-
-static GtkListItemFactory *row_factory(ApollonSearchView *view, GCallback setup)
-{
-    GtkListItemFactory *f = gtk_signal_list_item_factory_new();
-    g_signal_connect(f, "setup", setup, view);
-    g_signal_connect(f, "bind", G_CALLBACK(row_bind), view);
-    g_signal_connect(f, "unbind", G_CALLBACK(row_unbind), view);
-    return f;
+    g_signal_emit(user, signals[SIGNAL_PLAY_TRACK], 0, uri);
 }
 
 /* Enter albo dwuklik na wierszu: gra utwór. */
@@ -253,54 +139,9 @@ static void on_album_card_play(ApollonAlbumCard *card, gpointer user)
         emit_id(user, SIGNAL_PLAY_ALBUM, apollon_album_item_get_id(a));
 }
 
-/* Menu albumu na karcie: cały album (jak w siatce Albumów). */
-static track_target *album_target(int64_t album_id, int64_t artist_id)
+static ApollonAlbumItem *card_album(GtkWidget *card)
 {
-    track_target *t = track_target_new(TRACK_PLACE_GRID);
-    t->album = true;
-    t->album_id = album_id;
-    t->artist_id = artist_id;
-    return t;
-}
-
-static track_target *album_card_target(GtkWidget *card, gpointer user)
-{
-    (void)user;
-    ApollonAlbumItem *a = apollon_album_card_get_album(APOLLON_ALBUM_CARD(card));
-    return a != NULL
-               ? album_target(apollon_album_item_get_id(a), apollon_album_item_get_artist_id(a))
-               : NULL;
-}
-
-static GdkContentProvider *drag_provider(ApollonTrackDrag *d)
-{
-    if (d == NULL)
-        return NULL;
-    GdkContentProvider *p = gdk_content_provider_new_typed(APOLLON_TYPE_TRACK_DRAG, d);
-    apollon_track_drag_free(d);
-    return p;
-}
-
-static GdkContentProvider *on_album_drag_prepare(GtkDragSource *source, double x, double y,
-                                                 gpointer user)
-{
-    (void)x;
-    (void)y;
-    (void)user;
-    GtkWidget *card = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
-    ApollonAlbumItem *a = apollon_album_card_get_album(APOLLON_ALBUM_CARD(card));
-    return a != NULL ? drag_provider(apollon_track_drag_new_album(apollon_album_item_get_id(a)))
-                     : NULL;
-}
-
-static void on_drag_begin(GtkDragSource *source, GdkDrag *drag, gpointer user)
-{
-    (void)drag;
-    (void)user;
-    GtkWidget *w = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source));
-    GdkPaintable *icon = gtk_widget_paintable_new(w);
-    gtk_drag_source_set_icon(source, icon, 0, 0);
-    g_object_unref(icon);
+    return apollon_album_card_get_album(APOLLON_ALBUM_CARD(card));
 }
 
 static GtkWidget *new_card(ApollonSearchView *view, search_kind kind)
@@ -310,12 +151,7 @@ static GtkWidget *new_card(ApollonSearchView *view, search_kind kind)
     case SEARCH_KIND_ALBUM: {
         card = apollon_album_card_new();
         g_signal_connect(card, "play", G_CALLBACK(on_album_card_play), view);
-        context_menu_attach(card, album_card_target, NULL);
-        GtkDragSource *drag = gtk_drag_source_new();
-        gtk_drag_source_set_actions(drag, GDK_ACTION_COPY);
-        g_signal_connect(drag, "prepare", G_CALLBACK(on_album_drag_prepare), NULL);
-        g_signal_connect(drag, "drag-begin", G_CALLBACK(on_drag_begin), NULL);
-        gtk_widget_add_controller(card, GTK_EVENT_CONTROLLER(drag));
+        album_source_attach(card, card_album);
         break;
     }
     case SEARCH_KIND_ARTIST:
@@ -584,10 +420,8 @@ static track_target *best_target(GtkWidget *widget, gpointer user)
 {
     (void)widget;
     ApollonSearchView *view = user;
-    if (view->best_kind == SEARCH_KIND_ALBUM) {
-        ApollonAlbumItem *a = APOLLON_ALBUM_ITEM(view->best);
-        return album_target(apollon_album_item_get_id(a), apollon_album_item_get_artist_id(a));
-    }
+    if (view->best_kind == SEARCH_KIND_ALBUM)
+        return album_source_target(APOLLON_ALBUM_ITEM(view->best));
     if (view->best_kind != SEARCH_KIND_TRACK)
         return NULL;
     ApollonTrackItem *t = APOLLON_TRACK_ITEM(view->best);
@@ -608,11 +442,11 @@ static GdkContentProvider *on_best_drag_prepare(GtkDragSource *source, double x,
     (void)y;
     ApollonSearchView *view = user;
     if (view->best_kind == SEARCH_KIND_ALBUM)
-        return drag_provider(apollon_track_drag_new_album(
+        return track_drag_provider(apollon_track_drag_new_album(
             apollon_album_item_get_id(APOLLON_ALBUM_ITEM(view->best))));
     if (view->best_kind == SEARCH_KIND_TRACK) {
         char *uris[] = {(char *)apollon_track_item_get_uri(APOLLON_TRACK_ITEM(view->best)), NULL};
-        return drag_provider(apollon_track_drag_new_tracks(uris));
+        return track_drag_provider(apollon_track_drag_new_tracks(uris));
     }
     return NULL;
 }
@@ -758,6 +592,8 @@ void apollon_search_view_set_search(ApollonSearchView *view, ApollonSearch *sear
     disconnect_search(view);
     view->covers = covers;
     g_set_object(&view->np, np);
+    view->lines.covers = covers;
+    view->lines.np = np;
     if (search != NULL) {
         view->search = g_object_ref(search);
         view->results_id = g_signal_connect(search, "results", G_CALLBACK(on_results), view);
@@ -974,7 +810,7 @@ static void apollon_search_view_init(ApollonSearchView *view)
     GtkDragSource *drag = gtk_drag_source_new();
     gtk_drag_source_set_actions(drag, GDK_ACTION_COPY);
     g_signal_connect(drag, "prepare", G_CALLBACK(on_best_drag_prepare), view);
-    g_signal_connect(drag, "drag-begin", G_CALLBACK(on_drag_begin), NULL);
+    g_signal_connect(drag, "drag-begin", G_CALLBACK(track_drag_widget_icon), NULL);
     gtk_widget_add_controller(GTK_WIDGET(view->best_button), GTK_EVENT_CONTROLLER(drag));
     GtkEventController *keys = gtk_event_controller_key_new();
     g_signal_connect(keys, "key-pressed", G_CALLBACK(on_best_key), view);
@@ -983,10 +819,12 @@ static void apollon_search_view_init(ApollonSearchView *view)
     view->top_slice = gtk_slice_list_model_new(NULL, 0, APOLLON_SEARCH_VIEW_TOP_TRACKS);
     view->top_sel = gtk_multi_selection_new(G_LIST_MODEL(g_object_ref(view->top_slice)));
     view->all_sel = gtk_multi_selection_new(NULL);
-    GtkListItemFactory *top = row_factory(view, G_CALLBACK(top_setup));
+    view->lines.play = on_line_play;
+    view->lines.user = view;
+    GtkListItemFactory *top = track_lines_factory(GTK_SELECTION_MODEL(view->top_sel), &view->lines);
     gtk_list_view_set_factory(view->top_list, top);
     g_object_unref(top);
-    GtkListItemFactory *all = row_factory(view, G_CALLBACK(all_setup));
+    GtkListItemFactory *all = track_lines_factory(GTK_SELECTION_MODEL(view->all_sel), &view->lines);
     gtk_list_view_set_factory(view->all_list, all);
     g_object_unref(all);
     gtk_list_view_set_model(view->top_list, GTK_SELECTION_MODEL(view->top_sel));

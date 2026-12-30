@@ -39,6 +39,9 @@ void apollon_playlist_cover_set_info(ApollonPlaylistCover *self, cover_cache *co
 void apollon_playlist_cover_set_likes(ApollonPlaylistCover *self, gboolean likes);
 gboolean apollon_playlist_cover_get_likes(ApollonPlaylistCover *self);
 
+/* Ikona zastępcza inna niż lista (album, wykonawca na Starcie). */
+void apollon_playlist_cover_set_icon(ApollonPlaylistCover *self, const char *icon_name);
+
 /* Liczba kafli: 0, 1 albo 4 (testy). */
 int apollon_playlist_cover_get_tiles(ApollonPlaylistCover *self);
 /* Wszystkie kafle mają wczytane tekstury (testy). */
