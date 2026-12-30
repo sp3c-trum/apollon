@@ -280,7 +280,7 @@
               </object>
             </child>
             <child>
-              <object class="GtkInscription">
+              <object class="GtkInscription" id="col_title">
                 <property name="text" translatable="yes">Tytuł</property>
                 <property name="xalign">0</property>
                 <property name="hexpand">True</property>
@@ -291,7 +291,7 @@
               </object>
             </child>
             <child>
-              <object class="GtkInscription">
+              <object class="GtkInscription" id="col_artist">
                 <property name="text" translatable="yes">Wykonawca</property>
                 <property name="xalign">0</property>
                 <property name="hexpand">True</property>
@@ -302,7 +302,7 @@
               </object>
             </child>
             <child>
-              <object class="GtkInscription">
+              <object class="GtkInscription" id="col_album">
                 <property name="text" translatable="yes">Album</property>
                 <property name="xalign">0</property>
                 <property name="hexpand">True</property>
@@ -313,7 +313,7 @@
               </object>
             </child>
             <child>
-              <object class="GtkInscription">
+              <object class="GtkInscription" id="col_added">
                 <property name="text" translatable="yes">Dodano</property>
                 <property name="xalign">1</property>
                 <property name="text-overflow">ellipsize-end</property>
@@ -323,12 +323,19 @@
               </object>
             </child>
             <child>
-              <object class="GtkInscription">
+              <object class="GtkInscription" id="col_time">
                 <property name="text" translatable="yes">Czas</property>
                 <property name="xalign">1</property>
                 <property name="text-overflow">ellipsize-end</property>
                 <style>
                   <class name="playlist-time"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <style>
+                  <class name="row-heart-spacer"/>
                 </style>
               </object>
             </child>
@@ -367,7 +374,7 @@
         <property name="vexpand">True</property>
         <property name="hscrollbar-policy">never</property>
         <property name="child">
-          <object class="ApollonEmptyState">
+          <object class="ApollonEmptyState" id="empty_state">
             <property name="icon-name">view-list-symbolic</property>
             <property name="title" translatable="yes">Ta playlista jest pusta</property>
             <property name="description" translatable="yes">Dodaj utwory z menu „…” przy utworze albo albumie, albo przeciągnij je na playlistę w panelu.</property>

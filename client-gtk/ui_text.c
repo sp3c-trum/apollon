@@ -427,6 +427,24 @@ char *ui_text_added_to_playlist(int64_t n, const char *name)
         ngettext("Dodano %s utwór do „%s”", "Dodano %s utworów do „%s”", plural_of(n)), n, name);
 }
 
+char *ui_text_liked(int64_t n)
+{
+    if (n == 0)
+        return g_strdup(_("Te utwory już są w Polubionych"));
+    /* Translators: toast po „Dodaj do Polubionych”. */
+    return with_number(ngettext("Dodano %s utwór do Polubionych",
+                                "Dodano %s utworów do Polubionych", plural_of(n)),
+                       n);
+}
+
+char *ui_text_unliked(int64_t n)
+{
+    /* Translators: toast po „Usuń z Polubionych”. */
+    return with_number(ngettext("Usunięto %s utwór z Polubionych",
+                                "Usunięto %s utworów z Polubionych", plural_of(n)),
+                       n);
+}
+
 char *ui_text_added_to_queue(int64_t n)
 {
     /* Translators: toast po „Dodaj do kolejki”. */

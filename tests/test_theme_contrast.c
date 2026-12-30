@@ -133,6 +133,15 @@ static void check_theme(theme_ctx *t)
     }
     pair(t, "on_accent", token(t, "--on-accent-default", NULL), "accent", accent,
          COVER_COLORS_MIN_CONTRAST);
+    /* Serce na okładce Polubionych (gradient accent → glow_2): środek, gdzie leży ikona. */
+    const cover_rgb glow = token(t, "--glow-2-default", NULL);
+    static const float at[] = {0.25f, 0.5f, 0.75f};
+    for (size_t i = 0; i < G_N_ELEMENTS(at); i++) {
+        char name[64];
+        g_snprintf(name, sizeof(name), "okładka Polubionych %.0f %%", 100.0 * at[i]);
+        pair(t, "on_accent", token(t, "--on-accent-default", NULL), name, over(glow, at[i], accent),
+             3.0);
+    }
     pair(t, "on_play", token(t, "--on-play", NULL), "play_bg", token(t, "--play-bg", NULL),
          COVER_COLORS_MIN_CONTRAST);
     for (size_t b = 0; b < 3; b++)

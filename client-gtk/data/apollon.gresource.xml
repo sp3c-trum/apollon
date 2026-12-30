@@ -32,5 +32,7 @@
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-tracks-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-stats-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-mini-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-heart-outline-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/apollon-heart-filled-symbolic.svg</file>
   </gresource>
 </gresources>

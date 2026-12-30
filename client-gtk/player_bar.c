@@ -15,6 +15,7 @@ struct _ApollonPlayerBar {
     GtkWidget *zones; /* GtkCenterBox: okładka | sterowanie | prawa strona */
     GtkWidget *now_box, *cover_button;
     GtkImage *cover_image, *cover_placeholder;
+    ApollonHeartButton *heart;
     GtkLabel *title_label, *subtitle_label, *time_label, *duration_label, *format_badge;
     GtkToggleButton *shuffle_button, *repeat_button;
     GtkWidget *queue_button, *mini_button, *lyrics_button;
@@ -209,6 +210,7 @@ void apollon_player_bar_set_connected(ApollonPlayerBar *bar, gboolean connected)
     g_return_if_fail(APOLLON_IS_PLAYER_BAR(bar));
     bar->connected = connected;
     apollon_playback_controls_set_connected(bar->controls, connected);
+    apollon_heart_button_set_enabled(bar->heart, connected);
     update_page(bar);
 }
 
@@ -268,6 +270,7 @@ void apollon_player_bar_set_track(ApollonPlayerBar *bar, const protocol_track *t
     gtk_label_set_text(bar->format_badge, badge != NULL ? badge : "");
     bar->has_badge = badge != NULL;
     g_free(badge);
+    apollon_heart_button_set_uri(bar->heart, uri);
     update_compact(bar);
     update_page(bar);
 }
@@ -316,6 +319,12 @@ gboolean apollon_player_bar_focus_cover(ApollonPlayerBar *bar)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYER_BAR(bar), FALSE);
     return gtk_widget_grab_focus(bar->cover_button);
+}
+
+ApollonHeartButton *apollon_player_bar_get_heart(ApollonPlayerBar *bar)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYER_BAR(bar), NULL);
+    return bar->heart;
 }
 
 ApollonPlaybackControls *apollon_player_bar_get_controls(ApollonPlayerBar *bar)
@@ -494,6 +503,7 @@ static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
     gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(widget_class, "playerbar");
     widget_class->focus = bar_focus;
+    g_type_ensure(APOLLON_TYPE_HEART_BUTTON);
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/player_bar.ui");
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, bar_stack);
@@ -506,6 +516,7 @@ static void apollon_player_bar_class_init(ApollonPlayerBarClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, subtitle_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, time_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, duration_label);
+    gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, heart);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, format_badge);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, shuffle_button);
     gtk_widget_class_bind_template_child(widget_class, ApollonPlayerBar, repeat_button);

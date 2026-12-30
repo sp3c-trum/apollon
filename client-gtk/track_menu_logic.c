@@ -44,6 +44,7 @@ unsigned track_menu_items(const track_target *t)
     if (t == NULL || (!t->album && track_target_count(t) == 0))
         return 0;
     unsigned items = TRACK_MENU_PLAY_NEXT | TRACK_MENU_ENQUEUE | TRACK_MENU_ADD_TO_PLAYLIST;
+    items |= t->liked ? TRACK_MENU_UNLIKE : TRACK_MENU_LIKE;
     if (t->album_id > 0 && t->place != TRACK_PLACE_ALBUM_VIEW)
         items |= TRACK_MENU_GO_ALBUM;
     if (t->artist_id > 0)

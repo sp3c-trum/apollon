@@ -34,6 +34,12 @@ static const gui_shortcut table[] = {
      0,
      GUI_SHORTCUT_SECTION_PLAYBACK,
      N_("Powtarzaj: wszystko, jeden utwór, wyłączone")},
+    {"like",
+     {"<Control>l"},
+     GUI_SHORTCUT_WINDOW | GUI_SHORTCUT_MINI,
+     0,
+     GUI_SHORTCUT_SECTION_PLAYBACK,
+     N_("Dodaj grający utwór do Polubionych albo usuń")},
 
     /* Korekta przesunięcia tekstu: tylko przy widocznym tekście z czasami (M8.2). */
     {"lyrics-shift",

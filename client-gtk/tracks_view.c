@@ -4,6 +4,7 @@
 
 #include "context_menu.h"
 #include "empty_state.h"
+#include "heart_button.h"
 #include "list_drag.h"
 #include "smooth_scroll.h"
 #include "track_logic.h"
@@ -86,9 +87,28 @@ static void more_setup(GtkSignalListItemFactory *f, GObject *object, gpointer us
     (void)f;
     GtkWidget *cell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(cell, "track-more");
+    gtk_box_append(GTK_BOX(cell), apollon_heart_row_new());
     gtk_box_append(GTK_BOX(cell), context_menu_more_button(cell));
     cell_attach(user, cell, GTK_LIST_ITEM(object));
     gtk_list_item_set_child(GTK_LIST_ITEM(object), cell);
+}
+
+static void more_bind(GtkSignalListItemFactory *f, GObject *object, gpointer user)
+{
+    (void)f;
+    (void)user;
+    GtkListItem *li = GTK_LIST_ITEM(object);
+    GtkWidget *heart = gtk_widget_get_first_child(gtk_list_item_get_child(li));
+    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(heart),
+                                 apollon_track_item_get_uri(gtk_list_item_get_item(li)));
+}
+
+static void more_unbind(GtkSignalListItemFactory *f, GObject *object, gpointer user)
+{
+    (void)f;
+    (void)user;
+    GtkWidget *cell = gtk_list_item_get_child(GTK_LIST_ITEM(object));
+    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(gtk_widget_get_first_child(cell)), NULL);
 }
 
 static void thumb_on_play_track(ApollonTrackThumb *th, gpointer user)
@@ -629,9 +649,11 @@ static void apollon_tracks_view_init(ApollonTracksView *view)
     add_column(view, _("Dodano"), APOLLON_TRACK_SORT_ADDED, FALSE, "added");
     align_headers(view);
 
-    /* „…”: menu wiersza (bez nagłówka i sortowania). */
+    /* Serce i „…”: menu wiersza (bez nagłówka i sortowania). */
     GtkListItemFactory *more = gtk_signal_list_item_factory_new();
     g_signal_connect(more, "setup", G_CALLBACK(more_setup), view);
+    g_signal_connect(more, "bind", G_CALLBACK(more_bind), view);
+    g_signal_connect(more, "unbind", G_CALLBACK(more_unbind), view);
     GtkColumnViewColumn *more_col = gtk_column_view_column_new(NULL, more);
     gtk_column_view_column_set_id(more_col, "more");
     gtk_column_view_append_column(view->table, more_col);

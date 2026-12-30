@@ -31,6 +31,7 @@
 #include <gtk/gtk.h>
 
 #include "cover_cache.h"
+#include "heart_button.h"
 #include "library_model.h"
 #include "playback_controls.h"
 #include "protocol.h"
@@ -72,6 +73,9 @@ void apollon_player_bar_set_compact(ApollonPlayerBar *bar, gboolean compact);
 /* Fokus na okładce (powrót z „Teraz odtwarzane”); FALSE, gdy jej nie widać. */
 GtkWidget *apollon_player_bar_get_cover(ApollonPlayerBar *bar, GdkTexture **texture);
 gboolean apollon_player_bar_focus_cover(ApollonPlayerBar *bar);
+
+/* Serce grającego utworu (Ctrl+L w oknie). */
+ApollonHeartButton *apollon_player_bar_get_heart(ApollonPlayerBar *bar);
 
 /* Sterowanie paska (bez własności). */
 ApollonPlaybackControls *apollon_player_bar_get_controls(ApollonPlayerBar *bar);

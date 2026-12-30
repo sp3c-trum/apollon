@@ -2,6 +2,10 @@
 
 #include <string.h>
 
+#include <glib/gi18n.h>
+
+#include "library_model.h"
+
 #include "db_read.h"
 
 /* ---- scalanie --------------------------------------------------------------- */
@@ -166,9 +170,16 @@ struct _ApollonPlaylistEntry {
     int64_t item_id, position, added_at, album_id, duration_ms;
     gboolean available, outside;
     char *uri, *title, *artist, *album, *cover;
+    char *keys[3]; /* klucze sortowania tytułu, wykonawcy, albumu; NULL = jeszcze nieliczone */
 };
 
 G_DEFINE_FINAL_TYPE(ApollonPlaylistEntry, apollon_playlist_entry, G_TYPE_OBJECT)
+
+static void clear_keys(ApollonPlaylistEntry *e)
+{
+    for (guint i = 0; i < G_N_ELEMENTS(e->keys); i++)
+        g_clear_pointer(&e->keys[i], g_free);
+}
 
 static void entry_finalize(GObject *object)
 {
@@ -178,6 +189,7 @@ static void entry_finalize(GObject *object)
     g_free(e->artist);
     g_free(e->album);
     g_free(e->cover);
+    clear_keys(e);
     G_OBJECT_CLASS(apollon_playlist_entry_parent_class)->finalize(object);
 }
 
@@ -209,6 +221,8 @@ static void entry_update(ApollonPlaylistEntry *e, const playlist_read_item *r)
     changed |= set_str(&e->artist, r->artist);
     changed |= set_str(&e->album, r->album);
     changed |= set_str(&e->cover, r->cover);
+    if (changed)
+        clear_keys(e);
     if (changed)
         g_object_notify_by_pspec(G_OBJECT(e), entry_props[PROP_REVISION]);
 }
@@ -264,6 +278,41 @@ const char *apollon_playlist_entry_get_cover(ApollonPlaylistEntry *e)
 int64_t apollon_playlist_entry_get_duration_ms(ApollonPlaylistEntry *e)
 {
     return e->duration_ms;
+}
+
+/* "" = brak wartości. */
+static const char *entry_key(ApollonPlaylistEntry *e, int i)
+{
+    if (e->keys[i] == NULL) {
+        const char *text = i == 0 ? e->title : i == 1 ? e->artist : e->album;
+        char *key = apollon_sort_key(text);
+        e->keys[i] = key != NULL ? key : g_strdup("");
+    }
+    return e->keys[i];
+}
+
+int apollon_playlist_entry_compare(ApollonPlaylistEntry *a, ApollonPlaylistEntry *b,
+                                   ApollonEntrySort sort, gboolean reverse)
+{
+    const int order = (a->position > b->position) - (a->position < b->position);
+    int c = 0;
+    if (sort == APOLLON_ENTRY_SORT_ADDED)
+        return reverse ? -order : order;
+    if (sort == APOLLON_ENTRY_SORT_TIME) {
+        if ((a->duration_ms > 0) != (b->duration_ms > 0))
+            return a->duration_ms > 0 ? -1 : 1;
+        if (a->duration_ms > 0)
+            c = (a->duration_ms > b->duration_ms) - (a->duration_ms < b->duration_ms);
+    } else {
+        const int i = (int)sort - APOLLON_ENTRY_SORT_TITLE;
+        const char *x = entry_key(a, i), *y = entry_key(b, i);
+        if ((x[0] == '\0') != (y[0] == '\0'))
+            return x[0] != '\0' ? -1 : 1;
+        c = strcmp(x, y);
+    }
+    if (c == 0)
+        return order;
+    return reverse ? -c : c;
 }
 
 void apollon_playlist_entries_merge(GListStore *store, const playlist_read_item *items,
@@ -410,12 +459,78 @@ apollon_playlist_items *apollon_playlist_items_read_finish(GAsyncResult *res)
     return g_task_propagate_pointer(G_TASK(res), NULL);
 }
 
+/* ---- [Polubione, playlisty…] --------------------------------------------------- */
+
+/* GtkFlattenListModel zrobiłby to samo, ale ten moduł jest bez GTK. */
+G_DECLARE_FINAL_TYPE(PinnedList, pinned_list, APOLLON_INTERNAL, PINNED_LIST, GObject)
+
+struct _PinnedList {
+    GObject parent;
+    GObject *first;
+    GListModel *rest;
+};
+
+#define PINNED_LIST(o) APOLLON_INTERNAL_PINNED_LIST(o)
+
+static GType pinned_item_type(GListModel *model)
+{
+    (void)model;
+    return APOLLON_TYPE_PLAYLIST_INFO;
+}
+
+static guint pinned_n_items(GListModel *model)
+{
+    return 1 + g_list_model_get_n_items(PINNED_LIST(model)->rest);
+}
+
+static gpointer pinned_item(GListModel *model, guint i)
+{
+    PinnedList *p = PINNED_LIST(model);
+    return i == 0 ? g_object_ref(p->first) : g_list_model_get_item(p->rest, i - 1);
+}
+
+static void pinned_iface(GListModelInterface *iface)
+{
+    iface->get_item_type = pinned_item_type;
+    iface->get_n_items = pinned_n_items;
+    iface->get_item = pinned_item;
+}
+
+G_DEFINE_FINAL_TYPE_WITH_CODE(PinnedList, pinned_list, G_TYPE_OBJECT,
+                              G_IMPLEMENT_INTERFACE(G_TYPE_LIST_MODEL, pinned_iface))
+
+static void pinned_dispose(GObject *object)
+{
+    PinnedList *p = PINNED_LIST(object);
+    g_clear_object(&p->first);
+    g_clear_object(&p->rest);
+    G_OBJECT_CLASS(pinned_list_parent_class)->dispose(object);
+}
+
+static void pinned_list_class_init(PinnedListClass *klass)
+{
+    G_OBJECT_CLASS(klass)->dispose = pinned_dispose;
+}
+
+static void pinned_list_init(PinnedList *p)
+{
+    (void)p;
+}
+
+static void on_rest_changed(GListModel *rest, guint pos, guint removed, guint added, gpointer user)
+{
+    (void)rest;
+    g_list_model_items_changed(user, pos + 1, removed, added);
+}
+
 /* ---- ApollonPlaylists ------------------------------------------------------------- */
 
 struct _ApollonPlaylists {
     GObject parent;
     char *db_path;
     GListStore *list;
+    ApollonPlaylistInfo *likes;
+    GListModel *pinned; /* PinnedList */
     gboolean busy, again;
     guint reads;
     int error;
@@ -430,6 +545,7 @@ typedef struct {
     int rc;
     playlist_read_info *list;
     size_t count;
+    playlist_read_info likes;
 } list_result;
 
 static void list_result_free(gpointer data)
@@ -449,6 +565,8 @@ static void list_thread(GTask *task, gpointer source, gpointer data, GCancellabl
     if (r->rc == DB_READ_OK) {
         snapshot_begin(conn);
         r->rc = playlist_read_list(conn, &r->list, &r->count);
+        if (r->rc == DB_READ_OK)
+            r->rc = playlist_read_likes_info(conn, &r->likes);
         snapshot_end(conn);
     }
     sqlite3_close(conn);
@@ -456,6 +574,13 @@ static void list_thread(GTask *task, gpointer source, gpointer data, GCancellabl
 }
 
 static void start_read(ApollonPlaylists *pl);
+
+static void likes_update(ApollonPlaylists *pl, const playlist_read_info *read)
+{
+    playlist_read_info info = *read;
+    info.name = (char *)_("Polubione");
+    info_update(pl->likes, &info);
+}
 
 static void list_done(GObject *source, GAsyncResult *res, gpointer user)
 {
@@ -470,6 +595,8 @@ static void list_done(GObject *source, GAsyncResult *res, gpointer user)
             info_merge(pl->list, r->list, r->count);
         else if (r->rc == DB_READ_ERR_NO_DB)
             info_merge(pl->list, NULL, 0);
+        if (r->rc == DB_READ_OK || r->rc == DB_READ_ERR_NO_DB)
+            likes_update(pl, &r->likes);
         list_result_free(r);
     }
     g_signal_emit(pl, signals[SIGNAL_CHANGED], 0);
@@ -492,7 +619,9 @@ static void playlists_finalize(GObject *object)
 {
     ApollonPlaylists *pl = APOLLON_PLAYLISTS(object);
     g_free(pl->db_path);
+    g_clear_object(&pl->pinned);
     g_clear_object(&pl->list);
+    g_clear_object(&pl->likes);
     G_OBJECT_CLASS(apollon_playlists_parent_class)->finalize(object);
 }
 
@@ -507,6 +636,13 @@ static void apollon_playlists_init(ApollonPlaylists *pl)
 {
     pl->list = g_list_store_new(APOLLON_TYPE_PLAYLIST_INFO);
     pl->error = -1;
+    pl->likes = g_object_new(APOLLON_TYPE_PLAYLIST_INFO, NULL);
+    pl->likes->id = PLAYLIST_READ_LIKES_ID;
+    likes_update(pl, &(playlist_read_info){0});
+    pl->pinned = G_LIST_MODEL(g_object_new(pinned_list_get_type(), NULL));
+    PINNED_LIST(pl->pinned)->first = G_OBJECT(g_object_ref(pl->likes));
+    PINNED_LIST(pl->pinned)->rest = G_LIST_MODEL(g_object_ref(pl->list));
+    g_signal_connect_object(pl->list, "items-changed", G_CALLBACK(on_rest_changed), pl->pinned, 0);
 }
 
 ApollonPlaylists *apollon_playlists_new(const char *db_path)
@@ -526,6 +662,18 @@ GListModel *apollon_playlists_get_list(ApollonPlaylists *pl)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYLISTS(pl), NULL);
     return G_LIST_MODEL(pl->list);
+}
+
+ApollonPlaylistInfo *apollon_playlists_get_likes(ApollonPlaylists *pl)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYLISTS(pl), NULL);
+    return pl->likes;
+}
+
+GListModel *apollon_playlists_get_pinned(ApollonPlaylists *pl)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYLISTS(pl), NULL);
+    return pl->pinned;
 }
 
 void apollon_playlists_refresh(ApollonPlaylists *pl)
@@ -559,6 +707,8 @@ int apollon_playlists_get_error(ApollonPlaylists *pl)
 ApollonPlaylistInfo *apollon_playlists_find(ApollonPlaylists *pl, int64_t id)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYLISTS(pl), NULL);
+    if (id == PLAYLIST_READ_LIKES_ID)
+        return pl->likes;
     GListModel *model = G_LIST_MODEL(pl->list);
     const guint n = g_list_model_get_n_items(model);
     for (guint i = 0; i < n; i++) {

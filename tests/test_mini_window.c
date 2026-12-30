@@ -40,6 +40,7 @@
 #include "app.h"
 #include "fake_lrclib.h"
 #include "gui_settings.h"
+#include "heart_button.h"
 #include "ipc_test_client.h"
 #include "mini_window.h"
 #include "platform/startup.h"
@@ -413,6 +414,44 @@ static bool source_gone(gpointer data)
     return lyrics_ready(data) && !source_shown(data);
 }
 
+static bool bar_liked(gpointer data)
+{
+    return apollon_heart_button_get_liked(
+        apollon_player_bar_get_heart(apollon_window_get_player_bar(data)));
+}
+
+static bool likes_settled(gpointer data)
+{
+    ApollonLikes *likes = apollon_heart_find_likes(data);
+    return apollon_likes_get_pending(likes) == 0 && !apollon_likes_is_busy(likes);
+}
+
+static bool bar_unliked(gpointer data)
+{
+    return !bar_liked(data);
+}
+
+/* Serce grającego utworu przez prawdziwego demona: klik, zmiana z innego klienta. */
+static bool test_heart(ApollonWindow *win)
+{
+    bool ok = false;
+    char *uri = NULL, *args = NULL;
+    CHECK(protocol_uri_from_path(audio_path, &uri) == 0);
+    args = g_strdup_printf("{\"uris\":[\"%s\"]}", uri);
+    ApollonHeartButton *heart = apollon_player_bar_get_heart(apollon_window_get_player_bar(win));
+    CHECK(gtk_widget_get_sensitive(GTK_WIDGET(heart)) && !bar_liked(win));
+    g_signal_emit_by_name(heart, "clicked");
+    CHECK(bar_liked(win));                                          /* od razu */
+    CHECK(spin_until(likes_settled, win, 10000) && bar_liked(win)); /* i z bazy */
+    CHECK(command("like_remove", args) && spin_until(bar_unliked, win, 10000));
+    CHECK(command("like_add", args) && spin_until(bar_liked, win, 10000));
+    ok = true;
+out:
+    g_free(args);
+    g_free(uri);
+    return ok;
+}
+
 /* Następny utwór ma tagi i nie ma tekstu; na końcu wraca poprzedni. */
 static bool test_online(ApollonWindow *win)
 {
@@ -623,6 +662,7 @@ static gboolean scenario(gpointer data)
     adw_dialog_force_close(ADW_DIALOG(apollon_app_get_settings_dialog(the_app)));
     CHECK(spin_until(settings_gone, NULL, 5000));
 
+    CHECK(test_heart(win));
     CHECK(test_lyrics(win));
     CHECK(test_online(win));
 

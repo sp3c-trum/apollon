@@ -2,7 +2,7 @@
 <!--
   Widok Playlisty (korzeń stosu) — docs/DESIGN.md §7 „Playlisty”: tytuł,
   licznik, „Nowa playlista”, siatka kart (mozaika, nazwa, liczba utworów)
-  albo stan pusty. Wygląd wyłącznie w style.css.
+  z Polubionymi na początku; bez playlist podpowiedź pod nią. Wygląd wyłącznie w style.css.
 -->
 <interface domain="apollon">
   <requires lib="gtk" version="4.0"/>
@@ -72,66 +72,56 @@
       </object>
     </child>
     <child>
-      <object class="GtkStack" id="state_stack">
+      <object class="GtkScrolledWindow" id="scroll">
         <property name="vexpand">True</property>
-        <child>
-          <object class="GtkStackPage">
-            <property name="name">grid</property>
-            <property name="child">
-              <object class="GtkScrolledWindow">
-                <property name="hscrollbar-policy">never</property>
-                <property name="child">
-                  <object class="GtkGridView" id="grid">
-                    <property name="tab-behavior">item</property>
-                    <property name="max-columns">8</property>
-                    <property name="single-click-activate">True</property>
-                    <accessibility>
-                      <property name="label" translatable="yes">Playlisty</property>
-                    </accessibility>
-                    <style>
-                      <class name="album-grid"/>
-                      <class name="playlist-grid"/>
-                    </style>
-                  </object>
-                </property>
-              </object>
-            </property>
+        <property name="propagate-natural-height">True</property>
+        <property name="hscrollbar-policy">never</property>
+        <property name="child">
+          <object class="GtkGridView" id="grid">
+            <property name="tab-behavior">item</property>
+            <property name="max-columns">8</property>
+            <property name="single-click-activate">True</property>
+            <accessibility>
+              <property name="label" translatable="yes">Playlisty</property>
+            </accessibility>
+            <style>
+              <class name="album-grid"/>
+              <class name="playlist-grid"/>
+            </style>
           </object>
-        </child>
+        </property>
+      </object>
+    </child>
+    <!-- Bez playlist: podpowiedź pod kartą Polubionych. -->
+    <child>
+      <object class="ApollonEmptyState" id="empty_state">
+        <property name="visible">False</property>
+        <property name="vexpand">True</property>
+        <property name="icon-name">view-list-symbolic</property>
+        <property name="title" translatable="yes">Nie masz jeszcze playlist</property>
+        <property name="description" translatable="yes">Utwórz playlistę i ułóż w niej utwory po swojemu.</property>
         <child>
-          <object class="GtkStackPage">
-            <property name="name">empty</property>
+          <object class="GtkButton" id="empty_new_button">
+            <property name="halign">center</property>
+            <style>
+              <class name="pill"/>
+              <class name="primary"/>
+              <class name="add-folder"/>
+            </style>
             <property name="child">
-              <object class="ApollonEmptyState">
-                <property name="icon-name">view-list-symbolic</property>
-                <property name="title" translatable="yes">Nie masz jeszcze playlist</property>
-                <property name="description" translatable="yes">Utwórz playlistę i ułóż w niej utwory po swojemu.</property>
+              <object class="GtkBox">
+                <style>
+                  <class name="button-content"/>
+                </style>
                 <child>
-                  <object class="GtkButton" id="empty_new_button">
-                    <property name="halign">center</property>
-                    <style>
-                      <class name="pill"/>
-                      <class name="primary"/>
-                      <class name="add-folder"/>
-                    </style>
-                    <property name="child">
-                      <object class="GtkBox">
-                        <style>
-                          <class name="button-content"/>
-                        </style>
-                        <child>
-                          <object class="GtkImage">
-                            <property name="icon-name">list-add-symbolic</property>
-                            <property name="accessible-role">presentation</property>
-                          </object>
-                        </child>
-                        <child>
-                          <object class="GtkLabel">
-                            <property name="label" translatable="yes">Nowa playlista</property>
-                          </object>
-                        </child>
-                      </object>
-                    </property>
+                  <object class="GtkImage">
+                    <property name="icon-name">list-add-symbolic</property>
+                    <property name="accessible-role">presentation</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">Nowa playlista</property>
                   </object>
                 </child>
               </object>

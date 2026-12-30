@@ -13,6 +13,7 @@ struct _ApollonPlaylistCover {
     cover_cache *covers;
     gboolean held;
     int tiles;
+    gboolean likes;
     char *hash[MAX_TILES];
     GdkTexture *texture[MAX_TILES];
     guint request[MAX_TILES];
@@ -98,6 +99,37 @@ void apollon_playlist_cover_set(ApollonPlaylistCover *self, cover_cache *covers,
     }
     gtk_widget_set_opacity(self->placeholder, tiles == 0 ? 1.0 : 0.0);
     gtk_widget_queue_draw(GTK_WIDGET(self));
+}
+
+void apollon_playlist_cover_set_likes(ApollonPlaylistCover *self, gboolean likes)
+{
+    g_return_if_fail(APOLLON_IS_PLAYLIST_COVER(self));
+    likes = !!likes;
+    if (likes == self->likes)
+        return;
+    self->likes = likes;
+    gtk_image_set_from_icon_name(GTK_IMAGE(self->placeholder),
+                                 likes ? "apollon-heart-filled-symbolic" : "view-list-symbolic");
+    if (likes)
+        gtk_widget_add_css_class(GTK_WIDGET(self), "likes");
+    else
+        gtk_widget_remove_css_class(GTK_WIDGET(self), "likes");
+}
+
+gboolean apollon_playlist_cover_get_likes(ApollonPlaylistCover *self)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYLIST_COVER(self), FALSE);
+    return self->likes;
+}
+
+void apollon_playlist_cover_set_info(ApollonPlaylistCover *self, cover_cache *covers,
+                                     ApollonPlaylistInfo *info)
+{
+    g_return_if_fail(APOLLON_IS_PLAYLIST_COVER(self));
+    apollon_playlist_cover_set_likes(self, info != NULL && apollon_playlist_info_get_id(info) ==
+                                                               PLAYLIST_READ_LIKES_ID);
+    apollon_playlist_cover_set(self, covers,
+                               info != NULL ? apollon_playlist_info_get_mosaic(info) : NULL);
 }
 
 int apollon_playlist_cover_get_tiles(ApollonPlaylistCover *self)

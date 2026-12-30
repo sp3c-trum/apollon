@@ -64,6 +64,23 @@ int64_t apollon_playlist_entry_get_album_id(ApollonPlaylistEntry *e);    /* 0 = 
 const char *apollon_playlist_entry_get_cover(ApollonPlaylistEntry *e);   /* hash; NULL = brak */
 int64_t apollon_playlist_entry_get_duration_ms(ApollonPlaylistEntry *e); /* -1 = nieznany */
 
+/* Kolumny strony Polubionych. ADDED = kolejność z odczytu: ostatnio polubione pierwsze. */
+typedef enum {
+    APOLLON_ENTRY_SORT_ADDED,
+    APOLLON_ENTRY_SORT_TITLE,
+    APOLLON_ENTRY_SORT_ARTIST,
+    APOLLON_ENTRY_SORT_ALBUM,
+    APOLLON_ENTRY_SORT_TIME,
+} ApollonEntrySort;
+
+/*
+ * Porównanie dwóch pozycji. reverse: w drugą stronę niż naturalna dla kolumny
+ * (ADDED od najnowszych, reszta rosnąco). Braki zawsze na końcu, remis
+ * rozstrzyga kolejność z odczytu.
+ */
+int apollon_playlist_entry_compare(ApollonPlaylistEntry *a, ApollonPlaylistEntry *b,
+                                   ApollonEntrySort sort, gboolean reverse);
+
 /*
  * Scala pozycje z odczytu z `store` (GListStore ApollonPlaylistEntry), patrz
  * opis wyżej. items w kolejności playlisty.
@@ -114,6 +131,16 @@ const char *apollon_playlists_get_db_path(ApollonPlaylists *pl);
 GListModel *apollon_playlists_get_list(ApollonPlaylists *pl);
 
 /*
+ * Polubione (id PLAYLIST_READ_LIKES_ID, przetłumaczona nazwa): ten sam obiekt
+ * przez całe życie modelu, z liczbą i czasem z ostatniego odczytu. Celowo poza
+ * get_list(): menu „Dodaj do playlisty”, wybór playlisty i nazwy nowych go nie
+ * widzą. Własność obiektu.
+ */
+ApollonPlaylistInfo *apollon_playlists_get_likes(ApollonPlaylists *pl);
+/* [Polubione, playlisty…] dla panelu i siatki; własność obiektu. */
+GListModel *apollon_playlists_get_pinned(ApollonPlaylists *pl);
+
+/*
  * Zleca odczyt w tle; zlecenie w trakcie odczytu = jeden kolejny po nim.
  * Po każdym zakończonym odczycie sygnał "changed" (także po błędzie).
  */
@@ -123,7 +150,7 @@ guint apollon_playlists_get_reads(ApollonPlaylists *pl);
 /* DB_READ_* ostatniego odczytu; -1 przed pierwszym. */
 int apollon_playlists_get_error(ApollonPlaylists *pl);
 
-/* Playlista o tym id albo NULL (bez referencji). */
+/* Playlista o tym id (także Polubione) albo NULL (bez referencji). */
 ApollonPlaylistInfo *apollon_playlists_find(ApollonPlaylists *pl, int64_t id);
 
 G_END_DECLS

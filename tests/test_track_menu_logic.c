@@ -20,7 +20,7 @@ static int failed;
     } while (0)
 
 enum {
-    BASE = TRACK_MENU_PLAY_NEXT | TRACK_MENU_ENQUEUE | TRACK_MENU_ADD_TO_PLAYLIST,
+    BASE = TRACK_MENU_PLAY_NEXT | TRACK_MENU_ENQUEUE | TRACK_MENU_ADD_TO_PLAYLIST | TRACK_MENU_LIKE,
 };
 
 static track_target *tracks(track_place place, int n, int64_t album, int64_t artist)
@@ -48,6 +48,11 @@ static void test_items(void)
     /* Wiele z jednego albumu: przejście do albumu, bez folderu. */
     t = tracks(TRACK_PLACE_TRACKS, 3, 5, 0);
     CHECK(track_menu_items(t) == (BASE | TRACK_MENU_GO_ALBUM));
+    /* Cały cel polubiony: usunięcie zamiast dodania. */
+    t->liked = true;
+    CHECK(track_menu_items(t) ==
+          ((BASE & ~TRACK_MENU_LIKE) | TRACK_MENU_UNLIKE | TRACK_MENU_GO_ALBUM));
+    t->liked = false;
     track_target_free(t);
     /* Strona albumu: bez „Przejdź do albumu”. */
     t = tracks(TRACK_PLACE_ALBUM_VIEW, 1, 5, 7);

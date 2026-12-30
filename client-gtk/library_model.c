@@ -10,7 +10,7 @@
  * liter i znaków diakrytycznych: „Ąbecadło” obok „abc”, niezależnie od
  * locale procesu), potem klucz kolacji systemu jako rozstrzygnięcie.
  */
-static char *sort_key(const char *s)
+char *apollon_sort_key(const char *s)
 {
     if (s == NULL || s[0] == '\0')
         return NULL;
@@ -36,7 +36,7 @@ static void take_key(char **field, char **keys, int i, const char *value)
         *field = keys[i];
         keys[i] = NULL;
     } else {
-        *field = sort_key(value);
+        *field = apollon_sort_key(value);
     }
 }
 
@@ -917,7 +917,7 @@ static char *cached_key(GHashTable *cache, const char *s)
         return NULL;
     const char *key = g_hash_table_lookup(cache, s);
     if (key == NULL) {
-        char *k = sort_key(s);
+        char *k = apollon_sort_key(s);
         g_hash_table_insert(cache, (gpointer)s, k);
         key = k;
     }

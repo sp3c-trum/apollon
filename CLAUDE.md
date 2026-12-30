@@ -789,6 +789,18 @@ bieżącym krokiem i odhacz go po skończeniu.
   Odkrycia (dół strony) wypełnia dopiero apollon_stats_show_found klatkę po wyniku: razem
   z resztą dokładały ok. 35 ms do zmiany okresu. Testy czekają na found_pending.
   Czas zmiany okresu porównuj ze starym kodem na przemian, nie z liczbami z innego dnia.
+- Polubione (M12.1): tabela likes (migracja 12), klucz = kanoniczne uri, bez klucza obcego
+  jak playlist_items. Strona i eksport czytają je przez playlist_read_get z id
+  PLAYLIST_READ_LIKES_ID (−1) — warunek `id > 0` gdziekolwiek w GUI odcina Polubione.
+  ApollonPlaylists trzyma je POZA get_list (wybór playlisty ich nie widzi); panel i siatka
+  biorą get_pinned. likes_changed idzie przed odpowiedzią i tylko, gdy coś się zmieniło.
+- ApollonLikes (likes_model.c): zbiór z bazy + nakładka zmian w toku z numerem na uri.
+  Nakładka po sukcesie znika dopiero po odczycie zaczętym PO odpowiedzi, inaczej starszy
+  odczyt mignąłby poprzednim stanem. Serca (heart_button.c) biorą model z okna
+  (apollon_heart_set_root_likes); nowe okno bez tego wywołania ma serca nieaktywne.
+  Serce w wierszu po unbind (uri NULL) celowo zostawia wygląd: przełączanie aktywności przy
+  każdym recyklingu przeliczało style i ruszało przejścia w trakcie przewijania.
+- „Dodano N do Polubionych” liczy `added` z odpowiedzi demona (gui_send.c), nie długość listy.
 - gtk_accessible_announce na Windowsie PADA (GTK 4.18: GtkTestATContext nie ma tej funkcji,
   skok pod NULL) na widżecie z ustawioną rolą. W lyrics_view działa tylko dlatego, że
   widok ma rolę domyślną, więc wywołanie nic nie robi — nie dawaj mu roli. Zamiast tego

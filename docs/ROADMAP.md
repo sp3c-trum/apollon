@@ -115,7 +115,7 @@ Zanim zaczniesz: makiety głównego okna w `docs/mockups/`.
 ## M12 — Szlif i codzienna wygoda
 
 - [x] 0. Poprawki po M8 (po używaniu): demon sam pobiera brakujący tekst, `lyrics_save_lrc`, „Odtwórz” przy włączonym Losowo od losowego utworu, stały rozmiar okładek w nagłówkach.
-- [ ] 1. Polubione utwory: tabela `likes`, polecenia `like_add` / `like_remove`, serce przy utworach i w sterowaniu, Ctrl+L, playlista „Polubione”.
+- [x] 1. Polubione utwory: tabela `likes`, polecenia `like_add` / `like_remove`, serce przy utworach i w sterowaniu, Ctrl+L, playlista „Polubione”.
 - [ ] 2. Obserwowanie folderów z muzyką: nowe, zmienione i usunięte pliki trafiają do biblioteki bez ręcznego skanu. Do tego rozpoznawanie przeniesionych plików: plik zniknął z jednej ścieżki i pojawił się w innej (w tym samym skanie albo oknie obserwowania) z tym samym rozmiarem i tagami/odciskiem → aktualizacja URI w `likes`, `playlist_items` i `queue_items` (i w `plays` — do decyzji w planie 12.2) zamiast niedostępnej pozycji.
 - [ ] 3. Strona startowa.
 - [ ] 4. Wyłącznik czasowy i „Zatrzymaj po bieżącym”.

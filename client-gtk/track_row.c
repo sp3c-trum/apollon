@@ -4,6 +4,7 @@
 #include <glib/gi18n.h>
 
 #include "context_menu.h"
+#include "heart_button.h"
 #include "track_logic.h"
 #include "ui_text.h"
 
@@ -92,7 +93,7 @@ ApollonTrackDrag *apollon_track_drag_for(GListModel *tracks, GtkBitset *set)
 
 struct _ApollonTrackRow {
     GtkWidget parent;
-    GtkWidget *number, *play, *more;
+    GtkWidget *number, *play, *heart, *more;
     ApollonEqBars *eq;
     GtkLabel *title, *feat, *time;
     ApollonTrackItem *track;
@@ -139,6 +140,8 @@ void apollon_track_row_bind(ApollonTrackRow *row, ApollonTrackItem *track, int64
 
     const int no = apollon_track_item_get_track_no(track);
     char *num = no > 0 ? g_strdup_printf("%d", no) : g_strdup("");
+    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(row->heart),
+                                 apollon_track_item_get_uri(track));
     gtk_label_set_text(GTK_LABEL(row->number), num);
     g_free(num);
     const char *title = apollon_track_item_get_title(track);
@@ -175,6 +178,7 @@ void apollon_track_row_unbind(ApollonTrackRow *row)
         g_clear_object(&row->np);
     }
     g_clear_object(&row->track);
+    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(row->heart), NULL);
     apollon_track_row_state(GTK_WIDGET(row), FALSE, FALSE);
     apollon_eq_bars_set_state(row->eq, FALSE, FALSE);
 }
@@ -272,6 +276,9 @@ static void apollon_track_row_init(ApollonTrackRow *row)
     gtk_widget_add_css_class(GTK_WIDGET(row->time), "caption");
     gtk_widget_add_css_class(GTK_WIDGET(row->time), "track-time");
     gtk_widget_set_parent(GTK_WIDGET(row->time), self);
+
+    row->heart = apollon_heart_row_new();
+    gtk_widget_set_parent(row->heart, self);
 
     /* „…”: menu utworu (cel daje widok przez context_menu_attach na wierszu). */
     row->more = context_menu_more_button(self);

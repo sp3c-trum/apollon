@@ -9,6 +9,7 @@
 #include "context_menu.h"
 #include "cover_image.h"
 #include "empty_state.h"
+#include "heart_button.h"
 #include "list_drag.h"
 #include "playlist_cover.h"
 #include "playlists_view.h"
@@ -73,7 +74,7 @@ static int cover_size(ApollonSearchView *view)
 
 static void emit_id(ApollonSearchView *view, guint signal, int64_t id)
 {
-    if (id > 0)
+    if (id > 0 || (signal == SIGNAL_OPEN_PLAYLIST && id == PLAYLIST_READ_LIKES_ID))
         g_signal_emit(view, signals[signal], 0, (gint64)id);
 }
 
@@ -127,6 +128,7 @@ static void row_setup(ApollonSearchView *view, GtkListItem *li, GtkSelectionMode
     gtk_widget_add_css_class(time, "caption");
     gtk_widget_add_css_class(time, "search-track-time");
     gtk_box_append(GTK_BOX(row), time);
+    gtk_box_append(GTK_BOX(row), apollon_heart_row_new());
     gtk_box_append(GTK_BOX(row), context_menu_more_button(row));
     list_item_attach(row, li);
     context_menu_attach(row, row_target, sel);
@@ -172,6 +174,7 @@ static void row_bind(GtkSignalListItemFactory *f, GObject *object, gpointer user
     char *d = ui_text_duration(apollon_track_item_get_duration_ms(t));
     gtk_label_set_text(GTK_LABEL(time), d);
     g_free(d);
+    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(gtk_widget_get_next_sibling(time)), uri);
     gtk_list_item_set_accessible_label(li, fallback != NULL ? fallback : title);
     g_free(fallback);
 }
@@ -182,6 +185,8 @@ static void row_unbind(GtkSignalListItemFactory *f, GObject *object, gpointer us
     (void)user;
     GtkWidget *row = gtk_list_item_get_child(GTK_LIST_ITEM(object));
     apollon_track_thumb_unbind(APOLLON_TRACK_THUMB(gtk_widget_get_first_child(row)));
+    GtkWidget *heart = gtk_widget_get_prev_sibling(gtk_widget_get_last_child(row));
+    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(heart), NULL);
 }
 
 static GtkListItemFactory *row_factory(ApollonSearchView *view, GCallback setup)
@@ -511,8 +516,8 @@ static void update_best(ApollonSearchView *view)
     gtk_widget_set_visible(view->best_mosaic_square, playlist);
     if (playlist) {
         best_set_cover(view, NULL);
-        apollon_playlist_cover_set(view->best_mosaic, view->covers,
-                                   apollon_playlist_info_get_mosaic(APOLLON_PLAYLIST_INFO(best)));
+        apollon_playlist_cover_set_info(view->best_mosaic, view->covers,
+                                        APOLLON_PLAYLIST_INFO(best));
     } else {
         apollon_playlist_cover_set(view->best_mosaic, NULL, NULL);
         best_set_cover(view, hash);

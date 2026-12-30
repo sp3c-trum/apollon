@@ -1079,6 +1079,15 @@ button.playlist-cover-button:focus-visible:focus-visible {
   opacity: 1;
 }
 
+/* Polubione: okładki nie da się zmienić, ale nie jest wyszarzona. */
+.playlist-cover-button:disabled {
+  filter: none;
+}
+
+.playlist-cover-button:disabled .cover-edit {
+  opacity: 0;
+}
+
 .playlist-cover-button .cover-edit-pill {
   margin-bottom: 12px;
   padding: 6px 12px;
@@ -1274,11 +1283,102 @@ button.row-more:hover {
   background-color: var(--raised);
 }
 
-/* Nagłówek kolumn playlisty i albumu: miejsce na „…” wierszy. */
+/* ---- Serce (M12.1; DESIGN.md §6 „Serce”, heart_button.c) ---- */
+button.heart {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  transition: opacity 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out;
+}
+
+button.heart image {
+  -gtk-icon-size: 16px;
+}
+
+button.heart:hover {
+  color: var(--text-strong);
+  background-color: var(--raised);
+}
+
+button.heart.liked,
+button.heart.liked:hover {
+  color: var(--accent);
+}
+
+button.heart:disabled {
+  opacity: 0.4;
+}
+
+/* W wierszu jak „…”, a polubione widać zawsze. Krycie: kolumny się nie przesuwają. */
+button.heart.row-heart {
+  min-width: 28px;
+  min-height: 28px;
+  opacity: 0;
+}
+
+row:hover button.heart.row-heart,
+row:selected button.heart.row-heart,
+button.heart.row-heart:hover,
+button.heart.row-heart.liked {
+  opacity: 1;
+}
+
+.track-row > button.heart.row-heart {
+  margin-left: 12px;
+}
+
+/* Okładka Polubionych: sam CSS, bez plików (playlist_cover.c). */
+playlistcover.likes {
+  background-image: linear-gradient(135deg, var(--accent), var(--glow-2));
+}
+
+playlistcover.likes .cover-placeholder {
+  color: var(--on-accent);
+}
+
+/* Upuszczanie utworów na stronę Polubionych. */
+playlistview.drop-target {
+  background-color: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* Nagłówki kolumn Polubionych: przyciski sortowania w wymiarach zwykłych nagłówków. */
+.playlist-columns > button.column-sort {
+  padding: 0;
+  min-height: 0;
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.playlist-columns > button.column-sort:hover,
+.playlist-columns > button.column-sort.sorted {
+  color: var(--text);
+}
+
+/* Reguła wyżej ma „box-shadow: none” i stoi niżej niż wspólny pierścień przycisków. */
+.playlist-columns > button.column-sort:focus-visible {
+  box-shadow: 0 0 0 2px var(--window-bg), 0 0 0 4px var(--focus-ring);
+}
+
+.playlist-columns > button.column-sort image {
+  -gtk-icon-size: 12px;
+}
+
+/* Nagłówek kolumn playlisty i albumu: miejsce na serce i „…” wierszy. */
+.row-heart-spacer,
 .row-more-spacer {
   min-width: 28px;
 }
 
+.album-columns > .row-heart-spacer,
 .album-columns > .row-more-spacer {
   margin-left: 12px;
 }
@@ -1840,7 +1940,7 @@ nowview.with-lyrics:not(.compact) .now-cover {
   -gtk-icon-size: 64px;
 }
 
-.now-info > .now-title {
+.now-info > .now-title-row {
   margin-top: 8px;
 }
 
@@ -2174,7 +2274,8 @@ window.mini > contents {
   -gtk-icon-size: 108px;
 }
 
-.mini-info {
+.mini-info,
+.mini-texts {
   border-spacing: 2px;
 }
 

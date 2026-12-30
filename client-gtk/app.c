@@ -11,8 +11,10 @@
 #include "cover_theme.h"
 #include "frame_monitor.h"
 #include "gui_settings.h"
+#include "heart_button.h"
 #include "ipc_client_async.h"
 #include "library_model.h"
+#include "likes_model.h"
 #include "lyrics_fetch.h"
 #include "lyrics_offsets.h"
 #include "mini_window.h"
@@ -115,6 +117,7 @@ struct _ApollonApp {
     album_player *player;
     /* Playlisty (panel, widok Playlisty); czytane razem z biblioteką. */
     ApollonPlaylists *playlists;
+    ApollonLikes *likes; /* wspólne dla obu okien */
     /* Okładki wspólne dla wszystkich widoków i bieżący utwór dla nich. */
     cover_cache *covers;
     ApollonNowPlaying *np;
@@ -302,6 +305,13 @@ static void toast(ApollonApp *self, const char *text)
     ApollonWindow *win = active_window(self);
     if (win != NULL)
         apollon_window_toast(win, text);
+}
+
+/* Nieudany klik serca albo Ctrl+L (serce już wróciło). */
+static void on_likes_error(ApollonLikes *likes, const char *text, gpointer user)
+{
+    (void)likes;
+    toast(user, text);
 }
 
 /* Komunikat błędu z odpowiedzi demona albo o braku połączenia. g_free(). */
@@ -1058,6 +1068,7 @@ static void player_replaygain(ApollonWindow *win, ApollonApp *self)
 static void refresh_after_connect(ApollonApp *self)
 {
     const gboolean first = self->connections++ == 0;
+    apollon_likes_refresh(self->likes); /* zmiany sprzed połączenia nie przyszły zdarzeniem */
     /* Bez głównego okna biblioteki nie czytamy; przeczyta ją pierwsze jego otwarcie. */
     if (!self->library_loaded)
         return;
@@ -1229,6 +1240,13 @@ static void on_ipc_event(const protocol_message *event, void *user)
             apollon_playlists_refresh(self->playlists);
         if (self->main_win != NULL)
             apollon_window_playlists_changed(self->main_win, ev->playlist_id);
+        break;
+    case PROTOCOL_EVENT_LIKES_CHANGED:
+        apollon_likes_refresh(self->likes);
+        if (self->library_loaded)
+            apollon_playlists_refresh(self->playlists); /* liczba na karcie Polubionych */
+        if (self->main_win != NULL)
+            apollon_window_playlists_changed(self->main_win, PLAYLIST_READ_LIKES_ID);
         break;
     case PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED:
         self->last_finished_scan = MAX(self->last_finished_scan, ev->scan.scan_id);
@@ -1654,6 +1672,10 @@ static void apollon_app_startup(GApplication *app)
     const album_player_ops player_ops = {.send = send_album, .user = self};
     self->player = album_player_new(apollon_library_get_db_path(self->library), &player_ops);
     self->playlists = apollon_playlists_new(apollon_library_get_db_path(self->library));
+    const gui_sender sender = {.send = sender_send, .user = self};
+    self->likes = apollon_likes_new(apollon_library_get_db_path(self->library), &sender);
+    g_signal_connect(self->likes, "error", G_CALLBACK(on_likes_error), self);
+    apollon_likes_refresh(self->likes); /* także przy samym mini: serce grającego utworu */
     char *db_dir = g_path_get_dirname(apollon_library_get_db_path(self->library));
     char *covers_dir = g_build_filename(db_dir, "covers", NULL);
     self->covers = cover_cache_new(covers_dir, COVER_CACHE_BUDGET_AUTO);
@@ -1831,6 +1853,7 @@ static ApollonWindow *ensure_main(ApollonApp *self)
     g_free(settings);
     g_set_weak_pointer(&self->main_win, APOLLON_WINDOW(win));
     startup_trace_mark("okno zbudowane");
+    apollon_heart_set_root_likes(GTK_WIDGET(win), self->likes);
     if (startup_trace_enabled())
         g_signal_connect(win, "realize", G_CALLBACK(trace_realize), self);
     ApollonAlbumsView *albums = apollon_window_get_albums_view(APOLLON_WINDOW(win));
@@ -1898,6 +1921,7 @@ static void show_mini(ApollonApp *self)
         g_free(settings);
         g_set_weak_pointer(&self->mini, mini);
         startup_trace_mark("mini zbudowane");
+        apollon_heart_set_root_likes(GTK_WIDGET(mini), self->likes);
         if (startup_trace_enabled())
             g_signal_connect(mini, "realize", G_CALLBACK(trace_mini_realize), self);
         connect_player(G_OBJECT(mini), self);
@@ -1984,6 +2008,9 @@ static void apollon_app_finalize(GObject *object)
     g_clear_pointer(&self->covers, cover_cache_free);
     g_clear_object(&self->library);
     g_clear_object(&self->playlists);
+    if (self->likes != NULL)
+        g_signal_handlers_disconnect_by_data(self->likes, self);
+    g_clear_object(&self->likes);
     g_clear_pointer(&self->queue, queue_fetch_free);
     lyrics_fetch_free(self->lyrics);
     lyrics_offsets_free(self->lyrics_offsets);

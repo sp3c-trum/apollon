@@ -25,6 +25,7 @@
 
 #include "cover_cache.h"
 #include "db.h"
+#include "heart_button.h"
 #include "library_gen.h"
 #include "library_model.h"
 #include "mini_window.h"
@@ -457,6 +458,10 @@ static void test_theme(scene *sc, run *r)
     /* Nagłówek ma okładki, nie samo tło (widżet z szablonu bez rozmiaru miniatury). */
     CHECK(spin_until(hero_loaded, win, 5000));
     walk(r, w, "Playlista");
+    /* Polubione: klikalne nagłówki kolumn też mają pierścień. */
+    apollon_window_open_playlist(win, PLAYLIST_READ_LIKES_ID, FALSE);
+    spin_for(400);
+    walk(r, w, "Polubione");
     adw_navigation_view_pop_to_tag(apollon_window_get_nav(win, "playlists"), "root");
 
     GtkEditable *entry = GTK_EDITABLE(apollon_window_get_search_entry(win));
@@ -568,6 +573,7 @@ int main(int argc, char **argv)
         CHECK(db_playlist_create(d, "Wieczór przy oknie", "Opis", &playlist_id) == DB_OK);
         char *uris[] = {library_gen_uri(0, 1), library_gen_uri(1, 1)};
         CHECK(db_playlist_add(d, playlist_id, uris, 2, -1) == DB_OK);
+        CHECK(db_like_add(d, uris, 2, NULL) == DB_OK);
         g_free(uris[0]);
         g_free(uris[1]);
         /* Historia do wczoraj: Statystyki (miesiąc) mają treść. */
@@ -587,6 +593,8 @@ int main(int argc, char **argv)
     ApollonPlaylists *pl = apollon_playlists_new(db_path);
     apollon_playlists_refresh(pl);
     const gui_sender sender = {noop_send, NULL};
+    ApollonLikes *likes = apollon_likes_new(db_path, &sender);
+    apollon_likes_refresh(likes);
     ApollonThemeManager *themes = apollon_theme_manager_new(NULL, NULL);
 
     ApollonWindow *win = apollon_window_new(NULL, ini);
@@ -596,6 +604,8 @@ int main(int argc, char **argv)
     ApollonWindow *empty = apollon_window_new(NULL, ini2);
     apollon_window_set_library(empty, empty_lib, covers, np);
     ApollonMiniWindow *mini = apollon_mini_window_new(NULL, ini, db_path, covers, GTK_WINDOW(win));
+    apollon_heart_set_root_likes(GTK_WIDGET(win), likes);
+    apollon_heart_set_root_likes(GTK_WIDGET(mini), likes);
 
     char *uri = library_gen_uri(0, 1);
     ApollonTrackItem *item = apollon_library_find_track(lib, uri);

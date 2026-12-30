@@ -39,7 +39,8 @@ static void on_part(const protocol_response *ok, const char *error, gpointer use
         job_free(j);
         return;
     }
-    j->added += j->len[j->next];
+    /* like_add pomija już polubione: ile przybyło, wie tylko demon. */
+    j->added += j->tmpl.cmd == PROTOCOL_CMD_LIKE_ADD ? (size_t)MAX(ok->added, 0) : j->len[j->next];
     j->next++;
     if (j->next < j->parts) {
         send_part(j);

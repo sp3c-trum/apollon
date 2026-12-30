@@ -5,6 +5,7 @@
 
 #include "album_player.h"
 #include "context_menu.h"
+#include "heart_button.h"
 #include "playlist_logic.h"
 #include "playlist_picker.h"
 #include "protocol.h"
@@ -48,7 +49,15 @@ static char *playlist_name(ApollonTrackActions *a, int64_t id)
 
 /* ===== zlecenia: uri → polecenie → toast =================================== */
 
-typedef enum { JOB_PLAY_NEXT, JOB_ENQUEUE, JOB_PLAYLIST, JOB_NEW_PLAYLIST, JOB_FOLDER } job_kind;
+typedef enum {
+    JOB_PLAY_NEXT,
+    JOB_ENQUEUE,
+    JOB_PLAYLIST,
+    JOB_NEW_PLAYLIST,
+    JOB_FOLDER,
+    JOB_LIKE,
+    JOB_UNLIKE,
+} job_kind;
 
 typedef struct {
     GWeakRef self;
@@ -96,6 +105,10 @@ static void on_sent(size_t added, size_t total, const char *error, gpointer user
             text = ui_text_play_next((int64_t)added);
         else if (j->kind == JOB_ENQUEUE)
             text = ui_text_added_to_queue((int64_t)added);
+        else if (j->kind == JOB_LIKE)
+            text = ui_text_liked((int64_t)added);
+        else if (j->kind == JOB_UNLIKE)
+            text = ui_text_unliked((int64_t)total);
         else
             text = ui_text_added_to_playlist((int64_t)added, j->name);
         toast(a, text);
@@ -305,6 +318,16 @@ static void job_have_uris(ApollonTrackActions *a, job *j)
     case JOB_NEW_PLAYLIST:
         create_playlist(a, j);
         break;
+    case JOB_LIKE:
+    case JOB_UNLIKE: {
+        /* Przez model polubień okna: serca zmieniają się od razu i wracają po błędzie. */
+        ApollonLikes *likes = a->window != NULL ? apollon_heart_find_likes(a->window) : NULL;
+        if (likes != NULL)
+            apollon_likes_set(likes, j->uris, j->kind == JOB_LIKE, on_sent, j);
+        else
+            job_free(j);
+        break;
+    }
     case JOB_PLAY_NEXT:
     case JOB_ENQUEUE:
         send_uris(a, j, j->uris);
@@ -369,6 +392,22 @@ static void act_add_to_playlist(GSimpleAction *s, GVariant *p, gpointer user)
     const int64_t id = g_variant_get_int64(p);
     if (id > 0)
         start_job(a, job_new(a, JOB_PLAYLIST, id), a->target);
+}
+
+static void act_like(GSimpleAction *s, GVariant *p, gpointer user)
+{
+    (void)s;
+    (void)p;
+    ApollonTrackActions *a = user;
+    start_job(a, job_new(a, JOB_LIKE, 0), a->target);
+}
+
+static void act_unlike(GSimpleAction *s, GVariant *p, gpointer user)
+{
+    (void)s;
+    (void)p;
+    ApollonTrackActions *a = user;
+    start_job(a, job_new(a, JOB_UNLIKE, 0), a->target);
 }
 
 static void act_new_playlist(GSimpleAction *s, GVariant *p, gpointer user)
@@ -517,6 +556,8 @@ static const GActionEntry entries[] = {
     {.name = "add-to-playlist", .activate = act_add_to_playlist, .parameter_type = "x"},
     {.name = "new-playlist", .activate = act_new_playlist},
     {.name = "all-playlists", .activate = act_all_playlists},
+    {.name = "like", .activate = act_like},
+    {.name = "unlike", .activate = act_unlike},
     {.name = "go-album", .activate = act_go_album},
     {.name = "go-artist", .activate = act_go_artist},
     {.name = "show-folder", .activate = act_show_folder},
@@ -585,6 +626,10 @@ static GMenu *build_menu(ApollonTrackActions *a, const track_target *t)
         g_menu_append_submenu(queue, _("Dodaj do playlisty"), G_MENU_MODEL(sub));
         g_object_unref(sub);
     }
+    if (items & TRACK_MENU_LIKE)
+        append(queue, _("Dodaj do Polubionych"), "track.like");
+    if (items & TRACK_MENU_UNLIKE)
+        append(queue, _("Usuń z Polubionych"), "track.unlike");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(queue));
     g_object_unref(queue);
 
@@ -684,6 +729,29 @@ static void resolve(ApollonTrackActions *a, track_target *t)
     }
 }
 
+/* Album: utwory z modelu biblioteki (bez czytania bazy); nieznany = niepolubiony. */
+static gboolean target_liked(ApollonTrackActions *a, const track_target *t)
+{
+    ApollonLikes *likes = apollon_heart_find_likes(a->window);
+    if (likes == NULL)
+        return FALSE;
+    if (!t->album)
+        return apollon_likes_contains_all(likes, t->uris);
+    GListModel *tracks = a->library != NULL ? apollon_library_get_tracks(a->library) : NULL;
+    const guint n = tracks != NULL ? g_list_model_get_n_items(tracks) : 0;
+    gboolean any = FALSE;
+    for (guint i = 0; i < n; i++) {
+        ApollonTrackItem *item = g_list_model_get_item(tracks, i);
+        g_object_unref(item); /* lista trzyma referencję */
+        if (apollon_track_item_get_album_id(item) != t->album_id)
+            continue;
+        if (!apollon_likes_contains(likes, apollon_track_item_get_uri(item)))
+            return FALSE;
+        any = TRUE;
+    }
+    return any;
+}
+
 gboolean apollon_track_actions_open(ApollonTrackActions *a, GtkWidget *anchor,
                                     const GdkRectangle *rect, track_target *target)
 {
@@ -696,6 +764,7 @@ gboolean apollon_track_actions_open(ApollonTrackActions *a, GtkWidget *anchor,
     track_target_free(a->target);
     a->target = target;
     resolve(a, target);
+    target->liked = target_liked(a, target);
     g_clear_object(&a->menu);
     a->menu = build_menu(a, target);
 
@@ -728,7 +797,8 @@ gboolean apollon_track_actions_drop(ApollonTrackActions *a, int64_t playlist_id,
                                     const ApollonTrackDrag *drag)
 {
     g_return_val_if_fail(APOLLON_IS_TRACK_ACTIONS(a), FALSE);
-    if (drag == NULL || playlist_id <= 0 || drag->kind == TRACK_DRAG_REORDER)
+    const gboolean like = playlist_id == PLAYLIST_READ_LIKES_ID;
+    if (drag == NULL || (playlist_id <= 0 && !like) || drag->kind == TRACK_DRAG_REORDER)
         return FALSE;
     track_target *t = track_target_new(TRACK_PLACE_TRACKS);
     if (drag->kind == TRACK_DRAG_ALBUM) {
@@ -737,7 +807,7 @@ gboolean apollon_track_actions_drop(ApollonTrackActions *a, int64_t playlist_id,
     } else {
         t->uris = g_strdupv(drag->uris);
     }
-    start_job(a, job_new(a, JOB_PLAYLIST, playlist_id), t);
+    start_job(a, like ? job_new(a, JOB_LIKE, 0) : job_new(a, JOB_PLAYLIST, playlist_id), t);
     track_target_free(t);
     return TRUE;
 }

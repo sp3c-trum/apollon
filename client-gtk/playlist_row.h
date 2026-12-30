@@ -30,6 +30,8 @@ GtkWidget *apollon_playlist_row_new(void);
 
 void apollon_playlist_row_bind(ApollonPlaylistRow *row, ApollonPlaylistEntry *entry,
                                cover_cache *covers, ApollonNowPlaying *np);
+/* Numer wiersza inny niż pozycja na playliście (posortowane Polubione); −1 = pozycja. */
+void apollon_playlist_row_set_number(ApollonPlaylistRow *row, int64_t number);
 void apollon_playlist_row_unbind(ApollonPlaylistRow *row);
 ApollonPlaylistEntry *apollon_playlist_row_get_entry(ApollonPlaylistRow *row); /* NULL po unbind */
 

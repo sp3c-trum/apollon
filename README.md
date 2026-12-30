@@ -39,6 +39,8 @@ własny motyw.
   kontekstowe „Dodaj do playlisty” w każdym widoku, przeciąganie utworów
   i albumów na playlistę w panelu. Import i eksport **M3U/M3U8** (także stare
   .m3u w CP1250); pliki spoza biblioteki z importu też grają.
+- **Polubione**: serce przy każdym utworze, w pasku i w miniodtwarzaczu, Ctrl+L dla
+  grającego utworu i stała playlista „Polubione” z sortowaniem i eksportem M3U.
 - **Kolejka**: panel po prawej (Ctrl+Q), „Odtwórz następne”, przestawianie,
   „Wyczyść” i usuwanie z cofnięciem. Demon pamięta kolejkę i miejsce
   w utworze po restarcie (startuje w pauzie). **Losowo** (Ctrl+S) i **Powtarzaj**
@@ -195,9 +197,9 @@ startem, nakładka multimediów Windows, klawisze multimedialne, miniodtwarzacz,
 powiadomienia, playlisty z własnymi okładkami oraz importem i eksportem M3U,
 przestawialna kolejka z pamięcią po restarcie, globalne wyszukiwanie, motywy
 z kolorami z okładki, okno ustawień, teksty utworów, ReplayGain, tryby losowo
-i powtarzaj. Z **M11** gotowe są statystyki, mapa nawyków i odkrycia. Dalej:
-podsumowanie roku i eksport statystyk (M11), serwer Subsonic (M9),
-instalator (M10).
+i powtarzaj. Z **M11** gotowe są statystyki, mapa nawyków i odkrycia, z **M12**
+polubione utwory. Dalej: reszta M12 (obserwowanie folderów, strona startowa,
+wyłącznik czasowy, wersja angielska), serwer Subsonic (M9), instalator (M10).
 
 Szczegóły: [docs/ROADMAP.md](docs/ROADMAP.md), [docs/SPEC.md](docs/SPEC.md),
 raport cyklu M6: [docs/M6 cycle.md](docs/M6%20cycle.md).

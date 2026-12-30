@@ -9,12 +9,15 @@ client-gtk/artist_card.c
 client-gtk/artist_page.c
 client-gtk/artists_view.c
 client-gtk/context_menu.c
+client-gtk/heart_button.c
+client-gtk/likes_model.c
 client-gtk/lyrics_view.c
 client-gtk/mini_window.c
 client-gtk/now_view.c
 client-gtk/playback_controls.c
 client-gtk/player_bar.c
 client-gtk/playlist_logic.c
+client-gtk/playlist_model.c
 client-gtk/playlist_picker.c
 client-gtk/playlist_row.c
 client-gtk/playlist_view.c
@@ -22,6 +25,7 @@ client-gtk/playlists_view.c
 client-gtk/queue_model.c
 client-gtk/queue_panel.c
 client-gtk/scan_card.c
+client-gtk/search_model.c
 client-gtk/search_view.c
 client-gtk/settings_dialog.c
 client-gtk/shortcuts.c

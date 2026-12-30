@@ -146,18 +146,28 @@
                       </object>
                     </child>
                     <child>
-                      <object class="GtkLabel" id="title_label">
-                        <property name="xalign">0</property>
-                        <property name="wrap">True</property>
-                        <property name="wrap-mode">word-char</property>
-                        <property name="lines">2</property>
-                        <property name="ellipsize">end</property>
-                        <property name="max-width-chars">18</property>
-                        <property name="accessible-role">heading</property>
+                      <object class="GtkBox">
                         <style>
-                          <class name="display"/>
-                          <class name="now-title"/>
+                          <class name="now-title-row"/>
                         </style>
+                        <child>
+                          <object class="GtkLabel" id="title_label">
+                            <property name="xalign">0</property>
+                            <property name="wrap">True</property>
+                            <property name="wrap-mode">word-char</property>
+                            <property name="lines">2</property>
+                            <property name="ellipsize">end</property>
+                            <property name="max-width-chars">18</property>
+                            <property name="accessible-role">heading</property>
+                            <style>
+                              <class name="display"/>
+                              <class name="now-title"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="ApollonHeartButton" id="heart"/>
+                        </child>
                       </object>
                     </child>
                     <child>

@@ -5,6 +5,7 @@
 #include <glib/gi18n.h>
 
 #include "context_menu.h"
+#include "heart_button.h"
 #include "track_row.h"
 #include "track_thumb.h"
 #include "ui_text.h"
@@ -13,10 +14,11 @@ enum { CELL_NUMBER, CELL_TITLE, CELL_ARTIST, CELL_ALBUM, CELL_ADDED, CELL_TIME, 
 
 struct _ApollonPlaylistRow {
     GtkWidget parent;
-    GtkWidget *thumb;
+    GtkWidget *thumb, *heart;
     GtkInscription *cells[N_CELLS];
     ApollonPlaylistEntry *entry;
     gulong revision_id;
+    int64_t number; /* −1 = z pozycji na playliście */
     cover_cache *covers;
     ApollonNowPlaying *np;
 };
@@ -37,7 +39,9 @@ static void update(ApollonPlaylistRow *row)
     const gboolean available = apollon_playlist_entry_get_available(e);
     const gboolean outside = apollon_playlist_entry_get_outside(e);
     const gboolean playable = available || outside;
-    char *number = g_strdup_printf("%" G_GINT64_FORMAT, apollon_playlist_entry_get_position(e) + 1);
+    char *number = g_strdup_printf("%" G_GINT64_FORMAT,
+                                   row->number >= 0 ? row->number
+                                                    : apollon_playlist_entry_get_position(e) + 1);
     set_cell(row, CELL_NUMBER, number);
     g_free(number);
 
@@ -62,6 +66,8 @@ static void update(ApollonPlaylistRow *row)
     apollon_track_thumb_bind(APOLLON_TRACK_THUMB(row->thumb), apollon_playlist_entry_get_uri(e),
                              title, apollon_playlist_entry_get_cover(e), playable, row->covers,
                              playable ? row->np : NULL);
+    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(row->heart),
+                                 apollon_playlist_entry_get_uri(e));
     g_free(from_uri);
     char *tip = NULL;
     if (outside) {
@@ -100,6 +106,16 @@ void apollon_playlist_row_bind(ApollonPlaylistRow *row, ApollonPlaylistEntry *en
     update(row);
 }
 
+void apollon_playlist_row_set_number(ApollonPlaylistRow *row, int64_t number)
+{
+    g_return_if_fail(APOLLON_IS_PLAYLIST_ROW(row));
+    if (row->number == number)
+        return;
+    row->number = number;
+    if (row->entry != NULL)
+        update(row);
+}
+
 void apollon_playlist_row_clear_drop(ApollonPlaylistRow *row)
 {
     g_return_if_fail(APOLLON_IS_PLAYLIST_ROW(row));
@@ -123,6 +139,7 @@ void apollon_playlist_row_unbind(ApollonPlaylistRow *row)
         g_clear_object(&row->entry);
     }
     apollon_track_thumb_unbind(APOLLON_TRACK_THUMB(row->thumb));
+    apollon_heart_button_set_uri(APOLLON_HEART_BUTTON(row->heart), NULL);
     apollon_track_row_set_class(GTK_WIDGET(row), "unavailable", FALSE);
     apollon_track_row_set_class(GTK_WIDGET(row), "outside", FALSE);
     apollon_playlist_row_clear_drop(row);
@@ -156,7 +173,7 @@ static void row_dispose(GObject *object)
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(GTK_WIDGET(row))) != NULL)
         gtk_widget_unparent(child);
-    row->thumb = NULL;
+    row->thumb = row->heart = NULL;
     G_OBJECT_CLASS(apollon_playlist_row_parent_class)->dispose(object);
 }
 
@@ -197,6 +214,7 @@ static GtkInscription *add_cell(ApollonPlaylistRow *row, const char *css, const 
 
 static void apollon_playlist_row_init(ApollonPlaylistRow *row)
 {
+    row->number = -1;
     gtk_widget_add_css_class(GTK_WIDGET(row), "playlist-row");
     row->cells[CELL_NUMBER] = add_cell(row, "track-cell", "playlist-number", FALSE, 1.0f);
     row->thumb = apollon_track_thumb_new();
@@ -207,6 +225,8 @@ static void apollon_playlist_row_init(ApollonPlaylistRow *row)
     row->cells[CELL_ALBUM] = add_cell(row, "track-cell", NULL, TRUE, 0.0f);
     row->cells[CELL_ADDED] = add_cell(row, "track-cell", "playlist-added", FALSE, 1.0f);
     row->cells[CELL_TIME] = add_cell(row, "track-cell", "playlist-time", FALSE, 1.0f);
+    row->heart = apollon_heart_row_new();
+    gtk_widget_set_parent(row->heart, GTK_WIDGET(row));
     /* „…”: menu wiersza (cel daje strona playlisty przez context_menu_attach). */
     gtk_widget_set_parent(context_menu_more_button(GTK_WIDGET(row)), GTK_WIDGET(row));
 }

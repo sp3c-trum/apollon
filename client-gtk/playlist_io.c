@@ -195,7 +195,8 @@ static void export_thread(GTask *task, gpointer source, gpointer data, GCancella
             tracks[i].duration_ms = items[i].duration_ms;
         }
         size_t written = 0;
-        if (m3u_export_file(path, info.name, tracks, count, job->relative, &written) == M3U_OK) {
+        if (m3u_export_file(path, info.name != NULL ? info.name : _("Polubione"), tracks, count,
+                            job->relative, &written) == M3U_OK) {
             g_task_return_int(task, (gssize)written);
         } else {
             /* Translators: %s to nazwa pliku playlisty. */

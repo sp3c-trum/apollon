@@ -654,6 +654,8 @@ AdwNavigationView *apollon_window_get_nav(ApollonWindow *win, const char *view)
     g_return_val_if_fail(APOLLON_IS_WINDOW(win), NULL);
     if (g_strcmp0(view, "stats") == 0)
         return win->stats_nav;
+    if (g_strcmp0(view, "playlists") == 0)
+        return win->playlists_nav;
     return g_strcmp0(view, "artists") == 0 ? win->artists_nav : win->albums_nav;
 }
 
@@ -695,6 +697,12 @@ static void on_playlist_error(GtkWidget *view, const char *text, gpointer user)
     apollon_window_toast(user, text);
 }
 
+/* Utwory albo album upuszczone na stronę Polubionych. */
+static void on_playlist_drop(ApollonPlaylistView *view, const ApollonTrackDrag *drag, gpointer user)
+{
+    apollon_window_drop_on_playlist(user, apollon_playlist_view_get_playlist(view), drag);
+}
+
 /* Strona playlisty widoczna na stosie Playlist albo NULL. */
 ApollonPlaylistView *apollon_window_get_playlist_page(ApollonWindow *win)
 {
@@ -731,7 +739,7 @@ static void sync_sidebar_selection(ApollonWindow *win)
 void apollon_window_open_playlist(ApollonWindow *win, int64_t id, gboolean rename)
 {
     g_return_if_fail(APOLLON_IS_WINDOW(win));
-    if (id <= 0 || win->sender.send == NULL)
+    if ((id <= 0 && id != PLAYLIST_READ_LIKES_ID) || win->sender.send == NULL)
         return;
     apollon_window_set_view(win, "playlists");
     adw_navigation_view_pop_to_tag(win->playlists_nav, "root");
@@ -742,6 +750,7 @@ void apollon_window_open_playlist(ApollonWindow *win, int64_t id, gboolean renam
     g_signal_connect(view, "shuffle-uris", G_CALLBACK(on_playlist_shuffle), win);
     g_signal_connect(view, "error", G_CALLBACK(on_playlist_error), win);
     g_signal_connect(view, "toast", G_CALLBACK(on_playlist_error), win);
+    g_signal_connect(view, "drop-tracks", G_CALLBACK(on_playlist_drop), win);
     apollon_playlist_view_set_playlist(APOLLON_PLAYLIST_VIEW(view), id);
     ApollonPlaylistInfo *info =
         win->playlists != NULL ? apollon_playlists_find(win->playlists, id) : NULL;
@@ -913,8 +922,7 @@ static void sidebar_row_update(GtkWidget *row, ApollonPlaylistInfo *p)
     GtkWidget *cover = gtk_widget_get_first_child(box);
     GtkWidget *name = gtk_widget_get_next_sibling(cover);
     cover_cache *covers = g_object_get_data(G_OBJECT(row), "apollon-covers");
-    apollon_playlist_cover_set(APOLLON_PLAYLIST_COVER(cover), covers,
-                               apollon_playlist_info_get_mosaic(p));
+    apollon_playlist_cover_set_info(APOLLON_PLAYLIST_COVER(cover), covers, p);
     gtk_inscription_set_text(GTK_INSCRIPTION(name), apollon_playlist_info_get_name(p));
     gtk_accessible_update_property(GTK_ACCESSIBLE(row), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    apollon_playlist_info_get_name(p), -1);
@@ -991,7 +999,7 @@ static void on_playlists_page(GObject *nav, GParamSpec *pspec, gpointer user)
 static void bind_playlists(ApollonWindow *win)
 {
     gtk_list_box_bind_model(win->playlist_list,
-                            win->playlists != NULL ? apollon_playlists_get_list(win->playlists)
+                            win->playlists != NULL ? apollon_playlists_get_pinned(win->playlists)
                                                    : NULL,
                             create_sidebar_row, win, NULL);
     apollon_playlists_view_set_playlists(win->playlists_view, win->playlists, win->covers);
@@ -1594,7 +1602,7 @@ static gboolean shortcut_prev(GtkWidget *widget, GVariant *args, gpointer user)
     return TRUE;
 }
 
-/* Ctrl+S i Ctrl+R nic nie znaczą w polu tekstowym, więc działają także tam. */
+/* Ctrl+S, Ctrl+R i Ctrl+L nic nie znaczą w polu tekstowym, więc działają także tam. */
 static gboolean shortcut_shuffle(GtkWidget *widget, GVariant *args, gpointer user)
 {
     (void)args;
@@ -1614,6 +1622,17 @@ static gboolean shortcut_repeat(GtkWidget *widget, GVariant *args, gpointer user
     if (dialog_open(win))
         return FALSE;
     apollon_playback_controls_cycle_repeat(apollon_player_bar_get_controls(win->player_bar));
+    return TRUE;
+}
+
+static gboolean shortcut_like(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    ApollonWindow *win = APOLLON_WINDOW(widget);
+    if (dialog_open(win))
+        return FALSE;
+    apollon_heart_button_toggle(apollon_player_bar_get_heart(win->player_bar));
     return TRUE;
 }
 
@@ -1693,6 +1712,7 @@ static void install_shortcuts(ApollonWindow *win)
         {"prev", shortcut_prev},
         {"shuffle", shortcut_shuffle},
         {"repeat", shortcut_repeat},
+        {"like", shortcut_like},
         {"lyrics-shift", shortcut_lyrics_shift},
         {"find", shortcut_find},
         {"escape", shortcut_escape},

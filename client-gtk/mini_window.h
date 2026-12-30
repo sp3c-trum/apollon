@@ -24,6 +24,7 @@
 #include <adwaita.h>
 
 #include "cover_cache.h"
+#include "heart_button.h"
 #include "protocol.h"
 
 G_BEGIN_DECLS
@@ -56,6 +57,7 @@ void apollon_mini_window_set_main_visible(ApollonMiniWindow *win, gboolean visib
 void apollon_mini_window_save_settings(ApollonMiniWindow *win);
 
 /* Do testów. */
+ApollonHeartButton *apollon_mini_window_get_heart(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_play_button(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_prev_button(ApollonMiniWindow *win);
 GtkWidget *apollon_mini_window_get_next_button(ApollonMiniWindow *win);

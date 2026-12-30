@@ -56,6 +56,12 @@ const char *apollon_album_sort_name(ApollonAlbumSort sort);
 ApollonAlbumSort apollon_album_sort_from_name(const char *name);
 
 /*
+ * Klucz sortowania tekstu (search_fold + kolacja), porównywany strcmp; NULL
+ * dla braku. Kosztowny: policz raz i zapamiętaj. g_free().
+ */
+char *apollon_sort_key(const char *s);
+
+/*
  * GCompareDataFunc dla GtkCustomSorter: data = GINT_TO_POINTER(ApollonAlbumSort).
  * Porównanie po kluczach g_utf8_collate_key (bez wielkości liter), braki na
  * końcu, remis rozstrzyga id — kolejność jest pełna i stabilna.

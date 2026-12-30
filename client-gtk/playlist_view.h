@@ -15,6 +15,12 @@
  * są odkładane (zostaje ostatni) i stosowane, gdy odpowiedzą wszystkie.
  * Błąd przestawienia = odczyt od nowa (wycofanie) i sygnał "error".
  *
+ * Polubione (id PLAYLIST_READ_LIKES_ID, M12.1): ta sama strona bez zmiany nazwy,
+ * usuwania, okładki i przestawiania. Nagłówki kolumn sortują (na start „Polubiono”
+ * od najnowszych; Odtwórz gra w widocznej kolejności), Delete cofa polubienie
+ * przez ApollonLikes okna (heart_button.h), a upuszczone utwory i album
+ * oddaje sygnał "drop-tracks" (ApollonTrackDrag).
+ *
  * Sygnały: "play-uris" (GStrv uri, gint indeks startu; −1 = „Odtwórz”) — granie dostępnych
  * pozycji przez queue_replace; "shuffle-uris" (GStrv); "error" (gchararray
  * tekst do pokazania jako toast).
@@ -28,6 +34,7 @@
 #include "gui_send.h"
 #include "now_playing.h"
 #include "playlist_cover.h"
+#include "playlist_model.h"
 
 G_BEGIN_DECLS
 
@@ -55,7 +62,11 @@ void apollon_playlist_view_set_cover_file(ApollonPlaylistView *view, GFile *file
 
 /* ---- do testów ---- */
 gboolean apollon_playlist_view_is_loading(ApollonPlaylistView *view);
-GListModel *apollon_playlist_view_get_entries(ApollonPlaylistView *view); /* ApollonPlaylistEntry */
+/* ApollonPlaylistEntry w widocznej kolejności. */
+GListModel *apollon_playlist_view_get_entries(ApollonPlaylistView *view);
+/* Nagłówek kolumny Polubionych; NULL na zwykłej playliście. */
+GtkWidget *apollon_playlist_view_get_sort_button(ApollonPlaylistView *view, ApollonEntrySort sort);
+GActionGroup *apollon_playlist_view_get_actions(ApollonPlaylistView *view); /* "playlist" */
 GtkListView *apollon_playlist_view_get_list(ApollonPlaylistView *view);
 GtkSelectionModel *apollon_playlist_view_get_selection(ApollonPlaylistView *view);
 GtkEditableLabel *apollon_playlist_view_get_name_label(ApollonPlaylistView *view);

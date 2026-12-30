@@ -18,6 +18,7 @@ struct _ApollonMiniWindow {
     GtkWidget *body, *glow;
     GtkImage *cover_image, *cover_placeholder;
     GtkLabel *title_label, *artist_label, *time_label;
+    ApollonHeartButton *heart;
     GtkWidget *prev_button, *play_button, *next_button;
     GtkToggleButton *shuffle_button, *repeat_button;
     GtkWidget *pin_button, *expand_button, *close_button;
@@ -284,12 +285,20 @@ static gboolean shortcut_repeat(GtkWidget *widget, GVariant *args, gpointer user
     return TRUE;
 }
 
+static gboolean shortcut_like(GtkWidget *widget, GVariant *args, gpointer user)
+{
+    (void)args;
+    (void)user;
+    apollon_heart_button_toggle(APOLLON_MINI_WINDOW(widget)->heart);
+    return TRUE;
+}
+
 /* Jak w głównym oknie: capture, więc spacja nie wciska przycisku z fokusem. */
 static void install_shortcuts(ApollonMiniWindow *self)
 {
     static const gui_shortcut_handler handlers[] = {
         {"play-pause", shortcut_play_pause}, {"next", shortcut_next},     {"prev", shortcut_prev},
-        {"shuffle", shortcut_shuffle},       {"repeat", shortcut_repeat},
+        {"shuffle", shortcut_shuffle},       {"repeat", shortcut_repeat}, {"like", shortcut_like},
     };
     gui_shortcuts_install(GTK_WIDGET(self), GUI_SHORTCUT_MINI, GTK_PHASE_CAPTURE, handlers,
                           G_N_ELEMENTS(handlers), NULL);
@@ -364,6 +373,7 @@ void apollon_mini_window_set_connected(ApollonMiniWindow *win, gboolean connecte
     const gboolean was = win->connected;
     win->connected = !!connected;
     apollon_playback_controls_set_connected(win->controls, win->connected);
+    apollon_heart_button_set_enabled(win->heart, win->connected);
     update_idle(win);
     /* Po (ponownym) połączeniu napis „bez połączenia” zastępuje opis utworu. */
     if (!was && win->connected && win->uri != NULL) {
@@ -388,6 +398,7 @@ void apollon_mini_window_set_track(ApollonMiniWindow *win, const protocol_track 
         return;
     g_free(win->uri);
     win->uri = g_strdup(uri);
+    apollon_heart_button_set_uri(win->heart, uri);
     apollon_playback_controls_reset_track(win->controls, track != NULL ? track->duration_ms : -1);
     if (win->uri != NULL && win->connected) {
         show_uri_only(win); /* do czasu odczytu z bazy */
@@ -418,6 +429,12 @@ void apollon_mini_window_set_main_visible(ApollonMiniWindow *win, gboolean visib
     gtk_widget_set_tooltip_text(win->close_button, text);
     gtk_accessible_update_property(GTK_ACCESSIBLE(win->close_button), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    text, -1);
+}
+
+ApollonHeartButton *apollon_mini_window_get_heart(ApollonMiniWindow *win)
+{
+    g_return_val_if_fail(APOLLON_IS_MINI_WINDOW(win), NULL);
+    return win->heart;
 }
 
 GtkWidget *apollon_mini_window_get_play_button(ApollonMiniWindow *win)
@@ -543,6 +560,7 @@ static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
         g_signal_new("set-volume", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                      G_TYPE_NONE, 1, G_TYPE_INT);
 
+    g_type_ensure(APOLLON_TYPE_HEART_BUTTON);
     gtk_widget_class_set_template_from_resource(widget_class,
                                                 "/io/github/sp3c_trum/Apollon/mini_window.ui");
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, glow_overlay);
@@ -551,6 +569,7 @@ static void apollon_mini_window_class_init(ApollonMiniWindowClass *klass)
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, cover_image);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, cover_placeholder);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, title_label);
+    gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, heart);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, artist_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, time_label);
     gtk_widget_class_bind_template_child(widget_class, ApollonMiniWindow, prev_button);

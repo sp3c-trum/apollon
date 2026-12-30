@@ -545,7 +545,7 @@ static void test_tracks(ctx *c)
           !gtk_selection_model_is_selected(sel, 1));
     CHECK(target_count(c) == 1);
     /* 1. Jeden utwór: wszystko poza usuwaniem z playlisty. */
-    CHECK(menu_is(c, "play-next,enqueue,playlists,go-album,go-artist,show-folder"));
+    CHECK(menu_is(c, "play-next,enqueue,playlists,like,go-album,go-artist,show-folder"));
     close_menu(c);
 
     /* Na zaznaczonym: całe zaznaczenie (tu 3 utwory, ten sam album). */
@@ -554,7 +554,7 @@ static void test_tracks(ctx *c)
     CHECK(open_menu(cell));
     CHECK(gtk_bitset_get_size(gtk_selection_model_get_selection(sel)) == 3);
     CHECK(target_count(c) == 3);
-    CHECK(menu_is(c, "play-next,enqueue,playlists,go-album,go-artist"));
+    CHECK(menu_is(c, "play-next,enqueue,playlists,like,go-album,go-artist"));
 
     /* 2. Odtwórz następne: uri w kolejności listy; toast z liczebnikiem. */
     want = model_uris(G_LIST_MODEL(sel), 0, 3);
@@ -629,7 +629,7 @@ static void test_album(ctx *c)
     /* Wiersz: bez „Przejdź do albumu” (już tu jesteśmy). */
     CHECK((row = wait_cell(GTK_WIDGET(list), APOLLON_TYPE_TRACK_ROW, 2)) != NULL);
     CHECK(open_menu(row));
-    CHECK(menu_is(c, "play-next,enqueue,playlists,go-artist,show-folder"));
+    CHECK(menu_is(c, "play-next,enqueue,playlists,like,go-artist,show-folder"));
     close_menu(c);
     /* „…” w wierszu otwiera to samo. */
     g_signal_emit_by_name(apollon_track_row_get_more(APOLLON_TRACK_ROW(row)), "clicked");
@@ -641,12 +641,12 @@ static void test_album(ctx *c)
     gtk_selection_model_select_item(sel, 2, FALSE);
     CHECK(open_menu(row));
     CHECK(target_count(c) == 2);
-    CHECK(menu_is(c, "play-next,enqueue,playlists,go-artist"));
+    CHECK(menu_is(c, "play-next,enqueue,playlists,like,go-artist"));
     close_menu(c);
 
     /* „…” w nagłówku: cały album, uri czytane z bazy. */
     CHECK(open_menu(apollon_album_view_get_more_button(page)));
-    CHECK(menu_is(c, "play-next,enqueue,playlists,go-artist,show-folder"));
+    CHECK(menu_is(c, "play-next,enqueue,playlists,like,go-artist,show-folder"));
     CHECK(apollon_track_actions_get_target(actions(c))->album);
     want = model_uris(apollon_album_view_get_tracks(page), 0, PER_ALBUM);
     guint before = sent->len;
@@ -679,7 +679,7 @@ static void test_grid(ctx *c)
     cards = apollon_albums_view_bound_cards(apollon_window_get_albums_view(c->win));
     GtkWidget *card = g_ptr_array_index(cards, 0);
     CHECK(open_menu(card));
-    CHECK(menu_is(c, "play-next,enqueue,playlists,go-album,go-artist,show-folder"));
+    CHECK(menu_is(c, "play-next,enqueue,playlists,like,go-album,go-artist,show-folder"));
     const int64_t album_id = apollon_track_actions_get_target(actions(c))->album_id;
     act(c, "track.go-album", NULL);
     CHECK(spin_until(album_loaded, c, 10000));
@@ -724,8 +724,8 @@ static void test_queue(ctx *c)
     CHECK(g_strcmp0(apollon_track_actions_get_target(actions(c))->uris[0], uris[2]) == 0);
     CHECK(apollon_track_actions_get_target(actions(c))->item_count == 1 &&
           apollon_track_actions_get_target(actions(c))->item_ids[0] == 2);
-    CHECK(
-        menu_is(c, "play-next,enqueue,playlists,go-album,go-artist,show-folder,remove-from-queue"));
+    CHECK(menu_is(
+        c, "play-next,enqueue,playlists,like,go-album,go-artist,show-folder,remove-from-queue"));
     guint before = sent->len;
     act(c, "track.play-next", NULL);
     sent_cmd *s = wait_sent(before, PROTOCOL_CMD_QUEUE_PLAY_NEXT);
@@ -761,7 +761,7 @@ static void test_playlist(ctx *c, int64_t pid)
     GtkSelectionModel *sel = apollon_playlist_view_get_selection(page);
     CHECK((row = wait_cell(GTK_WIDGET(list), APOLLON_TYPE_PLAYLIST_ROW, 1)) != NULL);
     CHECK(open_menu(row));
-    CHECK(menu_is(c, "play-next,enqueue,playlists,go-album,go-artist,show-folder,"
+    CHECK(menu_is(c, "play-next,enqueue,playlists,like,go-album,go-artist,show-folder,"
                      "remove-from-playlist"));
     close_menu(c);
 
@@ -1128,7 +1128,19 @@ static void test_shift_f10(ctx *c)
     CHECK(apollon_track_actions_get_popover(actions(c)) != NULL);
     want = model_uris(G_LIST_MODEL(tracks_sel(c)), 4, 5);
     CHECK(same_strv(apollon_track_actions_get_target(actions(c))->uris, want));
-    CHECK(spin_until(menu_full_height, c, 5000));
+    if (!spin_until(menu_full_height, c, 5000)) {
+        GtkPopover *p = apollon_track_actions_get_popover(actions(c));
+        int nat = 0;
+        if (p != NULL)
+            gtk_widget_measure(GTK_WIDGET(p), GTK_ORIENTATION_VERTICAL, -1, NULL, &nat, NULL, NULL);
+        fprintf(stderr, "menu: %s, wysokość %d z %d, okno aktywne: %d\n",
+                p == NULL                              ? "zamknięte"
+                : gtk_widget_get_mapped(GTK_WIDGET(p)) ? "pokazane"
+                                                       : "niepokazane",
+                p != NULL ? gtk_widget_get_height(GTK_WIDGET(p)) : 0, nat,
+                gtk_window_is_active(GTK_WINDOW(c->win)));
+        CHECK(!"menu w pełnej wysokości");
+    }
     spin_for(100);
     CHECK(menu_full_height(c)); /* separator nie dochodzi po otwarciu */
     close_menu(c);

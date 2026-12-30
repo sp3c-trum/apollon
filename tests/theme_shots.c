@@ -32,6 +32,7 @@
 #include "cover_colors.h"
 #include "cover_theme.h"
 #include "db.h"
+#include "heart_button.h"
 #include "library_gen.h"
 #include "library_model.h"
 #include "list_drag.h"
@@ -535,6 +536,12 @@ static void shoot_theme(scene *sc)
     gtk_adjustment_set_value(down, 0);
     apollon_window_open_playlist(win, sc->playlist_id, FALSE);
     take(w, NULL, "Playlista");
+    apollon_window_set_view(win, "playlists");
+    adw_navigation_view_pop_to_tag(apollon_window_get_nav(win, "playlists"), "root");
+    take(w, NULL, "Playlisty");
+    apollon_window_open_playlist(win, PLAYLIST_READ_LIKES_ID, FALSE);
+    take(w, NULL, "Polubione");
+    apollon_window_open_playlist(win, sc->playlist_id, FALSE);
     /* „Zmień okładkę” pokazuje się na najechanie albo fokus klawiatury. */
     ApollonPlaylistView *page = apollon_window_get_playlist_page(win);
     if (page != NULL) {
@@ -672,6 +679,7 @@ int main(int argc, char **argv)
             for (int i = 0; i < 12; i++)
                 uris[i] = library_gen_uri(i % 3 + 2, i / 3);
             db_playlist_add(d, playlist_id, uris, 12, -1);
+            db_like_add(d, uris, 9, NULL);
             for (int i = 0; i < 12; i++)
                 g_free(uris[i]);
         }
@@ -680,6 +688,9 @@ int main(int argc, char **argv)
             .end = g_get_real_time() / G_USEC_PER_SEC, .days = 800, .plays = 26000, .seed = 1};
         if (plays_gen_run(d, &history) != 0)
             return 1;
+        char *liked = library_gen_uri(0, 2); /* grający utwór */
+        db_like_add(d, &liked, 1, NULL);
+        g_free(liked);
         db_close(d);
     }
 
@@ -694,6 +705,8 @@ int main(int argc, char **argv)
     ApollonPlaylists *pl = apollon_playlists_new(db_path);
     apollon_playlists_refresh(pl);
     const gui_sender sender = {noop_send, NULL};
+    ApollonLikes *likes = apollon_likes_new(db_path, &sender);
+    apollon_likes_refresh(likes);
 
     /*
      * Okno musi zmieścić się na monitorze: część poza ekranem DWM przestaje
@@ -725,6 +738,8 @@ int main(int argc, char **argv)
     apollon_window_set_view(empty, "albums");
 
     ApollonMiniWindow *mini = apollon_mini_window_new(NULL, ini, db_path, covers, GTK_WINDOW(win));
+    apollon_heart_set_root_likes(GTK_WIDGET(win), likes);
+    apollon_heart_set_root_likes(GTK_WIDGET(mini), likes);
 
     gtk_window_present(GTK_WINDOW(win));
     run_until(is_mapped, win, 10000);

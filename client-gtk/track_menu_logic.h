@@ -36,6 +36,7 @@ typedef struct {
     int64_t *item_ids;
     size_t item_count;
     int64_t queue_version;
+    bool liked; /* wszystkie utwory celu są polubione (uzupełnia track_actions) */
 } track_target;
 
 track_target *track_target_new(track_place place);
@@ -53,11 +54,15 @@ enum {
     TRACK_MENU_SHOW_FOLDER = 1 << 5,
     TRACK_MENU_REMOVE_FROM_PLAYLIST = 1 << 6,
     TRACK_MENU_REMOVE_FROM_QUEUE = 1 << 7,
+    TRACK_MENU_LIKE = 1 << 8,
+    TRACK_MENU_UNLIKE = 1 << 9,
 };
 
 /*
  * Pozycje menu dla celu:
  *  - Odtwórz następne, Dodaj do kolejki, Dodaj do playlisty — zawsze;
+ *  - Usuń z Polubionych — gdy cały cel jest polubiony, inaczej Dodaj do
+ *    Polubionych (dokładnie jedno z nich, zawsze);
  *  - Przejdź do albumu — jeden wspólny album, poza stroną albumu (tam już
  *    jesteśmy; karta w siatce: tak);
  *  - Przejdź do wykonawcy — jeden wspólny wykonawca;

@@ -7,6 +7,7 @@
 #include "context_menu.h"
 #include "db_read.h"
 #include "empty_state.h"
+#include "heart_button.h"
 #include "list_drag.h"
 #include "m3u.h"
 #include "playlist_io.h"
@@ -14,6 +15,7 @@
 #include "playlist_model.h"
 #include "playlist_row.h"
 #include "shortcuts.h"
+#include "track_drag.h"
 #include "ui_text.h"
 
 struct _ApollonPlaylistView {
@@ -31,6 +33,9 @@ struct _ApollonPlaylistView {
     GtkScrolledWindow *scroll;
     GtkListView *list;
     GtkWidget *columns, *empty_page; /* nagłówek kolumn i stan pusty zamiast listy */
+    ApollonEmptyState *empty_state;
+    GtkWidget *cover_button;
+    GtkInscription *col_title, *col_artist, *col_album, *col_added, *col_time;
 
     char *db_path;
     cover_cache *covers;
@@ -43,7 +48,14 @@ struct _ApollonPlaylistView {
     char *name;        /* nazwa z ostatniego odczytu (albo wysłana zmiana) */
     gboolean renaming; /* playlist_rename bez odpowiedzi */
     GListStore *entries;
+    GListModel *shown; /* to, co widać: entries albo (Polubione) entries posortowane; bez ref. */
     GtkMultiSelection *selection;
+
+    /* Polubione (PLAYLIST_READ_LIKES_ID): sortowanie nagłówkami, bez edycji. */
+    GtkSorter *sorter;
+    ApollonEntrySort sort;
+    gboolean sort_reverse;
+    GtkWidget *sort_buttons[5]; /* wg ApollonEntrySort */
 
     guint64 serial;
     GCancellable *reading;
@@ -64,12 +76,24 @@ struct _ApollonPlaylistView {
 /* Ostatni wybór „Ścieżki względne” w tym procesie. */
 static gboolean export_relative_choice = TRUE;
 
-enum { SIGNAL_PLAY_URIS, SIGNAL_SHUFFLE_URIS, SIGNAL_ERROR, SIGNAL_TOAST, N_SIGNALS };
+enum {
+    SIGNAL_PLAY_URIS,
+    SIGNAL_SHUFFLE_URIS,
+    SIGNAL_ERROR,
+    SIGNAL_TOAST,
+    SIGNAL_DROP_TRACKS,
+    N_SIGNALS
+};
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE(ApollonPlaylistView, apollon_playlist_view, GTK_TYPE_WIDGET)
 
 static void start_read(ApollonPlaylistView *view);
+
+static gboolean is_likes(ApollonPlaylistView *view)
+{
+    return view->playlist_id == PLAYLIST_READ_LIKES_ID;
+}
 
 /* ---- wysyłka ---------------------------------------------------------------------- */
 
@@ -107,7 +131,7 @@ static void set_name(ApollonPlaylistView *view, const char *name)
 static void update_header(ApollonPlaylistView *view, const playlist_read_info *info)
 {
     if (!view->renaming)
-        set_name(view, info->name);
+        set_name(view, is_likes(view) ? _("Polubione") : info->name);
     const gboolean has_description = info->description != NULL && info->description[0] != '\0';
     gtk_label_set_text(view->description_label, has_description ? info->description : "");
     gtk_widget_set_visible(GTK_WIDGET(view->description_label), has_description);
@@ -119,10 +143,196 @@ static void update_header(ApollonPlaylistView *view, const playlist_read_info *i
         mosaic[i] = info->mosaic[i];
     apollon_playlist_cover_set(view->cover, view->covers, mosaic);
     GAction *remove = g_action_map_lookup_action(G_ACTION_MAP(view->actions), "remove-cover");
-    g_simple_action_set_enabled(G_SIMPLE_ACTION(remove), info->custom_cover);
+    g_simple_action_set_enabled(G_SIMPLE_ACTION(remove), info->custom_cover && !is_likes(view));
     const gboolean any = info->items > info->unavailable;
     gtk_widget_set_sensitive(GTK_WIDGET(view->play_button), any);
     gtk_widget_set_sensitive(GTK_WIDGET(view->shuffle_button), any);
+}
+
+/* ---- Polubione: sortowanie ------------------------------------------------------------ */
+
+static int compare_entries(gconstpointer a, gconstpointer b, gpointer user)
+{
+    const ApollonPlaylistView *view = user;
+    return apollon_playlist_entry_compare((ApollonPlaylistEntry *)a, (ApollonPlaylistEntry *)b,
+                                          view->sort, view->sort_reverse);
+}
+
+/*
+ * Nowe pozycje lista sortowana wstawia sama; zmienione opisy (tagi po skanie)
+ * mogły zepsuć kolejność. Tylko wtedy sortujemy od nowa: to przebudowa listy.
+ */
+static void keep_sorted(ApollonPlaylistView *view)
+{
+    const guint n = g_list_model_get_n_items(view->shown);
+    ApollonPlaylistEntry *prev = NULL;
+    gboolean sorted = TRUE;
+    for (guint i = 0; i < n && sorted; i++) {
+        ApollonPlaylistEntry *e = g_list_model_get_item(view->shown, i);
+        g_object_unref(e); /* lista trzyma referencję */
+        sorted = prev == NULL || compare_entries(prev, e, view) <= 0;
+        prev = e;
+    }
+    if (!sorted)
+        gtk_sorter_changed(view->sorter, GTK_SORTER_CHANGE_DIFFERENT);
+}
+
+/* Strzałka i opis dla czytnika na nagłówku, wg którego sortujemy. */
+static void show_sort(ApollonPlaylistView *view)
+{
+    for (guint i = 0; i < G_N_ELEMENTS(view->sort_buttons); i++) {
+        GtkWidget *button = view->sort_buttons[i];
+        const gboolean on = (guint)view->sort == i;
+        GtkWidget *arrow = gtk_widget_get_last_child(gtk_button_get_child(GTK_BUTTON(button)));
+        gtk_widget_set_visible(arrow, on);
+        /* Polubiono naturalnie maleje (od najnowszych), pozostałe rosną. */
+        const gboolean down = (i == APOLLON_ENTRY_SORT_ADDED) != view->sort_reverse;
+        gtk_image_set_from_icon_name(GTK_IMAGE(arrow),
+                                     down ? "pan-down-symbolic" : "pan-up-symbolic");
+        if (on)
+            gtk_widget_add_css_class(button, "sorted");
+        else
+            gtk_widget_remove_css_class(button, "sorted");
+        gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION,
+                                       !on    ? ""
+                                       : down ? _("Sortowanie malejące")
+                                              : _("Sortowanie rosnące"),
+                                       -1);
+    }
+}
+
+static void on_sort_clicked(GtkButton *button, gpointer user)
+{
+    ApollonPlaylistView *view = user;
+    for (guint i = 0; i < G_N_ELEMENTS(view->sort_buttons); i++) {
+        if (view->sort_buttons[i] != GTK_WIDGET(button))
+            continue;
+        view->sort_reverse = view->sort == (ApollonEntrySort)i && !view->sort_reverse;
+        view->sort = (ApollonEntrySort)i;
+    }
+    gtk_sorter_changed(view->sorter, GTK_SORTER_CHANGE_DIFFERENT);
+    if (g_list_model_get_n_items(view->shown) > 0)
+        gtk_list_view_scroll_to(view->list, 0, GTK_LIST_SCROLL_NONE, NULL);
+    show_sort(view);
+}
+
+/* Napis nagłówka staje się przyciskiem w tym samym miejscu, z klasami kolumny. */
+static GtkWidget *make_sort_button(ApollonPlaylistView *view, GtkInscription *column)
+{
+    GtkWidget *text = GTK_WIDGET(column);
+    GtkWidget *before = gtk_widget_get_prev_sibling(text);
+    GtkWidget *button = gtk_button_new();
+    char **classes = gtk_widget_get_css_classes(text);
+    gtk_widget_set_css_classes(button, (const char **)classes);
+    g_strfreev(classes);
+    gtk_widget_set_css_classes(text, (const char *[]){NULL});
+    gtk_widget_add_css_class(button, "column-sort");
+    gtk_widget_set_hexpand(button, gtk_widget_get_hexpand(text));
+    g_object_ref(text);
+    gtk_box_remove(GTK_BOX(view->columns), text);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_set_hexpand(text, TRUE);
+    gtk_box_append(GTK_BOX(box), text);
+    g_object_unref(text);
+    gtk_box_append(GTK_BOX(box), gtk_image_new());
+    gtk_button_set_child(GTK_BUTTON(button), box);
+    gtk_box_insert_child_after(GTK_BOX(view->columns), button, before);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(button), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   gtk_inscription_get_text(column), -1);
+    g_signal_connect(button, "clicked", G_CALLBACK(on_sort_clicked), view);
+    return button;
+}
+
+/* ---- Polubione: upuszczanie utworów na stronę ---- */
+
+static const ApollonTrackDrag *dropped_tracks(const GValue *value)
+{
+    if (value == NULL || !G_VALUE_HOLDS(value, APOLLON_TYPE_TRACK_DRAG))
+        return NULL;
+    const ApollonTrackDrag *d = g_value_get_boxed(value);
+    return d != NULL && d->kind != TRACK_DRAG_REORDER ? d : NULL;
+}
+
+static GdkDragAction on_likes_motion(GtkDropTarget *target, double x, double y, gpointer user)
+{
+    (void)x;
+    (void)y;
+    const gboolean ok = dropped_tracks(gtk_drop_target_get_value(target)) != NULL;
+    if (ok)
+        gtk_widget_add_css_class(user, "drop-target");
+    return ok ? GDK_ACTION_COPY : 0;
+}
+
+static void on_likes_leave(GtkDropTarget *target, gpointer user)
+{
+    (void)target;
+    gtk_widget_remove_css_class(user, "drop-target");
+}
+
+static gboolean on_likes_drop(GtkDropTarget *target, const GValue *value, double x, double y,
+                              gpointer user)
+{
+    (void)target;
+    (void)x;
+    (void)y;
+    gtk_widget_remove_css_class(user, "drop-target");
+    const ApollonTrackDrag *d = dropped_tracks(value);
+    if (d != NULL)
+        g_signal_emit(user, signals[SIGNAL_DROP_TRACKS], 0, d);
+    return d != NULL;
+}
+
+/* Strona Polubionych: raz, przed pierwszym odczytem. */
+static void setup_likes(ApollonPlaylistView *view)
+{
+    set_name(view, _("Polubione"));
+    gtk_editable_set_editable(GTK_EDITABLE(view->name_label), FALSE);
+    gtk_widget_set_focusable(GTK_WIDGET(view->name_label), FALSE);
+    gtk_widget_set_tooltip_text(GTK_WIDGET(view->name_label), NULL);
+    apollon_playlist_cover_set_likes(view->cover, TRUE);
+    /* Okładka z motywu: nie jest przyciskiem. */
+    gtk_widget_set_can_target(view->cover_button, FALSE);
+    gtk_widget_set_focusable(view->cover_button, FALSE);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(view->cover_button),
+                                   GTK_ACCESSIBLE_PROPERTY_LABEL, _("Polubione"), -1);
+    static const char *const off[] = {"rename", "delete", "set-cover", "remove-cover"};
+    for (guint i = 0; i < G_N_ELEMENTS(off); i++) {
+        GAction *a = g_action_map_lookup_action(G_ACTION_MAP(view->actions), off[i]);
+        g_simple_action_set_enabled(G_SIMPLE_ACTION(a), FALSE);
+    }
+    GMenu *menu = g_menu_new();
+    g_menu_append(menu, _("Eksportuj…"), "playlist.export");
+    gtk_menu_button_set_menu_model(view->more_button, G_MENU_MODEL(menu));
+    g_object_unref(menu);
+    g_object_set(view->empty_state, "icon-name", "apollon-heart-outline-symbolic", "title",
+                 _("Nie masz jeszcze polubionych utworów"), "description",
+                 _("Kliknij serce przy utworze albo naciśnij Ctrl+L, gdy gra."), NULL);
+
+    gtk_inscription_set_text(view->col_added, _("Polubiono"));
+    GtkInscription *const columns[] = {
+        [APOLLON_ENTRY_SORT_ADDED] = view->col_added,
+        [APOLLON_ENTRY_SORT_TITLE] = view->col_title,
+        [APOLLON_ENTRY_SORT_ARTIST] = view->col_artist,
+        [APOLLON_ENTRY_SORT_ALBUM] = view->col_album,
+        [APOLLON_ENTRY_SORT_TIME] = view->col_time,
+    };
+    for (guint i = 0; i < G_N_ELEMENTS(columns); i++)
+        view->sort_buttons[i] = make_sort_button(view, columns[i]);
+    view->sort = APOLLON_ENTRY_SORT_ADDED;
+    show_sort(view);
+    view->sorter = GTK_SORTER(gtk_custom_sorter_new(compare_entries, view, NULL));
+    GtkSortListModel *sorted = gtk_sort_list_model_new(G_LIST_MODEL(g_object_ref(view->entries)),
+                                                       g_object_ref(view->sorter));
+    view->shown = G_LIST_MODEL(sorted);
+    gtk_multi_selection_set_model(view->selection, view->shown);
+    g_object_unref(sorted); /* trzyma go zaznaczenie */
+
+    GtkDropTarget *drop = gtk_drop_target_new(APOLLON_TYPE_TRACK_DRAG, GDK_ACTION_COPY);
+    gtk_drop_target_set_preload(drop, TRUE);
+    g_signal_connect(drop, "motion", G_CALLBACK(on_likes_motion), view);
+    g_signal_connect(drop, "leave", G_CALLBACK(on_likes_leave), view);
+    g_signal_connect(drop, "drop", G_CALLBACK(on_likes_drop), view);
+    gtk_widget_add_controller(GTK_WIDGET(view), GTK_EVENT_CONTROLLER(drop));
 }
 
 /* ---- odczyt -------------------------------------------------------------------------- */
@@ -138,6 +348,8 @@ static void apply(ApollonPlaylistView *view, apollon_playlist_items *r)
     }
     update_header(view, &r->info);
     apollon_playlist_entries_merge(view->entries, r->items, r->count);
+    if (is_likes(view))
+        keep_sorted(view);
     const gboolean empty = r->count == 0;
     gtk_widget_set_visible(view->empty_page, empty);
     gtk_widget_set_visible(view->columns, !empty);
@@ -177,7 +389,7 @@ static void read_done(GObject *source, GAsyncResult *res, gpointer user)
 
 static void start_read(ApollonPlaylistView *view)
 {
-    if (view->playlist_id <= 0 || view->db_path == NULL)
+    if (view->playlist_id == 0 || view->db_path == NULL)
         return;
     if (view->reading != NULL)
         g_cancellable_cancel(view->reading);
@@ -259,6 +471,8 @@ static void on_editing(GObject *label, GParamSpec *pspec, gpointer user)
 void apollon_playlist_view_start_rename(ApollonPlaylistView *view)
 {
     g_return_if_fail(APOLLON_IS_PLAYLIST_VIEW(view));
+    if (is_likes(view))
+        return;
     gtk_editable_label_start_editing(view->name_label);
     gtk_widget_grab_focus(GTK_WIDGET(view->name_label));
     gtk_editable_select_region(GTK_EDITABLE(view->name_label), 0, -1);
@@ -269,7 +483,7 @@ void apollon_playlist_view_start_rename(ApollonPlaylistView *view)
 /* clicked = indeks wiersza albo SIZE_MAX (Odtwórz); shuffle = Losowo. */
 static void play_from(ApollonPlaylistView *view, size_t clicked, gboolean shuffle)
 {
-    GListModel *m = G_LIST_MODEL(view->entries);
+    GListModel *m = view->shown;
     const guint n = g_list_model_get_n_items(m);
     bool *available = g_new0(bool, n > 0 ? n : 1);
     for (guint i = 0; i < n; i++) {
@@ -326,7 +540,7 @@ static void on_shuffle_clicked(GtkButton *b, gpointer user)
 
 static int64_t entry_id_at(ApollonPlaylistView *view, guint i)
 {
-    ApollonPlaylistEntry *e = g_list_model_get_item(G_LIST_MODEL(view->entries), i);
+    ApollonPlaylistEntry *e = g_list_model_get_item(view->shown, i);
     const int64_t id = e != NULL ? apollon_playlist_entry_get_item_id(e) : 0;
     g_clear_object(&e);
     return id;
@@ -334,7 +548,7 @@ static int64_t entry_id_at(ApollonPlaylistView *view, guint i)
 
 static gint64 index_of_id(ApollonPlaylistView *view, int64_t id)
 {
-    const guint n = g_list_model_get_n_items(G_LIST_MODEL(view->entries));
+    const guint n = g_list_model_get_n_items(view->shown);
     for (guint i = 0; i < n; i++)
         if (entry_id_at(view, i) == id)
             return i;
@@ -384,7 +598,7 @@ static gboolean move_items(ApollonPlaylistView *view, const bool *moved, guint n
 /* Przenoszone przy złapaniu `item_id`: zaznaczone, jeśli on jest zaznaczony. */
 static bool *moved_for(ApollonPlaylistView *view, int64_t item_id, guint *n_out)
 {
-    const guint n = g_list_model_get_n_items(G_LIST_MODEL(view->entries));
+    const guint n = g_list_model_get_n_items(view->shown);
     bool *moved = g_new0(bool, n > 0 ? n : 1);
     const gint64 at = index_of_id(view, item_id);
     GtkBitset *set = list_select_for(GTK_SELECTION_MODEL(view->selection),
@@ -458,7 +672,7 @@ static GdkDragAction drop_accept(const ApollonTrackDrag *d, gpointer user)
 static gboolean drop_at(const ApollonTrackDrag *d, guint before, gpointer user)
 {
     ApollonPlaylistView *view = user;
-    const guint n = g_list_model_get_n_items(G_LIST_MODEL(view->entries));
+    const guint n = g_list_model_get_n_items(view->shown);
     bool *moved = g_new0(bool, n > 0 ? n : 1);
     for (size_t k = 0; k < d->item_count; k++) {
         const gint64 at = index_of_id(view, d->item_ids[k]);
@@ -501,7 +715,7 @@ static track_target *row_target(GtkWidget *row, gpointer user)
     guint i;
     for (gboolean ok = gtk_bitset_iter_init_first(&it, set, &i); ok;
          ok = gtk_bitset_iter_next(&it, &i)) {
-        ApollonPlaylistEntry *e = g_list_model_get_item(G_LIST_MODEL(view->entries), i);
+        ApollonPlaylistEntry *e = g_list_model_get_item(view->shown, i);
         if (e == NULL)
             continue;
         const int64_t album = apollon_playlist_entry_get_album_id(e);
@@ -517,6 +731,17 @@ static track_target *row_target(GtkWidget *row, gpointer user)
     return t;
 }
 
+static void on_row_position(GObject *object, GParamSpec *pspec, gpointer user)
+{
+    (void)pspec;
+    (void)user;
+    GtkListItem *li = GTK_LIST_ITEM(object);
+    const guint at = gtk_list_item_get_position(li);
+    GtkWidget *row = gtk_list_item_get_child(li);
+    if (row != NULL && at != GTK_INVALID_LIST_POSITION)
+        apollon_playlist_row_set_number(APOLLON_PLAYLIST_ROW(row), (int64_t)at + 1);
+}
+
 static void row_setup(GtkSignalListItemFactory *f, GObject *object, gpointer user)
 {
     (void)f;
@@ -526,6 +751,12 @@ static void row_setup(GtkSignalListItemFactory *f, GObject *object, gpointer use
 
     list_item_attach(row, GTK_LIST_ITEM(object));
     context_menu_attach(row, row_target, view);
+    if (is_likes(view)) {
+        /* Kolejność wynika z sortowania: bez przestawiania, numer = miejsce na liście. */
+        g_signal_connect(object, "notify::position", G_CALLBACK(on_row_position), NULL);
+        gtk_list_item_set_child(GTK_LIST_ITEM(object), row);
+        return;
+    }
     /* Przestawianie: własny typ, więc pola tekstowe i panel (tylko utwory) go nie biorą. */
     GtkDragSource *drag = list_drag_attach(row, GTK_SELECTION_MODEL(view->selection),
                                            GDK_ACTION_MOVE, reorder_content, view);
@@ -541,6 +772,8 @@ static void row_bind(GtkSignalListItemFactory *f, GObject *object, gpointer user
     (void)f;
     ApollonPlaylistView *view = user;
     GtkListItem *li = GTK_LIST_ITEM(object);
+    if (is_likes(view))
+        on_row_position(object, NULL, NULL);
     apollon_playlist_row_bind(APOLLON_PLAYLIST_ROW(gtk_list_item_get_child(li)),
                               gtk_list_item_get_item(li), view->covers, view->np);
 }
@@ -556,11 +789,36 @@ static void row_unbind(GtkSignalListItemFactory *f, GObject *object, gpointer us
 
 /* ---- skróty i akcje ---------------------------------------------------------------------- */
 
+/* Delete na Polubionych: serca gasną od razu, wiersze znikają po likes_changed. */
+static void unlike(ApollonPlaylistView *view, GtkBitset *set)
+{
+    ApollonLikes *likes = apollon_heart_find_likes(GTK_WIDGET(view));
+    if (likes == NULL)
+        return;
+    GPtrArray *uris = g_ptr_array_new_with_free_func(g_free);
+    GtkBitsetIter it;
+    guint i;
+    for (gboolean ok = gtk_bitset_iter_init_first(&it, set, &i); ok;
+         ok = gtk_bitset_iter_next(&it, &i)) {
+        ApollonPlaylistEntry *e = g_list_model_get_item(view->shown, i);
+        g_ptr_array_add(uris, g_strdup(apollon_playlist_entry_get_uri(e)));
+        g_object_unref(e);
+    }
+    g_ptr_array_add(uris, NULL);
+    apollon_likes_set(likes, (char *const *)uris->pdata, FALSE, NULL, NULL);
+    g_ptr_array_unref(uris);
+}
+
 static void remove_selected(ApollonPlaylistView *view)
 {
     GtkBitset *set = gtk_selection_model_get_selection(GTK_SELECTION_MODEL(view->selection));
     const guint64 count = gtk_bitset_get_size(set);
     if (count == 0) {
+        gtk_bitset_unref(set);
+        return;
+    }
+    if (is_likes(view)) {
+        unlike(view, set);
         gtk_bitset_unref(set);
         return;
     }
@@ -595,12 +853,14 @@ static gboolean shortcut_step(GtkWidget *widget, GVariant *args, gpointer user)
 {
     (void)widget;
     ApollonPlaylistView *view = user;
+    if (is_likes(view))
+        return TRUE; /* kolejność z sortowania */
     const int delta = g_variant_get_int32(args);
     GtkBitset *set = gtk_selection_model_get_selection(GTK_SELECTION_MODEL(view->selection));
     const gboolean single = gtk_bitset_get_size(set) == 1;
     const guint i = single ? gtk_bitset_get_minimum(set) : 0;
     gtk_bitset_unref(set);
-    const guint n = g_list_model_get_n_items(G_LIST_MODEL(view->entries));
+    const guint n = g_list_model_get_n_items(view->shown);
     const int64_t to = single ? playlist_logic_step(n, i, delta) : -1;
     if (to < 0)
         return TRUE; /* klawisz zużyty: bez przewijania listy przez Alt+strzałkę */
@@ -850,7 +1110,7 @@ static void act_export(GSimpleAction *a, GVariant *p, gpointer user)
     (void)a;
     (void)p;
     ApollonPlaylistView *view = user;
-    if (view->export_dialog != NULL || view->playlist_id <= 0)
+    if (view->export_dialog != NULL || view->playlist_id == 0)
         return;
     /* Translators: %s to nazwa playlisty. */
     char *heading = g_strdup_printf(_("Eksportuj „%s”"), view->name != NULL ? view->name : "");
@@ -906,11 +1166,16 @@ GtkWidget *apollon_playlist_view_new(const char *db_path, cover_cache *covers,
 void apollon_playlist_view_set_playlist(ApollonPlaylistView *view, int64_t id)
 {
     g_return_if_fail(APOLLON_IS_PLAYLIST_VIEW(view));
+    /* Polubione mają inną budowę strony: tylko na świeżym widoku. */
+    g_return_if_fail(id == view->playlist_id || (id != PLAYLIST_READ_LIKES_ID && !is_likes(view)) ||
+                     view->playlist_id == 0);
     if (id != view->playlist_id) {
         view->playlist_id = id;
         g_list_store_remove_all(view->entries);
         view->renaming = FALSE;
         set_name(view, "");
+        if (is_likes(view))
+            setup_likes(view);
     }
     start_read(view);
 }
@@ -936,7 +1201,7 @@ gboolean apollon_playlist_view_is_loading(ApollonPlaylistView *view)
 GListModel *apollon_playlist_view_get_entries(ApollonPlaylistView *view)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYLIST_VIEW(view), NULL);
-    return G_LIST_MODEL(view->entries);
+    return view->shown;
 }
 
 GtkListView *apollon_playlist_view_get_list(ApollonPlaylistView *view)
@@ -967,6 +1232,18 @@ const char *apollon_playlist_view_get_meta(ApollonPlaylistView *view)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYLIST_VIEW(view), NULL);
     return gtk_label_get_text(view->meta_label);
+}
+
+GtkWidget *apollon_playlist_view_get_sort_button(ApollonPlaylistView *view, ApollonEntrySort sort)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYLIST_VIEW(view), NULL);
+    return view->sort_buttons[sort];
+}
+
+GActionGroup *apollon_playlist_view_get_actions(ApollonPlaylistView *view)
+{
+    g_return_val_if_fail(APOLLON_IS_PLAYLIST_VIEW(view), NULL);
+    return G_ACTION_GROUP(view->actions);
 }
 
 GtkShortcutController *apollon_playlist_view_get_shortcuts(ApollonPlaylistView *view)
@@ -1032,7 +1309,9 @@ static void view_dispose(GObject *object)
     GtkWidget *child;
     while ((child = gtk_widget_get_first_child(GTK_WIDGET(view))) != NULL)
         gtk_widget_unparent(child);
+    view->shown = NULL;
     g_clear_object(&view->selection);
+    g_clear_object(&view->sorter);
     g_clear_object(&view->entries);
     g_clear_object(&view->actions);
     g_clear_object(&view->np);
@@ -1066,6 +1345,11 @@ static void apollon_playlist_view_class_init(ApollonPlaylistViewClass *klass)
     signals[SIGNAL_TOAST] = g_signal_new("toast", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0,
                                          NULL, NULL, NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
 
+    /* Polubione: utwory albo album upuszczone na stronę (ApollonTrackDrag). */
+    signals[SIGNAL_DROP_TRACKS] =
+        g_signal_new("drop-tracks", G_TYPE_FROM_CLASS(klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                     NULL, G_TYPE_NONE, 1, APOLLON_TYPE_TRACK_DRAG);
+
     g_type_ensure(APOLLON_TYPE_PLAYLIST_COVER);
     GtkWidgetClass *wc = GTK_WIDGET_CLASS(klass);
     gtk_widget_class_set_css_name(wc, "playlistview");
@@ -1085,6 +1369,13 @@ static void apollon_playlist_view_class_init(ApollonPlaylistViewClass *klass)
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, list);
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, columns);
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, empty_page);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, empty_state);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, cover_button);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, col_title);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, col_artist);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, col_album);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, col_added);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistView, col_time);
 }
 
 static void apollon_playlist_view_init(ApollonPlaylistView *view)
@@ -1097,6 +1388,7 @@ static void apollon_playlist_view_init(ApollonPlaylistView *view)
     gtk_widget_insert_action_group(GTK_WIDGET(view), "playlist", G_ACTION_GROUP(view->actions));
 
     view->entries = g_list_store_new(APOLLON_TYPE_PLAYLIST_ENTRY);
+    view->shown = G_LIST_MODEL(view->entries);
     view->selection = gtk_multi_selection_new(G_LIST_MODEL(g_object_ref(view->entries)));
     gtk_list_view_set_model(view->list, GTK_SELECTION_MODEL(view->selection));
     view->drop = list_drop_new(view->scroll, GTK_WIDGET(view->list), GDK_ACTION_MOVE, drop_accept,

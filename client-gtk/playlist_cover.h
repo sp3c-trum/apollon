@@ -11,6 +11,7 @@
 #include <gtk/gtk.h>
 
 #include "cover_cache.h"
+#include "playlist_model.h"
 
 G_BEGIN_DECLS
 
@@ -28,6 +29,15 @@ GtkWidget *apollon_playlist_cover_new(int thumb_size);
  */
 void apollon_playlist_cover_set(ApollonPlaylistCover *self, cover_cache *covers,
                                 const char *const *mosaic);
+
+/*
+ * Okładka playlisty z modelu (NULL = pusta). Polubione (PLAYLIST_READ_LIKES_ID)
+ * mają okładkę rysowaną samym CSS: klasa .likes (gradient akcentu) i serce.
+ */
+void apollon_playlist_cover_set_info(ApollonPlaylistCover *self, cover_cache *covers,
+                                     ApollonPlaylistInfo *info);
+void apollon_playlist_cover_set_likes(ApollonPlaylistCover *self, gboolean likes);
+gboolean apollon_playlist_cover_get_likes(ApollonPlaylistCover *self);
 
 /* Liczba kafli: 0, 1 albo 4 (testy). */
 int apollon_playlist_cover_get_tiles(ApollonPlaylistCover *self);

@@ -5,6 +5,7 @@
 #include "album_player.h"
 #include "context_menu.h"
 #include "empty_state.h"
+#include "heart_button.h"
 #include "list_drag.h"
 #include "queue_logic.h"
 #include "shortcuts.h"
@@ -287,6 +288,7 @@ static void row_setup(GtkSignalListItemFactory *f, GObject *object, gpointer use
     gtk_widget_add_css_class(time, "queue-time");
     gtk_box_append(GTK_BOX(row), texts);
     gtk_box_append(GTK_BOX(row), time);
+    gtk_box_append(GTK_BOX(row), apollon_heart_row_new());
     gtk_box_append(GTK_BOX(row), context_menu_more_button(row));
     list_item_attach(row, li);
     context_menu_attach(row, row_target, p);
@@ -295,6 +297,12 @@ static void row_setup(GtkSignalListItemFactory *f, GObject *object, gpointer use
     g_signal_connect(drag, "drag-end", G_CALLBACK(on_drag_end), p);
     list_drop_attach(p->drop, row, GDK_ACTION_COPY | GDK_ACTION_MOVE);
     gtk_list_item_set_child(li, row);
+}
+
+/* Serce stoi przed „…”, które jest ostatnie. */
+static ApollonHeartButton *row_heart(GtkWidget *row)
+{
+    return APOLLON_HEART_BUTTON(gtk_widget_get_prev_sibling(gtk_widget_get_last_child(row)));
 }
 
 static void row_bind(GtkSignalListItemFactory *f, GObject *object, gpointer user)
@@ -322,13 +330,16 @@ static void row_bind(GtkSignalListItemFactory *f, GObject *object, gpointer user
     char *d = ui_text_duration(apollon_queue_item_get_duration(q));
     gtk_label_set_text(time, d);
     g_free(d);
+    apollon_heart_button_set_uri(row_heart(row), apollon_queue_item_get_uri(q));
 }
 
 static void row_unbind(GtkSignalListItemFactory *f, GObject *object, gpointer user)
 {
     (void)f;
     ApollonQueuePanel *p = user;
-    list_drop_unbind(p->drop, gtk_list_item_get_child(GTK_LIST_ITEM(object)));
+    GtkWidget *row = gtk_list_item_get_child(GTK_LIST_ITEM(object));
+    list_drop_unbind(p->drop, row);
+    apollon_heart_button_set_uri(row_heart(row), NULL);
 }
 
 static void on_activate(GtkListView *list, guint position, gpointer user)

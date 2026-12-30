@@ -666,6 +666,14 @@ test_playlist_model = executable(
 )
 test('playlist-model', test_playlist_model, timeout: 60)
 
+# Polubione bez widżetów: zmiana od razu, wycofanie, wyścigi odpowiedzi z odczytem.
+test_likes_model = executable(
+  'test_likes_model',
+  'test_likes_model.c',
+  dependencies: [apollond_core_dep, apollon_gui_text_dep, sqlite_dep],
+)
+test('likes-model', test_likes_model, timeout: 60)
+
 # Pasek odtwarzania bez widżetów: suwak pozycji, ogranicznik, wyciszenie.
 test_bar_logic = executable(
   'test_bar_logic',
@@ -809,6 +817,15 @@ test_track_menu = executable(
   dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
 )
 test('track-menu', test_track_menu, env: gui_test_env, timeout: 300, is_parallel: false,
+  depends: po_targets[0])
+
+# Polubione (M12.1): serce w każdym miejscu, Ctrl+L, menu, strona i upuszczanie.
+test_likes_view = executable(
+  'test_likes_view',
+  'test_likes_view.c',
+  dependencies: [apollon_gui_core_dep, apollond_core_dep, platform_dep],
+)
+test('likes-view', test_likes_view, env: gui_test_env, timeout: 180, is_parallel: false,
   depends: po_targets[0])
 
 # Panel kolejki (M6.5): przełączanie, szerokość, edycja z queue_version, Wyczyść + Cofnij.

@@ -7,6 +7,7 @@
 #include <glib/gi18n.h>
 
 #include "backdrop.h"
+#include "heart_button.h"
 #include "library_query.h"
 #include "queue_panel.h"
 #include "smooth_scroll.h"
@@ -26,6 +27,7 @@ struct _ApollonNowView {
     GtkToggleButton *queue_toggle, *lyrics_toggle;
     ApollonNowPanel panel, saved_panel;
     gboolean syncing_toggles;
+    ApollonHeartButton *heart;
     GtkLabel *header_label, *position_label, *title_label, *artist_label, *album_label, *year_label,
         *sep1_label;
     GtkWidget *artist_button, *album_button;
@@ -417,6 +419,7 @@ void apollon_now_view_set_connected(ApollonNowView *view, gboolean connected)
     g_return_if_fail(APOLLON_IS_NOW_VIEW(view));
     view->connected = connected;
     apollon_playback_controls_set_connected(view->controls, connected);
+    apollon_heart_button_set_enabled(view->heart, connected);
     gtk_widget_set_sensitive(GTK_WIDGET(view->queue_panel), connected);
     apollon_lyrics_view_set_connected(view->lyrics_view, connected);
 }
@@ -457,6 +460,7 @@ void apollon_now_view_set_track(ApollonNowView *view, const protocol_track *trac
         view->detail_ready = FALSE;
     }
 
+    apollon_heart_button_set_uri(view->heart, uri);
     const char *title = item != NULL ? apollon_track_item_get_title(item) : NULL;
     const char *artist = item != NULL ? apollon_track_item_get_artist(item) : NULL;
     const char *album = item != NULL ? apollon_track_item_get_album(item) : NULL;
@@ -772,6 +776,7 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
 
     GtkWidgetClass *widget_class = GTK_WIDGET_CLASS(klass);
     g_type_ensure(APOLLON_TYPE_BACKDROP);
+    g_type_ensure(APOLLON_TYPE_HEART_BUTTON);
     gtk_widget_class_set_layout_manager_type(widget_class, GTK_TYPE_BIN_LAYOUT);
     gtk_widget_class_set_css_name(widget_class, "nowview");
     gtk_widget_class_set_template_from_resource(widget_class,
@@ -789,6 +794,7 @@ static void apollon_now_view_class_init(ApollonNowViewClass *klass)
     BIND(header_label);
     BIND(position_label);
     BIND(title_label);
+    BIND(heart);
     BIND(artist_label);
     BIND(album_label);
     BIND(year_label);

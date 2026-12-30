@@ -12,7 +12,7 @@ struct _ApollonPlaylistsView {
 
     GtkLabel *summary_label;
     GtkButton *new_button, *empty_new_button;
-    GtkStack *state_stack;
+    GtkWidget *scroll, *empty_state;
     GtkGridView *grid;
 
     ApollonPlaylists *playlists;
@@ -38,7 +38,7 @@ static void card_update(GtkWidget *card, ApollonPlaylistInfo *p, cover_cache *co
     GtkWidget *square = gtk_widget_get_first_child(card);
     GtkWidget *name = gtk_widget_get_next_sibling(square);
     GtkWidget *count = gtk_widget_get_next_sibling(name);
-    apollon_playlist_cover_set(card_cover(card), covers, apollon_playlist_info_get_mosaic(p));
+    apollon_playlist_cover_set_info(card_cover(card), covers, p);
     gtk_inscription_set_text(GTK_INSCRIPTION(name), apollon_playlist_info_get_name(p));
     char *tracks = ui_text_tracks(apollon_playlist_info_get_items(p));
     gtk_inscription_set_text(GTK_INSCRIPTION(count), tracks);
@@ -90,7 +90,7 @@ void apollon_playlist_card_bind(GtkWidget *card, ApollonPlaylistInfo *p, cover_c
     }
     g_object_set_data(G_OBJECT(card), CARD_COVERS, covers);
     if (p == NULL) {
-        apollon_playlist_cover_set(card_cover(card), NULL, NULL);
+        apollon_playlist_cover_set_info(card_cover(card), NULL, NULL);
         return;
     }
     g_object_set_data_full(G_OBJECT(card), CARD_ITEM, g_object_ref(p), g_object_unref);
@@ -138,10 +138,12 @@ static void update_summary(ApollonPlaylistsView *view)
     char *text = ui_text_playlists(n);
     gtk_label_set_text(view->summary_label, text);
     g_free(text);
-    /* Przed pierwszym odczytem siatka: ekran pusty nie może mignąć przy starcie. */
+    /* Przed pierwszym odczytem sama siatka: podpowiedź nie może mignąć przy starcie. */
     const gboolean loaded =
         view->playlists != NULL && apollon_playlists_get_error(view->playlists) != -1;
-    gtk_stack_set_visible_child_name(view->state_stack, n > 0 || !loaded ? "grid" : "empty");
+    const gboolean empty = n == 0 && loaded;
+    gtk_widget_set_visible(view->empty_state, empty);
+    gtk_widget_set_vexpand(view->scroll, !empty); /* podpowiedź tuż pod kartą Polubionych */
 }
 
 static void on_changed(ApollonPlaylists *pl, gpointer user)
@@ -181,7 +183,7 @@ void apollon_playlists_view_set_playlists(ApollonPlaylistsView *view, ApollonPla
     if (pl != NULL) {
         view->playlists = g_object_ref(pl);
         view->changed_id = g_signal_connect(pl, "changed", G_CALLBACK(on_changed), view);
-        gtk_no_selection_set_model(view->selection, apollon_playlists_get_list(pl));
+        gtk_no_selection_set_model(view->selection, apollon_playlists_get_pinned(pl));
     }
     update_summary(view);
 }
@@ -195,7 +197,7 @@ GtkGridView *apollon_playlists_view_get_grid(ApollonPlaylistsView *view)
 gboolean apollon_playlists_view_is_empty(ApollonPlaylistsView *view)
 {
     g_return_val_if_fail(APOLLON_IS_PLAYLISTS_VIEW(view), TRUE);
-    return g_strcmp0(gtk_stack_get_visible_child_name(view->state_stack), "empty") == 0;
+    return gtk_widget_get_visible(view->empty_state);
 }
 
 static void view_dispose(GObject *object)
@@ -229,7 +231,8 @@ static void apollon_playlists_view_class_init(ApollonPlaylistsViewClass *klass)
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistsView, summary_label);
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistsView, new_button);
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistsView, empty_new_button);
-    gtk_widget_class_bind_template_child(wc, ApollonPlaylistsView, state_stack);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistsView, scroll);
+    gtk_widget_class_bind_template_child(wc, ApollonPlaylistsView, empty_state);
     gtk_widget_class_bind_template_child(wc, ApollonPlaylistsView, grid);
 }
 

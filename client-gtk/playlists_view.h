@@ -1,7 +1,8 @@
 /*
  * ApollonPlaylistsView — korzeń widoku Playlisty (DESIGN.md §7 „Playlisty”):
  * tytuł, „N playlist”, przycisk „Nowa playlista” i siatka kart (mozaika,
- * nazwa, „N utworów”) z modelu ApollonPlaylists; bez playlist — stan pusty.
+ * nazwa, „N utworów”) z modelu ApollonPlaylists, pierwsza zawsze Polubione;
+ * bez playlist pod nią podpowiedź.
  *
  * Sygnały: "open-playlist" (gint64 id) — klik karty; "new-playlist" —
  * przycisk „Nowa playlista”.
@@ -33,7 +34,7 @@ GtkWidget *apollon_playlist_card_new(void);
 void apollon_playlist_card_bind(GtkWidget *card, ApollonPlaylistInfo *p, cover_cache *covers);
 ApollonPlaylistInfo *apollon_playlist_card_get(GtkWidget *card); /* NULL po odpięciu */
 
-/* Do testów: siatka kart i czy widać stan pusty. */
+/* Do testów: siatka kart (pierwsza: Polubione) i czy widać podpowiedź. */
 GtkGridView *apollon_playlists_view_get_grid(ApollonPlaylistsView *view);
 gboolean apollon_playlists_view_is_empty(ApollonPlaylistsView *view);
 

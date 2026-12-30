@@ -122,6 +122,9 @@
                         </child>
                       </object>
                     </child>
+                    <child>
+                      <object class="ApollonHeartButton" id="heart"/>
+                    </child>
                   </object>
                 </property>
                 <property name="center-widget">

@@ -1,5 +1,7 @@
 #include "search_model.h"
 
+#include <glib/gi18n.h>
+
 #include <string.h>
 
 /*
@@ -110,7 +112,8 @@ static void job_thread(GTask *task, gpointer source, gpointer data, GCancellable
                 const search_limits limits = {.tracks = APOLLON_SEARCH_TRACKS,
                                               .albums = APOLLON_SEARCH_CARDS,
                                               .artists = APOLLON_SEARCH_CARDS,
-                                              .playlists = APOLLON_SEARCH_CARDS};
+                                              .playlists = APOLLON_SEARCH_CARDS,
+                                              .likes_name = _("Polubione")};
                 j->rc = search_all(j->conn->s, j->phrase, &limits, &j->results);
             }
         }

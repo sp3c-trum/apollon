@@ -192,6 +192,7 @@ liczbowe), mają `font-feature-settings: "tnum"`.
 | Przycisk ikony | `GtkButton` z ikoną | `.icon-button` | 44 px, okrągły; tło `raised` albo przezroczyste |
 | Play/pauza | `GtkButton` | `.play-button` | biały krąg 44 px (68 px w „Teraz odtwarzane”), ikona `window_bg` |
 | Przełącznik (losowo, powtarzaj) | `GtkToggleButton` | `.toggle-icon` | wył.: `text_muted`; wł.: akcent; „jeden utwór” ma ikonę z jedynką. Stan pokazuje wyłącznie to, co potwierdził demon; tooltip i nazwa dla czytnika niosą stan („Powtarzaj: wszystko”), tooltip także skrót (Ctrl+S, Ctrl+R) |
+| Serce (Polubione) | `ApollonHeartButton` (`GtkButton`) | `.heart`, w wierszu `.row-heart`, polubiony `.liked` | puste: obrys w `text_muted`, najechanie `text`; polubiony: pełne w akcencie. Opis niżej |
 | Pigułki sortowania | `GtkToggleButton` w grupie (`.linked`) | `.segmented` | grupa na `field_bg`, aktywna: `control` + 600 |
 | Karta albumu | element `GtkGridView` | `.album-card` | najechanie: przyciemnienie `scrim_cover` + okrągły przycisk Odtwórz 44 px w akcencie w prawym dolnym rogu (150 ms); gra teraz: „halo z płyty” — za okładką powoli (8 s) krążą dwa miękkie światła w `accent` i `glow_2` po przeciwnych stronach, jakby spod okładki przeświecała krawędź obracającej się płyty; na pauzie stoją i przygasają (bez plakietki z napisem); brak okładki: tło `field_bg` + ikona nuty |
 | Wiersz utworu | wiersz `GtkColumnView` / `GtkListView` | `.track-row` | najechanie: tło `field_bg`, numer → ikona play; gra teraz: tło `accent_tint`, tytuł i wykonawca w akcencie 600, w miejscu numeru animowane trzy słupki (zatrzymane na pauzie); zaznaczony: tło `raised` + wewnętrzna ramka 1 px `control` |
@@ -212,6 +213,17 @@ poświata zasłaniałaby cień.
 Tab zatrzymuje się na każdej liście i siatce raz (na elemencie), a w jej środku chodzą
 strzałki; samo wejście Tabem do panelu bocznego nie zmienia widoku. Test `focus`
 przechodzi Tabem główne ekrany w trzech motywach i szuka pierścienia w pikselach.
+
+### Serce (M12.1)
+Jeden przycisk wszędzie. W wierszach (album, Utwory, playlista, kolejka, wyniki) stoi przed
+„…” i pokazuje się jak „…”: przy najechaniu na wiersz i na zaznaczonym wierszu, a polubiony
+zawsze. Miejsce zajmuje stale, więc nic się nie przesuwa; nie bierze fokusu (klawiatura ma
+menu i Ctrl+L). W pasku stoi za tytułem, w „Teraz odtwarzane” i w miniodtwarzaczu przy
+tytule, z fokusem; bez utworu albo bez połączenia nieaktywny.
+Zmienia się od razu po kliknięciu, a błąd demona go cofa (toast z treścią błędu). Kliknięcie
+i Ctrl+L nie pokazują toastu, menu i upuszczenie pokazują. Dla czytnika ekranu to
+przełącznik: stan „wciśnięty” i nazwa „Dodaj do Polubionych” / „Usuń z Polubionych”,
+taka sama w podpowiedzi.
 
 ### Wykres słupkowy (M11.2)
 `ApollonBarChart` (węzeł `barchart`): jedna seria w akcencie motywu, bez legendy i animacji.
@@ -242,7 +254,8 @@ Otwiera je prawy klik, Shift+F10, klawisz Menu (na wierszu z fokusem) i przycisk
 niewidoczny, pokazuje się przy najechaniu na wiersz, na zaznaczonym wierszu i przy
 najechaniu na sam przycisk; nie bierze fokusu (klawiatura ma Shift+F10).
 Pozycje, w sekcjach oddzielonych kreską:
-1. Odtwórz następne · Dodaj do kolejki · Dodaj do playlisty ▸
+1. Odtwórz następne · Dodaj do kolejki · Dodaj do playlisty ▸ · Dodaj do Polubionych
+   (albo „Usuń z Polubionych”, gdy polubiony jest cały cel: zaznaczenie albo album)
 2. Przejdź do albumu (gdy jeden album; nie na stronie tego albumu) · Przejdź do
    wykonawcy (gdy jeden wykonawca) · Pokaż w folderze (jeden utwór albo album)
 3. Usuń z tej playlisty (tylko na playliście)
@@ -317,6 +330,20 @@ wiersz playlisty w panelu. Wiersz pod kursorem: tło `accent_tint` i wewnętrzna
 1 px w akcencie (`.drop-target`); przeciągany wiersz ma 50 % krycia (`.dragging`).
 Upuszczenie robi to samo co „Dodaj do playlisty” (duplikaty, toast). Przeciąganie
 zostaje wewnątrz apollona (własny typ danych — pola tekstowe go nie przyjmują).
+
+### Polubione (bez makiety, M12.1)
+Stała playlista: pierwsza pozycja w „TWOJE PLAYLISTY” i pierwsza karta w siatce, także gdy
+nie ma żadnej innej playlisty (podpowiedź o tworzeniu playlist stoi wtedy pod kartą).
+Okładka we wszystkich rozmiarach to gradient 135° `accent` → `glow_2` z pełnym sercem
+w `on_accent` (≥ 3:1 w każdym motywie), rysowany z CSS, bez plików.
+Strona jak strona playlisty, z różnicami:
+- bez zmiany nazwy, okładki, usuwania i przestawiania; w „…” tylko „Eksportuj…”;
+- kolumna „Polubiono” zamiast „Dodano”; nagłówki kolumn sortują, drugi klik odwraca,
+  aktywny ma strzałkę. Każde otwarcie zaczyna od ostatnio polubionych. Odtwórz i dwuklik
+  grają w widocznej kolejności;
+- Delete cofa polubienie; utwory i album upuszczone na stronę albo na wiersz panelu
+  zostają polubione (`.drop-target`);
+- pusto: „Nie masz jeszcze polubionych utworów” i podpowiedź o sercu i Ctrl+L.
 
 ### Wykonawcy (`wykonawcy.png`)
 Siatka okrągłych awatarów (okładka pierwszego albumu wykonawcy przycięta do koła), nazwa,
@@ -544,7 +571,8 @@ z tekstem): `media-playback-start/pause-symbolic`, `media-skip-backward/forward-
 `media-playlist-repeat-song-symbolic`,
 `audio-volume-high-symbolic`, `system-search-symbolic`, `view-grid-symbolic`,
 `folder-music-symbolic`, `view-more-symbolic`, `go-previous-symbolic`. Ikony, których tam
-nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu. Żadnych emoji.
+nie ma, jako własne symboliczne SVG w GResource, w tym samym stylu (np. para
+`apollon-heart-outline/filled-symbolic`). Żadnych emoji.
 
 ## 10. Ruch
 
