@@ -8,6 +8,8 @@ add_test_setup(
     # Testy dzielą tę bazę: demon jednego testu nie może odtworzyć kolejki
     # innego. Testy pamięci kolejki włączają ją sobie na własnej bazie.
     'APOLLON_QUEUE_MEMORY': 'off',
+    # Bez skanów w tle: test, który ich chce, włącza je sobie sam.
+    'APOLLON_LIBRARY_WATCH': 'off',
     # Pobrane teksty: osobny katalog, a serwerem jest port, na którym nikt nie
     # słucha — żaden test nie może trafić do prawdziwego lrclib.net.
     'APOLLON_LYRICS_DIR': meson.current_build_dir() / 'lyrics-cache',
@@ -1197,6 +1199,36 @@ if have_flac_files
   test('scanner', test_scanner, args: scanner_args, is_parallel: false, timeout: 300)
 else
   test('scanner', test_scanner, args: ['--skip'])
+endif
+
+# Skan w tle (M12.2): terminy z podawanym czasem, obserwowanie na prawdziwym dysku,
+# skaner listy katalogów i biblioteka, która odświeża się sama (ok. 45 s czekania).
+test_watch_logic = executable(
+  'test_watch_logic',
+  'test_watch_logic.c',
+  dependencies: [apollond_core_dep],
+)
+test('watch-logic', test_watch_logic)
+test_folder_watch = executable(
+  'test_folder_watch',
+  'test_folder_watch.c',
+  dependencies: [platform_dep, glib_dep],
+)
+test('folder-watch', test_folder_watch, timeout: 120)
+test_scan_auto = executable(
+  'test_scan_auto',
+  'test_scan_auto.c',
+  dependencies: [apollond_core_dep, sqlite_dep],
+)
+if have_flac_files
+  test(
+    'scan-auto',
+    test_scan_auto,
+    args: [tags_flac_files[0], tags_flac_files[1], tags_flac_files[3], cover_jpg],
+    timeout: 240,
+  )
+else
+  test('scan-auto', test_scan_auto, args: ['--skip'])
 endif
 
 # Wyszukiwanie (common/search.h) na bazie pisanej przez daemon/db.h. Wypisuje

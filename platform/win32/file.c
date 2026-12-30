@@ -43,6 +43,24 @@ int platform_file_stat(const char *path, platform_file_stamp *out)
     return PLATFORM_OK;
 }
 
+bool platform_file_in_use(const char *path)
+{
+    gunichar2 *wide = path != NULL ? g_utf8_to_utf16(path, -1, NULL, NULL, NULL) : NULL;
+    if (wide == NULL)
+        return false;
+    /* Bez FILE_SHARE_WRITE: otwarcie nie uda się, gdy ktoś pisze. */
+    HANDLE file =
+        CreateFileW((const wchar_t *)wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    const DWORD error = GetLastError();
+    g_free(wide);
+    if (file != INVALID_HANDLE_VALUE) {
+        CloseHandle(file);
+        return false;
+    }
+    return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION;
+}
+
 int platform_file_set_hidden_system(const char *path)
 {
     if (path == NULL)

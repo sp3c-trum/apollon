@@ -43,6 +43,13 @@ typedef struct {
 int platform_file_stat(const char *path, platform_file_stamp *out);
 
 /*
+ * Czy ktoś ma teraz ten plik otwarty do zapisu albo na wyłączność (trwa kopiowanie,
+ * pobieranie, zapis tagów). Dysk sieciowy i systemy bez takich blokad (POSIX):
+ * false, więc wołający sprawdza też, czy rozmiar się nie zmienia.
+ */
+bool platform_file_in_use(const char *path);
+
+/*
  * Nadaje plikowi (ścieżka UTF-8) atrybuty "ukryty" i "systemowy" — tak, jak
  * zapisuje Folder.jpg Windows Media Player. Do testów. PLATFORM_OK,
  * PLATFORM_ERR_IO, PLATFORM_ERR_ENCODING; bez takich atrybutów (POSIX):

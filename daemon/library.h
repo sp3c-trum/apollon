@@ -39,6 +39,11 @@ typedef struct {
      */
     void (*emit)(void *user, const protocol_message *event);
     void (*busy)(void *user, bool active);
+    /*
+     * Skan rozpoznał przeniesione pliki i zapisał nowe uri w bazie; kolejka
+     * w pamięci kontrolera musi dostać je osobno. Napisy ważne na czas wywołania.
+     */
+    void (*moved)(void *user, const char *const *from, const char *const *to, size_t count);
     void *user;
 } library_config;
 
@@ -55,6 +60,15 @@ int library_new(const library_config *config, library **out);
  * niczego nie zleca. Wołać, gdy callbacki mogą już przychodzić.
  */
 void library_rescan_tags(library *lib);
+
+/*
+ * Koniec skanów (przerywa trwający i czeka) i obserwowania: potem callback `moved`
+ * już nie przyjdzie. Wołać przed zwolnieniem kontrolera; odczyty działają dalej.
+ */
+void library_stop(library *lib);
+
+/* Ustawienia library_watch i library_scan_interval_min; nie czeka (library_watch.h). */
+void library_set_watch(library *lib, protocol_library_watch mode, int interval_min);
 
 /* Czy to polecenie biblioteki (library_*, playlist_*). */
 bool library_handles(protocol_cmd cmd);

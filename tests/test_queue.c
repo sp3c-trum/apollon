@@ -549,6 +549,31 @@ static int test_shuffle_cycle(void)
 }
 
 /* Dalsze części długiej listy: pierwotnie na miejscu, w liście losowo za bieżącym. */
+/* Przeniesione pliki: nowe uri na tych samych pozycjach, bieżący zostaje bieżącym. */
+static int test_rename(void)
+{
+    queue *q = NULL;
+    GHashTable *moved = g_hash_table_new(g_str_hash, g_str_equal);
+    bool current = true;
+    CHECK(queue_new(&q) == QUEUE_OK);
+    CHECK(queue_add(q, abcde, 3) == QUEUE_OK && queue_add(q, abcde, 1) == QUEUE_OK);
+    CHECK(queue_jump(q, 1) == QUEUE_OK);
+    const uint64_t version = queue_version(q);
+
+    g_hash_table_insert(moved, (gpointer) "local:C:/obcy.flac", (gpointer) "local:C:/x.flac");
+    CHECK(queue_rename(q, moved, &current) == 0 && !current && queue_version(q) == version);
+    g_hash_table_insert(moved, abcde[0], (gpointer) "local:C:/nowy a.flac");
+    CHECK(queue_rename(q, moved, &current) == 2 && !current && queue_version(q) != version);
+    g_hash_table_insert(moved, abcde[1], (gpointer) "local:C:/nowy b.flac");
+    CHECK(queue_rename(q, moved, &current) == 1 && current);
+    CHECK(queue_index(q) == 1 && strcmp(queue_current(q), "local:C:/nowy b.flac") == 0);
+    CHECK(queue_jump(q, 3) == QUEUE_OK && strcmp(queue_current(q), "local:C:/nowy a.flac") == 0);
+    CHECK(queue_rename(NULL, moved, NULL) == 0 && queue_rename(q, NULL, NULL) == 0);
+    g_hash_table_destroy(moved);
+    queue_free(q);
+    return 0;
+}
+
 static int test_insert_mixed(void)
 {
     queue *q = NULL;
@@ -631,7 +656,7 @@ static int test_shuffle_seed(void)
 
 int main(void)
 {
-    if (test_empty() != 0 || test_add_and_move() != 0 || test_insert() != 0 ||
+    if (test_rename() != 0 || test_empty() != 0 || test_add_and_move() != 0 || test_insert() != 0 ||
         test_play_next() != 0 || test_remove() != 0 || test_move() != 0 || test_load() != 0 ||
         test_shuffle_toggle() != 0 || test_shuffle_edits() != 0 || test_shuffle_cycle() != 0 ||
         test_insert_mixed() != 0 || test_shuffle_seed() != 0)

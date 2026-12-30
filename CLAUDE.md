@@ -800,6 +800,18 @@ bieżącym krokiem i odhacz go po skończeniu.
   (apollon_heart_set_root_likes); nowe okno bez tego wywołania ma serca nieaktywne.
   Serce w wierszu po unbind (uri NULL) celowo zostawia wygląd: przełączanie aktywności przy
   każdym recyklingu przeliczało style i ruszało przejścia w trakcie przewijania.
+- Odświeżanie biblioteki (M12.2): platform/folder_watch (zdarzenia) → daemon/watch_logic.c
+  (czysta: cisza 5 s, najwyżej 60 s, odkładanie, terminy; zegar jako argument) →
+  daemon/library_watch.c (wątek) → scanner_start_auto. APOLLON_LIBRARY_WATCH=off wyłącza
+  całość (tak mają testy w add_test_setup); włączają ją scan-auto i ustawienia w apollond-ipc.
+  Czekanie nie jest „pracą” skanera, więc nie trzyma demona. Skan w tle milczy, dopóki nie
+  znajdzie pracy; `background` (≤ 200 plików) = GUI bez karty, tylko stopka. Pełny skan
+  okresowy nie widzi okładki-pliku podmienionej, gdy demon nie działał (audio bez zmian).
+- Uchwyt ReadDirectoryChangesW blokuje bezpieczne odłączenie USB, więc folder_watch zamyka go
+  po powiadomieniu CM_Register_Notification. Koniec w main: library_stop PRZED
+  controller_free — skaner oddaje przeniesione pliki kontrolerowi (controller_rename).
+- Przeniesione pliki: scanner.c dobiera pary (rozmiar, długość, tagi), db_tracks_move zmienia
+  uri wszędzie naraz. Nowa tabela z uri utworu musi trafić do db_tracks_move.
 - „Dodano N do Polubionych” liczy `added` z odpowiedzi demona (gui_send.c), nie długość listy.
 - gtk_accessible_announce na Windowsie PADA (GTK 4.18: GtkTestATContext nie ma tej funkcji,
   skok pod NULL) na widżecie z ustawioną rolą. W lyrics_view działa tylko dlatego, że

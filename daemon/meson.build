@@ -53,6 +53,7 @@ apollond_core = static_library(
   'output.c',
   'player.c',
   'library.c',
+  'library_watch.c',
   'queue.c',
   'queue_store.c',
   'replaygain.c',
@@ -60,6 +61,7 @@ apollond_core = static_library(
   'scanner.c',
   'settings_store.c',
   'tags.c',
+  'watch_logic.c',
   dependencies: [
     common_dep,
     platform_dep,

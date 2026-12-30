@@ -34,6 +34,12 @@ int platform_file_stat(const char *path, platform_file_stamp *out)
     return PLATFORM_OK;
 }
 
+bool platform_file_in_use(const char *path)
+{
+    (void)path;
+    return false;
+}
+
 int platform_file_set_hidden_system(const char *path)
 {
     (void)path;

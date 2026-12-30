@@ -559,7 +559,7 @@ i zmieniają przez `settings_set` (`PROTOCOL.md`).
 | `value` | TEXT NOT NULL | wartość tekstem: liczba, `true`/`false`, id urządzenia (pusty napis = domyślne systemu) |
 
 Brak wiersza oznacza wartość domyślną, więc nowe ustawienie nie wymaga migracji. Pisze ją
-wątek `daemon/settings_store.c`, czyta raz, przy starcie demona; wartość spoza protokołu
+wątek `daemon/settings_store.c` (`library_watch` i `library_scan_interval_min` też), czyta raz, przy starcie demona; wartość spoza protokołu
 jest pomijana z wpisem w dzienniku.
 
 Jeden wiersz nie jest ustawieniem i nie widać go w protokole: `tags_version`, wersja reguł
@@ -583,9 +583,15 @@ Pilnują ich triggery, więc obowiązują przy każdym zapisie, także przez kas
   `search_*` (test `search` sprawdza to przez `'integrity-check'`).
 - **Historia przeżywa bibliotekę.** Usunięcie utworu albo folderu i zmiana tagów nie
   usuwają ani nie zmieniają wierszy `plays`; usunięcie utworu ustawia tylko
-  `track_id = NULL`.
+  `track_id = NULL`. Wyjątek: przeniesiony plik (niżej) zmienia ich `uri`.
 - **Playlisty przeżywają bibliotekę.** Usunięcie utworu, folderu albo pliku z dysku nie
   zmienia `playlists` ani `playlist_items`; pozycja jest wtedy tylko niedostępna.
+- **Przeniesiony plik zachowuje wszystko.** Gdy skaner rozpozna, że zniknięty i nowy plik
+  to ten sam (rozmiar, długość, tagi; bez tytułu, wykonawcy albo albumu w tagach także czas
+  modyfikacji), `db_tracks_move` w jednej transakcji zmienia ścieżkę utworu (ten sam
+  `tracks.id` i `added_at`) oraz `uri` w `likes`, `playlist_items`, `queue_items` i `plays`.
+  Gdy nowa ścieżka jest już w bibliotece (kopia dodana w ciągu 24 h przed usunięciem
+  oryginału), oba utwory stają się jednym.
 - **Pozycje playlisty** mają `position` 0 … n−1 bez dziur; usunięcie playlisty usuwa jej
   pozycje (kaskada — `foreign_keys=ON` na każdym połączeniu do zapisu, także skanera
   i historii).

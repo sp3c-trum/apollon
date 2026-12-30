@@ -4,6 +4,7 @@ if host_machine.system() == 'windows'
     'win32/desktop.c',
     'win32/dirs.c',
     'win32/file.c',
+    'win32/folder_watch.c',
     'win32/ipc.c',
     'win32/locale.c',
     'win32/media_session.c',
@@ -25,6 +26,8 @@ if host_machine.system() == 'windows'
     meson.get_compiler('c').find_library('advapi32'),
     meson.get_compiler('c').find_library('gdi32'),
     meson.get_compiler('c').find_library('user32'),
+    # Zgoda na wysunięcie dysku (win32/folder_watch.c): CM_Register_Notification.
+    meson.get_compiler('c').find_library('cfgmgr32'),
     # SMTC (win32/media_session.c) i toasty (win32/notify.c): RoInitialize,
     # HSTRING — runtimeobject;
     # CreateRandomAccessStreamOverStream — shcore. Obie z toolchainu mingw-w64.
@@ -36,6 +39,7 @@ else
     'posix/desktop.c',
     'posix/dirs.c',
     'posix/file.c',
+    'posix/folder_watch.c',
     'posix/ipc.c',
     'posix/locale.c',
     'posix/media_session.c',

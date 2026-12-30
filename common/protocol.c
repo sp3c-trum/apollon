@@ -83,6 +83,14 @@ static const char *const setting_names[PROTOCOL_SETTING_COUNT] = {
     [PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB] = "replaygain_untagged_db",
     [PROTOCOL_SETTING_LYRICS_ONLINE] = "lyrics_online",
     [PROTOCOL_SETTING_LYRICS_SAVE_LRC] = "lyrics_save_lrc",
+    [PROTOCOL_SETTING_LIBRARY_WATCH] = "library_watch",
+    [PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN] = "library_scan_interval_min",
+};
+
+static const char *const library_watch_names[PROTOCOL_LIBRARY_WATCH_COUNT] = {
+    [PROTOCOL_LIBRARY_WATCH_WATCH] = "watch",
+    [PROTOCOL_LIBRARY_WATCH_INTERVAL] = "interval",
+    [PROTOCOL_LIBRARY_WATCH_MANUAL] = "manual",
 };
 
 static const char *const replaygain_names[PROTOCOL_REPLAYGAIN_COUNT] = {
@@ -161,6 +169,22 @@ const char *protocol_event_name(protocol_event_type type)
 const char *protocol_setting_name(protocol_setting key)
 {
     return name_of(setting_names, PROTOCOL_SETTING_COUNT, (unsigned)key);
+}
+
+const char *protocol_library_watch_name(protocol_library_watch mode)
+{
+    return name_of(library_watch_names, PROTOCOL_LIBRARY_WATCH_COUNT, (unsigned)mode);
+}
+
+bool protocol_library_watch_from_name(const char *name, protocol_library_watch *out)
+{
+    for (int i = 0; name != NULL && i < PROTOCOL_LIBRARY_WATCH_COUNT; i++) {
+        if (strcmp(name, library_watch_names[i]) == 0) {
+            *out = (protocol_library_watch)i;
+            return true;
+        }
+    }
+    return false;
 }
 
 const char *protocol_replaygain_mode_name(protocol_replaygain_mode mode)
@@ -375,6 +399,9 @@ bool protocol_settings_valid(const protocol_settings *s)
            (s->prev_restart_ms == 0 || s->prev_restart_ms == 3000 || s->prev_restart_ms == 5000) &&
            (s->output_device == NULL || s->output_device[0] != '\0') &&
            (unsigned)s->replaygain < PROTOCOL_REPLAYGAIN_COUNT &&
+           (unsigned)s->library_watch < PROTOCOL_LIBRARY_WATCH_COUNT &&
+           in_range(s->library_scan_interval_min, PROTOCOL_SCAN_INTERVAL_MIN,
+                    PROTOCOL_SCAN_INTERVAL_MAX) &&
            db_in_range(s->replaygain_preamp_db, PROTOCOL_PREAMP_MIN_DB, PROTOCOL_PREAMP_MAX_DB) &&
            db_in_range(s->replaygain_untagged_db, PROTOCOL_UNTAGGED_MIN_DB,
                        PROTOCOL_UNTAGGED_MAX_DB);
@@ -397,6 +424,12 @@ static bool setting_valid(const protocol_command *c)
         break;
     case PROTOCOL_SETTING_REPLAYGAIN:
         s.replaygain = c->setting.replaygain;
+        break;
+    case PROTOCOL_SETTING_LIBRARY_WATCH:
+        s.library_watch = c->setting.library_watch;
+        break;
+    case PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN:
+        s.library_scan_interval_min = c->setting.library_scan_interval_min;
         break;
     case PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB:
         s.replaygain_preamp_db = c->setting.replaygain_preamp_db;
@@ -1009,6 +1042,16 @@ static int parse_setting(yyjson_val *args, protocol_command *c)
         c->setting.replaygain = (protocol_replaygain_mode)mode;
         return PROTOCOL_OK;
     }
+    case PROTOCOL_SETTING_LIBRARY_WATCH: {
+        const int mode = json_lookup(value, library_watch_names, PROTOCOL_LIBRARY_WATCH_COUNT);
+        if (mode < 0)
+            return PROTOCOL_ERR_ARGS;
+        c->setting.library_watch = (protocol_library_watch)mode;
+        return PROTOCOL_OK;
+    }
+    case PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN:
+        return json_int(value, &c->setting.library_scan_interval_min) ? PROTOCOL_OK
+                                                                      : PROTOCOL_ERR_ARGS;
     case PROTOCOL_SETTING_REPLAYGAIN_PREAMP_DB:
         return json_double(value, &c->setting.replaygain_preamp_db) ? PROTOCOL_OK
                                                                     : PROTOCOL_ERR_ARGS;
@@ -1270,6 +1313,12 @@ static int parse_settings(yyjson_val *obj, protocol_settings *s)
         !json_double(yyjson_obj_get(obj, "replaygain_untagged_db"), &s->replaygain_untagged_db))
         return PROTOCOL_ERR_MESSAGE;
     s->replaygain = (protocol_replaygain_mode)mode;
+    const int watch = json_lookup(yyjson_obj_get(obj, "library_watch"), library_watch_names,
+                                  PROTOCOL_LIBRARY_WATCH_COUNT);
+    if (watch < 0 ||
+        !json_int(yyjson_obj_get(obj, "library_scan_interval_min"), &s->library_scan_interval_min))
+        return PROTOCOL_ERR_MESSAGE;
+    s->library_watch = (protocol_library_watch)watch;
     return json_opt_str(yyjson_obj_get(obj, "output_device"), &s->output_device,
                         PROTOCOL_ERR_MESSAGE);
 }
@@ -1580,6 +1629,10 @@ static int parse_event(yyjson_val *root, protocol_event *e)
             !json_i64(yyjson_obj_get(root, "changed"), &sc->changed) ||
             !json_i64(yyjson_obj_get(root, "removed"), &sc->removed))
             return PROTOCOL_ERR_MESSAGE;
+        yyjson_val *background = yyjson_obj_get(root, "background");
+        if (background != NULL && !yyjson_is_bool(background))
+            return PROTOCOL_ERR_MESSAGE;
+        sc->background = yyjson_get_bool(background);
         if (e->type == PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED) {
             yyjson_val *cancelled = yyjson_obj_get(root, "cancelled");
             if (!json_i64(yyjson_obj_get(root, "failed"), &sc->failed) ||
@@ -1884,6 +1937,12 @@ static void build_command(yyjson_mut_doc *doc, yyjson_mut_val *root, const proto
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.lyrics_online));
         else if (c->setting_key == PROTOCOL_SETTING_LYRICS_SAVE_LRC)
             chk(ok, yyjson_mut_obj_add_bool(doc, args, "value", c->setting.lyrics_save_lrc));
+        else if (c->setting_key == PROTOCOL_SETTING_LIBRARY_WATCH)
+            chk(ok, yyjson_mut_obj_add_str(doc, args, "value",
+                                           library_watch_names[c->setting.library_watch]));
+        else if (c->setting_key == PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN)
+            chk(ok,
+                yyjson_mut_obj_add_int(doc, args, "value", c->setting.library_scan_interval_min));
         else if (c->setting_key == PROTOCOL_SETTING_REPLAYGAIN)
             chk(ok, yyjson_mut_obj_add_str(doc, args, "value",
                                            replaygain_names[c->setting.replaygain]));
@@ -1916,6 +1975,10 @@ static void add_settings(yyjson_mut_doc *doc, yyjson_mut_val *obj, const protoco
                                     s->replaygain_untagged_db));
     chk(ok, yyjson_mut_obj_add_bool(doc, settings, "lyrics_online", s->lyrics_online));
     chk(ok, yyjson_mut_obj_add_bool(doc, settings, "lyrics_save_lrc", s->lyrics_save_lrc));
+    chk(ok, yyjson_mut_obj_add_str(doc, settings, "library_watch",
+                                   library_watch_names[s->library_watch]));
+    chk(ok, yyjson_mut_obj_add_int(doc, settings, "library_scan_interval_min",
+                                   s->library_scan_interval_min));
     chk(ok, yyjson_mut_obj_add_val(doc, obj, "settings", settings));
 }
 
@@ -2081,6 +2144,7 @@ static void build_event(yyjson_mut_doc *doc, yyjson_mut_val *root, const protoco
         chk(ok, yyjson_mut_obj_add_int(doc, root, "scanned", e->scan.scanned));
         chk(ok, yyjson_mut_obj_add_int(doc, root, "changed", e->scan.changed));
         chk(ok, yyjson_mut_obj_add_int(doc, root, "removed", e->scan.removed));
+        chk(ok, yyjson_mut_obj_add_bool(doc, root, "background", e->scan.background));
         if (e->type == PROTOCOL_EVENT_LIBRARY_SCAN_FINISHED) {
             chk(ok, yyjson_mut_obj_add_int(doc, root, "failed", e->scan.failed));
             chk(ok, yyjson_mut_obj_add_bool(doc, root, "cancelled", e->scan.cancelled));

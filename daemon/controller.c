@@ -51,6 +51,7 @@ typedef enum {
     REQ_UNDERRUNS,
     REQ_GAPLESS,
     REQ_RESTORE,
+    REQ_RENAME,
     REQ_STOP,
 } request_kind;
 
@@ -69,7 +70,7 @@ typedef struct {
 
 /*
  * Żądanie leży na stosie wołającego, który czeka na `done`. Wyjątek: REQ_RESTORE
- * leży na stercie i nikt na nie nie czeka — zwalnia je wątek kontrolera.
+ * i REQ_RENAME leżą na stercie i nikt na nie nie czeka — zwalnia je wątek kontrolera.
  */
 typedef struct {
     request_kind kind;
@@ -78,6 +79,7 @@ typedef struct {
     int64_t *listened_ms;
     uint64_t *underruns; /* także REQ_GAPLESS */
     restore_data *restore;
+    GHashTable *moved; /* REQ_RENAME: stary uri → nowy */
 
     GMutex lock;
     GCond cond;
@@ -1563,6 +1565,18 @@ static void cmd_settings_set(controller *c, const protocol_command *cmd, protoco
         c->settings.lyrics_save_lrc = value->lyrics_save_lrc;
         setting_changed(c, cmd->setting_key, false);
         break;
+    case PROTOCOL_SETTING_LIBRARY_WATCH: /* używa go library_watch (main.c: on_event) */
+        if (value->library_watch == c->settings.library_watch)
+            return;
+        c->settings.library_watch = value->library_watch;
+        setting_changed(c, cmd->setting_key, false);
+        break;
+    case PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN: /* jak wyżej */
+        if (value->library_scan_interval_min == c->settings.library_scan_interval_min)
+            return;
+        c->settings.library_scan_interval_min = value->library_scan_interval_min;
+        setting_changed(c, cmd->setting_key, false);
+        break;
     case PROTOCOL_SETTING_OUTPUT_DEVICE:
         if (g_strcmp0(value->output_device, c->settings.output_device) != 0)
             cmd_set_device(c, value->output_device, resp);
@@ -1822,6 +1836,21 @@ static void restore(controller *c, const restore_data *d)
     c->next_position_save = g_get_monotonic_time() + (gint64)CONTROLLER_SAVE_POSITION_MS * 1000;
 }
 
+static void rename_moved(controller *c, GHashTable *moved)
+{
+    bool current = false;
+    if (queue_rename(c->q, moved, &current) == 0)
+        return;
+    /* Ten sam, już otwarty plik: przygotowany następny zostaje. */
+    const char *next = c->prepared_uri != NULL ? g_hash_table_lookup(moved, c->prepared_uri) : NULL;
+    if (next != NULL) {
+        g_free(c->prepared_uri);
+        c->prepared_uri = g_strdup(next);
+    }
+    if (current)
+        c->track_dirty = c->position_dirty = true;
+}
+
 static void restore_data_free(restore_data *d)
 {
     if (d == NULL)
@@ -1915,6 +1944,16 @@ static gpointer controller_thread(gpointer data)
             restore(c, r->restore);
             publish(c, &before);
             restore_data_free(r->restore);
+            g_free(r);
+            continue;
+        }
+        if (r != NULL && r->kind == REQ_RENAME) {
+            const snapshot before = take_snapshot(c);
+            sync_transition(c, END_COMPLETED);
+            rename_moved(c, r->moved);
+            publish(c, &before);
+            persist(c);
+            g_hash_table_destroy(r->moved);
             g_free(r);
             continue;
         }
@@ -2074,6 +2113,31 @@ int controller_restore(controller *c, const controller_saved *saved)
     g_async_queue_unlock(c->inbox);
     if (!accepted) {
         restore_data_free(d);
+        g_free(r);
+        return CONTROLLER_ERR_CLOSED;
+    }
+    return CONTROLLER_OK;
+}
+
+int controller_rename(controller *c, const char *const *from, const char *const *to, size_t count)
+{
+    if (c == NULL || ((from == NULL || to == NULL) && count > 0))
+        return CONTROLLER_ERR_INVAL;
+    if (count == 0)
+        return CONTROLLER_OK;
+    request *r = g_new0(request, 1);
+    r->kind = REQ_RENAME;
+    r->moved = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    for (size_t i = 0; i < count; i++)
+        g_hash_table_insert(r->moved, g_strdup(from[i]), g_strdup(to[i]));
+
+    g_async_queue_lock(c->inbox);
+    const bool accepted = !c->closed;
+    if (accepted)
+        g_async_queue_push_unlocked(c->inbox, r);
+    g_async_queue_unlock(c->inbox);
+    if (!accepted) {
+        g_hash_table_destroy(r->moved);
         g_free(r);
         return CONTROLLER_ERR_CLOSED;
     }

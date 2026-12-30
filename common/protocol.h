@@ -227,6 +227,8 @@ typedef enum {
     PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB,
     PROTOCOL_SETTING_LYRICS_ONLINE,
     PROTOCOL_SETTING_LYRICS_SAVE_LRC,
+    PROTOCOL_SETTING_LIBRARY_WATCH,
+    PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN,
     PROTOCOL_SETTING_COUNT,
 } protocol_setting;
 
@@ -238,6 +240,18 @@ typedef enum {
     PROTOCOL_REPLAYGAIN_AUTO, /* album, gdy sąsiad w kolejce jest z tego samego albumu */
     PROTOCOL_REPLAYGAIN_COUNT,
 } protocol_replaygain_mode;
+
+/* Skąd biblioteka wie o zmianach w folderach (ustawienie library_watch). */
+typedef enum {
+    PROTOCOL_LIBRARY_WATCH_WATCH,    /* obserwowanie, a rzadki skan okresowy jako zapas */
+    PROTOCOL_LIBRARY_WATCH_INTERVAL, /* sam skan co library_scan_interval_min */
+    PROTOCOL_LIBRARY_WATCH_MANUAL,   /* tylko library_scan */
+    PROTOCOL_LIBRARY_WATCH_COUNT,
+} protocol_library_watch;
+
+/* Zakres library_scan_interval_min. */
+#define PROTOCOL_SCAN_INTERVAL_MIN 15
+#define PROTOCOL_SCAN_INTERVAL_MAX 1440
 
 /* Zakresy ustawień w dB. */
 #define PROTOCOL_PREAMP_MIN_DB (-6.0)
@@ -255,6 +269,8 @@ typedef struct {
     double replaygain_untagged_db; /* zamiast zysku dla plików bez tagów */
     bool lyrics_online;            /* szukaj brakujących tekstów w LRCLIB */
     bool lyrics_save_lrc;          /* pobrane zapisuj jako .lrc obok utworu (przy lyrics_online) */
+    protocol_library_watch library_watch;
+    int library_scan_interval_min;
 } protocol_settings;
 
 /* Wartości, dopóki nikt ich nie zmienił. */
@@ -263,7 +279,9 @@ typedef struct {
                          .restore_queue = true,                                                    \
                          .output_device = NULL,                                                    \
                          .replaygain = PROTOCOL_REPLAYGAIN_AUTO,                                   \
-                         .lyrics_online = true})
+                         .lyrics_online = true,                                                    \
+                         .library_watch = PROTOCOL_LIBRARY_WATCH_WATCH,                            \
+                         .library_scan_interval_min = 60})
 
 /* Urządzenie wyjściowe (wynik audio_devices). */
 typedef struct {
@@ -303,6 +321,8 @@ typedef struct {
     int64_t removed; /* zniknięte z dysku, usunięte z bazy */
     int64_t failed;  /* tylko library_scan_finished: pliki, których nie dało się odczytać */
     bool cancelled;  /* tylko library_scan_finished: skan przerwany */
+    /* Mały skan, którego nikt nie zlecił (obserwowanie, okresowy): bez karty postępu. */
+    bool background;
 } protocol_scan;
 
 /* Pola poza `id` i `cmd` mają znaczenie tylko dla polecenia z komentarza. */
@@ -612,6 +632,8 @@ const char *protocol_cmd_name(protocol_cmd cmd);
 const char *protocol_event_name(protocol_event_type type);
 const char *protocol_setting_name(protocol_setting key);
 const char *protocol_replaygain_mode_name(protocol_replaygain_mode mode);
+const char *protocol_library_watch_name(protocol_library_watch mode);
+bool protocol_library_watch_from_name(const char *name, protocol_library_watch *out);
 /* false (i *out bez zmian), gdy nazwa nieznana. */
 bool protocol_replaygain_mode_from_name(const char *name, protocol_replaygain_mode *out);
 const char *protocol_repeat_name(protocol_repeat mode);

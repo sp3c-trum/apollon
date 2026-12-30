@@ -194,6 +194,27 @@ int db_track_put(db *d, const db_track *t, int64_t *id);
  */
 int db_track_retag(db *d, const char *uri, const replaygain_tags *rg, int tags_version);
 
+/* Plik przeniesiony albo przemianowany: `from` i `to` to uri, to_path — nowa ścieżka. */
+typedef struct {
+    const char *from;
+    const char *to;
+    const char *to_path;
+} db_move;
+
+/*
+ * Zmienia adresy utworów w całej bazie naraz: tracks (id i added_at zostają, więc
+ * i liczba odsłuchań), likes, playlist_items, zapamiętana kolejka i plays. Gdy
+ * utwór `to` już jest w bibliotece, przejmuje to, co wskazywało na `from`,
+ * a wiersz `from` znika. Żadne `to` nie może być zarazem czyimś `from`.
+ */
+int db_tracks_move(db *d, const db_move *moves, size_t count);
+
+/* Wołana dla każdego utworu dodanego od `since`; napisy ważne na czas wywołania. */
+typedef void (*db_recent_track_fn)(void *user, const char *uri, const char *path, int64_t size);
+
+/* Przechodzi utwory dodane do biblioteki od chwili `since` (s od epoki). */
+int db_recent_tracks(db *d, int64_t since, db_recent_track_fn fn, void *user);
+
 /* Usuwa utwór; nieistniejące uri to nie błąd. */
 int db_track_remove(db *d, const char *uri);
 

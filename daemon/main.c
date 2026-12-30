@@ -299,6 +299,13 @@ static void on_library_event(void *user, const protocol_message *event)
     ipc_server_broadcast(ctx->server, event);
 }
 
+/* Wątek skanera: przeniesione pliki. Kontroler tylko dostaje kopię, nie czekamy. */
+static void on_moved(void *user, const char *const *from, const char *const *to, size_t count)
+{
+    daemon_ctx *ctx = user;
+    controller_rename(ctx->ctl, from, to, count);
+}
+
 /* lyrics_online i lyrics_save_lrc; przy starcie i po każdej zmianie. */
 static void apply_lyrics_settings(daemon_ctx *ctx, const protocol_settings *s)
 {
@@ -347,8 +354,11 @@ static void on_event(void *user, const protocol_message *event)
         lyrics_track(ctx, ev);
     else if (ev->type == PROTOCOL_EVENT_STATE_CHANGED)
         lyrics_auto_set_playing(ctx->lyrics_auto, ev->state == PROTOCOL_STATE_PLAYING);
-    else if (ev->type == PROTOCOL_EVENT_SETTINGS_CHANGED)
+    else if (ev->type == PROTOCOL_EVENT_SETTINGS_CHANGED) {
         apply_lyrics_settings(ctx, &ev->settings);
+        library_set_watch(ctx->lib, ev->settings.library_watch,
+                          ev->settings.library_scan_interval_min);
+    }
     ipc_server_broadcast(ctx->server, event);
     media_link_event(ctx->media, event);
 }
@@ -506,6 +516,7 @@ static void open_library(const daemon_options *o, daemon_ctx *ctx)
         .db_path = path,
         .emit = on_library_event,
         .busy = on_busy,
+        .moved = on_moved,
         .user = ctx,
     };
     library *lib = NULL;
@@ -647,6 +658,8 @@ static int run_daemon(const daemon_options *o)
         }
         db_queue_clear(&ctx.saved_queue);
         library_rescan_tags(ctx.lib);
+        library_set_watch(ctx.lib, ctx.settings.library_watch,
+                          ctx.settings.library_scan_interval_min);
         if (ipc_server_run(ctx.server) != IPC_SERVER_OK) {
             report(o, LOGFILE_ERROR, "błąd serwera IPC");
             exit_code = 1;
@@ -661,6 +674,7 @@ static int run_daemon(const daemon_options *o)
      * (dopisanie tego, co czeka) idą po nim.
      */
     media_link_stop(ctx.media); /* koniec poleceń z nakładki przed końcem kontrolera */
+    library_stop(ctx.lib);      /* skaner zgłasza przeniesione pliki kontrolerowi */
     controller_free(ctx.ctl);
     db_close(ctx.gain_db);
     queue_store_free(ctx.queue_store);

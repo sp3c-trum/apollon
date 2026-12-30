@@ -13,11 +13,15 @@
  * kolejne `version` szły w kolejności zdarzeń; emit (ipc_server_broadcast)
  * nie blokuje i nie bierze blokad biblioteki.
  *
- * Callbacki skanera (on_report, on_busy) idą z wątku skanera bez blokady
+ * Callbacki skanera (on_report, on_busy, on_deferred) idą z wątku skanera bez blokady
  * skanera i nie biorą żadnej blokady biblioteki: czytają tylko pola, które
  * nie zmieniają się po library_new() (emit, busy, user), i wołają
  * nieblokujące funkcje serwera IPC. Dlatego scanner_cancel_and_wait() pod
  * lib->ops nie może się zakleszczyć: wątek skanera nigdy nie czeka na ops.
+ * Wyjątek: on_moved bierze na chwilę db_lock. Dlatego nikt nie może czekać na
+ * skaner, trzymając db_lock.
+ *
+ * library_watch ma własną blokadę-liść; jej wątek zleca skany pod ops.
  */
 #include "library.h"
 
@@ -28,6 +32,7 @@
 
 #include "covers.h"
 #include "db.h"
+#include "library_watch.h"
 #include "logfile.h"
 #include "platform/file.h"
 #include "scanner.h"
@@ -44,11 +49,14 @@ struct library {
     int64_t playlists_version; /* pod db_lock; licznik zdarzeń playlists_changed */
     int64_t likes_version;     /* pod db_lock; licznik zdarzeń likes_changed */
     scanner *scan;
+    library_watch *watch; /* NULL: wyłączone zmienną LIBRARY_WATCH_ENV */
 };
 
 static void on_report(void *user, const scanner_stats *st, bool finished)
 {
     const library *lib = user;
+    if (finished && st->full && !st->cancelled)
+        library_watch_full_done(lib->watch);
     if (lib->config.emit == NULL)
         return;
     protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
@@ -62,6 +70,7 @@ static void on_report(void *user, const scanner_stats *st, bool finished)
         .removed = st->removed,
         .failed = st->failed,
         .cancelled = st->cancelled,
+        .background = st->background,
     };
     lib->config.emit(lib->config.user, &msg);
 }
@@ -71,6 +80,95 @@ static void on_busy(void *user, bool active)
     const library *lib = user;
     if (lib->config.busy != NULL)
         lib->config.busy(lib->config.user, active);
+}
+
+static void on_deferred(void *user, const scanner_target *targets, size_t count)
+{
+    const library *lib = user;
+    library_watch_defer(lib->watch, targets, count);
+}
+
+/* Pod db_lock, po udanej zmianie: zdarzenie przed odpowiedzią na polecenie. */
+static void playlists_changed(library *lib, int64_t playlist_id)
+{
+    lib->playlists_version++;
+    if (lib->config.emit == NULL)
+        return;
+    protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
+    msg.u.event.type = PROTOCOL_EVENT_PLAYLISTS_CHANGED;
+    msg.u.event.playlist_id = playlist_id;
+    msg.u.event.playlists_version = lib->playlists_version;
+    lib->config.emit(lib->config.user, &msg);
+}
+
+/* To samo dla polubień; pod db_lock. */
+static void likes_changed(library *lib)
+{
+    lib->likes_version++;
+    if (lib->config.emit == NULL)
+        return;
+    protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
+    msg.u.event.type = PROTOCOL_EVENT_LIKES_CHANGED;
+    msg.u.event.likes_version = lib->likes_version;
+    lib->config.emit(lib->config.user, &msg);
+}
+
+/*
+ * Przeniesione pliki zmieniły uri w playlistach i polubieniach. Jedyny callback
+ * skanera, który bierze db_lock: nikt nie czeka na skaner, trzymając db_lock.
+ */
+static void on_moved(void *user, const scanner_move *moves, size_t count)
+{
+    library *lib = user;
+    if (lib->config.moved != NULL) {
+        const char **from = g_new(const char *, count);
+        const char **to = g_new(const char *, count);
+        for (size_t i = 0; i < count; i++) {
+            from[i] = moves[i].from;
+            to[i] = moves[i].to;
+        }
+        lib->config.moved(lib->config.user, from, to, count);
+        g_free(from);
+        g_free(to);
+    }
+    g_mutex_lock(&lib->db_lock);
+    playlists_changed(lib, 0);
+    likes_changed(lib);
+    g_mutex_unlock(&lib->db_lock);
+}
+
+/* Wątek library_watch. */
+static void watch_scan(void *user, const GPtrArray *targets, bool full)
+{
+    library *lib = user;
+    g_mutex_lock(&lib->ops);
+    scanner_start_auto(lib->scan, targets, full);
+    g_mutex_unlock(&lib->ops);
+}
+
+static char **watch_folders(void *user, int64_t *oldest_scan)
+{
+    library *lib = user;
+    db_folder *list = NULL;
+    size_t count = 0;
+    g_mutex_lock(&lib->db_lock);
+    const int rc = db_folder_list(lib->d, &list, &count);
+    g_mutex_unlock(&lib->db_lock);
+    if (rc != DB_OK)
+        return NULL;
+    char **paths = g_new0(char *, count + 1);
+    for (size_t i = 0; i < count; i++) {
+        paths[i] = g_strdup(list[i].path);
+        *oldest_scan = i == 0 ? list[i].scanned_at : MIN(*oldest_scan, list[i].scanned_at);
+    }
+    db_folder_list_free(list, count);
+    return paths;
+}
+
+void library_set_watch(library *lib, protocol_library_watch mode, int interval_min)
+{
+    if (lib != NULL)
+        library_watch_set_mode(lib->watch, mode, interval_min);
 }
 
 int library_new(const library_config *config, library **out)
@@ -101,12 +199,18 @@ int library_new(const library_config *config, library **out)
         .progress_interval_ms = config->progress_interval_ms,
         .report = on_report,
         .busy = on_busy,
+        .deferred = on_deferred,
+        .moved = on_moved,
         .user = lib,
     };
     rc = scanner_new(&sc, &lib->scan);
     if (rc != SCANNER_OK) {
         library_free(lib);
         return rc == SCANNER_ERR_NOMEM ? LIBRARY_ERR_NOMEM : LIBRARY_ERR_DB;
+    }
+    if (library_watch_enabled()) {
+        const library_watch_config wc = {.scan = watch_scan, .folders = watch_folders, .user = lib};
+        lib->watch = library_watch_new(&wc);
     }
     *out = lib;
     return LIBRARY_OK;
@@ -183,6 +287,7 @@ static void add_folder(library *lib, const char *path, protocol_response *resp)
         resp->folder.id = id;
         resp->folder.path = db_folder_normalize(path);
         logfile_write(LOGFILE_INFO, "biblioteka: dodany folder %s", resp->folder.path);
+        library_watch_folders_changed(lib->watch);
     } else if (rc == DB_ERR_CONFLICT) {
         char *other = folder_path(lib, id);
         fail(resp, PROTOCOL_ERROR_CONFLICT,
@@ -217,7 +322,8 @@ static void remove_folder(library *lib, const char *path, protocol_response *res
          * go i czekamy na koniec. Bez db_lock — skaner go nie potrzebuje, ale
          * inne polecenia (lista folderów) nie muszą czekać.
          */
-        scanner_cancel_and_wait(lib->scan);
+        if (scanner_cancel_and_wait(lib->scan))
+            library_watch_rescan(lib->watch);
         g_mutex_lock(&lib->db_lock);
         rc = db_folder_remove(lib->d, id);
         g_mutex_unlock(&lib->db_lock);
@@ -225,6 +331,7 @@ static void remove_folder(library *lib, const char *path, protocol_response *res
             fail_db(resp, rc);
         else
             logfile_write(LOGFILE_INFO, "biblioteka: usunięty folder %s", path);
+        library_watch_folders_changed(lib->watch);
     }
 
     g_mutex_unlock(&lib->ops);
@@ -313,6 +420,14 @@ static void cancel_scan(library *lib)
     g_mutex_unlock(&lib->ops);
 }
 
+void library_stop(library *lib)
+{
+    if (lib == NULL)
+        return;
+    library_watch_stop(lib->watch);
+    cancel_scan(lib);
+}
+
 /* ---- kanoniczne uri ----------------------------------------------------- */
 
 typedef struct {
@@ -383,19 +498,6 @@ int library_canonical_uris(library *lib, char *const *uris, size_t count, char *
 }
 
 /* ---- playlisty ----------------------------------------------------------- */
-
-/* Pod db_lock, po udanej zmianie: zdarzenie przed odpowiedzią na polecenie. */
-static void playlists_changed(library *lib, int64_t playlist_id)
-{
-    lib->playlists_version++;
-    if (lib->config.emit == NULL)
-        return;
-    protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
-    msg.u.event.type = PROTOCOL_EVENT_PLAYLISTS_CHANGED;
-    msg.u.event.playlist_id = playlist_id;
-    msg.u.event.playlists_version = lib->playlists_version;
-    lib->config.emit(lib->config.user, &msg);
-}
 
 static void fail_playlist(protocol_response *resp, int rc)
 {
@@ -499,13 +601,7 @@ static void like_command(library *lib, const protocol_command *cmd, protocol_res
         resp->added = changed;
     }
     if (rc == DB_OK && changed > 0) {
-        lib->likes_version++;
-        if (lib->config.emit != NULL) {
-            protocol_message msg = {.kind = PROTOCOL_MSG_EVENT};
-            msg.u.event.type = PROTOCOL_EVENT_LIKES_CHANGED;
-            msg.u.event.likes_version = lib->likes_version;
-            lib->config.emit(lib->config.user, &msg);
-        }
+        likes_changed(lib);
     }
     g_mutex_unlock(&lib->db_lock);
     if (rc != DB_OK)
@@ -687,8 +783,11 @@ void library_free(library *lib)
 {
     if (lib == NULL)
         return;
+    /* Koniec zleceń z obserwowania; pamięć po skanerze, bo jego callbacki jej używają. */
+    library_watch_stop(lib->watch);
     /* Najpierw skaner (przerwanie i join): jego callbacki czytają `lib`. */
     scanner_free(lib->scan);
+    library_watch_free(lib->watch);
     db_close(lib->d);
     g_mutex_clear(&lib->ops);
     g_mutex_clear(&lib->db_lock);

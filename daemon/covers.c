@@ -377,6 +377,11 @@ static int folder_rank(const char *name)
     return rank;
 }
 
+bool covers_is_folder_image(const char *name)
+{
+    return name != NULL && name[0] != '.' && folder_rank(name) >= 0;
+}
+
 int covers_find_folder_image(const char *dir, char **path)
 {
     if (dir == NULL || path == NULL)

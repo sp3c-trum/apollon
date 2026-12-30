@@ -120,6 +120,13 @@ int64_t queue_pick_first(const queue *q, GRand *rand);
  */
 int queue_insert_mixed(queue *q, size_t position, char *const *uris, size_t count, GRand *rand);
 
+/*
+ * Pliki przeniesione na dysku: `moved` (stary uri → nowy, char*) podmienia adresy
+ * w miejscu; kolejność, bieżący i znaczniki zostają. Zwraca liczbę zmienionych
+ * pozycji; *current (może być NULL): czy wśród nich jest bieżąca.
+ */
+size_t queue_rename(queue *q, GHashTable *moved, bool *current);
+
 /* Usuwa wszystko; bieżącej pozycji nie ma. */
 void queue_clear(queue *q);
 

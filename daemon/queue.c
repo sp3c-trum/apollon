@@ -651,6 +651,26 @@ size_t queue_length(const queue *q)
     return q != NULL ? q->len : 0;
 }
 
+size_t queue_rename(queue *q, GHashTable *moved, bool *current)
+{
+    size_t changed = 0;
+    if (current != NULL)
+        *current = false;
+    for (size_t i = 0; q != NULL && moved != NULL && i < q->len; i++) {
+        const char *to = g_hash_table_lookup(moved, q->uris[i]);
+        if (to == NULL)
+            continue;
+        g_free(q->uris[i]);
+        q->uris[i] = g_strdup(to);
+        changed++;
+        if (current != NULL && (int64_t)i == q->index)
+            *current = true;
+    }
+    if (changed > 0)
+        q->version++;
+    return changed;
+}
+
 uint64_t queue_version(const queue *q)
 {
     return q != NULL ? q->version : 0;

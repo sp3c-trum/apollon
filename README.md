@@ -26,7 +26,7 @@ prostu grała — szybko, bez ekranu ładowania, także przy bibliotece z ponad
 własny motyw.
 
 - **FLAC i MP3**, do 24 bit / 192 kHz, odtwarzanie **bez przerw (gapless)**.
-- **Biblioteka**: skaner folderów, tagi, okładki w trzech rozmiarach,
+- **Biblioteka**: odświeża się sama po zmianach w folderach, tagi, okładki w trzech rozmiarach,
   historia odsłuchań, wyszukiwanie pełnotekstowe.
 - **GUI** w GTK 4 + libadwaita: Albumy, Wykonawcy, Utwory, widok albumu,
   „Teraz odtwarzane”, pasek odtwarzania i skróty klawiszowe.

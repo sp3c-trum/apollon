@@ -1792,6 +1792,34 @@ out:
     return failed;
 }
 
+/* Skaner rozpoznał przeniesiony plik: gra dalej, a klienci dostają nowe uri. */
+static int test_rename(void)
+{
+    int failed = 0;
+    harness h;
+    CHECK(harness_init(&h));
+    controller *c = h.ctl;
+    char *uris[] = {uri_long, uri_short, uri_long};
+    CHECK(add(c, uris, 3) && ok(c, cmd_play_index(0)));
+    CHECK(expect_track(&h, 0, uri_long, 5000));
+    CHECK(expect_state(&h, PROTOCOL_STATE_PLAYING) && expect_playback(&h, true));
+    sleep_ms(200);
+
+    char moved[] = "local:C:/Muzyka/przeniesiony.flac";
+    const char *from[] = {uri_long}, *to[] = {moved};
+    CHECK(controller_rename(c, from, to, 1) == CONTROLLER_OK);
+    CHECK(expect_track(&h, 0, moved, 5000));
+    CHECK(status_is(c, PROTOCOL_STATE_PLAYING, 0, 3) && position_of(c) >= 100);
+    char *want[] = {moved, uri_short, moved};
+    CHECK(list_is(c, 0, 100, 2, 0, 3, want, 3));
+    CHECK(controller_rename(NULL, from, to, 1) == CONTROLLER_ERR_INVAL);
+    CHECK(ok(c, cmd_of(PROTOCOL_CMD_STOP)));
+
+out:
+    harness_free(&h);
+    return failed;
+}
+
 /* Usunięcie grającego utworu: gra następny; w pauzie pauza; ostatni — koniec kolejki. */
 static int test_remove_current(void)
 {
@@ -3024,6 +3052,7 @@ int main(int argc, char **argv)
         test_gapless_late_add,
         test_gapless_next,
         test_queue_edit,
+        test_rename,
         test_play_next_playing,
         test_remove_current,
         test_move_current,

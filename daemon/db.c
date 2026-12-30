@@ -406,6 +406,7 @@ typedef enum {
     STMT_SETTING_GET,
     STMT_LIKE_ADD,
     STMT_LIKE_REMOVE,
+    STMT_TRACKS_RECENT,
     STMT_COUNT,
 } stmt_id;
 
@@ -515,6 +516,7 @@ static const char *const stmt_sql[STMT_COUNT] = {
     [STMT_SETTING_GET] = "SELECT value FROM settings WHERE key = ?1",
     [STMT_LIKE_ADD] = "INSERT INTO likes(uri, liked_at) VALUES(?1, ?2) ON CONFLICT(uri) DO NOTHING",
     [STMT_LIKE_REMOVE] = "DELETE FROM likes WHERE uri = ?1",
+    [STMT_TRACKS_RECENT] = "SELECT uri, path, size FROM tracks WHERE added_at >= ?1",
 };
 
 struct db {
@@ -1441,6 +1443,88 @@ int db_track_remove(db *d, const char *uri)
         return rc;
     bind_text(stmt, 1, uri);
     return write_end(d, own, stmt_run(d, stmt, NULL));
+}
+
+/* Przeniesienia w tabeli tymczasowej: każda tabela dostaje jedno przejście, nie `count`. */
+static int moves_fill(db *d, const db_move *moves, size_t count)
+{
+    int rc = exec(d, "CREATE TEMP TABLE IF NOT EXISTS moves("
+                     "  old TEXT PRIMARY KEY, new TEXT NOT NULL, path TEXT NOT NULL) WITHOUT ROWID;"
+                     "DELETE FROM temp.moves;");
+    sqlite3_stmt *add = NULL;
+    if (rc == DB_OK)
+        rc = map_rc(sqlite3_prepare_v2(
+            d->conn, "INSERT OR IGNORE INTO temp.moves(old, new, path) VALUES(?1, ?2, ?3)", -1,
+            &add, NULL));
+    for (size_t i = 0; i < count && rc == DB_OK; i++) {
+        bind_text(add, 1, moves[i].from);
+        bind_text(add, 2, moves[i].to);
+        bind_text(add, 3, moves[i].to_path);
+        rc = stmt_run(d, add, NULL);
+    }
+    sqlite3_finalize(add);
+    return rc;
+}
+
+#define MOVED_URI(table)                                                                           \
+    " SET uri = (SELECT new FROM temp.moves WHERE old = " table ".uri)"                            \
+    " WHERE uri IN (SELECT old FROM temp.moves);"
+
+static const char moves_sql[] =
+    /* Nowy adres już w bibliotece: odsłuchania na jego wiersz, stary wiersz znika. */
+    "UPDATE plays SET track_id = (SELECT n.id FROM tracks o JOIN temp.moves m ON m.old = o.uri"
+    "  JOIN tracks n ON n.uri = m.new WHERE o.id = plays.track_id)"
+    " WHERE track_id IN (SELECT o.id FROM temp.moves m JOIN tracks o ON o.uri = m.old"
+    "  JOIN tracks n ON n.uri = m.new);"
+    "DELETE FROM tracks WHERE uri IN"
+    " (SELECT old FROM temp.moves WHERE new IN (SELECT uri FROM tracks));"
+    "UPDATE tracks SET path = (SELECT path FROM temp.moves WHERE old = tracks.uri),"
+    " uri = (SELECT new FROM temp.moves WHERE old = tracks.uri)"
+    " WHERE uri IN (SELECT old FROM temp.moves);"
+    /* Oba polubione: zostaje polubienie nowego. */
+    "UPDATE OR IGNORE likes" MOVED_URI(
+        "likes") "DELETE FROM likes WHERE uri IN (SELECT old FROM temp.moves);"
+                 "UPDATE playlist_items" MOVED_URI("playlist_items") "UPDATE queue_items" MOVED_URI(
+                     "queue_items") "UPDATE plays" MOVED_URI("plays") "DELETE FROM temp.moves;";
+
+int db_tracks_move(db *d, const db_move *moves, size_t count)
+{
+    int rc = writable(d);
+    if (rc != DB_OK)
+        return rc;
+    if (moves == NULL && count > 0)
+        return DB_ERR_INVAL;
+    for (size_t i = 0; i < count; i++) {
+        if (moves[i].from == NULL || moves[i].to == NULL || moves[i].to_path == NULL)
+            return DB_ERR_INVAL;
+    }
+    if (count == 0)
+        return DB_OK;
+    bool own = false;
+    rc = write_begin(d, &own);
+    if (rc != DB_OK)
+        return rc;
+    rc = moves_fill(d, moves, count);
+    if (rc == DB_OK)
+        rc = exec(d, moves_sql);
+    return write_end(d, own, rc);
+}
+
+int db_recent_tracks(db *d, int64_t since, db_recent_track_fn fn, void *user)
+{
+    if (d == NULL || fn == NULL)
+        return DB_ERR_INVAL;
+    sqlite3_stmt *stmt = stmt_get(d, STMT_TRACKS_RECENT);
+    if (stmt == NULL)
+        return DB_ERR_SQL;
+    sqlite3_bind_int64(stmt, 1, since);
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW)
+        fn(user, (const char *)sqlite3_column_text(stmt, 0),
+           (const char *)sqlite3_column_text(stmt, 1), sqlite3_column_int64(stmt, 2));
+    const int result = rc == SQLITE_DONE ? DB_OK : map_rc(sqlite3_extended_errcode(d->conn));
+    sqlite3_reset(stmt);
+    return result;
 }
 
 static char *column_dup(sqlite3_stmt *stmt, int col)

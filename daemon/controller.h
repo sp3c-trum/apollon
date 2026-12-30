@@ -158,6 +158,13 @@ int controller_command(controller *c, const protocol_command *cmd, protocol_resp
 int controller_restore(controller *c, const controller_saved *saved);
 
 /*
+ * Pliki przeniesione na dysku (skaner): w kolejce stare uri zastępują nowe, bez
+ * przerywania odtwarzania; klienci dostają queue_changed, a przy bieżącym utworze
+ * także track_changed. Kopiuje dane i nie czeka, jak controller_restore().
+ */
+int controller_rename(controller *c, const char *const *from, const char *const *to, size_t count);
+
+/*
  * Faktycznie przesłuchany czas bieżącego (albo ostatnio granego) utworu w ms:
  * bez pauz i bez fragmentów pominiętych przewijaniem; fragment odsłuchany dwa
  * razy liczy się dwa razy. Zerowany przy każdym otwarciu utworu.

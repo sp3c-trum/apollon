@@ -62,6 +62,9 @@ int covers_image_size(const uint8_t *data, size_t size, int *width, int *height)
  */
 int covers_find_folder_image(const char *dir, char **path);
 
+/* Czy covers_find_folder_image() bierze pod uwagę plik o tej nazwie (bez katalogu). */
+bool covers_is_folder_image(const char *name);
+
 /* Katalog miniatur dla bazy: <katalog bazy>/covers. g_free(). */
 char *covers_dir_for_db(const char *db_path);
 

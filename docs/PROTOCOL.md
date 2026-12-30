@@ -150,7 +150,8 @@ zakończony przed nasłuchem (kod wyjścia ≠ 3) to natychmiastowy błąd.
 reguły 4 stoi. Odtwarzanie zatrzymane w trakcie skanu (reguła 3) nie kończy demona od
 razu: demon kończy pracę, gdy skan się skończy, chyba że odtwarzanie ruszy znowu
 wcześniej. Dzięki temu `apollonctl scan` przerwany przez Ctrl+C zostawia skan, który
-dobiega do końca.
+dobiega do końca. Tak samo liczy się skan w tle (rozdział o ustawieniach, „Skany w tle”),
+ale samo obserwowanie folderów i czekanie na termin nie trzyma demona przy życiu.
 
 Klient liczy się do reguł 2 i 3 dopiero od udanego `hello`. Rozłączenie bez pożegnania
 (zabity proces, zerwane połączenie) działa tak samo jak zwykłe. Przed zakończeniem demon
@@ -469,6 +470,8 @@ je wyłącznie poleceniem `settings_set`, po jednym kluczu.
 | `replaygain_untagged_db` | −15…+6 | 0 | wzmocnienie plików bez tagów (bez `replaygain_preamp_db`) |
 | `lyrics_online` | bool | `true` | pobieraj z LRCLIB tekst grającego utworu, gdy w plikach go nie ma; demon robi to sam po 2 s grania |
 | `lyrics_save_lrc` | bool | `false` | każdy tekst pobrany z LRCLIB zapisuj od razu jako `.lrc` obok utworu; działa tylko przy `lyrics_online` |
+| `library_watch` | `"watch"`, `"interval"`, `"manual"` | `"watch"` | jak demon dowiaduje się o zmianach w folderach biblioteki („Skany w tle” niżej) |
+| `library_scan_interval_min` | 15…1440 | 60 | odstęp skanów okresowych w minutach |
 
 Gdy plik nie ma tagu wybranego rodzaju, demon bierze drugi. Wzmocnienie nigdy nie
 podnosi poziomu szczytowego ponad pełną skalę, a gdy szczyt jest nieznany, nie
@@ -482,6 +485,19 @@ tylko następnych.
 | `settings_set` | Zmienia jedno ustawienie i wysyła `settings_changed` **przed** odpowiedzią. Ta sama wartość: zwykłe `ok` bez zdarzenia. `output_device` przełącza dźwięk od razu: pozycja, stan i kolejka zostają, słychać najwyżej krótką ciszę. | nieznany klucz, zły typ, niedozwolona wartość, urządzenie, którego nie ma → `bad_args`; urządzenia nie da się otworzyć → `internal` (gra dalej poprzednie) |
 | `audio_devices` | Urządzenia, które są teraz w systemie: `id` (stałe dla karty), `name`, `default` (domyślne systemu w tej chwili). „Domyślne systemu” nie jest elementem listy — klient dokłada je jako pierwszą pozycję (`null`). | nie da się odczytać listy → `internal` |
 
+**Skany w tle.** Demon sprawdza foldery także bez `library_scan`:
+
+- `watch`: system zgłasza zmiany, a demon po 5 s ciszy (najpóźniej 60 s od pierwszej)
+  sprawdza same zmienione katalogi. Co 6 h (albo co `library_scan_interval_min`, gdy to
+  dłużej) idzie na zapas skan wszystkich folderów, bo dyski sieciowe i USB gubią
+  powiadomienia. Taki skan idzie też ok. 10 s po starcie demona i po włączeniu trybu:
+  wcześniejszych zmian nikt nie widział.
+- `interval`: tylko skan wszystkich folderów co `library_scan_interval_min` od poprzedniego.
+- `manual`: tylko `library_scan`.
+
+Skan w tle nie przerywa trwającego, a `library_scan` przerywa jego. Plik, który ktoś
+właśnie zapisuje, czeka na następną próbę (po 5, 10, 20… s, najrzadziej co 5 min).
+
 Gdy wybrane urządzenie zniknie, demon gra dalej na domyślnym systemu, ustawia
 `output_device` na `null` i wysyła `settings_changed` z `device_lost` równym `true`.
 Powrót urządzenia niczego nie przełącza. Zniknięcie w trakcie pauzy albo zatrzymania demon
@@ -489,7 +505,7 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 
 ```
 {"id":50,"cmd":"settings_get"}
-{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false}}}
+{"id":50,"ok":true,"result":{"settings":{"prev_restart_ms":3000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false,"library_watch":"watch","library_scan_interval_min":60}}}
 {"id":51,"cmd":"settings_set","args":{"key":"prev_restart_ms","value":5000}}
 {"id":52,"cmd":"settings_set","args":{"key":"restore_queue","value":false}}
 {"id":53,"cmd":"settings_set","args":{"key":"output_device","value":"{0.0.0.00000000}.{a1}"}}
@@ -499,6 +515,8 @@ zauważa przy wznowieniu, otwarciu następnego utworu albo `audio_devices`.
 {"id":58,"cmd":"settings_set","args":{"key":"replaygain_untagged_db","value":-8.0}}
 {"id":59,"cmd":"settings_set","args":{"key":"lyrics_online","value":false}}
 {"id":68,"cmd":"settings_set","args":{"key":"lyrics_save_lrc","value":true}}
+{"id":69,"cmd":"settings_set","args":{"key":"library_watch","value":"interval"}}
+{"id":70,"cmd":"settings_set","args":{"key":"library_scan_interval_min","value":120}}
 {"id":55,"cmd":"audio_devices"}
 {"id":55,"ok":true,"result":{"devices":[{"id":"{0.0.0.00000000}.{a1}","name":"Słuchawki (USB)","default":false}]}}
 ```
@@ -650,11 +668,11 @@ Dostają je klienci z `events` równym `true`.
 | `volume_changed` | `volume` | zmiana głośności |
 | `modes_changed` | `shuffle` (bool), `repeat` (jak w `status`) | zmiana trybu losowego albo powtarzania (`set_shuffle`, `set_repeat`, `queue_replace` z `shuffle`); przed `queue_changed` i przed odpowiedzią |
 | `replaygain_changed` | `replaygain_db`, `replaygain_mode` (jak w `track`) | zmiana wzmocnienia bieżącego utworu bez zmiany utworu: po `settings_set` (za `settings_changed`, przed odpowiedzią) albo gdy demon przeczytał tagi pliku spoza biblioteki, chwilę po `track_changed` |
-| `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed` | co ok. 250 ms w trakcie skanu |
+| `library_scan_progress` | `scan_id`, `total`, `scanned`, `changed`, `removed`, `background` | co ok. 250 ms w trakcie skanu |
 | `library_scan_finished` | jak wyżej oraz `failed`, `cancelled` | koniec skanu — dokładnie raz na każdy `scan_id`, także przerwanego |
 | `queue_changed` | `queue_version`, `queue_length` | zmiana zawartości kolejki (`queue_add`, `queue_replace`, `queue_insert`, `queue_play_next`, `queue_remove`, `queue_move`, `queue_clear` niepustej, `set_shuffle`, nowy obieg w trybie losowym); ruch bieżącej pozycji niesie `track_changed` |
 | `playlists_changed` | `playlist_id` (liczba albo `null`), `version` | udane polecenie `playlist_*`: `null` po `playlist_create`, `playlist_delete`, `playlist_rename`, `playlist_set_description` i `playlist_set_cover` (lista playlist, ich nazwy, opisy i okładki); id playlisty po `playlist_add`, `playlist_remove` i `playlist_move` (jej pozycje) |
-| `likes_changed` | `version` | udane `like_add` albo `like_remove`, które coś zmieniło |
+| `likes_changed` | `version` | udane `like_add` albo `like_remove`, które coś zmieniło; skan, który rozpoznał przeniesione pliki |
 | `settings_changed` | `settings` (jak w `settings_get`), `device_lost` (bool) | udane `settings_set`, które coś zmieniło; `device_lost` = `true`, gdy wybrane urządzenie zniknęło i demon sam wrócił na domyślne |
 | `lyrics_changed` | `uri`, `status`: `"found"`, `"none"` (LRCLIB nie ma tekstu) albo `"failed"` (brak sieci, błąd serwera, limit zapytań) | koniec szukania w LRCLIB, na które `lyrics_get` odpowiedziało `pending`; bywa, że wyprzedza tę odpowiedź, gdy idzie innym połączeniem |
 
@@ -667,13 +685,13 @@ Dostają je klienci z `events` równym `true`.
 {"event":"position","position_ms":61750,"duration_ms":215000}
 {"event":"volume_changed","volume":80}
 {"event":"modes_changed","shuffle":true,"repeat":"one"}
-{"event":"library_scan_progress","scan_id":7,"total":10023,"scanned":4512,"changed":120,"removed":3}
-{"event":"library_scan_finished","scan_id":7,"total":10023,"scanned":10023,"changed":250,"removed":3,"failed":2,"cancelled":false}
+{"event":"library_scan_progress","scan_id":7,"total":10023,"scanned":4512,"changed":120,"removed":3,"background":false}
+{"event":"library_scan_finished","scan_id":7,"total":10023,"scanned":10023,"changed":250,"removed":3,"background":false,"failed":2,"cancelled":false}
 {"event":"queue_changed","queue_version":4,"queue_length":12}
 {"event":"playlists_changed","playlist_id":null,"version":1}
 {"event":"playlists_changed","playlist_id":7,"version":2}
 {"event":"likes_changed","version":1}
-{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false},"device_lost":false}
+{"event":"settings_changed","settings":{"prev_restart_ms":5000,"restore_queue":true,"output_device":null,"replaygain":"auto","replaygain_preamp_db":0.0,"replaygain_untagged_db":0.0,"lyrics_online":true,"lyrics_save_lrc":false,"library_watch":"watch","library_scan_interval_min":60},"device_lost":false}
 {"event":"lyrics_changed","uri":"local:C:/Muzyka/Łąka/żółw.flac","status":"found"}
 ```
 
@@ -683,15 +701,26 @@ gdy już przeczytał stan po nowszej wersji. Licznik żyje w procesie demona i p
 ponownym uruchomieniu startuje od zera — dlatego **po każdym (ponownym) połączeniu
 klient czyta playlisty od nowa, niezależnie od `version`** (jak przy `queue_version`).
 Skan biblioteki nie wysyła `playlists_changed`, choć zmienia dostępność pozycji: to
-sygnalizuje `library_scan_finished`. `version` w `likes_changed` to osobny licznik o tych
+sygnalizuje `library_scan_finished`. Wyjątek: skan, który rozpoznał przeniesione pliki
+(niżej), wysyła `playlists_changed` z `null` i `likes_changed`. `version` w `likes_changed` to osobny licznik o tych
 samych zasadach.
 
 Liczniki skanu: `total` — pliki audio znalezione w folderach (0, dopóki demon przegląda
 katalogi), `scanned` — pliki porównane z biblioteką, `changed` — nowe i zmienione,
-zapisane, `removed` — zniknięte z dysku i usunięte z biblioteki, `failed` — pliki,
+zapisane (także przeniesione), `removed` — zniknięte z dysku i usunięte z biblioteki, `failed` — pliki,
 których nie dało się odczytać (nowy nie trafia do biblioteki, zmieniony zostaje
 w poprzedniej postaci; następny skan spróbuje znowu). `cancelled` — skan przerwał nowy
 skan, `library_remove_folder` albo koniec pracy demona; to, co zdążył zapisać, zostaje.
+
+`background` = `true`: skan w tle, w którym jest najwyżej 200 plików do odczytania albo
+usunięcia — klient nie musi pokazywać postępu. Większy skan w tle ma `false`. Brak pola
+to `false`. Skan w tle zaczyna wysyłać zdarzenia dopiero, gdy znajdzie zmiany; skan samych
+zmienionych katalogów, w których dla biblioteki nic się nie zmieniło, nie wysyła żadnych.
+
+**Przeniesione pliki.** Gdy w tym samym skanie jeden plik zniknął, a drugi — o tym samym
+rozmiarze, długości i tagach — się pojawił (albo trafił do biblioteki w ciągu ostatnich
+24 h), demon uznaje to za przeniesienie. Nowe `uri` dostają: biblioteka, polubienia,
+playlisty, historia i kolejka (`queue_changed`, a dla bieżącego utworu `track_changed`).
 
 Zdarzenia skanu dostają wszyscy subskrybenci, nie tylko klient, który go zlecił; klient
 rozpoznaje swój skan po `scan_id`. Mogą one wyprzedzić odpowiedź na `library_scan` —

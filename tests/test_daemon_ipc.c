@@ -2029,6 +2029,9 @@ static int test_settings(void)
     int code = -1;
     CHECK(base != NULL && uri != NULL);
 
+    /* Z włączonym obserwowaniem (domyślny tryb): każde wait_exit niżej sprawdza też, że
+     * czekanie na zmiany i na skan okresowy nie trzyma demona przy życiu. */
+    g_setenv("APOLLON_LIBRARY_WATCH", "on", TRUE);
     proc = spawn_memory_daemon(name, db_path, NULL);
     CHECK(proc != NULL);
     tc = client_open_hello(name, "persistent", ",\"events\":true");
@@ -2047,6 +2050,19 @@ static int test_settings(void)
                                "{\"id\":4,\"cmd\":\"settings_set\",\"args\":{\"key\":"
                                "\"output_device\",\"value\":\"nie-ma\"}}",
                                PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(client_command_fails(tc, 5,
+                               "{\"id\":5,\"cmd\":\"settings_set\",\"args\":{\"key\":"
+                               "\"library_scan_interval_min\",\"value\":14}}",
+                               PROTOCOL_ERROR_BAD_ARGS));
+    CHECK(client_send(tc, "{\"id\":6,\"cmd\":\"settings_set\",\"args\":{\"key\":"
+                          "\"library_watch\",\"value\":\"interval\"}}"));
+    CHECK(client_recv(tc, &msg) == PROTOCOL_OK && msg->kind == PROTOCOL_MSG_EVENT &&
+          msg->u.event.settings.library_watch == PROTOCOL_LIBRARY_WATCH_INTERVAL &&
+          msg->u.event.settings.library_scan_interval_min == 60);
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(client_recv(tc, &msg) == PROTOCOL_OK && msg->kind == PROTOCOL_MSG_RESPONSE &&
+          msg->u.response.id == 6 && msg->u.response.ok);
     client_close(tc);
 
     tc = NULL;
@@ -2059,6 +2075,11 @@ static int test_settings(void)
     tc = client_open_hello(name, "persistent", ",\"events\":false");
     CHECK(tc != NULL);
     CHECK(settings_are(tc, 2, 5000, true));
+    CHECK(client_send(tc, "{\"id\":20,\"cmd\":\"settings_get\"}"));
+    protocol_message_free(msg);
+    msg = NULL;
+    CHECK(client_recv(tc, &msg) == PROTOCOL_OK &&
+          msg->u.response.settings.library_watch == PROTOCOL_LIBRARY_WATCH_INTERVAL);
     CHECK(command_ok(
         tc,
         (protocol_command){.id = 3, .cmd = PROTOCOL_CMD_QUEUE_ADD, .uris = uris, .uri_count = 1}));
@@ -2109,6 +2130,7 @@ static int test_settings(void)
     CHECK(queue_is(tc, 3, uris, 1));
 
 out:
+    g_setenv("APOLLON_LIBRARY_WATCH", "off", TRUE);
     protocol_message_free(msg);
     client_close(tc);
     kill_daemon(proc);

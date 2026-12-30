@@ -9,6 +9,15 @@
  * folderu: odłączony dysk, katalog bez dostępu albo przerwany skan niczego nie
  * usuwają.
  *
+ * Oprócz pełnego skanu (scanner_start) jest skan w tle (scanner_start_auto): bez
+ * polecenia użytkownika, cały albo tylko wskazanych katalogów. Różni się tym, że
+ * nie przerywa trwającego skanu, plik właśnie zapisywany zostawia na później
+ * (deferred) i odzywa się dopiero, gdy ma coś do zrobienia.
+ *
+ * Plik, który zniknął z jednego miejsca i w tym samym skanie pojawił się w innym
+ * (ten sam rozmiar, długość i tagi), to przeniesienie: db_tracks_move() zamiast
+ * usunięcia i dodania.
+ *
  * Skaner ma własne połączenie z bazą (RW) i własny wątek; nie dotyka
  * kontrolera ani odtwarzacza.
  *
@@ -22,6 +31,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include <glib.h>
 
 enum {
     SCANNER_OK = 0,
@@ -53,7 +64,29 @@ typedef struct {
     int64_t covers_generated;
     int64_t covers_failed;
     bool cancelled;
+    bool full; /* wszystkie foldery, a nie lista katalogów */
+    /* Skan w tle, który ma mało do zrobienia (SCANNER_BACKGROUND_MAX plików). */
+    bool background;
 } scanner_stats;
+
+/* Skan w tle z większą liczbą zmian klient pokazuje jak zwykły. */
+#define SCANNER_BACKGROUND_MAX 200
+
+/* Katalog do sprawdzenia w skanie w tle. */
+typedef struct {
+    char *dir;      /* bezwzględny, ukośniki /; nie musi już istnieć */
+    bool recursive; /* z podkatalogami */
+    bool covers;    /* zmienił się plik okładki: czytaj ją od nowa także plikom bez zmian */
+} scanner_target;
+
+scanner_target *scanner_target_new(const char *dir, bool recursive, bool covers);
+void scanner_target_free(scanner_target *t); /* NULL dozwolony */
+
+/* Przeniesiony plik: stary i nowy uri. */
+typedef struct {
+    const char *from;
+    const char *to;
+} scanner_move;
 
 typedef struct {
     const char *db_path;      /* ścieżka bazy (UTF-8); skaner otwiera własne połączenie */
@@ -66,10 +99,21 @@ typedef struct {
      * Postęp co progress_interval_ms i raz na końcu (finished = true, także
      * po przerwaniu, wtedy s->cancelled). Każdy skan z scanner_start() kończy
      * się dokładnie jednym finished. Może być NULL.
+     *
+     * Skan w tle nie zgłasza nic, dopóki nie znajdzie zmian; pełny kończy się
+     * zawsze finished, a skan listy katalogów, w których nic się nie zmieniło,
+     * nie zgłasza się wcale.
      */
     void (*report)(void *user, const scanner_stats *s, bool finished);
     /* Wątek zaczął pracę (true) albo skończył wszystko i czeka (false). Może być NULL. */
     void (*busy)(void *user, bool active);
+    /* Przeniesienia właśnie zapisane w bazie. Napisy ważne na czas wywołania. Może być NULL. */
+    void (*moved)(void *user, const scanner_move *moves, size_t count);
+    /*
+     * Skan w tle zostawił te katalogi na później: ktoś zapisuje w nich plik.
+     * Wołany przed finished. Dane ważne na czas wywołania. Może być NULL.
+     */
+    void (*deferred)(void *user, const scanner_target *targets, size_t count);
     void *user;
 } scanner_config;
 
@@ -96,11 +140,19 @@ int scanner_new(const scanner_config *config, scanner **out);
 int scanner_start(scanner *s, int64_t *scan_id);
 
 /*
+ * Skan w tle: `targets` (scanner_target*, kopiowane) albo — przy `full` —
+ * wszystkie foldery; wtedy z `targets` liczą się tylko `covers`. Nie przerywa
+ * trwającego skanu, czeka na jego koniec i łączy się z innym czekającym.
+ */
+int scanner_start_auto(scanner *s, const GPtrArray *targets, bool full);
+
+/*
  * Przerywa trwający i zlecony skan i czeka, aż wątek będzie bezczynny
  * (finished już wysłane). Potem do bazy skaner nic nie pisze, dopóki ktoś
- * nie zawoła scanner_start().
+ * nie zawoła scanner_start(). Zwraca true, gdy przerwany był skan w tle: to, co
+ * miał sprawdzić, przepadło i wołający może zlecić pełny.
  */
-void scanner_cancel_and_wait(scanner *s);
+bool scanner_cancel_and_wait(scanner *s);
 
 /* Przerywa skan, kończy wątek i zwalnia. NULL dozwolony. */
 void scanner_free(scanner *s);

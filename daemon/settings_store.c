@@ -52,6 +52,10 @@ static char *value_text(protocol_setting key, const protocol_settings *s)
         return db_text(s->replaygain_preamp_db);
     case PROTOCOL_SETTING_REPLAYGAIN_UNTAGGED_DB:
         return db_text(s->replaygain_untagged_db);
+    case PROTOCOL_SETTING_LIBRARY_WATCH:
+        return g_strdup(protocol_library_watch_name(s->library_watch));
+    case PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN:
+        return g_strdup_printf("%d", s->library_scan_interval_min);
     default:
         return NULL;
     }
@@ -67,6 +71,15 @@ static bool apply_text(protocol_setting key, const char *text, protocol_settings
         if (!g_ascii_string_to_signed(text, 10, 0, G_MAXINT, &number, NULL))
             return false;
         next.prev_restart_ms = (int)number;
+        break;
+    case PROTOCOL_SETTING_LIBRARY_WATCH:
+        if (!protocol_library_watch_from_name(text, &next.library_watch))
+            return false;
+        break;
+    case PROTOCOL_SETTING_LIBRARY_SCAN_INTERVAL_MIN:
+        if (!g_ascii_string_to_signed(text, 10, 0, G_MAXINT, &number, NULL))
+            return false;
+        next.library_scan_interval_min = (int)number;
         break;
     case PROTOCOL_SETTING_RESTORE_QUEUE:
         if (strcmp(text, "true") != 0 && strcmp(text, "false") != 0)
